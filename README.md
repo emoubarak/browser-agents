@@ -150,6 +150,7 @@ browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use
 - [`docs/policy.md`](docs/policy.md): what the system may and may not do, and where data goes.
 - [`docs/deploy.md`](docs/deploy.md): ports, Tailscale, another machine, several instances, backups.
 - [`docs/operations.md`](docs/operations.md): the detailed reference for every command and behaviour.
+- [`docs/engineering-notes.md`](docs/engineering-notes.md): four bugs, from symptom to measured cause, fix and test.
 - [`docs/index.html`](docs/index.html): the visual documentation, served in the back-office at `/docs`.
 
 Tests run offline, no browser, no network, no container:
