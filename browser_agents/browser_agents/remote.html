@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- interactive-widget=resizes-content: the phone's keyboard shrinks the page (Chrome 108+, the default resizes only the visual
+     viewport and left the sheets under the keyboard, task 874); visualViewport (--kb) covers a browser that does not honour it -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>{{SITE_TITLE}} · take over</title>
+<style>
+:root{color-scheme:light;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+--bg:#f5f5f7;--zone:rgba(118,118,128,.10);--zone2:rgba(118,118,128,.16);--card:#fff;--fg:#1d1d1f;--mut:#6e6e73;--line:rgba(0,0,0,.08);
+--acc:#0071e3;--accfg:#fff;--accsoft:rgba(0,113,227,.10);--warn:#c45f00;--warnb:rgba(255,149,0,.16);--ok:#248a3d;--okb:rgba(52,199,89,.14);
+--bad:#d70015;--badb:rgba(255,59,48,.12);--glass:rgba(245,245,247,.82);--scrim:rgba(0,0,0,.32);
+--shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.06);--shadow2:0 2px 6px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.14);
+--r:14px;--ease:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);--kb:0px;--bar:48px}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#000;--zone:rgba(118,118,128,.18);--zone2:rgba(118,118,128,.26);--card:#1c1c1e;
+--fg:#f5f5f7;--mut:#98989d;--line:rgba(255,255,255,.09);--acc:#0a84ff;--accsoft:rgba(10,132,255,.20);--warn:#ff9f0a;--warnb:rgba(255,159,10,.18);
+--ok:#30d158;--okb:rgba(48,209,88,.16);--bad:#ff453a;--badb:rgba(255,69,58,.18);--glass:rgba(28,28,30,.80);--scrim:rgba(0,0,0,.55);
+--shadow:0 0 0 .5px rgba(255,255,255,.07),0 4px 16px rgba(0,0,0,.5);--shadow2:0 0 0 .5px rgba(255,255,255,.09),0 18px 44px rgba(0,0,0,.7)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 var(--font);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
+body{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 0 0;overflow:hidden}
+button,a.btn{font:600 15px var(--font);letter-spacing:-.01em;border:0;border-radius:12px;padding:0 16px;min-height:44px;cursor:pointer;text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .12s var(--ease),background-color .2s,opacity .2s;white-space:nowrap}
+button:active:not(:disabled),a.btn:active{transform:scale(.97)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.main{background:var(--acc);color:var(--accfg)}
+.main.arm{background:var(--warn);color:#fff}
+.second{background:var(--zone2);color:var(--fg)}
+.ib{background:none;color:var(--fg);width:44px;padding:0;border-radius:50%}
+@media (hover:hover) and (pointer:fine){.ib:hover{background:var(--zone)}.second:hover{background:var(--zone2)}}
+
+/* ---- the bar: the site and the state in one word, the keyboard when a field waits for it, the menu ---- */
+#bar{flex:none;height:var(--bar);display:flex;align-items:center;gap:4px;padding:0 4px 0 14px}
+.where{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+#site{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#state{flex:none;border-radius:99px;padding:3px 9px 3px 8px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;
+  background:var(--warnb);color:var(--warn);letter-spacing:0}
+#state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#state.ok{background:var(--okb);color:var(--ok)}
+#kbd.on{color:var(--acc);background:var(--accsoft)}
+#kbd.nudge{animation:nudge .9s var(--ease) 2}
+@keyframes nudge{50%{background:var(--accsoft);color:var(--acc)}}
+#donetop{display:none;margin-left:6px}
+
+/* ---- the tab ---- */
+#view{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--zone);touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
+#shot{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:top center;pointer-events:none;transform-origin:0 0}
+#shot:not(.ready){visibility:hidden}
+body.keep #shot{object-position:center}
+#loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mut);font-size:14px;pointer-events:none}
+#loading::before{content:"";width:26px;height:26px;border-radius:50%;border:3px solid var(--zone2);border-top-color:var(--acc);animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#shot.ready~#loading,body.neko #loading,body.held #loading,body.over #loading,body.nopage #loading{display:none}
+#tapdot{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:var(--acc);opacity:0;pointer-events:none;
+  transition:opacity .35s var(--ease),transform .35s var(--ease)}
+/* one line of instruction over the top of the page, gone after a few seconds or at the first touch */
+#hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:calc(100% - 24px);min-height:44px;padding:12px 16px;border-radius:99px;box-sizing:border-box;
+  background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:var(--shadow);
+  font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
+  transition:opacity .4s var(--ease),transform .4s var(--ease)}
+#hint.gone{opacity:0;transform:translate(-50%,-8px);pointer-events:none}
+#hint:empty{display:none}
+#suggest{position:absolute;right:10px;top:10px;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:var(--acc);box-shadow:var(--shadow);border-radius:99px}
+#toast{position:absolute;left:50%;bottom:14px;transform:translate(-50%,8px);width:max-content;max-width:calc(100% - 24px);padding:9px 14px;border-radius:12px;
+  background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:var(--shadow2);
+  font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s var(--ease),transform .25s var(--ease);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#note{position:absolute;inset:auto 12px 12px;background:var(--card);box-shadow:var(--shadow2);border-radius:var(--r);padding:12px 14px;font-size:14px;display:none;user-select:text}
+#note details{margin-top:6px;color:var(--mut);font-size:12px}
+#note a{color:var(--acc);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;margin-top:2px}
+#note summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+#held{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--bg)}
+#held p{margin:0;max-width:320px;color:var(--mut)}
+#held strong{display:block;color:var(--fg);font-size:17px;margin-bottom:4px}
+body.held #held{display:flex}
+#nopage{position:absolute;inset:0;display:none;flex-direction:column;gap:10px;padding:12px;background:var(--bg);user-select:text;-webkit-user-select:text;touch-action:auto}
+#nopage pre{flex:1;margin:0;overflow:auto;white-space:pre-wrap;font:15px/1.45 var(--font);background:var(--card);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
+#nopage pre:empty::before{content:"No text in the task's result yet: look at it in the back-office.";color:var(--mut)}
+body.nopage #nopage{display:flex}
+body.nopage #view,body.held #view,body.neko #view{touch-action:auto}
+#neko{display:none;width:100%;height:100%;border:0;background:#000}
+body.neko #neko{display:block}
+body.neko #shot,body.neko #tapdot,body.held #shot,body.held #neko,body.over #shot,body.over #neko,body.over #hint,body.held #hint{display:none}
+body.over #view{background:var(--bg)}
+body.over #note{inset:12px;display:block;height:max-content}
+/* the relay of the phone's keyboard: an invisible field; what is typed in it goes to the page's field (Input.insertText) */
+#relay{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0;font-size:16px;caret-color:transparent;background:transparent;color:transparent}
+
+/* ---- the main button: at the thumb on a touch screen, in the bar with a mouse; the same place in every view (phone, PC version, Neko) ---- */
+#foot{flex:none;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}
+#done{width:100%;min-height:50px;font-size:16px;border-radius:14px}
+body.kb #foot,body.over #foot,body.held #foot{display:none}
+body:not(.thumb) #foot{display:none}
+body:not(.thumb) #donetop{display:inline-flex}
+body.over #donetop,body.held #donetop,body.over #kbd{display:none}
+
+/* ---- sheets: the menu, the task's details, "Hand back to the AI", the list of a native control ----
+   a sheet sits above the keyboard (--kb, from visualViewport; 0 when the page itself shrinks); its search field stays on top */
+dialog.sheet{border:0;padding:0;margin:auto auto var(--kb);width:100%;max-width:560px;max-height:min(86dvh,calc(100dvh - var(--kb) - 12px));border-radius:16px 16px 0 0;
+  background:var(--card);color:var(--fg);box-shadow:var(--shadow2);overflow:hidden;overscroll-behavior:contain}
+dialog.sheet[open]{display:flex;flex-direction:column}
+dialog.sheet::backdrop{background:var(--scrim)}
+dialog.sheet.typing{height:calc(100dvh - var(--kb) - 8px);max-height:none}
+@media (prefers-reduced-motion:no-preference){dialog.sheet[open]{animation:up .28s var(--drawer)}@keyframes up{from{transform:translateY(40px);opacity:0}}
+  dialog.sheet[open]::backdrop{animation:fade .2s ease-out}@keyframes fade{from{opacity:0}}}
+.shead{flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 4px 16px}
+.shead strong{flex:1;min-width:0;font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ✕ looks 36 px, takes a 44 px touch */
+.close{background:none;color:var(--fg);width:44px;min-height:44px;height:44px;padding:0;border-radius:50%;position:relative}
+.close::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--zone2)}
+.close svg{width:16px;height:16px;stroke-width:2.2;position:relative}
+.grab{flex:none;width:36px;height:5px;border-radius:3px;background:var(--zone2);margin:6px auto 0}
+/* the menu */
+#menu .rows{overflow:auto;padding:4px 0 calc(10px + env(safe-area-inset-bottom))}
+#menu .item{width:100%;justify-content:flex-start;gap:14px;background:none;color:var(--fg);border-radius:0;min-height:52px;padding:6px 18px;font-weight:500;text-align:left;white-space:normal}
+#menu .item svg{color:var(--mut)}
+#menu .item span{display:flex;flex-direction:column;min-width:0}
+#menu .item small{color:var(--mut);font-size:13px;font-weight:400;line-height:1.3}
+#menu .item.danger,#menu .item.danger svg{color:var(--bad)}
+#menu .item.arm{background:var(--badb)}
+@media (hover:hover) and (pointer:fine){#menu .item:hover{background:var(--zone)}}
+.sep{height:.5px;background:var(--line);margin:4px 18px}
+/* the task's details: everything the page no longer shows, nothing lost */
+#info .body{overflow:auto;padding:4px 18px calc(18px + env(safe-area-inset-bottom));user-select:text;-webkit-user-select:text}
+#info h3{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:16px 0 4px}
+#info p{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+#info .pill{display:inline-flex;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:600;background:var(--warnb);color:var(--warn);margin-top:2px}
+#info a{color:var(--acc);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;margin-top:8px}
+#info .mut{color:var(--mut)}
+#info .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+#info .acts button{flex:1 1 160px}
+.second.danger{color:var(--bad)}.second.danger.arm{background:var(--badb)}
+/* "Hand back to the AI" */
+#back .body{display:flex;flex-direction:column;gap:10px;padding:4px 16px calc(14px + env(safe-area-inset-bottom));min-height:0;flex:1}
+#back p{margin:0;color:var(--mut);font-size:14px}
+#back textarea{flex:1;min-height:96px;font:16px/1.4 var(--font);color:var(--fg);background:var(--zone);border:0;border-radius:12px;padding:11px 12px;outline:none;resize:none}
+#back textarea:focus{box-shadow:0 0 0 2px var(--acc)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+/* the list of a native control (issue #84) */
+#sheetsearch{flex:none;margin:4px 12px 8px;font:16px var(--font);color:var(--fg);background:var(--zone);border:0;border-radius:12px;padding:0 12px;min-height:44px;outline:none}
+#sheetsearch:focus{box-shadow:0 0 0 2px var(--acc)}
+#sheetstatus{flex:none;padding:0 16px 6px;font-size:13px;color:var(--mut)}
+#sheetstatus.busy::before,.busy-dot::before{content:"";display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%;border:2px solid var(--zone2);border-top-color:var(--acc);animation:spin .9s linear infinite;vertical-align:-1px}
+#sheetlist{list-style:none;margin:0;padding:0 0 env(safe-area-inset-bottom);overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;border-top:.5px solid var(--line)}
+#sheetlist li{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;min-height:48px;padding:7px 16px;cursor:pointer;border-bottom:.5px solid var(--line)}
+#sheetlist li .o{grid-column:1;color:var(--mut);font-size:12.5px;line-height:1.25}
+#sheetlist li:active:not(.grp):not(.none){background:var(--zone)}
+#sheetlist li[aria-selected=true]{background:var(--accsoft);color:var(--acc);font-weight:600}
+#sheetlist li[aria-selected=true]::after{content:"✓";grid-column:2;grid-row:1}
+#sheetlist li[aria-disabled=true]{opacity:.45;cursor:default}
+#sheetlist li.grp{min-height:32px;padding:4px 16px;background:var(--zone);color:var(--mut);font-size:12.5px;font-weight:600;cursor:default}
+#sheetlist li.none{color:var(--mut);cursor:default}
+#sheetnative{display:flex;flex-direction:column;gap:12px;padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
+#sheetinput{width:100%;min-height:48px;font:16px var(--font);color:var(--fg);background:var(--zone);border:0;border-radius:12px;padding:0 12px}
+#sheetinput[type=color]{padding:4px;height:56px}
+#sheetnote{padding:8px 16px calc(16px + env(safe-area-inset-bottom));color:var(--mut);font-size:14px}
+#sheetnote a{margin-top:10px}
+
+/* ---- the PC: the same page, a wider window; the menu drops from the bar, the sheets are centred cards ---- */
+body.pc dialog.sheet,body.neko dialog.sheet{margin:auto;border-radius:16px;max-width:440px;max-height:min(80dvh,720px)}
+body.pc dialog.sheet.typing,body.neko dialog.sheet.typing{height:auto;max-height:min(80dvh,720px)}
+body.pc #menu,body.neko #menu{margin:calc(var(--bar) + env(safe-area-inset-top)) 8px auto auto;width:320px;border-radius:14px}
+body.pc #menu::backdrop,body.neko #menu::backdrop{background:transparent}
+body.pc .grab,body.neko .grab{display:none}
+@media (prefers-reduced-motion:no-preference){body.pc #menu[open],body.neko #menu[open]{animation:drop .16s var(--ease);transform-origin:top right}
+  @keyframes drop{from{transform:scale(.96);opacity:0}}}
+body.pc #view{cursor:default}
+@media (prefers-reduced-transparency:reduce){#hint,#toast,#suggest{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
+</style>
+</head>
+<body>
+<header id="bar">
+  <div class="where"><strong id="site">{{SITE_TITLE}}</strong><span id="state">{{STATE}}</span></div>
+  <button id="kbd" class="ib" type="button" hidden aria-label="Open the keyboard" title="Open the keyboard"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/></svg></button>
+  <button id="donetop" class="main" type="button">{{DONE}}</button>
+  <button id="more" class="ib" type="button" aria-label="More actions" aria-haspopup="dialog" title="More actions"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/></svg></button>
+</header>
+<main id="view" tabindex="0" aria-label="The task's page: tap or click to act on it">
+  <img id="shot" alt="The task's page">
+  <div id="loading">Opening the page…</div>
+  <iframe id="neko" data-src="{{NEKO}}" title="The task's full browser (Neko)" allow="clipboard-read; clipboard-write; autoplay; fullscreen"></iframe>
+  <div id="tapdot"></div>
+  <div id="hint" role="status">{{HINT}}</div>
+  <button id="suggest" type="button" hidden>Suggestions</button>
+  <div id="held"><p><strong>Page already open on another device</strong>Another phone or PC is driving this task right now. Nothing moves here until you take over.</p><button class="main" id="take" type="button">Take over here</button></div>
+  <div id="nopage"><pre id="result">{{RESULT}}</pre><div class="row"><button class="second" id="copy" type="button">Copy the text</button><a class="btn second" href="{{OFFICE}}">View task</a></div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="note" role="alert"></div>
+</main>
+<footer id="foot"><button class="main" id="done" type="button">{{DONE}}</button></footer>
+<input id="relay" aria-label="Text sent to the page's field" tabindex="-1" autocomplete="{{AUTOCOMPLETE}}" inputmode="{{INPUTMODE}}" autocapitalize="off" autocorrect="off" spellcheck="false" data-gramm="false">
+
+<dialog id="menu" class="sheet" aria-label="More actions">
+  <div class="grab"></div>
+  <div class="rows">
+    <button class="item" id="m-tr" type="button" hidden><svg viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M11 5c-1 4-3.5 7-7 9M6.5 9c1.2 2 3 3.6 5 4.6"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg><span><b id="m-tr-t">Show original</b><small id="m-tr-s"></small></span></button>
+    <button class="item" id="m-info" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Task details<small>What to do, the address, help</small></span></button>
+    <button class="item" id="m-back" type="button"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg><span>Hand back to the AI<small>Tell it what is wrong; it picks the page up again</small></span></button>
+    <div class="sep"></div>
+    <button class="item" id="m-mode" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="m-mode-t">PC version</span></button>
+    <a class="btn item" id="m-neko" href="?mode=neko"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M6.5 6h.01M9 6h.01"/></svg><span>Full browser (Neko)<small>The browser's whole desktop: files, the site's windows</small></span></a>
+    <a class="btn item" href="{{OFFICE}}"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg><span>See the task in the back-office</span></a>
+    <div class="sep" id="m-skip-sep"></div>
+    <button class="item danger" id="ignore" type="button" title="{{SKIPHINT}}"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span id="ignore-t">Skip this step<small>{{SKIPHINT}}</small></span></button>
+  </div>
+</dialog>
+
+<dialog id="info" class="sheet" aria-labelledby="infotitle">
+  <div class="grab"></div>
+  <div class="shead"><strong id="infotitle">Task #{{TID}} · {{IDENT}}</strong><button class="close" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="body">
+    <span class="pill" id="statusfr">{{STATUS_FR}}</span>
+    <h3>To do</h3><p id="todo">{{TODO}}</p>
+    <h3 id="detailh">Page</h3><p id="detail">{{DETAIL}}</p>
+    <h3>Task goal</h3><p id="goal">{{GOAL}}</p>
+    <div id="pwhelp"><h3>Passwords</h3><p class="mut">The phone's password manager suggests the passwords saved for this page's address, not for the site itself. If it has nothing, open it from the keyboard, copy the password and paste it into the site's field.</p></div>
+    <h3>Gestures</h3><p class="mut" id="gestures">Tap to click · swipe up or down to scroll · swipe sideways to drag a slider · pinch or double-tap to zoom, then one finger moves around (a slider still drags). Tap a field and the phone's keyboard types into it.</p>
+    <div class="acts"><button class="second" id="i-back" type="button">Hand back to the AI</button><button class="second danger" id="i-skip" type="button">Skip this step</button></div>
+    <a href="{{OFFICE}}">See the task in the back-office →</a>
+  </div>
+</dialog>
+
+<dialog id="back" class="sheet" aria-labelledby="backtitle">
+  <div class="grab"></div>
+  <div class="shead"><strong id="backtitle">Hand back to the AI</strong><button class="close" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="body"><p>The task goes back to running and the AI picks the page up where it left off, with what you tell it.</p>
+    <textarea id="backtext" maxlength="4000" placeholder="{{BACKHINT}}" aria-label="Instructions for the AI"></textarea>
+    <div class="row"><button class="second" id="backcancel" type="button">Cancel</button><button class="main" id="backsend" type="button">Send to the AI</button></div></div>
+</dialog>
+
+<dialog id="sheet" class="sheet" aria-labelledby="sheettitle" tabindex="-1">
+  <div class="grab"></div>
+  <div class="shead"><strong id="sheettitle">Choose</strong><button type="button" class="close" id="sheetclose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <input id="sheetsearch" type="search" placeholder="Search" aria-label="Search the list" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" hidden>
+  <div id="sheetstatus" role="status" hidden></div>
+  <ul id="sheetlist" role="listbox" aria-label="Options" hidden></ul>
+  <div id="sheetnative" hidden><input id="sheetinput" aria-label="Value"><div class="row"><button type="button" class="second" id="sheetcancel">Cancel</button><button type="button" class="main" id="sheetok">Confirm</button></div></div>
+  <div id="sheetnote" hidden></div>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const LABELS = {{STATUS_LABELS}};   // status → what the page says (remote.STATUS_FR), for the statuses the server reports later
+const label = st => LABELS[st] || st || "";
+const base = location.pathname.replace(/\/$/, "");
+const view = $("view"), img = $("shot"), note = $("note"), relay = $("relay");
+const STATUS = "{{STATUS}}", SKIP = "{{SKIP}}", BACK = "{{BACK}}", NOPAGE = "{{NOPAGE}}", OFFICE = "{{OFFICE}}", KEEP = STATUS === "a_valider";
+const DONE_LABEL = $("done").textContent, CONFIRM = "{{CONFIRM}}";
+// which page: "phone" (touch: the phone's screen and browser), "pc" (mouse and keyboard on the same capture, at the window's size),
+// "neko" (the worker's whole desktop, from the menu). ?mode= forces one; otherwise a wide window without a coarse pointer is a PC.
+const want = new URLSearchParams(location.search).get("mode");
+const MODE = ["phone", "pc", "neko"].includes(want) ? want : (innerWidth >= 900 && !matchMedia("(pointer:coarse)").matches ? "pc" : "phone");
+const PHONE = MODE === "phone", NEKO = MODE === "neko", TOUCH = PHONE || matchMedia("(pointer:coarse)").matches;   // a touch screen types through the relay, « Version PC » included
+let LAYOUT = null;   // the number of the layout the latest frame shows (the server refuses a point from another one: « tap again »)
+let alive = true, busy = false, lastUrl = null, wake = null, held = false, TR = null, FIELDS = {f: [], a: null, w: 0, h: 0, z: 1, cap: false, caps: []};
+let CID = ""; try { CID = sessionStorage.getItem("cid") || ""; if (!CID) { CID = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)).slice(0, 16); sessionStorage.setItem("cid", CID); } } catch (e) { CID = Math.random().toString(36).slice(2, 18); }
+const B = document.body;
+B.classList.add(MODE); B.classList.toggle("keep", KEEP); B.classList.toggle("nopage", !!NOPAGE);
+// the main button follows the device's own pointer, not the view: a touch screen keeps it at the thumb in the phone view, « PC version » and
+// Neko alike; a mouse keeps it in the bar, a narrow PC window's phone view included (audit of 2026-11-22: it jumped between views)
+B.classList.toggle("thumb", matchMedia("(pointer:coarse)").matches);
+$("m-back").hidden = $("i-back").hidden = !BACK; $("ignore").hidden = $("m-skip-sep").hidden = $("i-skip").hidden = !SKIP;
+$("pwhelp").hidden = STATUS !== "login" || !TOUCH;
+if (!$("detail").textContent.trim()) $("detail").hidden = $("detailh").hidden = true;
+if (KEEP) { $("detailh").textContent = "What is left to do"; $("gestures").textContent = "The desktop as it is (the draft stays): pinch or double-tap to zoom, one finger to move around, tap to click."; }
+if (!PHONE) $("gestures").textContent = NEKO ? "The full desktop of the task's browser: keyboard and clipboard like on a real PC."
+  : "Mouse, wheel and keyboard go straight into the page. Ctrl+V pastes your clipboard, Ctrl+C copies the page's selection.";
+$("m-mode").querySelector("span").textContent = PHONE ? "PC version" : NEKO ? "Back to the page" : "Phone version";
+$("m-mode").onclick = () => { location.search = "?mode=" + (PHONE ? "pc" : NEKO ? (innerWidth >= 900 ? "pc" : "phone") : "phone"); };
+$("m-neko").hidden = NEKO;
+$("copy").addEventListener("click", async e => { const t = $("result").textContent;
+  try { await navigator.clipboard.writeText(t); e.target.textContent = "Copied"; }
+  catch (x) { const r = document.createRange(); r.selectNodeContents($("result")); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = "Selected: copy it"; } });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+// ---- small feedback: the fading instruction, a toast, the error note ----
+const hint = $("hint"); let hintTimer = setTimeout(() => hint.classList.add("gone"), 5000);
+const hideHint = () => { clearTimeout(hintTimer); hint.classList.add("gone"); };
+hint.addEventListener("click", e => { e.stopPropagation(); openDialog($("info")); });
+hint.addEventListener("pointerdown", e => e.stopPropagation());
+note.addEventListener("pointerdown", e => e.stopPropagation());   // « Détails techniques », a link: never a touch on the site under it
+let toastTimer = null;
+function toast(t, ms) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), ms || 2600); }
+function say(t, ok, raw, link, pill) {
+  note.innerHTML = t ? esc(t) + (raw ? `<details><summary>Technical details</summary>${esc(raw)}</details>` : "") + (link ? `<br><a href="${esc(link)}">See the task in the back-office →</a>` : "") : "";
+  note.style.display = t ? "block" : "none";
+  if (ok !== undefined) { const s = $("state"); s.classList.toggle("ok", !!ok); s.textContent = ok ? (pill || (KEEP ? label("termine") : "Resumed")) : "{{STATE}}"; } }
+
+// ---- requests: buttons go grey while one runs (a double send is a double click on the page) and for good once over ----
+let pending = 0;
+const buttons = () => document.querySelectorAll("#done, #donetop, #take, #back button, #menu button, #info button, #sheet button");
+function lock(on) { pending += on ? 1 : -1; const b = pending > 0 || !alive; buttons().forEach(x => { x.disabled = b; }); }
+async function post(action, body, quiet) {
+  if (!quiet) lock(true);
+  try {
+    const end = ["done", "ignore", "back"].includes(action) && TOUCH ? {device: facts()} : {};   // the journal line is written as the page lets go
+    const r = await fetch(base + "/" + action, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(Object.assign({c: CID, v: MODE}, end, body || {}))});
+    const j = await r.json().catch(() => ({}));
+    if (j.control) openControl(j.control);
+    if (action === "tap" || action === "input") { if ("suggest" in j || action === "tap") setSuggest(j.suggest); if ("field" in j) fieldNow(j.field); }
+    if (j.copied) { try { await navigator.clipboard.writeText(j.copied); toast("Copied"); } catch (e) {} }
+    if (r.status === 409 && !j.error) stop("The task no longer needs anything from you.");
+    else if (r.status === 410) gone(j);
+    else if (r.status === 423) setHeld(true);
+    else if (!r.ok) say("Error: " + (j.error || ("response " + r.status)), undefined, j.raw);
+    Object.defineProperty(j, "sent", {value: r.ok});
+    return j;
+  } catch (e) { say("Connection lost: the request was not sent.", undefined, String(e)); return {}; }
+  finally { if (!quiet) lock(false); refresh(action === "tap" ? 30 : 120); }   // a click has settled when it is answered: its frame at once
+}
+function stop(msg, link, pill) { alive = false; Q.length = 0; closeAll(); relay.blur(); B.classList.add("over"); setHeld(false); say(msg, true, undefined, link || OFFICE, pill); buttons().forEach(x => { x.disabled = true; }); }
+function gone(j) { stop(j.status === "supprimee" ? "This task has been deleted." : "This task is finished. Nothing left to do here." + (j.detail ? " " + j.detail : "")); }
+function setHeld(on) { held = on; if (on) { Q.length = 0; closeAll(); relay.blur(); } B.classList.toggle("held", on && alive); }   // keys typed meanwhile never go later
+$("take").addEventListener("click", async () => { setHeld(false); if (NEKO) await openNeko(true); else { clearTimeout(wake); await shot(true); } });
+
+// ---- everything that acts on the page goes through one queue, in order, one request at a time: a touch waits for the letters typed
+// before it (a password typed, then « Se connecter » touched: the whole password goes first), letters typed meanwhile go together ----
+const Q = []; let qBusy = false, typedCount = 0;
+function mergeOp(ops, op) {
+  const last = ops[ops.length - 1];
+  if ("t" in op && last && "t" in last) last.t += op.t;
+  else if (op.k && last && last.k === op.k && (last.m || 0) === (op.m || 0) && op.k !== "Enter" && op.k !== "Tab") last.n = (last.n || 1) + (op.n || 1);
+  else ops.push(Object.assign({}, op));
+}
+function send(action, body) {
+  if (!alive || held) return;
+  if (action === "input") flushTap();   // a tap still waiting for a possible double tap goes first: what is typed lands in its field
+  const last = Q[Q.length - 1], same = last && last.action === action;
+  if (same && action === "input") body.ops.forEach(op => mergeOp(last.body.ops, op));
+  else if (same && action === "scroll") last.body.dy += body.dy;
+  else if (same && action === "wheel") Object.assign(last.body, {x: body.x, y: body.y, dx: last.body.dx + body.dx, dy: last.body.dy + body.dy});
+  else if (same && action === "hover") last.body = body;
+  else if (same && action === "move") last.body.pts.push(...body.pts);   // a live drag: the points gathered while a request was out go together
+  else Q.push({action, body: action === "input" ? {ops: body.ops.reduce((a, op) => (mergeOp(a, op), a), [])} : body});
+  flushQ();
+}
+const enqueue = op => send("input", {ops: [op]});
+async function flushQ() {
+  if (qBusy || !Q.length || !alive || held) return;
+  qBusy = true;
+  const it = Q.shift();
+  let res = {};
+  try { res = await post(it.action, it.body, true); } finally { qBusy = false; }
+  if (!res.sent) {   // refused or lost on the way: letters that follow would land without it (half a password): they go, with a word to the person
+    const typing = it.action === "input" || Q.some(x => x.action === "input");
+    const lost = !("sent" in res);   // no answer at all (connection down): nothing queued would arrive either
+    if (typing || lost) {
+      const clicks = Q.filter(x => x.action === "tap").length + (it.action === "tap" ? 1 : 0);
+      Q.length = 0;
+      if (typing) toast("Typing interrupted: clear the site's field and type it again.", 4500);
+      else if (clicks) toast(clicks > 1 ? clicks + " clicks were not sent: click again." : "The click was not sent: click again.", 4500);
+    }
+    else if (it.action === "tap") toast("The click was not sent: click again.", 4500);   // a refused click is said; the clicks after it still go (each is its own answer)
+  }
+  flushQ();
+}
+// « C'est fait », « Ignorer », « Renvoyer à l'IA » wait for what is still on its way to the page (a tap on « Vérifier » in the queue)
+function drained(ms) { return new Promise(res => { const end = Date.now() + (ms || 6000); const t = () => (!qBusy && !Q.length) || Date.now() > end ? res() : setTimeout(t, 40); t(); }); }
+
+// ---- the relay: the phone's own keyboard types into the page's field ----
+// Adapted from phone-remote (tried on this Pixel): an invisible field, focused in the touch's own handler (Android opens its keyboard
+// only then), holding PRE + what was typed, caret at the end, nothing after it. Each input is compared with the last one by visible
+// character: what was added goes as text (Input.insertText: capitals, accents, a word Gboard composed), what was removed as Backspace,
+// a caret moved back (Gboard's space bar) as arrows. A password manager that fills the relay replaces the field's whole value.
+const PRE = "        ";
+const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter() : null;
+const chars = t => seg ? Array.from(seg.segment(t), x => x.segment) : Array.from(t);
+let relayLast = PRE, composing = false, relayField = null;
+function relayReset() { relay.value = PRE; try { relay.setSelectionRange(PRE.length, PRE.length); } catch (e) {} relayLast = relay.value; }
+function relayFor(f) {   // the relay takes the kind of the page's field: password, email, tel, digits, plain text
+  const kind = f && f.kind || "text", ac = f && f.ac || "", num = f && (f.numeric || f.n), ek = f && f.ek || "";
+  // only text, password or tel: an email or url input strips spaces, and with them the padding Backspace needs (review of 2026-11-21);
+  // the keyboard's layout comes from inputmode
+  const type = kind === "password" ? "password" : kind === "tel" ? "tel" : "text";
+  if (relay.type !== type) { relay.type = type; if (document.activeElement === relay) relayReset(); }
+  relay.setAttribute("autocomplete", ac || (STATUS === "2fa" ? "one-time-code" : "off"));
+  relay.setAttribute("inputmode", num ? "numeric" : kind === "email" ? "email" : kind === "tel" ? "tel" : kind === "url" ? "url" : "text");
+  // « next » / « previous » would move the focus inside this page (Chrome's keyboard action), never reach the site: an Enter key that
+  // becomes Tab (relayKey); go, send, search and done are an Enter key already
+  relay.setAttribute("enterkeyhint", ek === "next" || ek === "previous" ? "enter" : ek || (kind === "textarea" || kind === "editable" ? "enter" : "go"));
+  relay.setAttribute("autocapitalize", kind === "textarea" || kind === "editable" ? "sentences" : "off");
+  relayField = f || {kind: "text"};
+}
+function relayOpen(f) {   // in a touch's handler: the keyboard opens
+  const wasType = relay.type;
+  relayFor(f);
+  if (document.activeElement === relay && wasType === relay.type) { relayReset(); return; }
+  if (document.activeElement === relay) relay.blur();
+  KB.h = KB.h || view.clientHeight;
+  relay.focus({preventScroll: true});
+  relayReset();
+}
+function relayInput(e) {
+  const v = relay.value;
+  // the whole value replaced: an input event without an input type (a password manager) or a replacement; never the call that follows the
+  // end of a composition (no event: a word Gboard composed, compared like any typing)
+  if (e && !composing && !v.startsWith(PRE.slice(0, 2)) && (!e.inputType || e.inputType === "insertReplacementText")) {
+    if (v) { enqueue({r: v}); typedCount++; }   // the whole value replaced (a password manager, a paste over everything)
+    relayReset(); return;
+  }
+  const a = chars(relayLast), b = chars(v);
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  if (a.length - p) enqueue({k: "Backspace", n: a.length - p});
+  const add = b.slice(p).join("");
+  add.split("\n").forEach((part, i) => { if (i) enqueue({k: "Enter"}); if (part) enqueue({t: part}); });
+  if (add || a.length - p) typedCount++;
+  relayLast = v;
+  if (!composing && (v.length < 2 || v.length > 80)) relayReset();
+}
+function relayCaret() {
+  if (document.activeElement !== relay || composing) return;
+  const home = relay.value.length, a = relay.selectionStart, b = relay.selectionEnd;
+  if (a === null || (a === home && b === home)) return;   // a field without a caret: nothing to tell
+  if (a === b) { const n = chars(relay.value.slice(a, home)).length; if (n) enqueue({k: "ArrowLeft", n}); }
+  try { relay.setSelectionRange(home, home); } catch (e) {}
+}
+relay.addEventListener("input", relayInput);
+relay.addEventListener("compositionstart", () => { composing = true; });
+relay.addEventListener("compositionend", () => { composing = false; setTimeout(() => relayInput(), 0); });
+document.addEventListener("selectionchange", relayCaret);
+relay.addEventListener("keydown", e => {
+  if (e.isComposing) return;
+  let k = {Enter: "Enter", Tab: "Tab", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", Escape: "Escape"}[e.key], m = e.shiftKey && e.key === "Tab" ? 8 : 0;
+  if (k === "Enter" && relayField && relayField.ek === "next") k = "Tab";                         // the site's own « next » field: Enter goes on
+  else if (k === "Enter" && relayField && relayField.ek === "previous") { k = "Tab"; m = 8; }
+  if (k) { e.preventDefault(); enqueue({k, m}); typedCount++; }
+});
+relay.addEventListener("focus", () => { B.classList.add("kb"); $("kbd").classList.add("on"); $("kbd").setAttribute("aria-pressed", "true"); $("kbd").hidden = false; relayReset(); measureKb(); });
+relay.addEventListener("blur", () => { B.classList.remove("kb"); $("kbd").classList.remove("on"); $("kbd").setAttribute("aria-pressed", "false"); composing = false; KB.h = 0; KB.pan = 0; apply(); kbdButton(); });
+$("kbd").addEventListener("pointerdown", e => e.preventDefault());
+// the bar's keyboard button: shown while the page has a field waiting for text and the phone's keyboard is closed; always reopens it
+$("kbd").addEventListener("click", () => {
+  if (document.activeElement === relay) { relay.blur(); return; }
+  relayOpen(FIELDS.a || relayField);
+});
+function kbdButton() { const k = $("kbd"); k.hidden = !TOUCH || !alive || (!FIELDS.a && document.activeElement !== relay); }
+// what the page says is focused now: a text field (the relay follows its kind), or none (the keyboard closes)
+let lateNudged = false, relayLate = 0;
+function fieldNow(f) {
+  FIELDS.a = f || null;
+  if (!TOUCH) return;
+  if (!f) { if (document.activeElement === relay) relay.blur(); kbdButton(); return; }
+  if (document.activeElement === relay) { relayFor(f); kbdButton(); placeKb(); return; }
+  if (f.frame) { kbdButton(); return; }   // a frame of another site: maybe a field, maybe a button; the bar's keyboard button is there
+  // a field the site kept focused while the touch went elsewhere (an autofocus, a site that refocuses its field) is no reason to open the
+  // keyboard: only a field the touch landed in is; the bar's keyboard button stays there for the rest
+  if (!inRect(lastTap, f.rect)) { kbdButton(); return; }
+  // the touch was not known to be on a field (the map was older than the page): the keyboard asked now, outside the touch, may not open
+  relayLate++; relayOpen(f);
+  // no keyboard came: let the relay go (the main button comes back) and point at the bar's keyboard button, which always opens it
+  setTimeout(() => { if (document.activeElement !== relay || !kbOpen()) { if (document.activeElement === relay) relay.blur(); kbdButton(); if (!lateNudged) { lateNudged = true; $("kbd").classList.add("nudge"); } } }, 900);
+}
+// keyboard geometry: --kb is what the keyboard covers when the page did not shrink (visualViewport); KB.h keeps the tab's height while it
+// is open (the remote page is not relaid out under the keyboard, as on a real phone); KB.pan lifts the capture so the field stays visible
+const KB = {h: 0, pan: 0, tallH: innerHeight, w: innerWidth};
+const vv = window.visualViewport;
+function kbCover() { return vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0; }
+function kbOpen() { return kbCover() > 80 || innerHeight < KB.tallH - 120; }
+function onViewport() {
+  document.documentElement.style.setProperty("--kb", kbCover() + "px");
+  if (Math.abs(innerWidth - KB.w) > 80) KB.tallH = innerHeight;   // a rotation: a new reference height
+  KB.w = innerWidth;
+  const short = innerHeight < KB.tallH - 120;
+  if (KB.short && !short && !kbCover() && document.activeElement === relay) relay.blur();   // Android's back gesture closed the keyboard
+  KB.short = short; KB.tallH = Math.max(KB.tallH, innerHeight);
+  placeKb();
+}
+function placeKb() {
+  if (document.activeElement !== relay || !KB.h || Z.z > 1) { if (KB.pan) { KB.pan = 0; apply(); } return; }   // zoomed in: the finger pans
+  const vis = view.clientHeight - Math.max(0, view.getBoundingClientRect().bottom - (vv ? vv.offsetTop + vv.height : innerHeight));
+  const f = FIELDS.a && FIELDS.a.rect;
+  let pan = 0;
+  if (f && vis < KB.h && FIELDS.h) { const k = box(); const top = k.top + f[1] * k.height / FIELDS.h, bot = top + f[3] * k.height / FIELDS.h;
+    pan = Math.max(0, Math.min(KB.h - vis, bot + 20 - vis)); if (top - pan < 8) pan = Math.max(0, top - 8); }
+  if (pan !== KB.pan) { KB.pan = pan; apply(); }
+}
+let beaconAt = 0;
+function measureKb() { setTimeout(() => { if (document.activeElement === relay) beacon({kb: Math.max(kbCover(), KB.tallH - innerHeight)}); }, 800); }
+function chromeMajor() { const b = navigator.userAgentData && navigator.userAgentData.brands || []; const c = b.find(x => /Chrom/.test(x.brand)); return c ? +c.version : +((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 0); }
+let kbSeen = null;
+const facts = () => Object.assign({chrome: chromeMajor(), vk: "virtualKeyboard" in navigator, typed: typedCount, relay_late: relayLate}, kbSeen === null ? {} : {kb: kbSeen});
+function beacon(extra) {
+  if (!TOUCH) return;
+  if (extra && "kb" in extra) kbSeen = extra.kb;
+  const body = JSON.stringify(Object.assign(facts(), extra || {}));
+  try { navigator.sendBeacon ? navigator.sendBeacon(base + "/beacon", body) : fetch(base + "/beacon", {method: "POST", body, keepalive: true}); } catch (e) {}
+  beaconAt = Date.now();
+}
+if (vv) { vv.addEventListener("resize", onViewport); vv.addEventListener("scroll", onViewport); }
+addEventListener("resize", () => { onViewport(); refresh(150); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && typedCount) beacon(); refresh(0); });
+// the page closes (the tab or the app closed, another address): the device lets the task's page go, so another one gets it at once instead
+// of after the server's HOLD_S; switching apps (to read an SMS) is not a close: the page keeps it
+addEventListener("pagehide", () => { if (!alive || held) return; try { navigator.sendBeacon(base + "/leave", JSON.stringify({c: CID})); } catch (e) {} });
+
+// ---- dialogs: the menu, the details, "Hand back to the AI", the native control's list ----
+// A row takes a touch only if that touch BEGAN on that row, once the sheet was there for GUARD_MS: the touch that opened the sheet, or a
+// second one already on its way, never chooses (task 874, 2026-11-21: a second touch on "+86" landed on "+852" of the list that had
+// just opened under the finger, and applied it).
+const GUARD_MS = 400;
+let opened = 0;
+function openDialog(d) {
+  cancelTap(); g = null; P.clear(); hideHint();
+  if (d !== $("sheet") && document.activeElement === relay) relay.blur();   // the menu closing must not give the focus back to the relay
+  [$("menu"), $("info"), $("back")].forEach(x => { if (x !== d && x.open) x.close(); });
+  if (!d.open) d.showModal();
+  opened = performance.now();
+  d.focus({preventScroll: true});
+}
+function closeAll() { document.querySelectorAll("dialog[open]").forEach(d => d.close()); }
+function guarded(container, sel, run) {   // a click counts only from a pointer that went down on the same element after the guard
+  let down = null;
+  container.addEventListener("pointerdown", e => { down = {el: e.target.closest(sel), t: performance.now(), x: e.clientX, y: e.clientY}; });
+  container.addEventListener("pointercancel", () => { down = null; });
+  container.addEventListener("click", e => {
+    const el = e.target.closest(sel), d = down; down = null;
+    if (!el || el.disabled) return;
+    if (e.detail === 0) { run(el, e); return; }   // the keyboard (Enter, Space): always meant
+    if (!d || d.el !== el || d.t < opened + GUARD_MS || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    run(el, e);
+  }, true);
+}
+document.querySelectorAll("dialog.sheet").forEach(d => {
+  d.addEventListener("click", e => {   // a touch on the background closes (the keyboard's clicks have no position: never)
+    if (e.target !== d || !e.detail) return;
+    const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  });
+  d.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => d.close()));
+  d.addEventListener("close", () => refresh(0));
+});
+$("more").addEventListener("click", () => { if ($("menu").open) $("menu").close(); else openDialog($("menu")); });
+guarded($("menu"), "button.item, a.item", () => {});
+$("m-info").addEventListener("click", () => openDialog($("info")));
+$("m-back").addEventListener("click", () => { openDialog($("back")); setTimeout(() => $("backtext").focus(), 60); });
+$("backcancel").addEventListener("click", () => $("back").close());
+$("backtext").addEventListener("focus", () => $("back").classList.add("typing"));
+$("backtext").addEventListener("blur", () => $("back").classList.remove("typing"));
+$("backsend").addEventListener("click", async () => {
+  const text = $("backtext").value.trim();
+  if (!text) { $("backtext").focus(); toast("First write what the AI should do."); return; }
+  await drained();
+  const j = await post("back", {text}); if (!j.ok) return;
+  $("back").close(); $("backtext").value = "";
+  stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, "Handed back to the AI");
+});
+
+// the main button ("Done", or the site's own label) and "Skip" ask a second tap within 4 s, then go grey for good
+function confirmable(btns, label, armed, run) {
+  let timer = null;
+  const set = (t, on) => btns.forEach(b => { b.textContent = t; b.classList.toggle("arm", on); });
+  const disarm = () => { set(label, false); timer = null; };
+  let at = 0;
+  btns.forEach(btn => btn.addEventListener("click", async () => {
+    if (!timer) { set(armed, true); at = performance.now(); timer = setTimeout(disarm, 4000); return; }
+    if (performance.now() - at < 350) return;   // a double tap is one tap: the confirmation is a second, deliberate one
+    clearTimeout(timer); disarm(); await run();
+  }));
+}
+confirmable([$("done"), $("donetop")], DONE_LABEL, "Sure? Tap again", async () => {
+  await drained();
+  const j = await post("done"); if (!j.ok) return;
+  stop((j.message ? j.message + (j.message.endsWith(".") ? "" : ".") : "Noted.") + (KEEP ? " You will be told when it is closed." : " You will be told if it needs you again."), j.office);
+});
+// "Skip" (the menu's row, the details' button): the same second tap, said where it was touched
+async function skipStep() { await drained(); const j = await post("ignore"); if (!j.ok) return; closeAll(); stop((j.message || "Skipped.") + " You will be told if it needs you again.", j.office); }
+function armed(btn, label, set, again) {
+  let timer = null, at = 0; const first = label.innerHTML;
+  btn.addEventListener("click", async () => {
+    if (!timer) { btn.classList.add("arm"); label.innerHTML = again; at = performance.now(); timer = setTimeout(() => { btn.classList.remove("arm"); label.innerHTML = first; timer = null; }, 4000); return; }
+    if (performance.now() - at < 350) return;
+    clearTimeout(timer); timer = null; btn.classList.remove("arm"); label.innerHTML = first; await set();
+  });
+}
+armed($("ignore"), $("ignore-t"), skipStep, "Skip? Tap again<small>{{SKIPHINT}}</small>");
+armed($("i-skip"), $("i-skip"), skipStep, "Skip? Tap again");
+$("i-back").addEventListener("click", () => { openDialog($("back")); setTimeout(() => $("backtext").focus(), 60); });
+
+// ---- the translation (translate.py): one row of the menu, a toast when the page arrives in French ----
+let trToasted = false;
+function showTr(tr) {
+  TR = tr || null;
+  const row = $("m-tr");
+  if (!tr) { row.hidden = true; return; }
+  row.hidden = false;
+  const lang = tr.lang_name && tr.lang !== "unknown" ? tr.lang_name : "";
+  const page = lang ? "Page in " + lang : "Page";
+  if (tr.on && tr.error && !tr.applied) { $("m-tr-t").textContent = "Retry the translation"; $("m-tr-s").textContent = tr.error; row.dataset.mode = "on"; }
+  else if (tr.on) { $("m-tr-t").textContent = "Show original"; $("m-tr-s").textContent = tr.busy || !tr.applied ? page + " · translating…" : page + " · translated into French"; row.dataset.mode = "off"; }
+  else { $("m-tr-t").textContent = "Translate into French"; $("m-tr-s").textContent = tr.foreign ? page + " · original text" : "The page is already readable"; row.dataset.mode = "on"; }
+  if (tr.on && tr.applied && !tr.busy && tr.foreign && !trToasted) { trToasted = true; toast("Page translated into French" + (lang ? " · from " + lang : "")); }
+}
+$("m-tr").addEventListener("click", async () => { const j = await post("translate", {mode: $("m-tr").dataset.mode}); if (j && j.tr !== undefined) showTr(j.tr); $("menu").close(); });
+
+// ---- the choice sheet: what Chrome opens outside the page (issue #84) ----
+// A touch on a <select>, a date, a time or a colour is not sent to the page: the server answers `control` (controls.js) and this sheet
+// opens instead. The choice goes back as POST /control (native setter, input and change in the tab); the value read again says whether the
+// site kept it, and a toast says what the page now shows.
+const sheet = $("sheet"), sTitle = $("sheettitle"), sSearch = $("sheetsearch"), sList = $("sheetlist"), sStatus = $("sheetstatus"),
+  sNative = $("sheetnative"), sInput = $("sheetinput"), sNote = $("sheetnote"), suggestBtn = $("suggest");
+let SC = null, sGen = 0, sAbort = null;
+const plain = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const NONLATIN = new Set(["zh", "ja", "ko", "ru", "uk", "bg", "sr", "ar", "fa", "he", "th", "hi", "el", "bn", "ta", "ka", "hy"]);
+const LABELS_MAX = 400, LABELS_GROUP = 40, LABELS_PARALLEL = 2;
+sheet.addEventListener("close", () => { SC = null; sGen++; if (sAbort) sAbort.abort(); sheet.classList.remove("typing"); });
+$("sheetcancel").addEventListener("click", () => sheet.close());
+$("sheetclose").addEventListener("click", () => sheet.close());
+sSearch.addEventListener("focus", () => sheet.classList.add("typing"));
+sSearch.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== sSearch) sheet.classList.remove("typing"); }, 150));
+function sayS(t, busy) { sStatus.hidden = !t; sStatus.textContent = t || ""; sStatus.classList.toggle("busy", !!busy); }
+const TITLES = {select: "Choose", list: "Suggestions", date: "Choose a date", time: "Choose a time", "datetime-local": "Choose a date and time",
+  month: "Choose a month", week: "Choose a week", color: "Choose a colour", file: "File upload"};
+function openControl(c) {
+  if (!c || !alive) return;
+  if (document.activeElement === relay) relay.blur();
+  SC = c; sGen++; if (sAbort) sAbort.abort(); sAbort = null;
+  sTitle.textContent = c.label || TITLES[c.kind] || "Choose";
+  sSearch.hidden = sList.hidden = sNative.hidden = sNote.hidden = true; sSearch.value = ""; sList.textContent = ""; sayS("");
+  if (c.kind === "select" || c.kind === "list") listSheet(c);
+  else if (c.kind === "file") {
+    sNote.hidden = false;
+    sNote.innerHTML = "The file has to be on the task's browser, not on this device: upload it from the full browser.<br><a class=\"btn second\" href=\"?mode=neko\">Full browser (Neko)</a>";
+  } else nativeSheet(c);
+  openDialog(sheet);
+  const cur = sList.querySelector("[aria-selected=true]"); if (cur) cur.scrollIntoView({block: "center"});
+  if (!PHONE && !sSearch.hidden) sSearch.focus({preventScroll: true});   // a PC types its search at once (a phone's keyboard opens on a touch only)
+}
+function listSheet(c) {
+  const sel = c.kind === "select", rows = [];
+  let group = null;
+  (c.options || []).forEach(o => {
+    if (o.g && o.g !== group) { const g = document.createElement("li"); g.className = "grp"; g.setAttribute("role", "presentation"); g.textContent = o.g; sList.appendChild(g); rows.push({li: g, hay: null}); }
+    group = o.g;
+    const text = o.t || o.v || "", li = document.createElement("li");
+    li.setAttribute("role", "option"); li.tabIndex = o.d ? -1 : 0;
+    li.setAttribute("aria-selected", sel ? String(o.i === c.current) : String(o.v === c.value));
+    if (o.d) li.setAttribute("aria-disabled", "true");
+    if (sel) li.dataset.i = o.i; else li.dataset.v = o.v;
+    const t = document.createElement("span"); t.className = "t"; t.textContent = text; li.appendChild(t);
+    if (!sel && o.v && o.v !== text) { const v = document.createElement("span"); v.className = "o"; v.textContent = o.v; li.appendChild(v); }
+    sList.appendChild(li); rows.push({li, t, text, hay: plain(text + " " + (o.v || "")), o});
+  });
+  const none = document.createElement("li"); none.className = "none"; none.hidden = true; none.setAttribute("role", "presentation"); none.textContent = "No results"; sList.appendChild(none);
+  sList.hidden = false; sSearch.hidden = rows.length <= 10 && sel;
+  const shown = () => rows.filter(r => r.hay !== null && !r.li.hidden && r.li.getAttribute("aria-disabled") !== "true");
+  const filter = () => {
+    const q = plain(sSearch.value).trim(); let n = 0, grp = null, gShown = false;
+    for (const r of rows) {
+      if (r.hay === null) { grp = r; grp.li.hidden = true; gShown = false; continue; }
+      const ok = !q || r.hay.includes(q); r.li.hidden = !ok;
+      if (ok) { n++; if (grp && !gShown) { grp.li.hidden = false; gShown = true; } }
+    }
+    none.hidden = n > 0;
+  };
+  sSearch.oninput = filter;
+  // the keyboard's Enter (or search key) picks the only row left, never the first of several
+  sSearch.onkeydown = e => { if (e.key !== "Enter" || e.isComposing) return; e.preventDefault(); const s = shown(); if (s.length === 1) pick(s[0].li); };
+  if (!sel && c.value) { sSearch.value = c.value; filter(); }   // suggestions: those that match what is typed so far
+  const pick = li => { if (li && li.getAttribute("role") === "option" && !li.getAttribute("aria-disabled")) choose(sel ? {index: Number(li.dataset.i)} : {value: li.dataset.v}, li); };
+  sList.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e.target.closest("li")); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const s = shown().map(r => r.li), i = s.indexOf(e.target.closest("li")); e.preventDefault();
+    const n = s[Math.max(0, Math.min(s.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]; if (n) n.focus();
+  };
+  sList.pick = pick;
+  if (sel && TR && TR.on) translateRows(rows, () => filter());
+}
+guarded(sList, "li", li => { if (sList.pick) sList.pick(li); });
+async function translateRows(rows, refilter) {
+  const gen = sGen, items = rows.filter(r => r.hay !== null && /\p{L}/u.test(r.text) && (!NONLATIN.has(TR.lang) || /[^\u0000-ɏḀ-ỿ]/.test(r.text))).slice(0, LABELS_MAX);
+  if (!items.length) return;
+  const groups = []; for (let i = 0; i < items.length; i += LABELS_GROUP) groups.push(items.slice(i, i + LABELS_GROUP));
+  const abort = sAbort = new AbortController(); let next = 0, left = groups.length; sayS("Translating the options…", true);
+  const worker = async () => {
+    while (next < groups.length && gen === sGen) {
+      const grp = groups[next++];
+      try {
+        const r = await fetch(base + "/labels", {method: "POST", headers: {"Content-Type": "application/json"}, signal: abort.signal, body: JSON.stringify({c: CID, v: MODE, texts: grp.map(x => x.text)})});
+        const j = await r.json().catch(() => ({}));
+        if (gen !== sGen) return;
+        for (const x of grp) { const fr = (j.labels || {})[x.text]; if (!fr || fr === x.text) continue;
+          x.t.textContent = fr; x.hay = plain(fr + " " + x.text + " " + (x.o.v || ""));
+          if (!x.li.querySelector(".o")) { const o = document.createElement("span"); o.className = "o"; o.textContent = x.text; x.li.appendChild(o); } }
+        refilter();
+        if (j.error) sayS(j.error);
+      } catch (e) { if (gen === sGen && e.name !== "AbortError") sayS("Translation of the options is unavailable."); }
+      if (gen === sGen && --left === 0 && sStatus.classList.contains("busy")) sayS("");
+    }
+  };
+  await Promise.all(Array.from({length: LABELS_PARALLEL}, worker));
+}
+function nativeSheet(c) {   // date, time, colour: the device's own picker, in the sheet
+  sNative.hidden = false;
+  sInput.type = c.kind; sInput.min = c.min || ""; sInput.max = c.max || ""; sInput.step = c.step || ""; sInput.value = c.value || "";
+  $("sheetok").onclick = () => choose({value: sInput.value});
+}
+async function choose(change, li) {
+  const c = SC; if (!c) return;
+  const j = await post("control", Object.assign({id: c.id}, change));
+  if (!j || j.error && j.ok === undefined) return;   // post() has said the error already
+  if (j.ok && j.kept) { sheet.close(); const shown = li ? li.querySelector(".t").textContent : (j.text || j.value || ""); if (shown) toast("Selected: " + shown); return; }
+  sayS(!j.ok ? (j.error || "The choice could not be applied.")
+    : !j.accepted ? "The browser did not accept this value."
+    : "The site did not keep this choice" + (j.text ? " (it shows “" + j.text + "”)." : "."));
+}
+function setSuggest(s) { suggest = s || null; suggestBtn.hidden = !suggest; }
+let suggest = null;
+suggestBtn.addEventListener("click", () => { if (suggest) post("describe", {id: suggest.id}); });
+suggestBtn.addEventListener("pointerdown", e => e.stopPropagation());
+
+// ---- frames of the tab ----
+async function shot(take) {
+  if (NEKO || NOPAGE || !alive || busy || document.hidden || (held && !take) || streaming) return;
+  busy = true;
+  try {
+    const h = document.activeElement === relay && KB.h ? KB.h : view.clientHeight;   // the keyboard open: the tab keeps its height
+    const q = `v=${MODE}&f=1&w=${Math.round(view.clientWidth)}&h=${Math.round(h)}&dpr=${devicePixelRatio || 2}&c=${CID}${take ? "&take=1" : ""}&t=${Date.now()}`;
+    const r = await fetch(base + "/shot?" + q);
+    if (r.status === 409) { const j = await r.json(); stop("Nothing left to do here: " + (j.detail || label(j.status))); }
+    else if (r.status === 410) gone(await r.json().catch(() => ({})));
+    else if (r.status === 423) setHeld(true);
+    else if (r.ok) {
+      try { showTr(JSON.parse(r.headers.get("X-Tr") || "null")); } catch (e) {}
+      LAYOUT = r.headers.get("X-Layout") || LAYOUT;   // the layout this frame shows: sent back with a tap or a drag
+      try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: f.w || 0, h: f.h || 0, z: f.z || 1, cap: !!f.cap, caps: f.caps || []}); kbdButton(); placeKb(); wholeToast(); } } catch (e) {}
+      const u = URL.createObjectURL(await r.blob()); img.src = u; if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u;
+      if (note.dataset.err) { say(""); delete note.dataset.err; }
+    }
+    else if ((await r.clone().json().catch(() => ({}))).fatal) { const j = await r.json(); stop(j.error + " Attach one: admin task set N <status> --tab <targetId>."); }
+    else { const j = await r.json().catch(() => ({})); say((j.error || "The page is not responding.") + " Retrying…", undefined, j.raw); note.dataset.err = 1; }
+  } catch (e) { say("Connection lost, retrying…"); note.dataset.err = 1; }
+  busy = false;
+  if (later) { later = false; shot(); }   // a click answered while this capture was out: its frame was taken before it, take one more now
+}
+img.addEventListener("load", () => { img.classList.add("ready"); apply(); });
+let later = false;
+function refresh(ms) { clearTimeout(wake); wake = setTimeout(() => { if (busy) later = true; else shot(); }, ms); }   // never lost to a capture already out (a click showed only on the next 450 ms frame)
+// a live drag (a captcha slider): the image follows the finger, from the frames Chrome pushes (/stream, MJPEG) instead of one capture per
+// request (~4 a second, #93); the captures come back when the finger is up (they carry the field map)
+let DRAG = null, streaming = false, streamEnd = null;
+function streamOn() {
+  clearTimeout(streamEnd); if (streaming) return;
+  streaming = true; img.src = base + "/stream?c=" + CID + "&t=" + Date.now();
+}
+function streamOff(ms) {
+  clearTimeout(streamEnd);
+  streamEnd = setTimeout(() => { if (!streaming || DRAG) return; streaming = false; if (lastUrl) img.src = lastUrl; refresh(0); }, ms || 0);
+}
+async function openNeko(take) {   // the task's tab to the front (and its desktop size back), then Neko in the page
+  try {
+    const r = await fetch(base + "/neko?c=" + CID + (take ? "&take=1" : ""), {cache: "no-store"}); const j = await r.json().catch(() => ({}));
+    if (r.status === 423) { setHeld(true); return; }
+    if (r.status === 410) { gone(j); return; }
+    if (r.status === 409) { stop("The task no longer needs anything from you."); return; }
+    if (!j.ok && j.error) say("The task's tab: " + j.error);
+  } catch (e) { say("The PC's service is not responding: Neko opens anyway.", undefined, String(e)); }
+  const nk = $("neko"); nk.src = nk.dataset.src;
+}
+if (NOPAGE) {} else if (NEKO) openNeko(false); else setInterval(shot, 450);
+setInterval(async () => {   // the task's state every 1.5 s where no frame says it: Neko, a held page (it takes over as soon as it is free), a text to copy
+  if (!alive || document.hidden || (!NEKO && !held && !NOPAGE)) return;
+  try { const r = await fetch(base + "/state?c=" + CID, {cache: "no-store"}); const j = await r.json();
+    if (j.tr !== undefined && !held) showTr(j.tr);
+    if (r.status === 410) gone(j); else if (!j.waiting) stop("Nothing left to do here: " + (j.detail || label(j.status)));
+    else if (j.held !== held) { setHeld(j.held); if (!j.held && NEKO) openNeko(false); } } catch (e) {}
+}, 1500);
+
+// ---- where a point of the view is in the PAGE: the capture may be letterboxed (a draft kept at its desktop size), zoomed or panned
+// (Z), and lifted above the keyboard (KB.pan) ----
+let g = null, Z = {z: 1, tx: 0, ty: 0};
+const vrect = () => view.getBoundingClientRect();
+const apply = () => { const H = document.activeElement === relay && KB.h ? KB.h : 0; img.style.height = H ? H + "px" : "";
+  img.style.transform = `translate(${Z.tx}px, ${Z.ty - KB.pan}px) scale(${Z.z})`; };
+const clampZ = () => { const b = vrect(); Z.z = Math.min(5, Math.max(1, Z.z));
+  Z.tx = Math.min(0, Math.max(b.width - b.width * Z.z, Z.tx)); Z.ty = Math.min(0, Math.max(b.height - b.height * Z.z, Z.ty)); apply(); };
+const zoomAt = (vx, vy, nz) => { const k = nz / Z.z; Z.tx = vx - (vx - Z.tx) * k; Z.ty = vy - (vy - Z.ty) * k; Z.z = nz; clampZ(); };
+const box = () => { const b = vrect(), H = document.activeElement === relay && KB.h ? KB.h : b.height;
+  const nw = img.naturalWidth || b.width, nh = img.naturalHeight || H;
+  const k = Math.min(b.width / nw, H / nh), w = nw * k, h = nh * k; const top = KEEP ? (H - h) / 2 : 0;
+  return {left: (b.width - w) / 2, top, width: w, height: h}; };
+const rel = e => { const v = vrect(), b = box(); const vx = e.clientX - v.left, vy = e.clientY - v.top;
+  const ux = (vx - Z.tx) / Z.z, uy = (vy - Z.ty + KB.pan) / Z.z;
+  const x = (ux - b.left) / b.width, y = (uy - b.top) / b.height;
+  return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y)), vx, vy, x >= 0 && x <= 1 && y >= 0 && y <= 1]; };   // [4]: on the capture
+// what the latest frame says lies under a point of the page (x, y in 0..1): a text field ("t") or a native control ("c")
+// the smallest box that contains the point: a control laid over a field is the one touched (Taobao's « +86 » select sits inside the box
+// of the phone field and comes before it in the page; the last box, the field, opened the keyboard on a touch on the select: the user,
+// 2026-11-21 20:40, « au premier click ça ouvre un clavier alors que c'est pas un champ »)
+function fieldAt(p) {
+  if (!FIELDS.w || !FIELDS.h) return null;
+  const x = p[0] * FIELDS.w, y = p[1] * FIELDS.h; let best = null;
+  for (const f of FIELDS.f) if (x >= f[0] - 3 && x <= f[0] + f[2] + 3 && y >= f[1] - 3 && y <= f[1] + f[3] + 3 && (!best || f[2] * f[3] < best[2] * best[3])) best = f;
+  return best ? {t: best[4], kind: best[5], ac: best[6], numeric: !!best[7], ek: best[8] || "", rect: best.slice(0, 4)} : null;
+}
+const inRect = (pt, r) => !!(pt && r) && pt[0] >= r[0] - 3 && pt[0] <= r[0] + r[2] + 3 && pt[1] >= r[1] - 3 && pt[1] <= r[1] + r[3] + 3;
+// how much smaller than its own size the page is shown: a page laid out wider than this screen (a desktop page) is scaled down to fit
+const shown = () => FIELDS.w ? box().width / FIELDS.w : 1;
+const shrunk = () => FIELDS.z < 0.95 || shown() < 0.9;
+// whether a point of the page (0..1) lies in a captcha (controls.js captchaBoxes): a finger there drags even on a zoomed-in image
+const onCaptcha = p => !!FIELDS.w && (FIELDS.caps || []).some(r => inRect([p[0] * FIELDS.w, p[1] * FIELDS.h], r));
+let wholeSaid = false;
+function wholeToast() { if (wholeSaid || !TOUCH || KEEP || !img.classList.contains("ready") || shown() >= 0.9) return; wholeSaid = true; toast("Whole page shown · pinch or double-tap to zoom", 3500); }
+const P = new Map();
+let lastTap = null;   // where the last tap went, in the tab's CSS pixels (the field the site then says is focused must contain it)
+const tapAt = (p, n) => { lastTap = [p[0] * (FIELDS.w || 1), p[1] * (FIELDS.h || 1)]; const d = $("tapdot"); d.style.left = p[2] + "px"; d.style.top = p[3] + "px";
+  d.style.transition = "none"; d.style.opacity = .4; d.style.transform = "scale(.6)"; requestAnimationFrame(() => { d.style.transition = ""; d.style.opacity = 0; d.style.transform = "scale(1.5)"; });
+  send("tap", Object.assign({x: p[0], y: p[1]}, n > 1 ? {n} : {}, LAYOUT ? {g: LAYOUT} : {})); };
+// <gestures>
+// pure decisions, tested as such (tests/test_remote.py runs this block in node)
+// a moved finger: zoomed in it pans, unless it began on a captcha and goes sideways (a slider: the reason to zoom in on it); else up/down
+// scrolls; sideways drags a slider, except on a draft (it pans: nothing is sent)
+// on a captcha (cap) a finger must be clearly vertical to scroll: a slider dragged a little crooked is still a drag
+function gestureMode(dx, dy, z, keep, cap, onCap) {
+  if (z > 1 && !(onCap && !keep && Math.abs(dy) <= Math.abs(dx) * 2)) return "pan";
+  return Math.abs(dy) > Math.abs(dx) * (cap ? 2 : 1) ? "scroll" : keep ? "pan" : "drag";
+}
+// a mouse button pressed then released `dist` px (screen) apart: a click, a drag, or nothing. A touchpad tap drifts a few px between the
+// press and the release (task 1880, 2026-12-08: the click became a drag, a draft refuses drags, the click was lost), so a move must be
+// clear before it is a drag: CLICK_PX on a page, DRAG_PX only on a captcha (a slider starts with a small move). A draft is never
+// dragged (the server refuses it): up to DRAG_KEEP_PX it is a click at the press point, beyond it the move was no click and sends nothing.
+const CLICK_PX = 10, DRAG_PX = 5, DRAG_KEEP_PX = 30;
+function mouseGesture(dist, keep, onCap) {
+  if (keep) return dist > DRAG_KEEP_PX ? "none" : "click";
+  return dist > (onCap ? DRAG_PX : CLICK_PX) ? "drag" : "click";
+}
+// a lone tap on a draft kept at its desktop size (a_valider) is sent after TAP_MS: the first half of a double tap (zoom) must never click
+// the page (a « Post » button double-tapped to zoom on it was published, audit 2026-10-10); a second tap within TAP_MS cancels it and
+// zooms there; the same on a page shown scaled down (a desktop page laid out wider than the phone), as a phone's browser does on one.
+// Anywhere else the tab is a phone page at its own size: the tap goes at once (wait 0), as on a phone, and the sheet of a
+// native control opens sooner, which is what made the second touch of task 874 (2026-11-21) land on its list.
+const TAP_MS = 280; let tapTimer = null, tapPend = null;
+function cancelTap() { if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; tapPend = null; } }
+function tapped(p, zoom, click, wait) {
+  if (!wait) { click(p); return "click"; }
+  if (tapTimer) { cancelTap(); zoom(p); return "zoom"; }
+  tapPend = () => click(p);
+  tapTimer = setTimeout(() => { tapTimer = null; const f = tapPend; tapPend = null; if (f) f(); }, wait); return "wait";
+}
+// the phone's keyboard typed while a tap waited (a field of a page shown scaled down: the keyboard opens at once, the tap waits TAP_MS):
+// the tap goes now, before the letters (review of 2026-11-22: they reached the site before its field was focused)
+function flushTap() { if (!tapTimer) return; clearTimeout(tapTimer); tapTimer = null; const f = tapPend; tapPend = null; if (f) f(); }
+// </gestures>
+const busyDialog = () => !!document.querySelector("dialog[open]");
+view.addEventListener("pointerdown", e => {
+  if (held || !alive || NEKO || NOPAGE || busyDialog()) return;
+  hideHint();
+  if (e.pointerType === "mouse") return mouseDown(e);
+  e.preventDefault();   // no mouse events after it: the relay keeps the focus, the phone's keyboard stays open while the page is touched
+  view.setPointerCapture(e.pointerId); P.set(e.pointerId, e);
+  if (P.size === 2) { cancelTap(); const [a, b] = [...P.values()]; g = {mode: "pinch", d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z0: Z.z,
+    mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, tx0: Z.tx, ty0: Z.ty}; return; }
+  const p = rel(e); g = {x: e.clientX, y: e.clientY, ly: e.clientY, lx: e.clientX, mode: null, pts: [[p[0], p[1]]], acc: 0, t: 0};
+});
+view.addEventListener("pointermove", e => {
+  if (e.pointerType === "mouse") return mouseMove(e);
+  if (!g || !P.has(e.pointerId)) return; P.set(e.pointerId, e);
+  if (g.mode === "pinch") { if (P.size < 2) return; const [a, b] = [...P.values()]; const v = vrect();
+    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+    const nz = Math.min(5, Math.max(1, g.z0 * d / g.d0)), k = nz / g.z0;
+    Z.tx = (mx - v.left) - ((g.mx - v.left) - g.tx0) * k; Z.ty = (my - v.top) - ((g.my - v.top) - g.ty0) * k; Z.z = nz; clampZ(); return; }
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (!g.mode && Math.hypot(dx, dy) > 9) { cancelTap(); g.mode = gestureMode(dx, dy, Z.z, KEEP, !!FIELDS.cap, onCaptcha(g.pts[0])); if (g.mode === "drag") dragStart(g.pts[0]); }
+  if (g.mode === "pan") { const b = vrect(); const ny = Z.ty + (e.clientY - g.ly), lim = b.height - b.height * Z.z;
+    const over = ny > 0 ? ny : ny < lim ? ny - lim : 0;
+    Z.tx += e.clientX - g.lx; Z.ty = ny; clampZ(); g.lx = e.clientX; g.ly = e.clientY;
+    if (over) { g.acc -= over * 1.2; if (Date.now() - g.t > 70 && Math.abs(g.acc) > 4) { send("scroll", {dy: g.acc}); g.acc = 0; g.t = Date.now(); } } }
+  if (g.mode === "scroll") { g.acc += (g.ly - e.clientY) * 1.6; g.ly = e.clientY;
+    if (Date.now() - g.t > 70 && Math.abs(g.acc) > 4) { send("scroll", {dy: g.acc}); g.acc = 0; g.t = Date.now(); } }
+  if (g.mode === "drag") dragMove(e);
+});
+// a live drag (captcha sliders): the finger goes down on the page when the drag is recognised, every move follows at once with its real
+// timing (a person's speed and hesitations, not a path replayed evenly afterwards), it comes up with the finger; frames come continuously
+function dragStart(p0) { DRAG = {t: performance.now()}; send("press", Object.assign({x: p0[0], y: p0[1]}, LAYOUT ? {g: LAYOUT} : {})); streamOn(); }
+function dragMove(e) {
+  if (!DRAG) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of evs.length ? evs : [e]) { const p = rel(ev), now = performance.now(); send("move", {pts: [[p[0], p[1], Math.round(now - DRAG.t)]]}); DRAG.t = now; }
+}
+function dragEnd(p) { if (!DRAG) return; DRAG = null; send("release", p ? {x: p[0], y: p[1]} : {}); streamOff(1200); }   // the slider's own reaction is seen too
+view.addEventListener("pointerup", e => {
+  if (e.pointerType === "mouse") return mouseUp(e);
+  P.delete(e.pointerId);
+  if (!g) return;
+  if (g.mode === "pinch") { if (!P.size) g = null; return; }
+  const p = rel(e);
+  if (!g.mode) {
+    // a touch outside the capture, or before the first frame is shown, touches nothing on the site
+    if (!p[4] || !img.classList.contains("ready")) { g = null; return; }
+    // the keyboard opens in the touch's own handler, when the latest frame puts a text field under the finger (Android opens it only here);
+    // where a tap waits for a possible double tap (a draft, a desktop page shrunk on the phone), a second tap that zooms lets it go
+    const f = TOUCH ? fieldAt(p) : null;
+    if (f && f.t === "t") relayOpen(f);
+    else if (f && f.t === "c") relay.blur();
+    else if (document.activeElement === relay) relayCut();   // a word being composed already went: a late correction must not erase elsewhere
+    const zoom = q => { if (document.activeElement === relay) relay.blur(); zoomAt(q[2], q[3], Z.z > 1 ? 1 : 2.5); };
+    tapped(p, zoom, tapAt, KEEP || shrunk() ? TAP_MS : 0);
+  }
+  else if ((g.mode === "scroll" || g.mode === "pan") && Math.abs(g.acc) > 0) send("scroll", {dy: g.acc});
+  else if (g.mode === "drag") dragEnd(p);
+  g = null;
+});
+view.addEventListener("pointercancel", e => { P.delete(e.pointerId); if (!P.size) { if (g && g.mode === "drag") dragEnd(); g = null; } });
+function relayCut() { if (composing || relay.value !== PRE) { composing = false; relayReset(); } }
+
+// ---- the PC: the mouse clicks, drags and hovers, the wheel scrolls where the pointer is, the keyboard types ----
+let M = null, lastClick = {t: 0, x: 0, y: 0, n: 0}, hoverAt = 0, wheelAcc = null;
+function mouseDown(e) { if (e.button !== 0) return; e.preventDefault(); view.focus({preventScroll: true}); view.setPointerCapture(e.pointerId); const p = rel(e); M = {x: e.clientX, y: e.clientY, pts: [[p[0], p[1]]], p, drag: false}; }
+function mouseMove(e) {
+  if (held || !alive || NEKO || busyDialog()) return;
+  if (M) {
+    if (!M.drag && mouseGesture(Math.hypot(e.clientX - M.x, e.clientY - M.y), KEEP, onCaptcha(M.pts[0])) === "drag") { M.drag = true; dragStart(M.pts[0]); }
+    if (M.drag) dragMove(e);
+    return;
+  }
+  if (Date.now() - hoverAt > 120) { hoverAt = Date.now(); const p = rel(e); if (p[4]) send("hover", {x: p[0], y: p[1]}); }
+}
+function mouseUp(e) {
+  if (!M) return; const p = rel(e), m = M; M = null;
+  if (m.drag) { dragEnd(p); return; }
+  const q = m.p;   // the click goes where the button went down (where the person aimed), not where a touchpad's drift let it go
+  if (mouseGesture(Math.hypot(e.clientX - m.x, e.clientY - m.y), KEEP, false) === "none") { toast("A draft cannot be dragged: click, or scroll with the wheel.", 3000); return; }
+  if (!q[4] || !img.classList.contains("ready")) return;   // outside the capture, or nothing shown yet: no click on the site
+  const now = Date.now(), n = now - lastClick.t < 450 && Math.hypot(m.x - lastClick.x, m.y - lastClick.y) < 6 ? Math.min(3, lastClick.n + 1) : 1;
+  lastClick = {t: now, x: m.x, y: m.y, n};
+  tapAt(q, n);
+}
+view.addEventListener("wheel", e => {
+  if (held || !alive || NEKO || NOPAGE || busyDialog()) return;
+  e.preventDefault(); hideHint();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? view.clientHeight : 1, p = rel(e);
+  if (!wheelAcc) { wheelAcc = {x: p[0], y: p[1], dx: 0, dy: 0}; requestAnimationFrame(() => { const w = wheelAcc; wheelAcc = null; send("wheel", w); }); }
+  wheelAcc.dx += e.deltaX * k; wheelAcc.dy += e.deltaY * k;
+}, {passive: false});
+const PASS = new Set(["F5", "F11", "F12"]);
+view.addEventListener("keydown", e => {
+  if (NEKO || held || !alive || busyDialog() || e.isComposing) return;
+  const mod = (e.ctrlKey || e.metaKey) && !(e.getModifierState && e.getModifierState("AltGraph"));
+  const k = e.key, lk = k.length === 1 ? k.toLowerCase() : k;
+  if (PASS.has(k) || (mod && ["r", "l", "t", "w", "n", "+", "-", "0"].includes(lk))) return;   // the browser's own shortcuts
+  if (mod && lk === "v") return;   // the paste event brings the PC's clipboard
+  const m = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  if (mod && ["a", "z", "y", "x", "c"].includes(lk)) { e.preventDefault(); enqueue({k: lk, m}); return; }
+  if ([" ", "Backspace", "Delete", "Enter", "Tab", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(k)) {
+    e.preventDefault(); enqueue({k, m: k === "Enter" ? m & 8 : m & 9}); return; }   // Space is a key: it types in a field and presses a button
+  if (k.length === 1 && !mod) { e.preventDefault(); enqueue({t: k}); }
+});
+view.addEventListener("paste", e => { const t = e.clipboardData && e.clipboardData.getData("text"); if (!t || NEKO) return; e.preventDefault(); enqueue({t}); toast("Pasted into the page"); });
+if (MODE === "pc" && !NOPAGE) view.focus({preventScroll: true});
+shot();
+</script>
+</body>
+</html>

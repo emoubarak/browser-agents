@@ -1,0 +1,23 @@
+#!/bin/sh
+# Prints the Chrome flags for WebGL (entrypoint.sh puts them in GL_FLAGS), run as the user Chrome runs as.
+#
+# AMD GPU of the host (its render node passed in, and Mesa's RADV driver in the image): ANGLE on its Vulkan backend, so a
+# site reads the card ("ANGLE (AMD, Vulkan 1.4.305 (AMD Radeon Graphics (RADV PHOENIX) ...") and not Mesa's llvmpipe,
+# which is what WebGL gave through EGL on Neko's dummy X display: Mesa's EGL found no DRI3 there and drew in software, the
+# GPU process held no descriptor on the render node (#52). Compositing stays on the CPU (no --enable-features=Vulkan): the
+# page reaches the X display by shared memory, as before, and nothing depends on Vulkan's X11 presentation.
+# Anything else (no render node, another GPU, a missing driver file): SwiftShader, Chrome's own software WebGL. Never
+# `--use-angle=vulkan` without a working device: Chrome then has no WebGL at all (measured 2026-11-20, with or without
+# --enable-unsafe-swiftshader), which sites read as a stranger signal than a software renderer. Only amdgpu is tried
+# (measured on a Radeon 780M): another driver (Intel's ANV, ...) joins here once someone has measured it.
+# Not `vulkaninfo` to ask whether a device answers: it needs an X display to list devices, and none is up yet.
+#   DRI_NODE, DRM_SYSFS and VK_ICD_DIR exist for the tests.
+# The ICD file is `radeon_icd.json` on Debian and `radeon_icd.x86_64.json` on Ubuntu and Fedora: any radeon_icd*.json.
+NODE=${DRI_NODE:-/dev/dri/renderD128}
+driver=$(basename "$(readlink -f "${DRM_SYSFS:-/sys/class/drm}/$(basename "$NODE")/device/driver" 2>/dev/null)" 2>/dev/null)
+set -- "${VK_ICD_DIR:-/usr/share/vulkan/icd.d}"/radeon_icd*.json
+if [ -r "$NODE" ] && [ -w "$NODE" ] && [ "$driver" = amdgpu ] && [ -f "$1" ]; then
+  echo "--use-angle=vulkan --ignore-gpu-blocklist --enable-gpu-rasterization"
+else
+  echo "--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+fi

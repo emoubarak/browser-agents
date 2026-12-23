@@ -1,0 +1,29 @@
+#!/bin/sh
+# The engine's tests as an instance runs them before adopting a commit (tools/private-instance/update-engine, my-project's
+# engine timer): on a fresh copy of the tracked files, no .env, an empty HOME. A test that leans on this machine's .env or
+# ~/.bashrc passes here only by luck and blocks every instance's updates: run before pushing (.githooks/pre-push).
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/browser-agents" "$tmp/home"
+git -C "$ROOT" ls-files -z | (cd "$ROOT" && tar --null -T - -cf -) | tar -x -C "$tmp/browser-agents"
+cd "$tmp/browser-agents"
+UV=$(command -v uv)
+# In their own PID namespace: a test that signals a fake pid (os.killpg(1) = kill(-1)) killed the whole user session
+# three times on 2026-11-17. No namespace, no run (fail closed).
+unshare -rpf --mount-proc true 2>/dev/null || { echo "test-fresh: unshare -rpf --mount-proc unavailable, refusing to run the suite outside isolation" >&2; exit 1; }
+# The whole pytest output is kept (tee to a log), and on a failure the name of each failing test is printed as the
+# last lines (#79, 2026-11-20: a pre-push refused a commit on 1 failed test whose name was lost with the output).
+log="$tmp/pytest.log"
+( set +e
+  unshare -rpf --mount-proc env -i PATH="/usr/bin:/bin:$(dirname "$UV")" HOME="$tmp/home" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" \
+    "$UV" run -q --project browser_agents pytest -q "$@" 2>&1
+  echo $? > "$tmp/rc"
+) | tee "$log"
+rc=$(cat "$tmp/rc" 2>/dev/null || echo 1)   # no rc file: the suite was killed, treat it as a failure
+if [ "$rc" -ne 0 ]; then
+  echo "test-fresh: suite failed (exit $rc); failing tests:"
+  grep -E '^(FAILED|ERROR) ' "$log" | sed 's/ - .*//' || tail -n 1 "$log"
+fi
+exit "$rc"

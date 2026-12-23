@@ -1,0 +1,610 @@
+"""Runtime drivers: how a worker (Neko-streamed browser) is actually run; and where an INSTANCE lives.
+
+The rest of the system talks to the `Driver` interface only. `ComposeDriver` runs each worker as a
+compose service (podman or docker, this PC or any VM). A cloud driver (ssh + compose on a remote host,
+a managed container service...) is a new class registered in DRIVERS; nothing else changes.
+
+Engine and instance: CODE is this repo (bin/, browser_agents/, worker/, docs/). HOME is the instance it serves: data/,
+profiles/, .env, instance.env, compose.workers.yaml. By default HOME is CODE (this repo is its own instance). Another
+project uses the same engine with its own HOME (BROWSER_AGENTS_HOME, set by that project's bin/admin wrapper): its own
+back-office port, worker ports, reconciler unit, compose project and daemon names, all read from HOME/instance.env.
+What every instance shares is machine-wide (SHARED: site cooldowns and per-site pacing), because all of them leave
+through the same IP.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Protocol
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin"))   # bin/humanize.py: the hand of the workers
+try:
+    import humanize
+except ModuleNotFoundError:   # the back-office image holds this package only: no bin/, and it never starts a worker
+    humanize = None
+
+CODE = Path(__file__).resolve().parents[2]
+HOME = Path(os.environ.get("BROWSER_AGENTS_HOME") or CODE).resolve()
+ROOT = CODE   # kept for code paths (bin/, worker/, browser_agents/)
+MAIN = HOME == CODE   # the engine's own instance: historical names and ports
+
+
+def _load_file(path: Path) -> None:
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                k = k.strip().removeprefix("export ").strip()   # `export KEY=v` (a .env shared with a shell) counts too
+                os.environ.setdefault(k, v.strip())
+
+
+_load_file(HOME / "instance.env")   # non-secret settings of this instance (committed in its repo)
+INSTANCE = (os.environ.get("BROWSER_AGENTS_INSTANCE") or HOME.name).lower().replace("_", "-")
+PROJECT = INSTANCE   # compose project: container names, and the label that scopes every container lookup
+DATA = HOME / "data"
+WORKERS_FILE = HOME / "compose.workers.yaml"
+ENV_FILE = Path(os.environ.get("BROWSER_AGENTS_ENV") or HOME / ".env")   # secrets: gitignored, chmod 600
+PROFILES_DIR = HOME / "profiles"   # one visible, copyable folder per identity (cookies, logins)
+# one Claude space per profile, apart from its browser folder (that one is mounted in the worker and exported): skills,
+# MCP servers and notes that a « Mon Claude » run on the profile's tasks loads (launcher.command). Kept when the
+# profile is deleted: what is written there by hand cannot be rebuilt.
+WORKSPACES = HOME / "workspaces"
+BACKOFFICE_PORT = int(os.environ.get("BACKOFFICE_PORT") or 8090)
+REMOTE_PORT = int(os.environ.get("REMOTE_PORT") or BACKOFFICE_PORT + 5)   # the phone take-over page (remote.py)
+RECONCILER_UNIT = os.environ.get("RECONCILER_UNIT") or ("browser-agents-reconciler.service" if MAIN else f"{INSTANCE}-reconciler.service")
+WORKER_IMAGE = os.environ.get("WORKER_IMAGE") or "browser-agents-worker"   # one image for every instance: same engine
+BACKOFFICE_IMAGE = os.environ.get("BACKOFFICE_IMAGE") or "browser-agents-backoffice"
+DAEMON_PREFIX = "browser-agents-" if MAIN else f"browser_agents_{INSTANCE}_"   # browser-harness names: never two instances alike
+SHARED = Path(os.environ.get("BROWSER_AGENTS_SHARED") or Path.home() / ".local" / "share" / "browser-agents")
+# what children (bin/browser-attach, compose) need to find this instance and the shared state
+os.environ.setdefault("BROWSER_AGENTS_HOME", str(HOME))
+os.environ.setdefault("BROWSER_AGENTS_INSTANCE", INSTANCE)
+
+
+WORKSPACE_NOTE = """# Profile {name}
+
+Claude space of the jev profile "{name}" (instance {home}). What goes here:
+- skills in `.claude/skills/<name>/SKILL.md`, MCP servers in `.mcp.json`, notes on the profile in this file;
+- a task of this profile launched with "My Claude" loads all three (`--add-dir`, `--mcp-config`);
+  the sandboxed launch (Bash and `bin/admin` only) loads none of them.
+Run `bin/admin` from {home}, not from here.
+"""
+
+
+def workspace(name: str) -> Path:
+    """The profile's Claude space, created with its CLAUDE.md the first time."""
+    d = WORKSPACES / name
+    if not (d / "CLAUDE.md").exists():
+        (d / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
+        (d / "CLAUDE.md").write_text(WORKSPACE_NOTE.format(name=name, home=HOME))
+    return d
+
+
+# The user's own Claude skills (the main Claude's): what a profile's space can borrow, one symlink per chosen skill
+MAIN_SKILLS = Path(os.environ.get("CLAUDE_SKILLS") or Path.home() / ".claude" / "skills")
+
+
+def _skill_dirs() -> list[tuple[str, str, Path]]:
+    """Every skill the main Claude loads, as (name, source, folder), first one wins on a shared name: its own
+    (~/.claude/skills), its claude.ai account's (synced under skills/synced/<account>/), then its enabled plugins'."""
+    import json
+    claude = MAIN_SKILLS.parent
+    # "à toi" ("yours") is a key the page compares to hide that source: it is never rendered, so it stays as it is
+    groups: list[tuple[str, list[Path]]] = [("à toi", sorted(MAIN_SKILLS.iterdir()) if MAIN_SKILLS.is_dir() else [])]
+    groups.append(("claude.ai account", sorted((MAIN_SKILLS / "synced").glob("*/*"))))
+    try:
+        enabled = json.loads((claude / "settings.json").read_text()).get("enabledPlugins") or {}
+        installed = json.loads((claude / "plugins" / "installed_plugins.json").read_text()).get("plugins") or {}
+    except (OSError, ValueError):
+        enabled, installed = {}, {}
+    for plugin, on in sorted(enabled.items()):
+        for inst in installed.get(plugin, []) if on else []:
+            if inst.get("scope") == "user" and inst.get("installPath"):
+                groups.append((f"plugin {plugin.split('@')[0]}", sorted(Path(inst["installPath"], "skills").glob("*"))))
+    out, seen = [], set()
+    for source, dirs in groups:
+        for d in dirs:
+            if (d / "SKILL.md").is_file() and d.name not in seen:
+                seen.add(d.name)
+                out.append((d.name, source, d))
+    return sorted(out, key=lambda x: x[0])
+
+
+def main_skills() -> list[dict]:
+    """The main Claude's skills (a folder with a SKILL.md): [{name, description, source}], by name."""
+    out = []
+    for name, source, d in _skill_dirs():
+        desc = ""
+        try:
+            m = re.search(r"^description:\s*(.+?)\s*$", (d / "SKILL.md").read_text(errors="replace").split("---")[1], re.M)
+            desc = m.group(1).strip("\"'") if m else ""
+        except IndexError:
+            pass
+        out.append({"name": name, "description": desc[:300], "source": source})
+    return out
+
+
+def sync_skills(name: str, wanted: list[str]) -> None:
+    """The profile's space borrows exactly `wanted` from the main Claude, as symlinks (they follow the original).
+    Only links into the main Claude's folder (~/.claude) are ever added or removed: a skill written by hand stays.
+    A link to an old place (a plugin updated to a new folder) is made again to the new one."""
+    dest = workspace(name) / ".claude" / "skills"
+    dest.mkdir(parents=True, exist_ok=True)
+    root, srcs = MAIN_SKILLS.parent, {n: d for n, _, d in _skill_dirs()}
+    for l in dest.iterdir():
+        target = Path(os.readlink(l)) if l.is_symlink() else None
+        if target and target.is_relative_to(root) and (l.name not in wanted or target != srcs.get(l.name)):
+            l.unlink()
+    for n in wanted:
+        l = dest / n
+        if n in srcs and not l.exists() and not l.is_symlink():
+            l.symlink_to(srcs[n])
+
+
+def local_only() -> bool:
+    """The private instance (LAUNCH_ENGINES=local), or LOCAL_ONLY=1: Claude runs only on the local model (launcher) and the
+    autopilot's brain only on @local models (never OpenRouter). jev steps still decide on TypeSafe's remote model:
+    accepted for now (the user, 2026-10-09)."""
+    engines = [e for e in os.environ.get("LAUNCH_ENGINES", "").replace(" ", "").split(",") if e]
+    return os.environ.get("LOCAL_ONLY") == "1" or bool(engines) and all(e.startswith("local") for e in engines)   # the back-office container names its tab after it
+os.environ.setdefault("BROWSER_AGENTS_CODE", str(CODE))
+os.environ.setdefault("BROWSER_AGENTS_SHARED", str(SHARED))
+os.environ.setdefault("BROWSER_AGENTS_SHARED_DB", str(SHARED / "shared.db"))
+os.environ["BROWSER_AGENTS_DAEMON_PREFIX"] = DAEMON_PREFIX
+os.environ["BACKOFFICE_PORT"] = str(BACKOFFICE_PORT)
+os.environ["BACKOFFICE_IMAGE"] = BACKOFFICE_IMAGE
+os.environ.setdefault("CDP_BASE", "9301")    # compose passes the port ranges to the back-office container
+os.environ.setdefault("NOVNC_BASE", "6301")
+
+
+def media_port(web_port: int) -> int:
+    """The Neko web UI port is stored as `novnc_port`; its WebRTC TCP mux port sits 1000 above."""
+    return web_port + 1000
+
+
+def proxy_port(cdp_port: int) -> int:
+    """The provider's sticky port a proxied worker leaves through (one port = one exit IP): unique per worker on this
+    machine because CDP ports are. Same formula in bin/browser-attach (its pacing key): keep both identical."""
+    return 10000 + cdp_port % 10000
+
+
+# Per task copy: the relay's Unix socket and the files folder, shared with the task's terminal. Outside ~ and under neutral names: a
+# bind mount's source path is readable in the container (/proc/self/mountinfo), and a path in ~ names the user and
+# the repo. Re-created by `up` after a reboot (/run/user is a tmpfs).
+RELAY_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / ("r" + hashlib.sha1(str(HOME).encode()).hexdigest()[:8])
+
+
+def relay_dir(name: str) -> Path:
+    return RELAY_DIR / hashlib.sha1(name.encode()).hexdigest()[:10]
+
+
+HOSTS = "127.0.0.1\tlocalhost\n::1\tlocalhost\n"   # the terminal's /etc/hosts: not the engine's (LAN IP, container name)
+
+
+def has_terminal(r) -> bool:
+    """A task's own copy can get a terminal container next to its browser (`admin exec`, started on first use): no
+    network at all, its only way out is the browser's relay (proxy-relay.py: through the residential proxy on a
+    proxied copy, straight out to public addresses only otherwise). A profile's own browser gets none."""
+    return bool(r["parent"])
+
+
+class Driver(Protocol):
+    def states(self) -> dict[str, str]: ...          # identity name -> running | stopped
+    def up(self, con, name: str) -> None: ...
+    def stop(self, name: str) -> None: ...
+    def remove(self, name: str, purge: bool) -> None: ...
+
+
+def compose_cmd() -> list[str]:
+    if os.environ.get("COMPOSE_CMD"):
+        return os.environ["COMPOSE_CMD"].split()
+    for cand in (["podman", "compose"], ["podman-compose"], ["docker", "compose"]):
+        if shutil.which(cand[0]):
+            return cand
+    sys.exit("no podman/docker compose found (set COMPOSE_CMD)")
+
+
+def own_scope() -> list[str]:
+    """Prefix for a command that starts containers. Called from a systemd service (a Routines task, `INVOCATION_ID` set),
+    rootless podman leaves conmon and rootlessport in the caller's cgroup: when the oneshot ends, systemd kills them
+    with the kept browser, then fails the unit on the stop timeout (ia-social-coin-programmer, 11/12/2026). Its own
+    transient scope makes the worker outlive the caller, as it does from a terminal."""
+    if os.environ.get("INVOCATION_ID") and engine() == "podman" and shutil.which("systemd-run"):
+        return ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+    return []
+
+
+def engine() -> str:
+    return "docker" if compose_cmd()[0] == "docker" else "podman"
+
+
+def load_env() -> None:
+    """Load secrets from the instance's .env (gitignored) without overriding the shell."""
+    _load_file(ENV_FILE)
+
+
+def compose_files(workers: bool = True) -> list[str]:
+    """The engine's compose.yaml (the back-office; paths come from the environment above) and this instance's
+    generated workers file, under this instance's project name."""
+    return (["-p", PROJECT, "-f", str(CODE / "compose.yaml")]
+            + (["-f", str(WORKERS_FILE)] if workers and WORKERS_FILE.exists() else []))
+
+
+def project_filter(service: str) -> list[str]:
+    """`ps` filters for one service of THIS instance: another instance (or another project) on the same engine has
+    its own project label."""
+    return ["--filter", f"label=com.docker.compose.service={service}", "--filter", f"label=com.docker.compose.project={PROJECT}"]
+
+
+def image_knows_proxy() -> bool:
+    p = subprocess.run([engine(), "image", "inspect", "--format", '{{index .Labels "jev.proxy"}}', WORKER_IMAGE],
+                       capture_output=True, text=True)
+    return p.returncode == 0 and p.stdout.strip() == "1"
+
+
+OLD_IMAGES = DATA / "old-images.json"   # images our rebuilds replaced, removed once no container uses them
+
+
+def image_id(tag: str) -> str | None:
+    p = subprocess.run([engine(), "image", "inspect", "--format", "{{.Id}}", tag], capture_output=True, text=True)
+    return p.stdout.strip() or None if p.returncode == 0 else None
+
+
+def remember_replaced(old: str | None, tag: str) -> None:
+    """A rebuild of `tag` left the previous image untagged (`<none>`): note it, so the sweep removes it once no
+    container runs it any more (running workers keep their image until recreated). Only images WE replaced: another
+    project on the same engine keeps its own."""
+    import json
+    new = image_id(tag)
+    if not old or old == new:
+        return
+    try:
+        ids = json.loads(OLD_IMAGES.read_text())
+    except (OSError, ValueError):
+        ids = []
+    OLD_IMAGES.parent.mkdir(exist_ok=True)
+    OLD_IMAGES.write_text(json.dumps(sorted(set(ids) | {old})))
+
+
+def prune_replaced() -> list[str]:
+    """Remove the replaced images nothing runs any more; keep the others noted for a later sweep."""
+    import json
+    try:
+        ids = json.loads(OLD_IMAGES.read_text())
+    except (OSError, ValueError):
+        return []
+    removed, keep = [], []
+    for i in ids:
+        if subprocess.run([engine(), "image", "exists", i]).returncode != 0:
+            continue
+        if subprocess.run([engine(), "ps", "-a", "-q", "--filter", f"ancestor={i}"], capture_output=True, text=True).stdout.strip():
+            keep.append(i)
+        elif subprocess.run([engine(), "rmi", i], capture_output=True).returncode == 0:
+            removed.append(i[:12])
+        else:
+            keep.append(i)
+    OLD_IMAGES.write_text(json.dumps(keep))
+    return removed
+
+
+def worker_mem_limit() -> str:
+    """Each worker's memory cap for compose (`4g` by default): WORKER_MEM_LIMIT, a number and a unit (512m, 6g)."""
+    value = (os.environ.get("WORKER_MEM_LIMIT") or "").strip().lower()
+    return value if re.fullmatch(r"\d+(\.\d+)?[kmg]", value) else "4g"
+
+
+# ---- the browser's timezone is the one of the IP it leaves through (#53) ---------------------------------------------
+# A zone that does not match the exit IP is a classic proxy or VPN tell: this machine's line is in La Réunion (UTC+4)
+# while every worker said Europe/Paris. A worker on the residential proxy leaves from a French IP (Europe/Paris, PROXY_TZ
+# to change); every other one from this machine's line: the zone of that IP, looked up once and kept in SHARED (one IP
+# for every instance of the machine), or WORKER_TZ when it is set. Fixed once decided: a profile keeps its zone for its
+# whole life, a later change of the IP's geolocation only makes `admin doctor` say so.
+DEFAULT_TZ = "Europe/Paris"
+EXIT_TZ_FILE = SHARED / "exit-tz.json"   # {tz, ip: decided once; seen_tz, seen_ip, seen_at: the last lookup}
+EXIT_TZ_TTL = 6 * 3600   # seconds between two lookups
+_TZ_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){0,2}")   # an IANA name: it ends up in the compose file
+
+
+def tz_name(value) -> str:
+    """The zone name when it looks like an IANA one (America/New_York, America/Argentina/Buenos_Aires, UTC), else ''."""
+    value = str(value or "").strip()
+    return value if _TZ_NAME.fullmatch(value) else ""
+
+
+def exit_tz_state() -> dict:
+    try:
+        data = json.loads(EXIT_TZ_FILE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def stealth_enabled() -> bool:
+    """The opt-in stealth mode (STEALTH=1): human-like automation and fingerprint variation. Off by default."""
+    load_env()
+    return (os.environ.get("STEALTH") or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def host_tz() -> str:
+    """This machine's own time zone: TZ, else the /etc/localtime link, else empty."""
+    env = tz_name(os.environ.get("TZ"))
+    if env:
+        return env
+    try:
+        real = str(Path("/etc/localtime").resolve())
+        if "zoneinfo/" in real:
+            return tz_name(real.split("zoneinfo/", 1)[1])
+    except OSError:
+        pass
+    return ""
+
+
+def worker_tz(proxied: bool) -> str:
+    """The TZ a worker (and its terminal) gets. No network here: this runs on every compose regeneration.
+    Stealth off (default): WORKER_TZ or this machine's time zone. Stealth on: the exit IP's zone for a home worker
+    (looked up once, kept), the proxy's zone for a proxied one."""
+    load_env()
+    if not stealth_enabled():
+        return tz_name(os.environ.get("WORKER_TZ")) or host_tz() or DEFAULT_TZ
+    if proxied:
+        return tz_name(os.environ.get("PROXY_TZ")) or DEFAULT_TZ
+    return tz_name(os.environ.get("WORKER_TZ")) or tz_name(exit_tz_state().get("tz")) or DEFAULT_TZ
+
+
+# ---- the screen a worker is laid out on ---------------------------------------------------------------
+# Every browser on this machine had the same 1920x1080 desktop, the same GPU, the same Chrome, the same fonts:
+# fourteen identities reporting one screen is a fleet, not fourteen people. The screen comes from the identity's
+# name, so a profile keeps it for its life (a task copy keeps its parent's). WORKER_SCREEN pins one for all.
+SCREENS = humanize.SCREENS if humanize else ()
+_SCREEN = re.compile(r"^(\d{3,4})x(\d{3,4})$", re.I)
+
+
+def worker_screen(name: str) -> str:
+    """NEKO_DESKTOP_SCREEN of this worker: "1600x900@30". The same seed as bin/humanize.py:cores_for, so the
+    screen and the core count of an identity come from one name."""
+    load_env()
+    value = (os.environ.get("WORKER_SCREEN") or "").strip()
+    m = _SCREEN.match(value)
+    if m:
+        return f"{m.group(1)}x{m.group(2)}@30"
+    if not humanize or not humanize.enabled():
+        return "1920x1080@30"
+    w, h = humanize.variant(name, SCREENS)
+    return f"{w}x{h}@30"
+
+
+def lookup_exit_tz() -> tuple[str, str] | None:
+    """(exit IP, its timezone) from a geolocation service, or None. Two services, the second only when the first fails."""
+    import urllib.request
+    for url, pick in (("https://ipinfo.io/json", lambda d: (d["ip"], d["timezone"])),
+                      ("https://ipwho.is/", lambda d: (d["ip"], d["timezone"]["id"]))):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "browser-agents"})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                ip, tz = pick(json.load(r))
+            if tz_name(tz):
+                return str(ip), tz
+        except Exception:
+            continue
+    return None
+
+
+def refresh_exit_tz(lookup=None, now: float | None = None) -> dict:
+    """The reconciler's slow pass: look the exit IP's zone up (at most every EXIT_TZ_TTL) and keep it. The first answer
+    becomes `tz`, what the workers get; later answers only go to `seen_*`, which `admin doctor` compares with it.
+    Returns the state."""
+    now = time.time() if now is None else now
+    state = exit_tz_state()
+    if not stealth_enabled():
+        return state
+    if state.get("seen_at") and now - state["seen_at"] < EXIT_TZ_TTL:
+        return state
+    found = (lookup or lookup_exit_tz)()
+    if not found:
+        return state   # offline or the services are down: nothing decided, tried again at the next pass
+    ip, tz = found
+    state.setdefault("tz", tz)
+    state.setdefault("ip", ip)
+    state.update(seen_tz=tz, seen_ip=ip, seen_at=now)
+    EXIT_TZ_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=EXIT_TZ_FILE.parent, prefix=".exit-tz.")   # atomic: several instances share the file
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f)
+    os.chmod(tmp, 0o644)   # mkstemp makes it 0600: shared.db next to it is readable by the other users' instances too
+    os.replace(tmp, EXIT_TZ_FILE)
+    return state
+
+
+class ComposeDriver:
+    def regenerate(self, con) -> None:
+        """compose.workers.yaml is derived from the DB: one service + one volume per live identity."""
+        rows = con.execute("select * from identities where desired != 'deleted' order by name").fetchall()
+        out = ["# GENERATED from the state DB by the reconciler. Do not edit.", "services:" if rows else "services: {}"]
+        for r in rows:
+            # rootless podman: keep-id maps your host uid onto the container's uid 1000, so the profile folder
+            # stays yours. Docker: Neko's uid 1000 is your uid when yours is 1000 (else build with WORKER_UID).
+            # Neko starts as root inside the container (its supervisor drops each program to uid 1000): no `user:`.
+            who = '    userns_mode: "keep-id:uid=1000,gid=1000"' if engine() == "podman" else None
+            mux = media_port(r["novnc_port"])
+            # WebRTC media rides ONE port (UDP preferred: low latency; TCP as the fallback that crosses
+            # `tailscale serve --tcp`), published on the same number inside and out (Neko advertises it). NEKO_NAT1TO1 = the address your browser reaches this host on.
+            out += [f"  worker-{r['name']}:", f"    image: {WORKER_IMAGE}", f"    build: {CODE / 'worker'}", "    shm_size: 2g",
+                    # podman caps a container at 2048 tasks (threads count): 48 heavy tabs at once (parallel reads, one
+                    # browser context per IP) went over it, Chrome's zygote could not fork and the browser never opened
+                    # another tab (2026-10-09). A renderer is about 20-40 threads.
+                    "    pids_limit: 16384",
+                    # a cap per browser (#29): one runaway page must not take the machine with it (it crashed for want
+                    # of RAM, 2026-10 and 2026-11); a busy copy uses ~0.8 GB. WORKER_MEM_LIMIT in .env changes it.
+                    f"    mem_limit: {worker_mem_limit()}"]
+            # IPv6 off: Neko's UDP mux otherwise tries to bind the link-local fe80:: address and dies ("cannot assign").
+            # host GPU for WebGL when there is one (worker/gl-flags: Vulkan on an AMD one, else SwiftShader). Only the render
+            # node: podman bakes the device list in at creation, and a whole /dev/dri took card0 with it, which only
+            # exists on boots where the OCuLink eGPU comes up; without it every worker failed to start (2026-10-21).
+            gpu = ['    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]'] if Path("/dev/dri/renderD128").exists() else []
+            out += gpu + ["    sysctls: [net.ipv6.conf.all.disable_ipv6=1]"] + ([who] if who else [])
+            # a task copy shares its relay's socket folder and /files with its terminal: `:z` (shared label), `:Z`
+            # would make them private to one container and the other would get EACCES
+            term = has_terminal(r)
+            tz = worker_tz(bool(r["proxy"]))   # the exit IP's zone for a home worker, France for the proxy's
+            relay = f", \"{relay_dir(r['name'])}:/relay:z\", \"{relay_dir(r['name']) / 'files'}:/files:z\"" if term else ""
+            out += [f"    ports: [\"127.0.0.1:{r['cdp_port']}:9223\", \"127.0.0.1:{r['novnc_port']}:8080\", \"127.0.0.1:{mux}:{mux}\", \"127.0.0.1:{mux}:{mux}/udp\"]",
+                    f"    volumes: [\"{PROFILES_DIR / r['name']}:/profile:Z\"{relay}]",
+                    "    environment: [VNC_PASSWORD, PUBLIC_BASE, \"PROFILE_NAME=" + r["name"] + "\", "
+                    f"\"TZ={tz}\", "
+                    f"\"NEKO_DESKTOP_SCREEN={worker_screen(r['name'])}\", "
+                    f"\"NEKO_WEBRTC_TCPMUX={mux}\", \"NEKO_WEBRTC_UDPMUX={mux}\", \"NEKO_WEBRTC_NAT1TO1=${{NEKO_NAT1TO1:-127.0.0.1}}\""
+                    # a proxied profile: the credentials pass by NAME (values stay in .env), the port is this worker's
+                    + (f", PROXY_HOST, PROXY_USER, PROXY_PASS, \"PROXY_PORT={proxy_port(r['cdp_port'])}\", "
+                       f"\"PROXY_PARAMS={os.environ.get('PROXY_PARAMS', '')}\", "
+                       f"\"RELAY_BLOCK_HOSTS={os.environ.get('RELAY_BLOCK_HOSTS', '')}\"" if r["proxy"] else "")
+                    + (", \"RELAY_SOCK=/relay/relay.sock\"" if term else "")
+                    + "]",
+                    "    restart: unless-stopped"]
+            if term:
+                out += self._terminal(r["name"], tz)
+        WORKERS_FILE.write_text("\n".join(out) + "\n")
+
+    @staticmethod
+    def _terminal(name: str, tz: str) -> list[str]:
+        """The task's terminal: no network (no route, no DNS), so a command that ignores the proxy settings fails
+        instead of leaving through this machine. socat turns the relay's socket into 127.0.0.1:3128 for the tools that
+        honour HTTP(S)_PROXY. Nothing of the host is mounted but the relay's folder and a neutral /etc/hosts (the
+        engine's names the LAN IP); /work is in memory, as long as the task; no proxy credentials (the relay adds
+        them). Same image as the worker (curl, wget, python3, socat): no build."""
+        proxy = "http://127.0.0.1:3128"
+        who = ['    userns_mode: "keep-id:uid=1000,gid=1000"'] if engine() == "podman" else []
+        return [f"  term-{name}:", f"    image: {WORKER_IMAGE}", "    network_mode: none", "    hostname: localhost",
+                *who, '    user: "1000:1000"',
+                '    entrypoint: ["socat", "TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork", "UNIX-CONNECT:/relay/relay.sock"]',
+                "    working_dir: /work",
+                f'    environment: ["HOME=/work", "TZ={tz}", "HTTP_PROXY={proxy}", "HTTPS_PROXY={proxy}", '
+                f'"http_proxy={proxy}", "https_proxy={proxy}", "NO_PROXY=", "no_proxy="]',
+                f"    volumes: [\"{relay_dir(name)}:/relay:z\", \"{relay_dir(name) / 'files'}:/files:z\", "
+                f"\"{relay_dir(name) / 'hosts'}:/etc/hosts:ro,z\"]",
+                "    cap_drop: [ALL]", "    security_opt: [no-new-privileges]", "    read_only: true", "    tmpfs: [/tmp, \"/work:mode=1777\"]",
+                "    pids_limit: 512", "    mem_limit: 2g", "    restart: unless-stopped"]
+
+    @staticmethod
+    def _terminal_dirs(name: str) -> None:
+        (relay_dir(name) / "files").mkdir(parents=True, exist_ok=True)
+        # never through a link the terminal could have put there (/relay is read-write in it): a fresh file
+        hosts = relay_dir(name) / "hosts"
+        hosts.unlink(missing_ok=True)
+        fd = os.open(hosts, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w") as f:
+            f.write(HOSTS)
+
+    def up_terminal(self, name: str) -> str | None:
+        """Start the task copy's terminal (its worker must be up: the relay lives there); its container id."""
+        self._terminal_dirs(name)
+        p = self._compose("up", "-d", f"term-{name}")
+        if p.returncode:
+            raise RuntimeError((p.stderr or p.stdout).strip()[-400:] or "compose up failed")
+        return self.terminal_id(name)
+
+    def _compose(self, *args: str) -> subprocess.CompletedProcess:
+        load_env()
+        return subprocess.run(own_scope() + compose_cmd() + compose_files() + list(args), cwd=HOME, capture_output=True,
+                              text=True)
+
+    def states(self) -> dict[str, str]:
+        # this instance's containers only: another instance or project on the same engine has its own worker-* services
+        out = subprocess.run([engine(), "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}",
+                              "--format", '{{.Label "com.docker.compose.service"}} {{.State}}'],
+                             capture_output=True, text=True).stdout
+        res = {}
+        for line in out.splitlines():
+            svc, _, st = line.partition(" ")
+            if svc.startswith("worker-"):
+                res[svc[len("worker-"):]] = "running" if st.strip().lower().startswith(("running", "up")) else "stopped"
+        return res
+
+    def up(self, con, name: str) -> None:
+        (PROFILES_DIR / name).mkdir(parents=True, exist_ok=True)
+        row = con.execute("select proxy, parent from identities where name=?", (name,)).fetchone()
+        if row and has_terminal(row):
+            self._terminal_dirs(name)
+        term = bool(row) and has_terminal(row) and bool(self.terminal_id(name, running=False))   # started on first use
+        self.regenerate(con)
+        # build only when the image is missing: no network/rebuild delay on every restart (`admin build` refreshes it)
+        have = subprocess.run([engine(), "image", "exists", WORKER_IMAGE]).returncode == 0
+        if have and row and row["proxy"] and not image_knows_proxy():
+            # an image older than the proxy feature ignores PROXY_* and Chrome would leave through this machine's IP
+            raise RuntimeError("worker image predates the residential proxy: run `admin build`, then start the profile")
+        services = [f"worker-{name}"] + ([f"term-{name}"] if term else [])
+        p = self._compose("up", "-d", *([] if have else ["--build"]), *services)
+        err = p.stderr or p.stdout
+        if p.returncode and "no such file" in err and ("overlay-containers" in err or "mounting storage" in err):
+            # after a reboot podman kept a record whose storage was gone ("Exited 292 years ago"): every `up` failed,
+            # on lstat (2026-10-08) or on the overlay mount (2026-11-02). The profile lives in its bind-mounted
+            # folder, so drop the record and retry.
+            self.remove(name, purge=False)
+            p = self._compose("up", "-d", *services)
+        if p.returncode:
+            raise RuntimeError((p.stderr or p.stdout).strip()[-400:] or "compose up failed")
+
+    def reachable(self, ports: list[int]) -> bool:
+        """True when every published host port accepts a connection (a running container whose port
+        forwarder died is running but unusable)."""
+        import socket
+        for port in ports:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=2).close()
+            except OSError:
+                return False
+        return True
+
+    def recreate(self, con, name: str) -> None:
+        self.remove(name, purge=False)
+        self.up(con, name)
+
+    def heal_backoffice(self, port: int = BACKOFFICE_PORT, force: bool = False) -> str | None:
+        """The back-office is a compose service too: same failure mode (container up, port forwarder dead).
+        `force`: recreate it anyway, on the environment of this process (a setting compose passes to it changed)."""
+        if not (DATA / "backoffice.enabled").exists():
+            return None
+        if not force and self.reachable([port]):
+            return "ok"
+        ids = subprocess.run([engine(), "ps", "-aq", *project_filter("backoffice")], capture_output=True, text=True).stdout.split()
+        if ids:
+            subprocess.run([engine(), "rm", "-f", *ids], capture_output=True)
+        p = self._compose("up", "-d", "backoffice")
+        return "recreated" if p.returncode == 0 else "failed: " + (p.stderr or p.stdout).strip()[-200:]
+
+    def _ids(self, name: str) -> list[str]:
+        """The worker's container and its terminal's, if any: they live and die together."""
+        return [i for svc in (f"worker-{name}", f"term-{name}")
+                for i in subprocess.run([engine(), "ps", "-aq", *project_filter(svc)], capture_output=True, text=True).stdout.split()]
+
+    def terminal_id(self, name: str, running: bool = True) -> str | None:
+        ids = subprocess.run([engine(), "ps", "-q", *([] if running else ["-a"]), *project_filter(f"term-{name}")],
+                             capture_output=True, text=True).stdout.split()
+        return ids[0] if ids else None
+
+    def terminals(self) -> list[str]:
+        """Names of the workers that have a terminal container (stray ones included), this instance only."""
+        out = subprocess.run([engine(), "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}",
+                              "--format", '{{.Label "com.docker.compose.service"}}'], capture_output=True, text=True).stdout
+        return [s[len("term-"):] for s in out.split() if s.startswith("term-")]
+
+    def stop(self, name: str) -> None:
+        ids = self._ids(name)
+        if ids:
+            subprocess.run([engine(), "stop", *ids], capture_output=True)
+
+    def remove(self, name: str, purge: bool) -> None:
+        ids = self._ids(name)
+        if ids:
+            subprocess.run([engine(), "rm", "-f", *ids], capture_output=True)
+        if purge:
+            shutil.rmtree(PROFILES_DIR / name, ignore_errors=True)
+            shutil.rmtree(relay_dir(name), ignore_errors=True)
+
+
+DRIVERS: dict[str, Driver] = {"compose": ComposeDriver()}

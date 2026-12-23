@@ -1,0 +1,79 @@
+# One worker = one browser identity: Google Chrome streamed over WebRTC by Neko, reachable by
+#  - CDP (agent side)  : 9223  -> forwarded to Chromium's loopback-only 9222
+#  - Neko (human side) : 8080  -> web UI for logins, captchas, a manual look (clipboard both ways)
+#  - WebRTC media      : one TCP mux port (same number inside and outside), so it also crosses `tailscale serve`
+# Pinned base: bump on purpose.
+FROM ghcr.io/m1k1o/neko/google-chrome:3.1.5
+
+USER root
+# mesa-vulkan-drivers (RADV for AMD): WebGL runs on the host GPU through ANGLE's Vulkan backend (#52), see worker/gl-flags.
+RUN apt-get update && apt-get install -y --no-install-recommends socat fonts-liberation fonts-noto-color-emoji \
+      fonts-dejavu fonts-noto-core fonts-roboto fonts-open-sans fonts-freefont-ttf mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/* && mkdir -p /profile && chown neko /profile
+
+# Chrome itself comes from Google's apt source (already in the base): the current stable at every build, not the one the
+# pinned base shipped. The base's Chrome 151 was 7 majors behind stable (158) on 2026-11-20 and its UA and sec-ch-ua say
+# so on the first request: Akamai refused it on mouser.fr and fr.farnell.com (#49), whose page asks to update the browser.
+# `admin build` passes the date as CHROME_REFRESH so this layer is not served from the build cache forever.
+ARG CHROME_REFRESH=
+RUN echo "chrome refresh ${CHROME_REFRESH}" && apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade google-chrome-stable \
+    && rm -rf /var/lib/apt/lists/* && google-chrome --version
+
+# Neko runs Chrome as `neko` (uid 1000 = the usual first user: the host profile folder is writable from inside).
+# Another host uid? build with --build-arg WORKER_UID=$(id -u).
+ARG WORKER_UID=1000
+RUN if [ "$WORKER_UID" != 1000 ]; then usermod -u ${WORKER_UID} neko && chown -R neko /home/neko /profile; fi
+
+# Our Chrome (persistent /profile, CDP on loopback, host GPU) replaces Neko's guest-mode one (same file name: it is overridden).
+COPY browser.conf /etc/neko/supervisord/google-chrome.conf
+COPY cdp-forward.conf /etc/neko/supervisord/cdp-forward.conf
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY gl-flags /usr/local/bin/gl-flags
+# Residential proxy (profiles added with --proxy): the relay and its supervisord program, enabled by entrypoint.sh.
+COPY proxy-relay.py /usr/local/bin/proxy-relay.py
+COPY proxy-relay.conf /usr/local/share/browser-agents/proxy-relay.conf
+# runtime.py refuses to start a proxied profile on an image without this label (it would go direct)
+LABEL jev.proxy=1
+# Managed policies replace Neko's (which force guest-ish limits): no sign-in/sync/password popups over the page.
+COPY policies/jev.json /etc/opt/chrome/policies/managed/policies.json
+# COPY keeps the checkout's modes: a clone made under umask 077 (the private instance's) gave 600 files, unreadable by
+# `neko`: the relay never started (Chrome: ERR_PROXY_CONNECTION_FAILED) and Chrome ignored its policies. Readable by all.
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/gl-flags && chmod 0644 /usr/local/bin/proxy-relay.py /usr/local/share/browser-agents/proxy-relay.conf \
+      /etc/neko/supervisord/google-chrome.conf /etc/neko/supervisord/cdp-forward.conf /etc/opt/chrome/policies/managed/policies.json
+
+# Neko declares a virtual touchscreen (10 touch points) to X: a Linux desktop should report none. Drop it
+# (mouse and keyboard stay; NEKO_DESKTOP_INPUT_ENABLED=false makes Neko use plain X input instead).
+RUN python3 - <<'PY'
+import re
+p = "/etc/neko/xorg.conf"
+s = open(p).read()
+s = re.sub(r'Section "InputDevice"\s*Identifier "dummy_touchscreen".*?EndSection\n', '', s, flags=re.S)
+s = s.replace('InputDevice  "dummy_touchscreen" "CorePointer"\n', '')
+s = s.replace('InputDevice  "dummy_mouse"\n', 'InputDevice  "dummy_mouse" "CorePointer"\n')
+open(p, "w").write(s)
+PY
+
+# The screen's media watchdog (#164): Neko's client keeps the last frame when the WebRTC connection dies (the viewer's
+# tailscaled restarted) and never reconnects. The script reloads the page once the host answers again, or says the video
+# was lost with a « Reload » button. It is added to Neko's own index.html, so it covers every way of opening the screen.
+# The build fails if the base page no longer has the <head> it hooks into (a bumped base).
+COPY neko-watchdog.js /var/www/neko-watchdog.js
+RUN chmod 0644 /var/www/neko-watchdog.js && python3 - <<'PY'
+p = "/var/www/index.html"
+s = open(p).read()
+tag = '<script src="neko-watchdog.js"></script>'
+assert "<head>" in s, "Neko's index.html has no <head>: update the watchdog hook"
+if tag not in s:
+    s = s.replace("<head>", "<head>" + tag, 1)
+    open(p, "w").write(s)
+PY
+
+# Fingerprint consistency: keep timezone and language fixed for the life of an identity. TZ here is only the default
+# of a bare `podman run`: every compose service gets its own (runtime.worker_tz: the exit IP's zone, or the proxy's).
+ENV TZ=Europe/Paris WORKER_LANG=fr-FR \
+    NEKO_SERVER_BIND=:8080 NEKO_DESKTOP_SCREEN=1920x1080@30 NEKO_WEBRTC_ESTIMATOR_ENABLED=true NEKO_DESKTOP_INPUT_ENABLED=false \
+    NEKO_WEBRTC_ICELITE=true NEKO_SESSION_IMPLICIT_HOSTING=true NEKO_SESSION_COOKIE_SECURE=false
+EXPOSE 8080 9223
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["/usr/bin/supervisord", "-c", "/etc/neko/supervisord.conf"]

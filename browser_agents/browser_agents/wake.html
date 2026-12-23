@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waking the browser</title>
+<style>
+:root{--bg:#f5f5f7;--card:#fff;--fg:#1d1d1f;--mut:#6e6e73;--acc:#0071e3;--bad:#d70015;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--fg:#f5f5f7;--mut:#98989d;--acc:#0a84ff;--bad:#ff453a}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;padding:16px;box-sizing:border-box}
+.card{box-sizing:border-box;background:var(--card);border-radius:18px;padding:28px 26px;max-width:420px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.12);text-align:center}
+h1{font-size:21px;margin:0 0 8px;letter-spacing:-.02em}p{margin:0 0 14px;color:var(--mut)}
+.spin{width:28px;height:28px;margin:6px auto 16px;border-radius:50%;border:3px solid color-mix(in srgb,var(--acc) 25%,transparent);border-top-color:var(--acc);animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+.err{color:var(--bad)}button,a.btn{border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:600;background:var(--acc);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;min-height:44px}
+</style></head>
+<body><main class="card" aria-live="polite">
+<div class="spin" id="spin"></div><h1 id="t">Waking {{NAME}}…</h1>
+<p id="m">This profile was asleep to free up memory. Its browser is starting again, and the screen opens as soon as it responds (a few seconds).</p>
+<div id="act"></div></main>
+<script>
+const NAME={{NAME_JSON}},H={"X-Requested-With":"browser_agents"},$=id=>document.getElementById(id),MAX=120e3;let T0=Date.now();
+const WAIT=document.getElementById("m").textContent,say=(t,m,err)=>{$("t").textContent=t;$("m").textContent=m;$("m").className=err?"err":"";$("spin").hidden=!!err};
+const retry=label=>{$("act").innerHTML="";const b=document.createElement("button");b.textContent=label;b.onclick=()=>{$("act").innerHTML="";go(true)};$("act").append(b)};
+async function profile(){const r=await fetch("/api/profiles",{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return (await r.json()).find(p=>p.name===NAME)}
+/* Neko sert ses fichiers : une image de sa page se charge (un fetch no-cors réussit aussi sur la 502 de tailscale serve
+   pendant le démarrage, et l'écran s'ouvrait blanc) */
+const answers=url=>new Promise(ok=>{const i=new Image(),t=setTimeout(()=>ok(false),4000);
+  i.onload=()=>{clearTimeout(t);ok(true)};i.onerror=()=>{clearTimeout(t);ok(false)};
+  i.src=new URL("favicon-16x16.png?t="+Date.now(),url).href});
+async function go(start){
+  T0=Date.now();
+  try{
+    let p=await profile();
+    if(!p){say("Profile not found","The profile \""+NAME+"\" does not exist (renamed or deleted?).",true);return}
+    if(p.desired==="stopped"&&!start){say(NAME+" is stopped","You stopped it: it does not start again by itself.",true);retry("Start it and open it");return}
+    /* toujours : réveille un profil en veille, et compte l'ouverture comme un usage (son délai de veille repart) */
+    const r=await fetch("/api/profiles/"+encodeURIComponent(NAME)+"/start",{method:"POST",headers:H});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||("HTTP "+r.status));
+    say("Waking "+NAME+"…",WAIT);
+    for(;;){
+      p=await profile();
+      if(p&&p.observed==="error"&&Date.now()-T0>8000){   /* l'erreur d'avant ce démarrage reste affichée quelques secondes */say("The browser did not start",p.message||"startup error",true);retry("Retry");return}
+      if(p&&p.observed==="running"&&await answers(p.vnc_url)){location.replace(p.vnc_url);return}
+      if(Date.now()-T0>MAX){say("The browser is not responding","Still nothing after 2 minutes. Try again; if it keeps happening, check the machine's health in the back-office.",true);retry("Retry");return}
+      await new Promise(r=>setTimeout(r,1000))}
+  }catch(e){say("Could not wake it",String(e.message||e)+": check the connection to the PC.",true);retry("Retry")}}
+go(false);
+</script></body></html>

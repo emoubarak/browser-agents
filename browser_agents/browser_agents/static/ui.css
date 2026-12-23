@@ -1,0 +1,532 @@
+/* The page's shared styles (page.html): colour tokens and the components (status pills, buttons, profile cards, task
+   rows and their timeline, health, paused sites). Layout stays in the page.
+
+   Look: Apple's (skills apple-design + emil-design-eng, github.com/emilkowalski/skills). The system font (SF Pro on Apple
+   devices; Inter, its open cousin, elsewhere: static/vendor/fonts, SIL OFL) with size-specific tracking; Apple's system
+   colours and greys in light and dark; surfaces without borders, separated by fill and a soft shadow; translucent
+   sidebar; controls filled, not outlined; press feedback on :active. One colour per role:
+   blue = the main action and in progress, orange = a human must act, green = running / done, red = error or
+   destructive, grey = idle. Three surface levels: --bg (the page) < --zone (grouped fills) < --card (cards, lists). */
+@font-face{font-family:InterVar;src:url(/static/vendor/fonts/Inter.woff2) format("woff2");font-weight:400 700;font-display:swap}
+
+:root{color-scheme:light;
+--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",InterVar,"Segoe UI",system-ui,sans-serif;
+--font-d:-apple-system,BlinkMacSystemFont,"SF Pro Display",InterVar,"Segoe UI",system-ui,sans-serif;
+--font-m:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+--r:18px;--r-s:10px;--ease:cubic-bezier(.23,1,.32,1);
+--bg:#f5f5f7;--zone:rgba(118,118,128,.08);--side:rgba(242,242,247,.78);--bg2:rgba(118,118,128,.12);--card:#ffffff;--card2:#fafafc;
+--fg:#1d1d1f;--mut:#6e6e73;--line:rgba(0,0,0,.07);--line2:rgba(0,0,0,.12);
+--acc:#0071e3;--accfg:#ffffff;--accsoft:rgba(0,113,227,.10);--acc2:#0077ed;
+--shadow:0 1px 2px rgba(0,0,0,.04),0 2px 12px rgba(0,0,0,.04);--shadow2:0 2px 6px rgba(0,0,0,.05),0 12px 32px rgba(0,0,0,.08);
+--ok:#248a3d;--okb:rgba(52,199,89,.14);--warn:#c45f00;--warnb:rgba(255,149,0,.16);--bad:#d70015;--badb:rgba(255,59,48,.12);
+--run:#0066cc;--runb:rgba(0,122,255,.12);--idle:#6e6e73;--idleb:rgba(118,118,128,.12)}
+:root[data-theme="dark"]{color-scheme:dark;
+--bg:#000000;--zone:rgba(118,118,128,.16);--side:rgba(28,28,30,.72);--bg2:rgba(118,118,128,.24);--card:#1c1c1e;--card2:#242426;
+--fg:#f5f5f7;--mut:#98989d;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
+--acc:#0a84ff;--accfg:#ffffff;--accsoft:rgba(10,132,255,.18);--acc2:#3395ff;
+--shadow:0 0 0 .5px rgba(255,255,255,.06),0 2px 12px rgba(0,0,0,.4);--shadow2:0 0 0 .5px rgba(255,255,255,.08),0 16px 40px rgba(0,0,0,.6);
+--ok:#30d158;--okb:rgba(48,209,88,.16);--warn:#ff9f0a;--warnb:rgba(255,159,10,.18);--bad:#ff453a;--badb:rgba(255,69,58,.18);
+--run:#64d2ff;--runb:rgba(100,210,255,.15);--idle:#98989d;--idleb:rgba(118,118,128,.24)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+--bg:#000000;--zone:rgba(118,118,128,.16);--side:rgba(28,28,30,.72);--bg2:rgba(118,118,128,.24);--card:#1c1c1e;--card2:#242426;
+--fg:#f5f5f7;--mut:#98989d;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
+--acc:#0a84ff;--accfg:#ffffff;--accsoft:rgba(10,132,255,.18);--acc2:#3395ff;
+--shadow:0 0 0 .5px rgba(255,255,255,.06),0 2px 12px rgba(0,0,0,.4);--shadow2:0 0 0 .5px rgba(255,255,255,.08),0 16px 40px rgba(0,0,0,.6);
+--ok:#30d158;--okb:rgba(48,209,88,.16);--warn:#ff9f0a;--warnb:rgba(255,159,10,.18);--bad:#ff453a;--badb:rgba(255,69,58,.18);
+--run:#64d2ff;--runb:rgba(100,210,255,.15);--idle:#98989d;--idleb:rgba(118,118,128,.24)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.47 var(--font);letter-spacing:-.011em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-optical-sizing:auto}
+code{font:12.5px var(--font-m);letter-spacing:0;background:var(--bg2);border-radius:6px;padding:1px 6px}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+h1,h2,h3{font-family:var(--font-d);margin:0}
+.num,.id,.meta b,.filters .cnt,.health b,.tl .when,.seg button .n{font-variant-numeric:tabular-nums}
+
+/* ---- cartes : pas de bordure, un fond et une ombre douce ---- */
+.card{background:var(--card);border:0;border-radius:var(--r);padding:20px 22px;box-shadow:var(--shadow);transition:box-shadow .25s var(--ease)}
+@media (hover:hover) and (pointer:fine){.card:hover{box-shadow:var(--shadow2)}}
+.head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.id{color:var(--mut);font-size:13px;font-weight:500}
+.grow{flex:1;min-width:0;font:600 19px/1.2 var(--font-d);letter-spacing:-.022em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.needs{box-shadow:inset 0 0 0 1.5px var(--warn),var(--shadow)}
+.meta{color:var(--mut);font-size:13px;margin-top:8px;display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center;letter-spacing:-.006em}
+.meta b{color:var(--fg);font-weight:600}
+
+/* ---- pastilles de statut : teinte légère, texte de la couleur du rôle ---- */
+.pill{border-radius:99px;padding:3px 10px 3px 8px;font-size:12px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;line-height:1.35;letter-spacing:0}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.en_attente,.annulee,.stopped,.pending,.sleeping{background:var(--idleb);color:var(--idle)}.en_cours,.starting,.a_verifier{background:var(--runb);color:var(--run)}
+.login,.captcha,.\32fa,.a_valider,.bloque{background:var(--warnb);color:var(--warn)}
+.termine,.running{background:var(--okb);color:var(--ok)}.echec,.error{background:var(--badb);color:var(--bad)}
+.pill.running::before,.pill.en_cours::before,.pill.starting::before{animation:pulse 2s ease-in-out infinite}
+.pill.sleeping::before{background:transparent;box-shadow:inset 0 0 0 1.5px currentColor}   /* en veille : un rond vide, ni erreur ni arrêt */
+@keyframes pulse{50%{opacity:.35}}
+
+/* ---- boutons : remplis (jamais bordés), principal en bleu, enfoncement à l'appui ---- */
+.btn{border:0;background:var(--bg2);color:var(--fg);border-radius:var(--r-s);padding:8px 15px;font:inherit;font-size:14px;font-weight:600;letter-spacing:-.01em;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;line-height:1.3;
+  transition:transform .16s var(--ease),background-color .2s ease,color .2s ease}
+.btn:active{transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){.btn:hover{background:color-mix(in srgb,var(--bg2) 100%,var(--fg) 7%);text-decoration:none}}
+.btn.pri{background:var(--acc);color:var(--accfg)}
+@media (hover:hover) and (pointer:fine){.btn.pri:hover{background:var(--acc2)}}
+.btn.ghost{background:transparent;color:var(--mut)}
+@media (hover:hover) and (pointer:fine){.btn.ghost:hover{color:var(--fg);background:var(--bg2)}}
+.btn.bad{color:var(--bad);background:var(--badb)}
+.btn[disabled]{opacity:.38;cursor:default;transform:none}
+.btn.icon{padding:7px 8px}.btn[hidden]{display:none}
+@media (hover:hover) and (pointer:fine){.btn.del:hover{color:var(--bad);background:var(--badb)}}   /* supprimer : discret, rouge au survol */
+.btn svg{flex:none}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
+
+/* ---- formulaires : champs remplis de gris, anneau bleu au focus ---- */
+form.new{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;background:var(--zone);border-radius:14px;padding:14px}
+label.chk{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--fg);white-space:nowrap;cursor:pointer}
+/* interrupteur (style iOS) : la case reste un vrai checkbox, au clavier comme à la souris */
+label.chk input{appearance:none;-webkit-appearance:none;margin:0;flex:none;position:relative;width:34px;height:20px;border-radius:999px;background:var(--bg2);cursor:pointer;transition:background .2s var(--ease)}
+label.chk input::before{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s var(--ease)}
+label.chk input:checked{background:#34c759}
+label.chk input:checked::before{transform:translateX(14px)}
+label.chk input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=text],input[type=search],select{border:1px solid transparent;background:var(--bg2);color:var(--fg);border-radius:var(--r-s);padding:9px 12px;font:inherit;font-size:14px;letter-spacing:-.01em;transition:box-shadow .2s ease,background-color .2s ease}
+.card input[type=text],.card select,.compose input[type=text],.compose select{background-color:var(--zone)}   /* la couleur seule : la flèche des listes (background-image) reste */
+input[type=text]{flex:1;min-width:140px}
+input[type=text],form.task select,form.new select{height:40px}
+input::placeholder{color:var(--mut);opacity:.8}
+input[type=text]:focus,select:focus,input[type=search]:focus{outline:0;background-color:var(--card);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 35%,transparent)}
+select{font-size:14px;padding:0 32px 0 12px;height:36px;cursor:pointer;appearance:none;-webkit-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--mut) 50%),linear-gradient(135deg,var(--mut) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+select.eng{height:32px;font-size:13px;padding:0 28px 0 10px;margin-right:6px;max-width:250px;background-position:calc(100% - 15px) 52%,calc(100% - 10px) 52%}   /* « Lancer » d'une ligne de tâche : le modèle */
+details{margin-top:10px}summary{cursor:pointer;color:var(--mut);font-size:13px;font-weight:500;user-select:none}summary:hover{color:var(--fg)}
+.ev{font:12px/1.5 var(--font-m);color:var(--mut);margin-top:6px;white-space:pre-wrap}
+.empty{color:var(--mut);text-align:center;padding:56px 20px;border-radius:var(--r);background:var(--zone)}
+.err{color:var(--bad);font-size:14px;margin:0 0 12px;min-height:1em}.err:empty{margin:0;min-height:0}
+.hint{font-size:13px;color:var(--mut);margin:0 0 14px}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.filters .cnt{color:var(--mut);font-size:13px;margin-left:auto}
+
+/* ---- santé ---- */
+.health{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center;font-size:13px;background:var(--card);border-radius:var(--r);padding:12px 16px;margin-bottom:18px;box-shadow:var(--shadow)}
+.health.bad{box-shadow:inset 3px 0 0 var(--bad),var(--shadow)}.health.warn{box-shadow:inset 3px 0 0 var(--warn),var(--shadow)}
+.health b{font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px;background:var(--ok)}
+.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+.health details{margin:0;flex-basis:100%}.health ul{margin:8px 0 0;padding-left:18px;color:var(--mut)}.health li{margin:4px 0}
+.cool{background:var(--badb);color:var(--bad);border-radius:14px;padding:12px 16px;margin-bottom:14px;font-size:13.5px}
+.cool b{color:var(--fg)}.cool div+div{margin-top:8px}
+.cool>div{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}.cool>div>span{flex:1;min-width:200px}
+.cool .btn.mini{background:var(--card);color:var(--bad);font-weight:600}
+/* le toast : en bas, par-dessus tout, lisible en clair comme en sombre */
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;max-width:min(560px,calc(100vw - 32px));padding:11px 16px;border-radius:12px;font-size:14px;font-weight:500;line-height:1.4;cursor:pointer;
+  background:var(--card);color:var(--fg);box-shadow:var(--shadow2),inset 3px 0 0 var(--bad);animation:toastin .25s var(--ease)}
+.toast.ok{box-shadow:var(--shadow2),inset 3px 0 0 var(--ok)}.toast[hidden]{display:none}
+@keyframes toastin{from{opacity:0;transform:translate(-50%,8px)}}
+/* une question : titre, une phrase, des boutons qui disent ce qu'ils font */
+.askmodal{border:0;border-radius:var(--r);padding:0;background:var(--card);color:var(--fg);box-shadow:var(--shadow2);width:min(440px,calc(100vw - 32px))}
+.askmodal::backdrop{background:rgba(0,0,0,.4);backdrop-filter:blur(4px)}
+.askmodal form{display:grid;gap:10px;padding:22px 22px 18px}.askmodal h3{font-size:18px;letter-spacing:-.02em}.askmodal p{margin:0;font-size:14px;color:var(--mut);line-height:1.45}
+.askmodal .foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}.askmodal .foot .btn{flex:0 1 auto}
+@media (max-width:640px){.askmodal .foot{flex-direction:column-reverse}.askmodal .foot .btn{width:100%}}
+
+/* ---- chronologie ---- */
+.tl{list-style:none;margin:10px 0 0;padding:0 0 0 16px;border-left:1.5px solid var(--line2)}
+.tl li{position:relative;display:grid;gap:4px;padding:9px 0 9px 6px;font-size:13.5px}
+.tl li::before{content:"";position:absolute;left:-21px;top:15px;width:9px;height:9px;border-radius:50%;background:var(--card);box-shadow:0 0 0 1.5px var(--line2)}
+.tl li.j::before{background:var(--acc);box-shadow:0 0 0 3px var(--accsoft)}
+.tl .when{color:var(--mut);font-size:12px;margin-right:8px}.tl .acts{color:var(--mut)}
+.tl .note{color:var(--mut)}.tl code{font-size:11.5px}
+.tl li.j{display:flex;gap:16px;align-items:flex-start}.tl .tx{flex:1;min-width:0;display:grid;gap:4px}
+.tl img{width:200px;border-radius:var(--r-s);display:block;flex:none;box-shadow:var(--shadow);transition:transform .2s var(--ease)}
+.tl a:hover img{transform:scale(1.02)}
+
+/* ---- ce qu'une tâche rend : le texte (Markdown) puis les données typées, dans la ligne dépliée ---- */
+.row .res{font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+.row .res::before{content:"→ ";color:var(--ok);font-weight:600}
+.pill.kind{background:var(--zone);color:var(--fg)}.pill.kind::before{display:none}
+.out{margin-top:14px;background:var(--card);border-radius:14px;padding:16px 20px;box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.out>.o,.o-list{min-width:0}
+.md{font-size:14.5px;line-height:1.55;min-width:0;overflow-wrap:anywhere}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p,.md ul,.md ol,.md blockquote,.md pre,.md .tw{margin:0 0 10px}
+.md h3,.md h4,.md h5,.md h6{font-family:var(--font-d);letter-spacing:-.018em;margin:16px 0 6px}
+.md h3{font-size:19px}.md h4{font-size:16.5px}.md h5,.md h6{font-size:15px}
+.md ul,.md ol{padding-left:22px}.md li{margin:3px 0}
+.md blockquote{border-left:3px solid var(--line2);padding:2px 0 2px 12px;color:var(--mut)}
+.md pre{background:var(--zone);border-radius:var(--r-s);padding:10px 12px;overflow:auto}.md pre code{background:none;padding:0}
+.md hr{border:0;border-top:.5px solid var(--line2);margin:14px 0}
+.tw{overflow:auto;max-width:100%;border-radius:var(--r-s);box-shadow:0 0 0 .5px var(--line2)}
+.out table{border-collapse:collapse;width:100%;font-size:13.5px}
+.out th,.out td{padding:7px 12px;text-align:left;vertical-align:top;border-bottom:.5px solid var(--line)}
+.out th{background:var(--zone);font-weight:600;font-size:12.5px;color:var(--mut);white-space:nowrap;position:sticky;top:0}
+.out tbody tr:last-child td{border-bottom:0}
+@media (hover:hover) and (pointer:fine){.out tbody tr:hover td{background:var(--card2)}}
+.out .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.out th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
+.o-list .tw{max-height:560px}
+.o-list .o-bar{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.o-list .cnt{color:var(--mut);font-size:13px;margin-left:auto}
+.o-list>.btn{margin-top:8px}
+.out td.im{width:64px;padding:4px 8px}.out td.im img{width:56px;height:42px;object-fit:cover;border-radius:6px;display:block}
+.o-value{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.o-value b{font:700 26px/1.15 var(--font-d);letter-spacing:-.03em;font-variant-numeric:tabular-nums}.o-value span{font-size:18px;font-weight:600;color:var(--mut)}
+.o-value small{flex-basis:100%;color:var(--mut);font-size:13px}
+.o-record{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.o-record img{width:180px;border-radius:var(--r-s);display:block;box-shadow:var(--shadow)}
+.o-record dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:0;font-size:14px;flex:1;min-width:240px}
+.o-record dt{color:var(--mut)}.o-record dd{margin:0;overflow-wrap:anywhere}
+.o-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.o-gal figure{margin:0;display:grid;gap:5px}.o-gal img{width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:var(--r-s);display:block;background:var(--zone);transition:transform .2s var(--ease)}
+.o-gal a:hover img{transform:scale(1.02)}.o-gal figcaption{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.o-docs{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}.o-docs a{display:inline-flex;gap:6px;align-items:center;font-weight:500}
+.o-docs .note{color:var(--mut)}
+.o-files{display:grid;gap:8px;margin-top:10px}.o-files .note{color:var(--mut);font-size:13px}.o-files>b{font-size:13px;color:var(--mut);font-weight:600}.o-files figcaption a{display:inline-flex;gap:4px;align-items:center;color:inherit}
+.o-action{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.o-action .note{color:var(--mut);font-size:13px}
+.o-action img{width:240px;border-radius:var(--r-s);display:block;box-shadow:var(--shadow)}
+.o-verdict b{font:600 20px/1.3 var(--font-d);letter-spacing:-.02em}.o-verdict ul{margin:8px 0 0;padding-left:20px;font-size:14px}.o-verdict li{margin:3px 0}
+.o-missing{background:var(--warnb);color:var(--fg);border-radius:var(--r-s);padding:9px 12px;font-size:13.5px}.o-missing b{color:var(--warn);margin-right:6px}
+.o-src{margin:0}.o-src ul{margin:6px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+.o:empty{display:none}
+@media (max-width:640px){.row .pill.kind{display:none}.out{padding:12px 14px}.o-record img,.o-action img{width:100%}
+  form.task .goalf textarea{height:64px;min-height:64px}}   /* téléphone : l'exemple tient sur deux lignes */
+.health code,.health li{overflow-wrap:anywhere;white-space:normal}
+
+/* ---- comptes d'un profil ---- */
+.sites{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:14px;padding-top:14px;border-top:.5px solid var(--line2)}
+.site{font-size:12px;font-weight:500;background:var(--zone);color:var(--fg);border-radius:99px;padding:3px 10px;letter-spacing:0}
+.sites .hint{margin:0 4px 0 0}
+.sites .btn.mini.ghost{padding:3px 6px}   /* « Modifier », « +3 » : alignés sur les comptes quand ils passent à la ligne */
+.site.ok{background:var(--okb);color:var(--ok)}.site.lost{background:var(--warnb);color:var(--warn)}
+.site.extra{background:var(--zone);color:var(--mut)}
+.site{display:inline-flex;align-items:center;gap:2px}
+.site .bell{display:inline-grid;place-items:center;width:20px;height:20px;margin:-2px -4px -2px 3px;border:0;border-radius:99px;background:transparent;color:inherit;opacity:.45;cursor:pointer;padding:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 35%,transparent)}
+.site .bell:hover{opacity:.9;background:color-mix(in srgb,currentColor 12%,transparent)}
+.site .bell.on{opacity:1;background:var(--acc);color:#fff;box-shadow:none}.site .bell.on svg{fill:currentColor}   /* alerte active : pleine et bleue ; sinon un contour */
+.site.extra i{font-style:normal;color:var(--warn);font-weight:600}
+.site .btn.mini{margin:-2px -4px -2px 4px;padding:2px 8px;font-size:11.5px}
+.site .btn.mini.rec.ghost{padding:2px 5px;opacity:.7}.site .btn.mini.rec.ghost:hover{opacity:1}
+.btn.mini{padding:3px 10px;font-size:12.5px;border-radius:8px}
+.empty .btn{margin-left:8px}
+
+/* ---- carte profil : la fenêtre de son navigateur (dernière capture), puis le nom, l'état, les actions ---- */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;align-items:stretch}   /* les cartes d'une même rangée à la même hauteur */
+.pgrid.open{align-items:start}   /* un formulaire ouvert dans une carte n'étire pas les autres */
+.pcard{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.pcard .pbody{padding:14px 16px 14px;flex:1;display:flex;flex-direction:column}
+.win{position:relative;margin:10px 10px 0;border-radius:12px;overflow:hidden;background:var(--zone);aspect-ratio:16/9;box-shadow:0 0 0 .5px var(--line2)}
+.win .bar{position:absolute;inset:0 0 auto 0;height:24px;display:flex;align-items:center;gap:6px;padding:0 10px;
+  background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(12px) saturate(180%);-webkit-backdrop-filter:blur(12px) saturate(180%);
+  box-shadow:0 .5px 0 var(--line2);z-index:1;font-size:11px;font-weight:500;color:var(--mut)}
+.win .bar i{width:9px;height:9px;border-radius:50%;background:var(--line2);flex:none}
+.win.live .bar i:nth-child(1){background:#ff5f57}.win.live .bar i:nth-child(2){background:#febc2e}.win.live .bar i:nth-child(3){background:#28c840}
+.win .bar span{margin-left:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.win img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}
+.win .mono{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:2px;background:linear-gradient(160deg,var(--zone),transparent)}
+.win .mono b{font:600 40px/1 var(--font-d);letter-spacing:-.03em;color:var(--mut);text-transform:uppercase}
+.win .mono small{font-size:12px;color:var(--mut)}
+.pcard.needs{box-shadow:var(--shadow),0 0 0 1.5px var(--warn)}
+/* la photo d'un profil (ui.js avatar, .pav) : la sienne, ou ses initiales sur une teinte tirée de son nom (--h) */
+.pav{--s:40px;width:var(--s);height:var(--s);flex:none;border-radius:50%;overflow:hidden;display:grid;place-items:center;position:relative;padding:0;border:0;
+  background:var(--zone);box-shadow:0 0 0 .5px var(--line2);color:var(--mut)}
+.pav img{width:100%;height:100%;object-fit:cover;display:block}
+.pav.ini{background:hsl(var(--h) 65% 50% / .17);color:color-mix(in srgb,hsl(var(--h) 60% 45%) 70%,var(--fg))}
+.pav b{font:650 calc(var(--s)*.38)/1 var(--font-d);letter-spacing:-.02em;text-transform:uppercase}
+button.pav{cursor:pointer;transition:transform .15s var(--ease),box-shadow .15s var(--ease)}
+button.pav:active{transform:scale(.94)}
+button.pav:focus-visible{outline:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 55%,transparent)}
+button.pav::after{content:"";position:absolute;inset:0;border-radius:50%;opacity:0;transition:opacity .15s var(--ease);
+  background:rgba(0,0,0,.42) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.5'/%3E%3C/svg%3E") center/45% no-repeat}
+@media (hover:hover) and (pointer:fine){button.pav:hover::after{opacity:1}}
+button.pav.drop{box-shadow:0 0 0 3px var(--acc)}button.pav.drop::after{opacity:1}
+button.pav.busy{pointer-events:none}button.pav.busy::after{opacity:1;animation:avbusy 1s ease-in-out infinite alternate}
+@keyframes avbusy{to{opacity:.35}}
+.prow .pav{--s:34px}
+.pav.big{--s:72px}
+.pphoto{display:flex;gap:16px;align-items:center}.pphoto .hint{margin-top:8px}
+.pcard .head{gap:10px;flex-wrap:nowrap}
+.pcard .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:12px;margin-top:auto}   /* sous les infos : la place libre d'une carte plus courte reste en bas, pas en trou au milieu */
+.pcard .acts .btn{padding:8px 13px;font-size:13.5px;gap:6px}
+.pcard .head .ico{display:flex;gap:0;margin-right:-8px}.pcard .head .ico .btn{padding:6px 7px}   /* arrêter, exporter, supprimer : dans l'en-tête, discrets */
+.pcard .note{font-size:13px;color:var(--mut);margin-top:6px}
+.pcard .msg{font-size:13px;color:var(--bad);margin-top:6px}
+.pcard form.new{margin:14px 0 0;background:var(--zone)}
+/* ---- vue liste des profils : une ligne par profil, vignette à gauche ---- */
+.plist{container-type:inline-size;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.prow+.prow .pline{box-shadow:0 -.5px 0 var(--line2)}
+.prow.needs{box-shadow:inset 3px 0 0 var(--warn)}
+.pline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:9px 16px}
+@media (hover:hover) and (pointer:fine){.prow:hover{background:var(--card2)}}
+.prow .win{margin:0;border-radius:8px}
+.prow .win .mono b{font-size:22px}.prow .win .mono small{display:none}
+.prow .head{gap:10px}.prow .grow{flex:0 1 auto;font-size:17px}
+.prow .meta{margin-top:4px}
+.prow .sites{margin-top:8px;padding-top:0;border-top:0}
+.prow .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.prow .acts .ico{display:flex;gap:2px}
+.prow .msg{color:var(--bad)}
+.pform{padding:0 20px 16px 188px}.pform form.new{margin:0;background:var(--zone)}
+/* selon la largeur de la liste elle-même (pas de l'écran) : les boutons passent sous la ligne quand la place manque */
+@container (max-width:520px){.pline{grid-template-columns:auto minmax(0,1fr);gap:8px 12px;padding:10px 14px}.prow .acts{grid-column:1/-1;justify-content:flex-start}}
+.one{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.pcard .note.one{margin-top:4px}
+.pcard .meta{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center}
+.pcard form.task,.pcard form.task.inprof{grid-template-columns:1fr;gap:10px}   /* dans une carte : une colonne, rien ne déborde */
+
+/* ---- nouvelle tâche : un formulaire avec ses libellés ---- */
+form.task{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(190px,calc((100% - 28px)/3)),1fr));gap:14px;align-items:end}form.task.inprof{grid-template-columns:repeat(auto-fill,minmax(max(190px,calc((100% - 14px)/2)),1fr))}   /* profil, modèle, quand : une ligne de trois au plus (deux dans un panneau étroit) ; le reste en dessous sur toute la largeur */
+form.task .f{display:grid;gap:6px;min-width:0}
+form.task .f>span{font-size:13px;font-weight:500;color:var(--mut);letter-spacing:-.006em}
+form.task .f .opt{font-weight:400;opacity:.75;margin-left:4px}
+form.task .goalf textarea{min-height:44px;height:44px;font-size:15px;resize:vertical;border:1px solid transparent;background:var(--zone);color:var(--fg);border-radius:var(--r-s);padding:10px 12px;font-family:inherit;line-height:1.4;letter-spacing:-.01em;transition:box-shadow .2s ease,background-color .2s ease}
+form.task .goalf textarea:focus{outline:0;background-color:var(--card);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 35%,transparent)}
+form.task .f input,form.task .f select,form.task .f textarea{width:100%;min-width:0}
+/* « Options » : ce qu'un novice n'a pas à voir d'abord (qui choisit les clics, la sortie, les sites, les interrupteurs) */
+form.task details.opts{margin:0;grid-column:1/-1}
+form.task details.opts>summary{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--acc);padding:4px 0}
+form.task details.opts>summary::before{content:"›";display:inline-block;transition:transform .2s var(--ease)}
+form.task details.opts[open]>summary::before{transform:rotate(90deg)}
+form.task .optg{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(190px,calc((100% - 28px)/3)),1fr));gap:14px;align-items:end;margin-top:10px;padding:14px;border-radius:12px;background:color-mix(in srgb,var(--zone) 60%,transparent)}
+form.task .chks{grid-column:1/-1;display:flex;gap:10px 22px;flex-wrap:wrap}
+form.task .wide,form.task .omodelf,form.task .decmodelf{grid-column:1/-1}
+form.task .foot{grid-column:1/-1;display:flex;gap:10px 20px;flex-wrap:wrap;align-items:center}
+form.task .foot .sp{flex:1}
+form.task .foot .hint{margin:0}
+
+
+/* ---- contrôle segmenté (comme sur iOS) et listes groupées ---- */
+.seg{display:flex;gap:2px;background:var(--bg2);padding:2px;border-radius:10px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;color:var(--fg);padding:6px 14px;border-radius:8px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .2s ease,box-shadow .2s ease}
+.seg button.on{background:var(--card);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.04)}
+:root[data-theme="dark"] .seg button.on{background:#636366}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .seg button.on{background:#636366}}
+.seg button .n{font-size:12px;font-weight:500;margin-left:6px;color:var(--mut)}
+.seg button.todo .n{color:var(--warn);font-weight:700}
+input[type=search]{font-size:14px;min-width:200px;flex:1;max-width:340px;height:36px}
+.rows{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.row+.row>.line{box-shadow:0 -.5px 0 var(--line2)}
+.row>.line{display:grid;grid-template-columns:48px minmax(min(260px,100%),1fr) auto auto;gap:14px;align-items:center;padding:13px 20px;cursor:pointer;transition:background-color .15s ease}   /* l'objectif garde sa place : les pastilles passent à la ligne avant lui */
+.row .pills{max-width:300px}
+.row .main{min-width:0}
+@media (hover:hover) and (pointer:fine){.row>.line:hover{background:var(--card2)}}
+.row.needs>.line{box-shadow:inset 3px 0 0 var(--warn);background:color-mix(in srgb,var(--warnb) 30%,transparent)}
+.row .id{font-size:12.5px;color:var(--mut);opacity:.85}
+.row .goal{font-weight:600;font-size:15px;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .small{color:var(--mut);font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .pills{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.row .act{display:flex;align-items:center;gap:6px}
+.btn.clip{display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis}   /* « J'ai cliqué « Add my Site to the directory » » : le libellé entier en info-bulle */
+.row .act .sep{flex:1;min-width:14px}
+/* une tâche qui t'attend a jusqu'à cinq gestes (Ignorer, Renvoyer à l'IA, le clic fait, Reprendre la main) : ils passent sous l'objectif, jamais hors du cadre */
+@media (min-width:641px){.row.needs>.line{grid-template-columns:48px minmax(0,1fr) auto}.row.needs .act{grid-column:2/-1;flex-wrap:wrap;justify-content:flex-start}.row.needs .act .sep{flex:0 0 4px;min-width:4px}}
+/* une ligne pointée par un lien : elle ressort un instant */
+.row.flash>.line{animation:flash 2.4s var(--ease)}
+@keyframes flash{0%,60%{box-shadow:inset 0 0 0 2px var(--acc),inset 3px 0 0 var(--acc);background:var(--accsoft)}100%{box-shadow:none}}
+/* l'adresse d'un objectif qui commençait par elle : après les mots, discrète */
+.row .goal .gurl{font-weight:400;color:var(--mut);font-size:13px;margin-left:4px}
+.row .more .out .olbl{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.mbar .warnt{color:var(--warn);font-weight:600}
+/* une liste vide par défaut : une ligne courte, puis les dernières finies */
+.empty.soft{padding:18px 20px;text-align:left;font-size:14px;margin-bottom:10px}
+.filters label.chk.q{font-size:13px;color:var(--mut)}
+/* « Avancé » : l'espace Claude, les skills, la session : repliés, rien n'est retiré */
+details.adv{margin:12px 0 0}details.adv>summary{display:inline-flex;align-items:center;gap:6px;font-size:12.5px}
+details.adv>summary::before{content:"›";display:inline-block;transition:transform .2s var(--ease)}details.adv[open]>summary::before{transform:rotate(90deg)}
+.row .more details.adv{margin:0}
+.split{display:inline-flex;gap:1px}.split .btn:first-child{border-radius:var(--r-s) 0 0 var(--r-s)}.split .btn:last-child{border-radius:0 var(--r-s) var(--r-s) 0;padding:8px 9px}
+.row .more{padding:4px 20px 16px 82px;background:var(--card2);display:grid;grid-template-columns:minmax(0,1fr);gap:12px}   /* une colonne qui ne s'élargit pas au tableau : il défile dans sa carte */
+.row .more .out{margin-top:0}
+.row .more .meta{margin-top:0;font-size:12.5px}
+/* tâche dépliée : le résultat, puis le lancement, la consigne, une barre (infos à gauche, arrêter/supprimer à droite), la chronologie */
+.launch{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}.launch .lrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:100%}.launch .lbl{font-size:13px;font-weight:500;color:var(--mut);min-width:132px}.launch select.eng{margin:0;height:34px}
+/* picker provider → modèle (recherche + liste + pin + compteur) : un bloc dans le flux (ligne, consigne, formulaire) */
+/* une ligne : recherche, liste, épingler, compteur ; elle passe à la ligne seulement faute de place */
+.opick{display:inline-flex;flex-wrap:wrap;gap:6px 8px;align-items:center;vertical-align:middle;min-width:0}
+.opick[hidden]{display:none}
+.opick input.omfilter{height:34px;font-size:13px;flex:0 1 200px;min-width:140px;max-width:none}
+.opick select.omodel{height:34px;flex:0 1 300px;min-width:180px;max-width:100%;margin:0}
+.opick .omcount{font-size:12px;white-space:nowrap}
+label.f .opick{width:100%}label.f .opick input.omfilter{flex:1 1 220px}label.f .opick select.omodel{flex:2 1 300px;height:40px;font-size:14px;padding:0 32px 0 12px;background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%}label.f .opick input.omfilter{height:40px}
+/* téléphone : chaque choix sur toute la largeur, la liste des modèles avec « Épingler » à côté, rien ne sort de l'écran */
+@media (max-width:640px){.launch{justify-items:stretch;grid-template-columns:minmax(0,1fr)}.launch .lrow,.opick{width:100%}.launch .lbl{flex-basis:100%;min-width:0}
+  .launch .lrow>select.eng,.fu-bar>select.eng{flex:1 1 100%;min-width:0;max-width:none;margin:0}
+  .opick input.omfilter{flex:1 1 100%}.opick select.omodel{flex:1 1 0;min-width:0}}
+.mbar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}.mbar .sp{flex:1}.mbar .btn{padding:6px 10px;font-size:13px}
+.tlbtn{justify-self:start;font-size:13px}
+.prev{margin:0 0 8px}.prev>summary{font-size:13px;padding:2px 0;cursor:pointer}.prev .prevs{margin-top:6px;display:grid;gap:8px}.prev .out{opacity:.85}
+.tl .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.tl .clamp.open{display:block}
+.group{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:22px 20px 8px}
+.group:first-child{margin-top:4px}
+@media (max-width:860px){form.task,form.task.inprof{grid-template-columns:1fr 1fr;gap:12px;grid-auto-flow:row dense}form.task .engf,form.task .sitesf{grid-column:1/-1}form.task .optg{grid-template-columns:1fr}}   /* téléphone : profil et décision côte à côte, le modèle en entier */
+/* téléphone : l'objectif garde toute la largeur ; état et actions passent dessous */
+@media (max-width:640px){.row>.line{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 16px}.row .id{display:none}
+  .row .goal{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .row .pills{justify-content:flex-start}.row .act{flex-wrap:wrap}.row .act:empty{display:none}.row .act .btn{padding:7px 12px;font-size:13.5px}
+  .row .more{padding:4px 16px 14px}input[type=search]{max-width:none}
+  .filters .seg{flex-basis:100%;flex-wrap:nowrap}.filters .seg button{flex:1;padding:6px 4px;font-size:12.5px}.filters .seg button .n{margin-left:4px}
+.tl li.j{flex-direction:column}.tl img{width:100%}.card{padding:16px}.pcard{padding:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (prefers-reduced-transparency:reduce){.win .bar{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--card)}}
+@media (prefers-contrast:more){:root{--line:rgba(0,0,0,.25);--line2:rgba(0,0,0,.4);--mut:#3a3a3c}.card,.rows,.plist{box-shadow:0 0 0 1px var(--line2)}}
+
+/* info bulle : un « i » discret, le texte apparaît au survol ou au focus */
+.tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:8px;vertical-align:middle;border-radius:50%;background:var(--bg2);color:var(--mut);font:600 10px/1 var(--font,inherit);font-style:italic;cursor:help;outline:0}
+.tip:hover,.tip:focus{color:var(--fg)}
+.tip::after{content:attr(data-tip);position:absolute;left:-8px;top:calc(100% + 8px);z-index:30;width:max-content;max-width:min(320px,80vw);padding:9px 12px;border-radius:10px;background:var(--card);color:var(--fg);box-shadow:0 8px 28px rgba(0,0,0,.18),0 0 0 1px var(--line2);font:400 12.5px/1.45 var(--font,inherit);font-style:normal;text-align:left;white-space:normal;opacity:0;transform:translateY(-3px);pointer-events:none;transition:opacity .15s,transform .15s}
+.tip:hover::after,.tip:focus::after{opacity:1;transform:none}
+@media (max-width:640px){.tip::after{position:fixed;left:16px;right:16px;top:auto;bottom:16px;width:auto;max-width:none;font-size:13.5px;padding:12px 14px}}
+
+/* une consigne de plus : une ligne discrète ; le modèle et « Envoyer » apparaissent dès qu'on écrit (ou au focus) */
+.follow{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0}.follow textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:14px;padding:9px 12px;border-radius:var(--r-s);border:0;background:var(--card);box-shadow:0 0 0 .5px var(--line2);color:inherit;min-height:40px;height:40px;transition:height .2s var(--ease),box-shadow .2s ease}
+.follow textarea:focus{outline:0;box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 30%,transparent)}
+.follow:focus-within textarea,.follow:has(textarea:not(:placeholder-shown)) textarea,.follow:has(.fu-bar:hover) textarea{height:76px}
+.follow textarea:not(:focus):not(:placeholder-shown){box-shadow:0 0 0 .5px var(--line2)}
+.follow .fu-bar{display:none}.follow:focus-within .fu-bar,.follow:has(textarea:not(:placeholder-shown)) .fu-bar,.follow .fu-bar:hover{display:flex}   /* :hover : Safari ne donne pas le focus à un bouton cliqué */
+.fu-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fu-bar .note{font-size:12px;color:var(--mut)}
+/* ---- une commande à taper au terminal (session Claude d'une tâche, espace Claude d'un profil) ---- */
+.cmd{display:flex;align-items:center;gap:8px;margin-top:10px;min-width:0;font-size:13px}
+.cmd .lbl{color:var(--mut);flex:none}
+.cmd code{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left;user-select:all;padding:3px 8px}   /* trop longue : on garde la fin (l'identifiant), le début se replie en « … » */
+.cmd code span{direction:ltr;unicode-bidi:isolate}
+.cmd .btn{flex:none}
+.pcard .cmd{margin-top:12px}
+
+/* ---- modale « Skills » d'un profil ---- */
+.skmodal{border:0;border-radius:var(--r);padding:0;background:var(--card);color:var(--fg);box-shadow:var(--shadow2);width:min(560px,calc(100vw - 32px));max-height:min(80vh,680px)}
+.skmodal::backdrop{background:rgba(0,0,0,.4);backdrop-filter:blur(4px)}
+.skmodal form{display:flex;flex-direction:column;gap:12px;padding:20px 22px;max-height:inherit}
+.skmodal .hint{margin:0}
+.skmodal input[type=search]{max-width:none;flex:none}
+.sklist{overflow:auto;display:flex;flex-direction:column;min-height:80px;margin:0 -8px}
+.skrow{display:flex;gap:10px;align-items:flex-start;padding:8px;border-radius:var(--r-s);cursor:pointer}
+.skrow[hidden]{display:none}
+@media (hover:hover) and (pointer:fine){.skrow:hover{background:var(--zone)}}
+.skrow input{margin-top:3px;flex:none}
+.skrow b{font-weight:600}.skrow .sksrc{font-size:11.5px;font-style:normal;color:var(--mut);background:var(--zone);border-radius:999px;padding:1px 7px;margin-left:4px;white-space:nowrap}.skrow em{font-size:12px;color:var(--warn);font-style:normal}
+.skrow small{display:block;color:var(--mut);font-size:12.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.skmodal .foot{display:flex;gap:8px;align-items:center}.skmodal .foot .sp{flex:1}.skmodal .cnt{color:var(--mut);font-size:13px}
+.cmd .skn{flex:1;min-width:0;color:var(--mut)}
+
+.tlmodal{border:0;border-radius:var(--r);padding:0;background:var(--card);color:var(--fg);box-shadow:var(--shadow2);width:min(920px,calc(100vw - 32px));height:min(86vh,900px)}
+.tlmodal::backdrop{background:rgba(0,0,0,.4);backdrop-filter:blur(4px)}
+.tlmodal form{display:flex;flex-direction:column;height:100%}
+.tlmodal .head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px;border-bottom:1px solid var(--line2);flex:none}
+.tlmodal h3{font-size:17px;letter-spacing:-.02em}.tlmodal h3 .n{color:var(--mut);font-weight:500;font-size:14px;margin-left:6px}
+.tlmodal .tlbody{flex:1;min-height:0;overflow-y:auto;padding:4px 22px 22px}
+.tlmodal .head h3{min-width:0}.tlmodal .head .btn{flex:none}.tlmodal .tl code{overflow-wrap:anywhere;white-space:normal}.tlmodal .tl li>div{min-width:0}
+/* une tâche ouverte : une modale (la liste derrière ne bouge pas) */
+.taskmodal{border:0;border-radius:var(--r);padding:0;background:var(--card);color:var(--fg);box-shadow:var(--shadow2);width:min(1480px,calc(100vw - 48px));max-width:none;max-height:min(94vh,1200px);overflow:hidden}
+.taskmodal[open]{display:flex;flex-direction:column}
+.taskmodal::backdrop{background:rgba(0,0,0,.4);backdrop-filter:blur(4px)}
+.taskmodal .tmbar{display:flex;justify-content:flex-end;padding:10px 12px 0;flex:none}
+.taskmodal .tmbody{overflow-y:auto;min-height:0;flex:1}
+.taskmodal .row.tm>.mhead{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"id main pills" ". act act";gap:10px 14px;align-items:start;padding:4px 22px 16px}
+.taskmodal .mhead .id{grid-area:id;padding-top:3px}.taskmodal .mhead .main{grid-area:main}.taskmodal .mhead .pills{grid-area:pills}
+.taskmodal .mhead .act{grid-area:act;flex-wrap:wrap}.taskmodal .mhead .act:empty{display:none}
+.taskmodal .mhead .goal.full{white-space:pre-wrap;overflow:visible;font-size:16px;line-height:1.45;max-height:30vh;overflow-y:auto}
+.taskmodal .mhead .small{white-space:normal}.taskmodal .mhead .goal.full{display:block;-webkit-line-clamp:unset}
+.taskmodal .row.needs>.mhead{box-shadow:inset 3px 0 0 var(--warn)}
+.taskmodal .row .more{padding:14px 22px 20px 84px}
+@media (max-width:640px){.taskmodal{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+  .taskmodal .row.tm>.mhead{grid-template-columns:minmax(0,1fr);grid-template-areas:"main" "pills" "act";padding:4px 16px 14px}
+  .taskmodal .mhead .id{display:none}.taskmodal .mhead .pills{justify-content:flex-start}.taskmodal .row .more{padding:12px 16px 18px}}
+.t-pager{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 4px 4px}.t-pager:empty{display:none}
+.t-pager .pinfo{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+.t-pager .pnav{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 auto}.t-pager .pnav .btn{min-width:34px;justify-content:center}
+.t-pager .pgap{color:var(--mut);padding:0 4px}.t-pager .pper{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:13px}
+.t-pager .pper select{width:auto}
+@media (max-width:640px){.t-pager{justify-content:center}.t-pager .pnav{order:3;width:100%;justify-content:center}}
+/* « Quand » : une date ou une récurrence, sous le modèle */
+form.task .cronf{display:grid;grid-template-columns:1fr 2fr;gap:14px;align-items:end}
+form.task [hidden]{display:none!important}
+@media (max-width:640px){form.task .cronf{grid-template-columns:1fr}}
+/* « Nouvelle tâche » : une modale ; téléphone : plein écran */
+.ntmodal,.pmodal{border:0;border-radius:var(--r);padding:0;background:var(--card);color:var(--fg);box-shadow:var(--shadow2);width:min(860px,calc(100vw - 32px));max-height:min(92vh,900px);overflow:hidden}
+.ntmodal[open],.pmodal[open]{display:flex;flex-direction:column}
+.ntmodal::backdrop,.pmodal::backdrop{background:rgba(0,0,0,.4);backdrop-filter:blur(4px)}
+.ntmodal .head,.pmodal .head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px;border-bottom:1px solid var(--line2);flex:none}
+.ntmodal h3,.pmodal h3{font-size:17px;letter-spacing:-.02em}.ntmodal h3 .n,.pmodal h3 .n{color:var(--mut);font-weight:500;font-size:14px;margin-left:6px}
+.ntmodal .ntbody{overflow-y:auto;min-height:0;padding:18px 22px 22px}
+.ntmodal form.new{background:transparent;padding:0;margin:0}
+.ntmodal .goalf textarea{min-height:88px}
+@media (max-width:640px){.ntmodal{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}.ntmodal .ntbody{padding:16px}}
+/* ---- modale « Modifier » d'un profil ---- */
+.pmodal{width:min(620px,calc(100vw - 32px))}
+.pmodal .pmbody{overflow-y:auto;min-height:0;padding:6px 22px 22px;display:grid;gap:4px}
+.pmodal section{padding:14px 0;border-top:.5px solid var(--line2)}.pmodal section:first-child{border-top:0}
+.pmodal h4{font-size:12.5px;font-weight:600;color:var(--mut);margin:0 0 10px;letter-spacing:.02em;text-transform:uppercase}
+.pmodal .macts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pmodal .sites{margin-top:0;padding-top:0;border-top:0}
+.pmodal .hint{margin:10px 0 0}.pmodal .hint.m{display:flex;gap:4px 14px;flex-wrap:wrap}.pmodal .sites>.hint:first-child{display:none}
+.pmodal .note{margin:10px 0 0;color:var(--mut)}
+.pmodal .msg{margin:10px 0 0;color:var(--bad)}
+@media (max-width:640px){.pmodal{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}.pmodal .pmbody{padding:6px 16px 20px}}
+
+/* « Comprendre la phrase » : ce que le PC a compris d'une tâche dite en une phrase (orchestrator.py), avant de rien créer */
+form.task .askplan{grid-column:1/-1;background:var(--zone);border-radius:var(--r-s);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.askplan .ahead{font-weight:600;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.askplan .ahead .note{font-weight:400;color:var(--mut);font-size:12px}
+.askplan .ahead.bad{color:var(--bad)}
+.askplan .aitem{display:flex;gap:10px;background:var(--card);border-radius:var(--r-s);padding:10px 12px;box-shadow:var(--shadow)}
+.askplan .anum{flex:none;width:22px;height:22px;border-radius:11px;background:var(--accsoft);color:var(--acc);font-size:12px;font-weight:600;display:grid;place-items:center}
+.askplan .abody{min-width:0;flex:1;display:flex;flex-direction:column;gap:6px}
+.askplan .ag{white-space:pre-wrap;overflow-wrap:anywhere}
+.askplan .am{display:flex;flex-wrap:wrap;gap:6px}.askplan .am span{background:var(--bg2);border-radius:999px;padding:2px 9px;font-size:12px}
+.askplan .am span.miss,.askplan .miss{background:var(--warnb);color:var(--warn)}
+.askplan .awarn{color:var(--warn);font-size:13px}.askplan .awarn::before{content:"⚠ "}
+.askplan .anote{color:var(--mut);font-size:13px}
+.askplan .afix{display:flex;gap:8px}.askplan .afix input{flex:1;min-width:0}
+.askplan .abar{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.askplan .aload{display:flex;gap:10px;align-items:center;color:var(--mut)}
+.askplan .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--acc);animation:askspin .8s linear infinite}
+@keyframes askspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.askplan .spin{animation-duration:2.4s}}
+@media (max-width:640px){.askplan .abar{flex-direction:column-reverse}.askplan .abar .btn{width:100%}}
+
+/* ---- écran tactile (le téléphone, appli installée) : tout ce qui se touche fait au moins 44 px, aucun champ sous 16 px.
+   Sous (pointer:coarse) et non selon la largeur : à la souris, à toute largeur, rien ne change. Ce qui n'existe qu'au
+   clavier ou au survol (Ctrl+Entrée, glisser-coller une image) se cache ; ce qui n'était dit qu'en info-bulle est écrit. ---- */
+@media (pointer:coarse){
+  .btn,.seg button,label.chk,select,input[type=text],input[type=search]{min-height:44px}
+  input[type=text],input[type=search],select,form.task select,form.new select,select.eng,.launch select.eng,
+  .opick input.omfilter,.opick select.omodel,label.f .opick input.omfilter,label.f .opick select.omodel{height:44px}
+  input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}   /* sous 16 px, le texte tapé est illisible au doigt */
+  .srow .fld input::placeholder{font-family:var(--font)}   /* l'indice en texte normal : il tient dans un champ étroit */
+  .split .btn:last-child,.t-pager .pnav .btn,.btn.icon{min-width:44px}
+  .btn.mini{padding:6px 12px}
+  /* petites cibles dans une ligne de texte (cloche d'un compte, « Déclarer », le « i ») : la zone touchée déborde, le dessin reste */
+  .site .bell,.site .btn.mini,.sites .btn.mini.ghost,.tip{position:relative}
+  .site .bell::before,.site .btn.mini::before,.sites .btn.mini.ghost::before,.tip::before{content:"";position:absolute;inset:-12px -6px}
+  .site .btn.mini,.sites .btn.mini.ghost{min-height:0}
+  .sites{gap:26px 14px}.site .bell,.site .btn.mini{margin-left:14px}   /* zones élargies de 12 px en haut et en bas, 6 px sur les côtés : aucune ne déborde sur la voisine (un toucher décalé lançait « Se reconnecter » d'un autre compte) */
+  .tip::before{inset:-14px}
+  .prow .pav,.pcard button.pav{--s:44px}   /* la photo d'une carte ou d'une ligne se touche pour la changer */
+  summary,form.task details.opts>summary,.prev>summary{padding-block:13px;margin-block:-13px}   /* « Diagnostic », « Options », « Avancé » : touchables sans pousser la mise en page */
+  .follow textarea{min-height:44px;height:44px}
+  .o-docs{gap:0}.o-docs a,.o-files figcaption a{min-height:44px}
+  form.task .foot .hint,.kbd{display:none}   /* Ctrl+Entrée, glisser une image, Ctrl+V : rien de tout ça au doigt */
+}
+/* ---- téléphone : marges sûres (barre d'état, barre de gestes), modales en plein écran sous la barre d'état ---- */
+.toast{bottom:calc(22px + env(safe-area-inset-bottom))}
+.skmodal{max-height:min(80dvh,680px)}.tlmodal{height:min(86dvh,900px)}
+@media (max-width:640px){
+  .tip::after{bottom:calc(16px + env(safe-area-inset-bottom))}
+  .taskmodal,.ntmodal,.pmodal,.tlmodal{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .tlmodal{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+  .tlmodal .head{padding:10px 12px 10px 16px}.tlmodal .tlbody{padding:4px 16px 18px}
+  .ntmodal .head,.pmodal .head{padding:10px 12px 10px 16px}.taskmodal .tmbar{padding:6px 8px 0}
+  .ntmodal form.task .goalf textarea{height:auto;min-height:104px}   /* l'exemple tient en entier, la phrase se relit */
+  form.task .foot .btn{flex:1 1 100%}form.task .foot .sp{display:none}   /* « Ajouter la tâche » en dernier, sous le pouce */
+  /* une ligne de tâche : l'état et les boutons sur la même ligne quand ils y tiennent (une tâche finie : « terminé » et « Copier »), sinon les boutons passent dessous */
+  .row>.line{display:flex;flex-wrap:wrap;align-items:center}.row>.line>.main{flex:1 1 100%}.row>.line>.pills,.row>.line>.act{flex:0 1 auto;min-width:0}
+}
+
+/* tags d'un profil (identities.tags) : une pastille teintée par catégorie ; groupes et filtre de la page Profiles */
+.ptag{display:inline-flex;align-items:center;gap:2px;font:inherit;font-size:11.5px;font-weight:600;line-height:1;padding:4px 8px;border:0;border-radius:99px;white-space:nowrap;
+  color:hsl(var(--h) 55% 32%);background:hsl(var(--h) 70% 92%)}
+button.ptag{cursor:pointer}button.ptag:hover{filter:brightness(.96)}
+:root[data-theme="dark"] .ptag{color:hsl(var(--h) 70% 80%);background:hsl(var(--h) 35% 22%)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ptag{color:hsl(var(--h) 70% 80%);background:hsl(var(--h) 35% 22%)}}
+.ptag button{border:0;background:transparent;color:inherit;font:inherit;font-size:14px;line-height:1;padding:0 0 0 4px;cursor:pointer;opacity:.6}.ptag button:hover{opacity:1}
+.ptags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}.ptags.m{margin:0 0 10px}
+.ptags .tagbtn{padding:2px 8px;font-size:11.5px;opacity:.7}.ptags .tagbtn:hover{opacity:1}
+.prow .head .ptag{margin-left:2px}
+.tagadd{align-items:center}.newtag{display:inline-flex;gap:6px;align-items:center}.newtag input{width:170px;padding:5px 10px;font-size:13px}
+.ptagbar{margin:0 0 14px}.ptagbar .seg,.filters.ptagbar .seg{flex-wrap:wrap;min-width:0}.ptagbar .seg button,.filters.ptagbar .seg button{flex:0 0 auto;padding:6px 12px}
+.pgroup{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;margin:10px 2px -4px}.pgroup:first-child{margin-top:0}
+.pgroup h3{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}.pgroup .n{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+.plist .pgroup{margin:0;padding:10px 16px 8px;background:var(--bg2);border-top:.5px solid var(--line2)}.plist .pgroup:first-child{border-top:0}

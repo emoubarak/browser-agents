@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Native <select> lists inside a scrolling modal, as on LinkedIn's "Add project" dialog: two "Month" lists (start and end
+     date), "Year" lists, "Associated with", a text box. The lists are controlled the way React controls them (its value
+     tracker lives on the element: a change made through the element's own `value` setter is ignored, one made through the
+     native prototype setter is seen), and re-rendered from the state after every change. "Visibility" ignores every change,
+     to test the read-back. test_select_dom.py loads this file; open it in a browser to try `admin select` by hand. -->
+<html lang="en"><head><meta charset="utf-8"><title>Add project</title>
+<style>
+  body { margin: 0; font: 14px sans-serif; background: #ddd; }
+  #modal { position: fixed; left: 20px; top: 20px; width: 360px; height: 300px; overflow-y: auto; background: #fff; padding: 12px; }
+  .row { margin: 14px 0; } .caption { display: block; font-weight: 600; margin-bottom: 4px; }
+  select, input { width: 150px; height: 30px; } #log { position: fixed; left: 400px; top: 20px; width: 300px; font: 12px monospace; }
+  #filler { height: 260px; background: linear-gradient(#fff, #eee); }
+</style></head><body>
+<div id="modal" role="dialog" aria-modal="true" aria-label="Add project">
+  <div class="row"><label class="caption" for="name">Project name*</label><input id="name" type="text"></div>
+  <div class="row"><span class="caption">Start date*</span>
+    <select id="sm" aria-label="Month" data-controlled="startMonth"><option value="">Month</option><option>January</option><option>February</option><option>March</option><option>April</option><option>May</option><option>June</option><option>July</option><option>August</option><option>September</option><option>October</option><option>November</option><option>December</option></select>
+    <select id="sy" aria-label="Year" data-controlled="startYear"><option value="">Year</option></select></div>
+  <div id="filler"></div>
+  <div class="row"><span class="caption">End date (or expected)</span>
+    <select id="em" aria-label="Month" data-controlled="endMonth"><option value="">Month</option><option>January</option><option>February</option><option>March</option><option>April</option><option>May</option><option>June</option><option>July</option><option>August</option><option>September</option><option>October</option><option>November</option><option>December</option></select>
+    <select id="ey" aria-label="Year" data-controlled="endYear"><option value="">Year</option></select></div>
+  <div class="row"><label class="caption" for="assoc">Associated with</label>
+    <select id="assoc" data-controlled="assoc"><option value="">Select an option</option><option disabled>Archived company</option><option value="k">STUDIO</option><option value="p">Acme</option><option value="pl">Acme Labs</option><option value="t">THE&nbsp;BRAND</option></select></div>
+  <div class="row"><label class="caption" for="vis">Visibility</label>
+    <select id="vis" data-controlled="vis" data-stubborn="1"><option>Public</option><option>Connections only</option></select></div>
+</div>
+<div id="log"></div>
+<script>
+  for (const id of ['sy', 'ey']) { const s = document.getElementById(id); for (let y = 2026; y >= 1990; y--) s.add(new Option(String(y))); }
+  const proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  const state = {vis: 'Public'}; const events = (window.__events = []); const tracked = new Map();
+  const lists = [...document.querySelectorAll('select[data-controlled]')];
+  const render = () => lists.forEach((s) => { const want = state[s.dataset.controlled] || ''; if (proto.get.call(s) !== want) proto.set.call(s, want); });
+  for (const s of lists) {
+    // React's value tracker: an own `value` property that remembers what was last set through the element itself
+    tracked.set(s, proto.get.call(s));
+    Object.defineProperty(s, 'value', { get() { return proto.get.call(this); }, set(v) { tracked.set(this, String(v)); proto.set.call(this, v); }, configurable: true });
+    s.addEventListener('change', () => {
+      const seen = proto.get.call(s) !== tracked.get(s);   // React sees a change only when the tracker disagrees with the DOM
+      events.push(s.id + ':change:' + (seen ? 'seen' : 'ignored'));
+      if (!seen) return;
+      tracked.set(s, proto.get.call(s));
+      if (!s.dataset.stubborn) state[s.dataset.controlled] = proto.get.call(s);
+      setTimeout(render, 50);                              // the re-render after the state update
+    });
+    s.addEventListener('input', () => events.push(s.id + ':input'));
+  }
+  document.addEventListener('change', (e) => events.push('document:' + e.target.id + ':change:' + (e.bubbles ? 'bubbles' : 'direct')));
+  setInterval(() => { document.getElementById('log').textContent = JSON.stringify(state); }, 100);
+</script></body></html>

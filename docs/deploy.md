@@ -1,0 +1,86 @@
+# Deploy
+
+## This machine (Linux, rootless podman or Docker)
+
+- Enable linger for your user (`loginctl enable-linger $USER`) so containers keep running with no session, and
+  disable suspend while the workers are in use.
+- Ports are bound to `127.0.0.1` only. To reach the back-office, the phone take-over page and Neko from your phone or
+  another PC, expose them through your private network (for example Tailscale):
+  ```bash
+  tailscale serve --bg --https=8090 http://127.0.0.1:8090        # back-office
+  tailscale serve --bg --https=8095 http://127.0.0.1:8095        # phone take-over page
+  for p in $(seq 6301 6400); do tailscale serve --bg --https=$p http://127.0.0.1:$p; done   # Neko UIs
+  for p in $(seq 7301 7400); do tailscale serve --bg --tcp=$p tcp://127.0.0.1:$p; done      # WebRTC media
+  ```
+  Neko streams over WebRTC: the media does not go through the HTTPS port. Set `NEKO_NAT1TO1` in `.env` to the
+  address your browser reaches this host on (its LAN or VPN IP) so the browser connects to the media port, and
+  `PUBLIC_BASE` to the address links should open (`https://host.example.com` or `http://192.168.1.20`; never a bare
+  hostname without a dot — Telegram refuses those). A `.ts.net` name must be served over HTTPS on every port a link
+  uses; with plain TCP ports, use the IP instead. Give the back-office its own host name (`BACKOFFICE_URL`) if you
+  want to install it as a web app. **Never publish these ports on a public interface**: anyone who reaches a worker
+  controls its logged-in browser.
+- Start at boot: generate systemd units for the back-office container (`podman generate systemd` or Quadlet);
+  `restart: unless-stopped` covers container crashes. `bin/admin daemon install` installs the reconciler user unit.
+- `admin doctor` audits the instance (secret permissions, services, workers, ports, network, disk, leaks) and prints
+  what to fix.
+
+## One podman storage per user, one run folder
+
+Rootless podman keeps images and containers in a graph root (`~/.local/share/containers/storage`, or under
+`$XDG_DATA_HOME`) but its run folder, `/run/user/UID/containers`, is the same whatever the graph root. Never start
+`bin/admin` or podman with another `XDG_DATA_HOME` (a harness may set it to keep a tool's data apart): a second
+storage breaks the mounts of the running containers. `admin doctor` lists such containers and the command to remove
+them.
+
+## Another PC or a cloud VM
+
+1. Install `uv` and podman (+ podman-compose) or Docker (+ compose).
+2. Clone, copy `.env.example` to `.env` and fill it (or set `BROWSER_AGENTS_ENV=/path`).
+3. `admin profile add <name>`; start its browser and sign in by hand. To move a profile, use
+   `admin profile export NAME --file NAME.tar.gz` then `admin profile import` on the other machine (prefer signing in
+   again from the new network: a profile keeps its own IP).
+4. On a cloud VM, datacenter IPs are distrusted by many sites: fine for simple reads, poor for account-sensitive ones.
+
+## Several instances on one machine (one engine)
+
+Another project can run its own instance of this engine (own back-office, profiles, workers and reconciler) without
+copying the code:
+```
+my-project/
+  vendor/browser-agents   git submodule: the engine
+  bin/admin                  BROWSER_AGENTS_HOME="<my-project>" exec vendor/browser-agents/bin/admin "$@"
+  instance.env               committed, non-secret: BACKOFFICE_PORT=8190  CDP_BASE=9401  NOVNC_BASE=6401
+                             RECONCILER_UNIT=myproject-reconciler.service   (BROWSER_AGENTS_INSTANCE defaults to the folder name)
+  .env                       secrets (gitignored): BACKOFFICE_PASSWORD, ...
+  data/  profiles/  compose.workers.yaml   created at run time (gitignored)
+```
+Then `bin/admin daemon install`, `bin/admin serve`, `bin/admin profile add <name>`. Give each instance its own
+100-port ranges (9301/6301 for the engine's own instance, 9401/6401, 9501/6501, ...): the media port is the Neko port
++ 1000. Site pauses and per-site pacing are shared by every instance (`~/.local/share/browser-agents/shared.db`),
+because they all leave through this machine's IP; so are the exit IP's time zone and the Chrome versions `admin
+doctor` compares. Update an instance's engine with `git submodule update --remote vendor/browser-agents`, then
+restart its reconciler and `bin/admin serve`.
+
+## A local-model-only instance
+
+`tools/private-instance/setup.sh` creates a separate Linux user with its own instance whose `LAUNCH_ENGINES=local`
+accepts only the local model (no Claude run, no Telegram), read-only engine clone kept up to date by its own timer
+(`tools/private-instance/update-engine`). Run it yourself in your terminal with `sudo`, following the script's
+comments; set the ports in its `instance.env`.
+
+## Back up
+
+Only `profiles/` (cookies/logins) and `data/state.db` (`data/shots/` and `data/pages/` too if you want the step
+screenshots and the text of the pages read; both can show logged-in pages). Encrypt the backup: a profile is a set of
+live logins.
+
+## Neko has a default login
+
+The worker UI logs in as `jev` with the fixed password `jev` unless `VNC_PASSWORD` is set in `.env` (then recreate the
+workers; links ask for it). Keep Neko on `127.0.0.1` and your private network only.
+
+## Profile folders and user ids
+
+A profile is `profiles/<name>/`, owned by you, mounted in the worker whose user has uid 1000 (podman: `keep-id` maps
+your uid onto it; Docker: `user: 1000:1000`). If your host uid is not 1000, build the worker with
+`--build-arg WORKER_UID=$(id -u)` and adapt the uid in `runtime.py`.

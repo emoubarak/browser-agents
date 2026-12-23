@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>{{TITLE}}</title>
+<meta name="app-title" content="{{TITLE}}">
+<meta name="hub-origin" content="{{HUB_ORIGIN}}">
+<link rel="icon" href="{{ICON}}">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="{{COLOR}}" data-light="#f3f3f7" data-dark="#141416">
+<link rel="preload" href="/static/vendor/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ui.css?v={{V}}">
+<script>if(window.top!==window)document.documentElement.classList.add("in-hub")</script>
+<script>/* thème choisi avant le rendu : pas de flash ; au doigt, la barre d'état prend le fond du haut de la page (ui.js themeColor) */try{const t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;
+  if(matchMedia("(pointer:coarse)").matches){const m=document.querySelector('meta[name="theme-color"]');m.dataset.brand=m.content;m.content=(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))?m.dataset.dark:m.dataset.light}}catch(e){}</script>
+<style>
+/* la mise en page de cette vue ; les composants (pastilles, cartes, lignes de tâches...) sont dans /static/ui.css */
+.app{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100dvh;background:linear-gradient(to right,var(--side) 260px,transparent 260px)}
+/* barre latérale comme dans macOS : une matière teintée, la navigation, l'état de la machine, les liens */
+.side{position:sticky;top:0;height:100dvh;overflow:auto;background:var(--side);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);
+  box-shadow:inset -.5px 0 0 var(--line2);padding:20px 12px 16px;display:flex;flex-direction:column;gap:22px}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 8px}
+.logo{width:36px;height:36px;border-radius:9px;background:linear-gradient(180deg,#3a9bff,#0066e0);color:#fff;display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.15),inset 0 .5px 0 rgba(255,255,255,.35);flex:none}
+.logo svg{width:22px;height:22px}.logo svg path:last-child{fill:#ffd60a}
+.brand b{display:block;font:600 15px/1.2 var(--font-d);letter-spacing:-.02em}.brand small{display:block;color:var(--mut);font-size:12px;margin-top:1px;letter-spacing:-.005em}
+nav{display:grid;gap:2px}
+nav button{display:flex;align-items:center;gap:10px;border:0;background:transparent;color:var(--fg);padding:7px 10px;border-radius:8px;font:inherit;font-size:14px;font-weight:500;letter-spacing:-.01em;cursor:pointer;text-align:left;transition:background-color .15s ease}
+nav button svg{flex:none;color:var(--acc)}
+@media (hover:hover) and (pointer:fine){nav button:hover{background:color-mix(in srgb,var(--bg2) 60%,transparent)}}
+nav button.on{background:var(--bg2);font-weight:600}
+nav .n{margin-left:auto;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+nav .todo{font-size:12px;font-weight:600;color:#fff;background:var(--warn);border-radius:99px;padding:0 7px;margin-left:6px;font-variant-numeric:tabular-nums}
+nav .todo:empty{display:none}
+.sec>h2{font-size:11px;font-weight:600;color:var(--mut);margin:0 10px 8px;letter-spacing:.01em;text-transform:none}
+.side .health{flex-direction:column;align-items:stretch;gap:7px;margin:0;padding:11px 14px;font-size:13px;box-shadow:none;background:var(--card)}
+.side .health.warn,.side .health.bad{box-shadow:none}
+.side .health>span{display:flex;align-items:baseline;line-height:1.4}
+.side .health summary .dot{display:inline-block}
+.side .health summary{font-size:13px;line-height:1.4;color:var(--fg);font-weight:400;list-style:none}
+.side .health summary::-webkit-details-marker{display:none}
+.side .health summary::after{content:"›";margin-left:6px;color:var(--mut);display:inline-block;transition:transform .2s var(--ease)}
+.side .health details[open] summary::after{transform:rotate(90deg)}
+.side .health ul{font-size:12.5px;padding-left:16px;line-height:1.45}
+.sfoot{margin-top:auto;display:grid;gap:2px}
+.sfoot .btn{justify-content:flex-start;background:transparent;color:var(--fg);padding:7px 10px;font-weight:500;font-size:14px}
+.sfoot .btn svg{color:var(--mut)}
+@media (hover:hover) and (pointer:fine){.sfoot .btn:hover{background:color-mix(in srgb,var(--bg2) 60%,transparent)}}
+#ts{font-size:11.5px;color:var(--mut);padding:4px 10px 0;font-variant-numeric:tabular-nums}
+#ts::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ok);margin-right:7px;vertical-align:1px}
+#ts.off::before{background:var(--bad)}
+.side .more{display:none}
+/* contenu : un grand titre, puis des groupes bien espacés */
+main{padding:40px clamp(18px,4vw,52px) 80px;max-width:1240px;width:100%}
+.ph{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-bottom:28px}
+.ph h1{font:700 32px/1.12 var(--font-d);letter-spacing:-.028em;margin-right:auto}
+.phact{display:flex;gap:8px;flex-wrap:wrap}.phact:empty{display:none}
+.compose{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:20px 24px 20px;margin-bottom:32px}
+.compose>h2{font:600 20px var(--font-d);letter-spacing:-.022em;margin:0 0 16px}
+.compose form.new{background:transparent;padding:0;margin:0}
+.newprof{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.sched{display:flex;gap:16px;align-items:center;justify-content:space-between;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:14px 18px;margin-bottom:10px}
+.sched.off{opacity:.6}.sched .sg{min-width:0;display:grid;gap:3px}.sched .sm{color:var(--mut);font-size:13px}.sched .sm.warn{color:var(--warn)}
+.sched .clampg{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
+.sched .sa{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}#sched{margin-bottom:28px}
+@media (max-width:640px){.sched{flex-direction:column;align-items:stretch}.sched .sa{justify-content:flex-start}}
+.done{background:var(--okb);color:var(--fg);border-radius:14px;padding:11px 16px;margin:-12px 0 22px;font-size:14px}.done b{color:var(--ok)}.done a{margin-left:6px;font-weight:600}
+.newprof form.new{flex:1;margin:0}
+.listhead{display:flex;align-items:center;gap:10px;margin:0 0 14px;flex-wrap:wrap}
+.listhead h2{font:600 20px var(--font-d);letter-spacing:-.022em}
+.listhead span{color:var(--mut);font-size:14px;font-variant-numeric:tabular-nums}
+.listhead .seg{margin-left:auto}.listhead .seg button{display:inline-flex;align-items:center;gap:6px}
+@media (max-width:900px){
+  .app{display:block;background:none}
+  .side{position:relative;z-index:5;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 14px;box-shadow:inset 0 -.5px 0 var(--line2)}
+  .brand{margin-right:auto;padding:0}.brand small{display:none}
+  nav{display:flex;order:3;flex-basis:100%;background:var(--bg2);border-radius:10px;padding:2px}nav button{flex:1;justify-content:center;padding:6px 10px}
+  nav button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .sec{order:4;flex-basis:100%}.sec>h2{display:none}
+  .side .health{flex-direction:row;flex-wrap:wrap;gap:4px 14px;padding:8px 12px;font-size:12.5px}   /* une ou deux lignes en haut, pas un bloc */
+  .side .health details{flex-basis:100%}.side .health summary{font-size:12.5px}
+  .sfoot{margin:0;display:flex;gap:0}.sfoot .lbl{display:none}.sfoot .btn{padding:7px 8px}#ts{display:none}
+  main{padding:22px 16px 60px}.ph{margin-bottom:20px}.ph h1{font-size:28px}.compose{padding:18px}
+  /* écran sans bords (appli installée) : sous la barre d'état en haut, au-dessus de la barre de gestes en bas, les encoches sur les côtés */
+  .side{padding:calc(12px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 12px max(14px,env(safe-area-inset-left))}
+  main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  /* les liens du bas de la barre latérale (notifications, documentation, thème) : derrière « ⋯ », avec leurs noms (une icône seule ne dit rien au doigt) */
+  .side{overflow:visible}.side .more{display:inline-flex;order:2}   /* visible : le menu déborde sous la barre */
+  .side:not(.open) .sfoot{display:none}
+  .side.open .sfoot{position:absolute;z-index:20;right:max(14px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 62px);display:grid;gap:2px;min-width:240px;padding:6px;border-radius:14px;background:var(--card);box-shadow:var(--shadow2)}
+  .side.open .sfoot .lbl{display:inline}.side.open .sfoot .btn{padding:10px 12px;justify-content:flex-start}.side.open #ts{display:block;padding:6px 12px 4px}
+  .side:has(#ts.off)::after{content:"Offline: the page is no longer updating";order:5;flex-basis:100%;color:var(--bad);font-size:12.5px;font-weight:600}   /* « à jour / hors ligne » vit dans le menu : la coupure se voit quand même */
+}
+/* téléphone : un haut compact, la liste commence plus haut */
+@media (max-width:640px){
+  .side{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:10px;gap:8px 10px}.side.open .sfoot{top:calc(env(safe-area-inset-top) + 58px)}
+  .logo{width:32px;height:32px;border-radius:8px}.logo svg{width:20px;height:20px}
+  main{padding-top:16px}.ph{margin-bottom:14px}.ph h1{font-size:26px}
+}
+@media (pointer:coarse){nav button{min-height:44px}}   /* les onglets, au doigt */
+/* petits écrans : les trois onglets tiennent sur une ligne (le total de chaque onglet est déjà dans sa page ; la pastille « à traiter » reste) */
+@media (max-width:480px){nav button .n{display:none}}
+@media (max-width:380px){nav button svg{display:none}nav button{padding:6px 4px;gap:6px}}
+#sched[hidden]+.listhead{display:none}   /* « Toutes les tâches » répétait « Tâches » quand rien n'est planifié */
+.f-open[aria-expanded="true"]{background:var(--bg2)}
+.filters[hidden],.f-chips[hidden]{display:none}
+.f-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.det>.meta{margin:8px 0}
+/* Profils : « Ouvrir » ne ressort en bleu que sur un profil qui attend quelque chose (quinze boutons principaux ne désignaient rien) */
+.pcard:not(.needs) .acts .btn.pri,.prow:not(.needs) .acts .btn.pri{background:var(--bg2);color:var(--fg);box-shadow:none}
+/* dans le hub : il montre déjà l'appli et porte le thème */
+.in-hub .brand,.in-hub #theme{display:none}
+@media (max-width:900px){.in-hub nav{order:1;flex:1;flex-basis:0}.in-hub .side .more{order:2}}
+/* « Réglages » : une carte par groupe, une ligne par clé (libellé et état à gauche, champ à droite) */
+.sgroup{margin-bottom:18px}.sgroup h2{font-size:17px;margin:0 0 10px;letter-spacing:-.015em}
+.srow{display:grid;grid-template-columns:minmax(200px,1fr) minmax(220px,1.3fr);gap:6px 18px;align-items:start;padding:14px 0}
+.srow+.srow{box-shadow:0 -.5px 0 var(--line2)}
+.srow .lab{font-weight:600;font-size:14.5px;letter-spacing:-.01em}.srow .help{color:var(--mut);font-size:12.5px;line-height:1.45;margin-top:3px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.srow .help.open{display:block;-webkit-line-clamp:unset}
+.srow .st{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap}
+.srow .fld{display:flex;gap:6px;align-items:center}.srow .fld input{flex:1;min-width:0;font-family:var(--font-m);font-size:13px}.srow .fld select{flex:1;min-width:0}
+/* un secret : masqué sans type=password, que les gestionnaires de mots de passe rempliraient avec celui du back-office */
+.srow input.secret{-webkit-text-security:disc;text-security:disc}
+.sgroup .gh{margin:-4px 0 10px;color:var(--mut);font-size:13px;line-height:1.4;max-width:72ch}
+.empty .onb{text-align:left;max-width:62ch;margin:12px auto 0;padding-left:22px;line-height:1.65;color:var(--fg)}
+.empty .onbnote{margin:12px 0 0;font-size:13px}
+.srow.dirty .lab::after{content:" · edited";color:var(--acc);font-weight:500}
+.srow.erase input{text-decoration:line-through;opacity:.5}
+.pill.set{background:var(--okb);color:var(--ok)}.pill.unset{background:var(--zone);color:var(--mut)}.pill.unset::before{display:none}
+.pill.wait{background:var(--warnb);color:var(--warn)}
+.sbar{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;justify-content:flex-end;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:12px 16px;margin-top:8px}
+.sbar span{margin-right:auto;color:var(--mut);font-size:13.5px}
+.sbar.calm{position:static;background:none;box-shadow:none;padding:4px 2px}.sbar.calm .btn{display:none}
+@media (max-width:700px){html:has(#v-settings:not([hidden])){scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}}   /* un champ qui prend le focus (clavier ouvert) s'arrête au-dessus de la barre « Enregistrer » */
+@media (max-width:700px){.srow{grid-template-columns:minmax(0,1fr)}}   /* minmax : une liste aux longues options ne pousse pas la page hors de l'écran (360 px) */
+</style></head><body><div class="app">
+<aside class="side">
+<div class="brand"><span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="7" width="22" height="18" rx="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M5 12h22" stroke="currentColor" stroke-width="2.2"/><path d="M16 15l-4.5 7h9z" fill="currentColor"/></svg></span><div><b>{{TITLE}}</b><small>AI-driven browsers</small></div></div>
+<nav aria-label="Sections">
+  <button id="t-profiles" class="on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="15" rx="3"/><path d="M3 9h18"/></svg>Profiles<span class="n" id="n-profiles"></span></button>
+  <button id="t-tasks" title="Tasks"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>Tasks<span class="todo" id="n-todo" title="Tasks waiting for you: a login, a captcha, a last click to make, a result to check"></span></button>
+  <button id="t-settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
+</nav>
+<div class="sec"><h2>Machine</h2><div class="health" id="health" hidden></div></div>
+<button class="btn icon more" id="more" type="button" aria-expanded="false" aria-controls="sfoot" aria-label="More: notifications, documentation, theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+<div class="sfoot" id="sfoot">
+  <button class="btn" id="notif" hidden title="Turn on notifications"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></svg><span class="lbl">Turn on notifications</span></button>
+  <a class="btn" href="/docs" target="_blank" rel="noopener" title="Documentation"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4h6a3 3 0 013 3v13a2 2 0 00-2-2H4zM20 4h-6a3 3 0 00-3 3v13a2 2 0 012-2h7z"/></svg><span class="lbl">Documentation</span></a>
+  <button class="btn" id="theme" type="button" aria-label="Theme"></button>
+  <span id="ts"></span>
+</div>
+</aside>
+<main>
+<header class="ph"><h1><span id="ptitle">Profiles</span><span class="tip" id="plead" tabindex="0" role="note">i</span></h1>
+  <div class="phact" id="phact"></div></header>
+<section id="v-profiles"></section><section id="v-tasks" hidden></section><section id="v-settings" hidden></section></main></div>
+<script type="importmap">{"imports":{"ui":"/static/ui.js?v={{V}}"}}</script>
+<script type="module">
+import {$,store,get,api,esc,toast,confirmAsk,ui,live,patch,newProfileForm,profileCard,profileRow,syncProfileModal,bindProfiles,newTaskModal,TaskList,scheduleRow,bindSchedules,health,cooldowns,notifButton,watchTasks,themeButton,ready,choicesKey,toTreat,normHash} from "ui";
+/* les erreurs d'une action : le toast de ui.js (en bas de l'écran, près de ce qu'on regarde), rien en haut de page */
+/* onglet : l'adresse d'abord (#tasks, #profiles, un lien direct), sinon le dernier ouvert. Les anciennes adresses
+   françaises (#taches, #profils, #reglages : favoris, raccourcis de l'appli installée, vieilles notifications) marchent
+   toujours : normHash les lit, et la barre d'adresse est réécrite en anglais */
+const HASH={profiles:"#profiles",tasks:"#tasks",settings:"#settings"};
+{const n=normHash(location.hash);if(n!==location.hash)history.replaceState(null,"",n)}
+const TABS=["profiles","tasks","settings"];
+const HEAD={profiles:["Profiles","Each profile is an identity with its own browser, which keeps its logins. After creating one, open it and log in once by hand."],
+  tasks:["Tasks","What the browsers do for you. Tasks waiting for a human (login, captcha, final click) come first."],
+  settings:["Settings","The keys and settings of this machine: Telegram bot, AI models, proxy. They are written to its .env file, which the page never reads back in clear text. On a new device, paste them here."]};
+/* profils en cartes (avec la capture en grand) ou en liste (dense) : le choix est retenu */
+let view=store.get("pview","cards")==="list"?"list":"cards";
+const VICON={cards:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>',
+  list:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>'};
+/* #tasks/12 (ou #tasks/12,13) : l'onglet des tâches, ces tâches dépliées, toutes les tâches visibles */
+const linked=()=>(normHash(location.hash).match(/^#tasks\/([\d,]+)$/)||[,""])[1].split(",").filter(Boolean).map(Number);
+const tabOf=h=>{h=normHash(h);return h.startsWith("#tasks")?"tasks":h==="#profiles"?"profiles":h==="#settings"?"settings":null};
+let tab=tabOf(location.hash)||(TABS.includes(store.get("tab"))?store.get("tab"):"profiles");
+let lastTasks=[],lastProfiles=[];
+function show(t){tab=t;store.set("tab",t);
+  if(location.hash!==HASH[t]&&!(t==="tasks"&&linked().length))history.replaceState(null,"",HASH[t]);
+  $("#ptitle").textContent=HEAD[t][0];{const l=$("#plead");l.dataset.tip=HEAD[t][1];l.setAttribute("aria-label",HEAD[t][1])}
+  $("#phact").innerHTML=t==="settings"?"":(t==="profiles"?`<button class="btn" id="go-newprof" aria-expanded="${!$("#newprof").hidden}">${PLUS}New profile</button>`:"")+`<button class="btn pri" id="go-newtask">${PLUS}New task</button>`;
+  if(t==="profiles")$("#go-newprof").onclick=()=>toggleNewProfile(undefined,true);
+  if(t!=="settings")$("#go-newtask").onclick=openNewTask;
+  for(const k of TABS){$("#v-"+k).hidden=k!==t;$("#t-"+k).classList.toggle("on",k===t)}refresh()}
+addEventListener("hashchange",()=>{const n=normHash(location.hash);if(n!==location.hash)history.replaceState(null,"",n);openLinked();show(tabOf(location.hash)||"profiles")});
+for(const k of TABS)$("#t-"+k).onclick=()=>show(k);
+
+const PLUS='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const tip=t=>`<span class="tip" tabindex="0" role="note" aria-label="${t}" data-tip="${t}">i</span>`;
+/* « Nouvelle tâche » : une modale (ui.js), ouverte par le bouton de l'en-tête des deux onglets et par « Nouvelle tâche » d'une carte */
+const openNewTask=()=>newTaskModal({names:lastProfiles.map(p=>p.name),refresh:()=>refresh(),created:id=>{tab==="profiles"?taskAdded(id):location.hash="#tasks/"+id}});
+/* ---- profils : la création, puis une carte par profil avec la fenêtre de son navigateur ---- */
+/* le haut (les deux formulaires, l'en-tête de la liste) est dessiné une fois ; chaque rendu ne touche que les cartes
+   qui ont changé (patch) : une saisie, une image, un formulaire ouvert restent tels quels */
+const pv=$("#v-profiles");
+pv.innerHTML=`<div class="compose" id="newprof" hidden><h2>New profile${tip("A short name per identity (a brand, a person). Its browser starts right away.")}</h2>
+    <div class="newprof">${newProfileForm()}</div></div>
+  <div class="done" id="ptdone" hidden></div>
+  <div class="listhead"><span id="pcount"></span>
+    <div class="seg" role="group" aria-label="View"><button data-view="cards">${VICON.cards}Cards</button><button data-view="list">${VICON.list}List</button></div></div>
+  <div class="filters ptagbar" hidden><div class="seg" role="group" aria-label="Category" id="ptagseg"></div></div>
+  <div id="plist"></div>`;
+/* le filtre par tag (identities.tags) : « All » groupe les profils par catégorie, un tag ne montre que les siens ;
+   un clic sur la pastille d'une carte fait de même. NOTAG = les profils sans tag */
+const NOTAG="\u0000none";ui.tagFilter=true;let ptag=store.get("ptag","")||"";
+pv.addEventListener("click",e=>{const b=e.target.closest("[data-ptag]");if(!b)return;
+  ptag=b.dataset.ptag===ptag&&b.closest(".pgrid,.plist")?"":b.dataset.ptag;store.set("ptag",ptag);loadProfiles(Promise.resolve(lastTasks))});
+bindProfiles(pv.querySelector(".newprof"),()=>{toggleNewProfile(false);refresh()});
+function toggleNewProfile(on,focus){const b=$("#newprof");b.hidden=on===undefined?!b.hidden:!on;   /* le curseur va dans le champ seulement sur un clic */
+  const g=$("#go-newprof");if(g)g.setAttribute("aria-expanded",String(!b.hidden));if(focus&&!b.hidden)b.querySelector("input[name=name]").focus()}
+let doneTimer=null;
+function taskAdded(id){const d=$("#ptdone");d.hidden=false;
+  d.innerHTML=`Task <b>#${id}</b> added. <a href="#tasks/${id}">View it</a>`;
+  clearTimeout(doneTimer);doneTimer=setTimeout(()=>{d.hidden=true},10000)}
+let firstEmpty=true;   /* aucun profil : le formulaire s'ouvre une fois, pas à chaque rafraîchissement */
+pv.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;store.set("pview",view);$("#plist").innerHTML="";loadProfiles(Promise.resolve(lastTasks))});
+async function loadProfiles(tasksP){
+  let [ps,ts]=await Promise.all([get("/api/profiles"),tasksP]);
+  lastProfiles=ps;counts();
+  /* les navigateurs ouverts d'abord, puis le plus récemment actif */
+  const order=p=>p.observed==="running"||p.desired==="running"?0:1;
+  ps=[...ps].sort((a,b)=>order(a)-order(b)||(b.last_activity||0)-(a.last_activity||0));
+  const open=ps.filter(p=>p.observed==="running").length;
+  $("#pcount").textContent=`${ps.length} profile${ps.length===1?"":"s"} · ${open} open`;
+  /* les tags, du plus courant au plus rare (un profil compte dans chacun de ses tags) */
+  const cnt=new Map();for(const p of ps)for(const t of p.tags||[])cnt.set(t,(cnt.get(t)||0)+1);
+  const tags=[...cnt.keys()].sort((a,b)=>cnt.get(b)-cnt.get(a)||a.localeCompare(b)),bare=ps.filter(p=>!(p.tags||[]).length).length;
+  ui.tags=tags;
+  if(ptag&&ptag!==NOTAG&&!cnt.has(ptag)||ptag===NOTAG&&!bare)ptag="";
+  const bar=pv.querySelector(".ptagbar");bar.hidden=!tags.length;
+  const segBtn=(v,l,n)=>`<button data-ptag="${esc(v)}" class="${v===ptag?"on":""}" aria-pressed="${v===ptag}">${esc(l)}<span class="n">${n}</span></button>`;
+  const segHtml=segBtn("","All",ps.length)+tags.map(t=>segBtn(t,t,cnt.get(t))).join("")+(bare&&tags.length?segBtn(NOTAG,"No tag",bare):"");
+  const seg=$("#ptagseg");if(seg._html!==segHtml){seg.innerHTML=segHtml;seg._html=segHtml}
+  const first=p=>(p.tags||[]).length?tags.indexOf(p.tags[0]):tags.length;   /* un profil à plusieurs tags se range sous le premier */
+  if(ptag===NOTAG)ps=ps.filter(p=>!(p.tags||[]).length);else if(ptag)ps=ps.filter(p=>(p.tags||[]).includes(ptag));
+  else if(tags.length)ps=[...ps].sort((a,b)=>first(a)-first(b));   /* stable : dans un groupe, l'ordre d'avant reste */
+  pv.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("on",b.dataset.view===view));
+  const box=$("#plist");
+  if(!ps.length){box.className="";box.innerHTML=`<div class="empty"><b>No profiles yet.</b><ol class="onb">
+    <li>Create the first profile just above: a name for one identity (a person, a brand, a use).</li>
+    <li>Open its browser and sign in to the sites you want it to use, once, by hand.</li>
+    <li>Add a task: it runs in a copy of that browser and stops whenever it needs you.</li></ol>
+    <p class="onbnote">Models and keys are set in <a href="#settings">Settings</a>.</p></div>`;if(firstEmpty){firstEmpty=false;toggleNewProfile(true)}return}
+  box.className=view==="list"?"plist":`pgrid ${ui.accOpen.size?"open":""}`;
+  const items=[];let grp=null;
+  for(const p of ps){if(!ptag&&tags.length){const g=first(p);if(g!==grp){grp=g;const t=tags[g],n=t===undefined?bare:ps.filter(q=>first(q)===g).length;
+        items.push({key:"g:"+(t??NOTAG),html:`<div class="pgroup"><h3>${esc(t??"No tag")}</h3><span class="n">${n}</span></div>`})}}
+    items.push({key:p.name,html:view==="list"?profileRow(p,ts):profileCard(p,ts)})}
+  patch(box,items,n=>bindProfiles(n,()=>refresh(),null,taskAdded));syncProfileModal();   /* une tâche ajoutée ou « Se reconnecter » depuis une carte : « Task #N added. View it » */
+}
+
+/* ---- réglages : les clés de cette machine (secrets masqués, jamais relus en clair). La page n'en lit jamais la valeur d'un secret (ses 4 derniers caractères au
+   plus) ; « Enregistrer » laisse un vœu que la machine écrit dans son .env en quelques secondes (settings.py) ---- */
+const sv=$("#v-settings");let sItems=null,sSig="";
+const SFROM={".env":"","~/.bashrc":" (from ~/.bashrc)","instance.env":" (in instance.env)"};
+/* un champ prérempli seulement d'une valeur entière : jamais d'un indice (« …@ », la fin d'un secret), qui serait enregistré tel quel */
+const sOwn=i=>i.set&&i.from===".env";const sPre=i=>!i.secret&&sOwn(i)&&!i.hint.includes("…")?i.hint:"";
+function sState(it,pending){
+  if(pending.includes(it.key))return `<span class="pill wait">Saving…</span>`;
+  if(!it.set)return `<span class="pill unset">Empty</span>`;
+  if(!it.secret&&sOwn(it)&&sPre(it))return "";   /* la valeur est dans le champ : « Set » ne dirait rien de plus */
+  /* le relevé de la machine donne « …1234 » pour un secret long, un simple mot (« défini » avant, « set » depuis) pour un court : seule la fin du secret s'affiche */
+  return `<span class="pill set">${it.secret?"Set"+(/^…/.test(it.hint||"")?" · "+esc(it.hint):""):"Set"}${esc(SFROM[it.from]||"")}</span>`}
+function sDraw(d){
+  sItems=d.items;
+  const known=d.known?"":`<div class="empty soft">The machine has not reported what is set yet: is the service that runs the browsers running? You can still save, it will be applied when it is back.</div>`;
+  sv.innerHTML=known+d.groups.filter(g=>d.items.some(i=>i.group===g.key)).map(g=>`<div class="sgroup"><h2>${esc(g.label)}</h2>${g.help?`<p class="gh">${esc(g.help)}</p>`:""}<div class="card">${
+    d.items.filter(i=>i.group===g.key).map(i=>`<div class="srow" data-k="${i.key}"><div><div class="lab">${esc(i.label)}</div><div class="help" title="${esc(i.help)}" tabindex="0" role="button" aria-expanded="false">${esc(i.help)}</div><div class="st"></div></div>
+      <div class="fld">${i.choices?`<select aria-label="${esc(i.label)}" ${i.from==="instance.env"?"disabled":""}>${i.choices.map(([v,l])=>`<option value="${esc(v)}" ${v===sPre(i)?"selected":""}>${esc(l)}</option>`).join("")}</select>`
+        :`<input type="text" class="${i.secret?"secret":""}" autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false" autocapitalize="off" autocorrect="off" ${/(_URL|_BASE)$/.test(i.key)?'inputmode="url"':""} aria-label="${esc(i.label)}" ${i.suggest?`list="sg-${i.key}"`:""}
+        placeholder="${i.from==="instance.env"?"Set in instance.env, not here":i.secret||sOwn(i)?(i.set?"Leave empty to keep it":"Paste the value here"):i.suggest?"Empty: the default model (type to search)":"Empty"}" value="${esc(sPre(i))}" ${i.from==="instance.env"?"disabled":""}>${i.suggest?`<datalist id="sg-${i.key}">${i.suggest.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("")}</datalist>`:""}`}
+        <button class="btn ghost mini s-erase" type="button" ${sOwn(i)?"":"hidden"} title="Remove this value from the .env file">Clear</button></div></div>`).join("")}</div></div>`).join("")
+    +`<div class="sbar"><span id="s-msg">No changes</span><button class="btn ghost" id="s-cancel" type="button" disabled>Cancel</button><button class="btn pri" id="s-save" type="button" disabled>Save</button></div>`;
+  sv.querySelectorAll(".srow .help").forEach(h=>{const t=()=>{h.classList.toggle("open");h.setAttribute("aria-expanded",h.classList.contains("open"))};h.onclick=t;h.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();t()}}});
+  sv.querySelectorAll(".srow").forEach(r=>{const inp=r.querySelector("input,select");inp.dataset.orig=inp.value;
+    inp.oninput=inp.onchange=()=>{r.classList.remove("erase");sDirty()};
+    r.querySelector(".s-erase").onclick=()=>{r.classList.toggle("erase");sDirty()}});
+  $("#s-cancel").onclick=()=>sDraw(d);
+  $("#s-save").onclick=sSave;
+  sMarks(d)}
+function sChanges(){const out={};sv.querySelectorAll(".srow").forEach(r=>{const k=r.dataset.k,inp=r.querySelector("input,select"),it=sItems.find(i=>i.key===k);
+  if(r.classList.contains("erase"))out[k]=null;
+  else if(it.secret||(sOwn(it)&&!sPre(it))?inp.value.trim()!=="":inp.value.trim()!==inp.dataset.orig)out[k]=inp.value.trim()||null;
+  r.classList.toggle("dirty",k in out)});return out}
+function sDirty(){const n=Object.keys(sChanges()).length;
+  if(n)sv.querySelector(".sbar").classList.remove("calm");
+  $("#s-msg").textContent=n?`${n} change${n>1?"s":""} to save`:"No changes";
+  $("#s-save").disabled=$("#s-cancel").disabled=!n}
+function sMarks(d){sv.querySelectorAll(".srow").forEach(r=>{const it=d.items.find(i=>i.key===r.dataset.k);if(it)r.querySelector(".st").innerHTML=sState(it,d.pending)});
+  if(!sv.querySelector(".sbar"))return;const a=d.applied;
+  sv.querySelector(".sbar").classList.toggle("calm",!Object.keys(sChanges()).length&&!d.pending.length&&!(a&&a.error));
+  if(!Object.keys(sChanges()).length)$("#s-msg").textContent=d.pending.length?`The machine is applying ${d.pending.length} setting${d.pending.length>1?"s":""}…`
+    :a&&a.error?`Not applied: ${a.error}`:a?`Last save applied ${new Date(a.at*1000).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}`:"No changes"}
+async function sSave(){const ch=sChanges();if(!Object.keys(ch).length)return;
+  const erased=Object.keys(ch).filter(k=>ch[k]===null).map(k=>sItems.find(i=>i.key===k).label);
+  if(erased.length&&!await confirmAsk("Clear these settings?",erased.join(", "),"Clear and save","bad"))return;
+  $("#s-save").disabled=true;
+  try{await api("PUT","/api/settings",{values:ch});toast("Saved: the machine applies it within a few seconds.","ok");sSig="";await loadSettings(true)}
+  catch(e){toast(e.message);$("#s-save").disabled=false}}
+async function loadSettings(draw){const d=await get("/api/settings");
+  if(tab!=="settings")return;
+  const sig=JSON.stringify(d.items.map(i=>[i.key,i.set,i.hint,i.from]));   /* redessiné seulement si ce qui est réglé change, et jamais sur une saisie en cours */
+  if(draw||!sItems||(sig!==sSig&&!Object.keys(sChanges()).length)){sSig=sig;sDraw(d)}else sMarks(d)}
+
+/* ---- tâches, santé, sites en pause, notifications ---- */
+const box=$("#v-tasks");
+box.innerHTML=`<div id="sched" hidden><div class="listhead"><h2>Scheduled</h2><span id="scount"></span></div><div id="slist"></div></div>
+  <div class="listhead"><h2>All tasks</h2></div><div id="tlist"></div>`;
+const tasks=new TaskList($("#tlist"));
+/* un lien vers une tâche : dépliée, l'onglet « Toutes », puis, une fois la liste dessinée, la page défile jusqu'à elle */
+let toReveal=[];
+function openLinked(){const ids=linked();if(ids.length){tasks.setStatus("all",false);ids.forEach(id=>tasks.open.add(id));toReveal=ids}}
+openLinked();
+function counts(){   /* la seule pastille : ce qui attend un geste, essais compris */
+  $("#n-profiles").textContent=lastProfiles.length||"";
+  $("#n-todo").textContent=lastTasks.filter(toTreat).length||"";
+}
+async function loadSchedules(){const ss=await get("/api/schedules");$("#sched").hidden=!ss.length;
+  $("#scount").textContent=ss.length?`${ss.filter(s=>s.enabled).length} of ${ss.length} active`:"";
+  if(ss.length)patch($("#slist"),ss.map(s=>({key:String(s.id),html:scheduleRow(s)})))}
+bindSchedules($("#slist"),()=>refresh());
+document.addEventListener("schedules",()=>refresh());
+async function loadHealth(){const raw=await get("/api/health");tasks.total=raw.tasks_total;const h=health(raw);const el=$("#health");
+  const open=!!el.querySelector("details[open]");   /* « Diagnostic » déplié reste déplié : chaque relevé le refermait en quelques secondes */
+  el.className="health "+h.level;el.hidden=false;el.innerHTML=h.html;if(open){const d=el.querySelector("details");if(d)d.open=true}}
+async function load(){try{
+  const all=get("/api/tasks?limit=500").then(ts=>{lastTasks=ts;counts();return ts});   /* each part on its own: one failing request does not freeze the others */
+  const healthP=loadHealth();   /* d'abord : la liste dit si le PC répond (un vœu qui ne partira pas) */
+  await Promise.all([loadSettings().catch(()=>{}),tab==="settings"?Promise.resolve():tab==="profiles"?loadProfiles(all):Promise.all([healthP.catch(()=>{}).then(()=>all).then(ts=>{tasks.render(ts);counts();
+      if(toReveal.length){const ids=toReveal;toReveal=[];ids.forEach(id=>tasks.reveal(id))}}),loadSchedules(),get("/api/cooldowns").then(cs=>tasks.setCooldowns(cooldowns(cs)))]),
+    healthP,all.then(ts=>watchTasks(ts))]);
+  $("#ts").className="";$("#ts").textContent="updated "+new Date().toLocaleTimeString("en-GB")}
+  catch(e){$("#ts").className="off";$("#ts").textContent="offline"}}
+notifButton($("#notif"));
+themeButton($("#theme"));
+/* téléphone : « ⋯ » ouvre les liens du bas de la barre latérale ; un toucher ailleurs ou Échap la referme */
+{const more=$("#more"),side=$(".side"),menu=on=>{side.classList.toggle("open",on);more.setAttribute("aria-expanded",String(on))};
+  more.onclick=e=>{e.stopPropagation();menu(!side.classList.contains("open"))};
+  document.addEventListener("click",e=>{if(side.classList.contains("open")&&!e.target.closest(".sfoot,#more"))menu(false)},true);   /* en capture : Copier, « Voir en direct »… arrêtent la remontée du clic */
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&side.classList.contains("open")){menu(false);more.focus()}})}
+const refresh=live(load);   /* tout de suite, puis à chaque changement annoncé par le serveur */
+ready.then(()=>refresh());   /* les modèles de l'instance lus : le formulaire prend « Décision » s'il y en a plusieurs */
+show(tab);
+</script></body></html>

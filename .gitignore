@@ -1,0 +1,22 @@
+data/
+.env
+compose.workers.yaml
+__pycache__/
+*.pyc
+.venv/
+profiles/
+# profile spaces: an account's notes (CLAUDE.md), skills, MCP configs, scripts
+workspaces/*
+
+# graphify : graphe de code local, reconstruit par les hooks git (graphify hook install)
+graphify-out/
+
+# personal / local tooling, not part of the public tree (kept on disk for the author's instance)
+.githooks/
+CLAUDE.md
+bin/appliquer-pr130
+tools/private-tasks
+docs/recherche/
+docs/jev-administrator-audit-*.md
+docs/refused-sites.md
+docs/signup-plan.md

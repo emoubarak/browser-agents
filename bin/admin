@@ -1,0 +1,3 @@
+#!/bin/sh
+# Terminal entry point: state CLI (profiles, tasks, jev steps). Needs uv.
+exec uv run --quiet --project "$(dirname "$0")/../browser_agents" admin "$@"

@@ -1,0 +1,334 @@
+"""Réglages: the instance's keys and settings, edited from the back-office (onglet « Réglages »).
+
+The secrets live in the instance's .env on the host (runtime.ENV_FILE, chmod 600); the back-office container never sees
+it. So the page writes a wish (`settings.wish.json` next to state.db, chmod 600, values in it only until applied), and the
+host's reconciler applies it to .env (atomic, comments and order kept), publishes what is set (meta `settings`: set or
+not, a secret's last 4 characters, never its value), then restarts what read the old values: the back-office container
+for the keys compose passes to it, itself for the rest (systemd starts it again, the Telegram bot with it). Moving the
+instance to another machine: clone, `admin serve`, then paste the keys in « Réglages » instead of copying .env by hand.
+
+Never here: Claude credentials (docs/policy.md, rule 2), nor what instance.env defines (ports, names: the instance).
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+
+# (key, group, label, secret, hint). Labels and hints are shown as is: English (UI labels in English).
+CATALOG = [
+    # core: what a new user needs first
+    ("OPENROUTER_API_KEY", "ai", "OpenRouter key", True,
+     "openrouter.ai/settings/keys. Used by the autopilot, by “Run with” OpenRouter models, and for images."),
+    ("TYPESAFE_API_KEY", "ai", "TypeSafe key (jev)", True, "What runs jev, the agent that reads and clicks in pages."),
+    ("BRAIN_MODELS", "ai", "Autopilot models", False,
+     "model@provider[:off|low], in the order they are tried. Empty: the default choice."),
+    ("TEXT_MODEL_API_KEY", "ai", "Key of the model that types the text", True, "Usually the same OpenRouter key."),
+    ("TEXT_MODEL", "ai", "Model that types the text", False, "E.g. a cheap vision model on OpenRouter."),
+    ("TEXT_MODEL_BASE_URL", "ai", "Address of this model", False, "E.g. https://openrouter.ai/api/v1."),
+    ("TEXT_MODEL_REASONING", "ai", "Reasoning level of this model", False, "none, low, medium or high."),
+    ("TELEGRAM_BOT_TOKEN", "phone", "Telegram bot token", True, "Given by @BotFather (/newbot)."),
+    ("TELEGRAM_CHAT_ID", "phone", "Telegram chat ID", False,
+     "Send /start to the bot, then open https://api.telegram.org/bot<token>/getUpdates: the number after \"chat\":{\"id\"."),
+    ("NTFY_URL", "phone", "ntfy address (optional)", True, "https://ntfy.sh/<secret topic>, in addition to or instead of Telegram."),
+    ("PUBLIC_BASE", "links", "This machine's address for links", False,
+     "The address your phone opens for links (live browser view, back-office). E.g. http://192.168.1.20 or "
+     "https://host.example.com (no port). Leave 127.0.0.1 if everything stays on this PC."),
+    ("NEKO_NAT1TO1", "links", "This machine's address for the browser screens", False,
+     "The IP or host name your browser reaches this PC on for the live view (e.g. its LAN or VPN IP). "
+     "Picked up by each browser at its next start."),
+    ("VNC_PASSWORD", "links", "Browser password (optional)", True, "Empty: the default login “jev”. Picked up by each browser at its next start."),
+    ("CLAUDE_MAX_PARALLEL", "launch", "Most runs at the same time", False, "Empty: 3."),
+    ("CLAUDE_MAX_MINUTES", "launch", "Longest run (minutes)", False, "Empty: 60."),
+    ("ORCHESTRATOR_HARNESS", "orch", "Tool that reads typed requests", False,
+     "api: one direct OpenRouter call (the fastest). claude: Claude Code. opencode: opencode. pi: a local model. "
+     "Empty: api (pi on a local-only instance)."),
+    ("ORCHESTRATOR_MODEL", "orch", "Model that reads typed requests", False,
+     "Direct call: an OpenRouter model[@provider][:off|low], or a local one (local-model@local:off); several separated by "
+     "commas are tried in order. Claude Code: haiku or sonnet; opencode: openrouter/… or opencode/…; pi: a local model. "
+     "Empty: the default choice."),
+    ("LOCAL_MODEL_URL", "local", "Local model server (llama-swap)", False, "E.g. http://localhost:8089. Empty: no local model."),
+    ("LOCAL_MODEL", "local", "Default local model", False, "Its name in llama-swap."),
+    ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe) or OpenRouter."),
+    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider (residential or datacenter)."),
+    ("PROXY_USER", "proxy", "Proxy username", True, "From your proxy provider's dashboard."),
+    ("PROXY_PASS", "proxy", "Proxy password", True,
+     "Same dashboard. Browsers already open on the proxy keep the old one until they restart."),
+    ("PROXY_BUDGET_GB", "proxy", "Gigabytes of proxy allowed in a month", False,
+     "Empty: no limit. When the month's bytes reach it, reads go through this PC's IP instead of the proxy "
+     "(`admin proxy usage` shows what was spent)."),
+    ("PROXY_PARAMS", "proxy", "Provider parameters carried in the proxy username", False,
+     "Depends on your provider: extra parameters appended to the username. Empty: none."),
+    ("RELAY_BLOCK_HOSTS", "proxy", "Hosts never sent through the billed proxy", False,
+     "Empty: the default (Chrome's own background traffic: gvt1.com, gstatic.com, update.googleapis.com, the "
+     "Google sign-in hosts)."),
+    ("STEALTH", "stealth", "Stealth mode (human-like automation)", False,
+     "1 or empty, off by default. On: human-like gestures and pacing, a screen and core count per profile, the exit IP's "
+     "time zone, phone browser emulation in the take-over page, and IP rotation on refused pages. Turn on only where "
+     "you are allowed to."),
+    ("WORKER_TZ", "stealth", "Time zone of the browsers (stealth)", False,
+     "Empty: this PC's time zone. With stealth on, empty follows the exit IP's time zone. Picked up when a browser is created."),
+    ("PROXY_TZ", "stealth", "Time zone of the browsers on the proxy (stealth)", False,
+     "Empty: this PC's time zone. With stealth on: a zone matching the proxy's country. Picked up when a browser is created."),
+    ("ACTION_DAILY_MAX", "stealth", "Most actions one identity takes on a watched site in a day (stealth)", False,
+     "Empty: 60. Past that, every action on that site waits 12 to 25 s."),
+    ("WATCHED_SITES", "stealth", "Extra sites whose behaviour is read by the site itself (stealth)", False,
+     "Empty: x.com, twitter.com, instagram.com, facebook.com, tiktok.com, reddit.com, linkedin.com. Comma separated."),
+    ("WORKER_SCREEN", "stealth", "Screen every browser is laid out on (stealth)", False,
+     "Empty: 1920x1080 (with stealth on, a screen chosen by the profile's name). E.g. 1920x1080. Picked up when a browser is created."),
+    ("SIGNUP", "mail", "Account creation helpers", False,
+     "1 or empty, off by default. On: `admin account new` may invent an alias address and store a generated password. "
+     "The final “Create account” click stays with a human."),
+    ("MAIL_IMAP_HOST", "mail", "Mailbox server", False, "imap.gmail.com for a Gmail mailbox. Empty: that default."),
+    ("MAIL_IMAP_USER", "mail", "Mailbox address", False, "The mailbox the aliases reach, e.g. you@gmail.com."),
+    ("MAIL_IMAP_PASSWORD", "mail", "Mailbox app password", True,
+     "An app password from your mail provider (e.g. myaccount.google.com/apppasswords), not the account password. "
+     "Read only: the harness never sends mail from it."),
+    ("MAIL_IMAP_MAILBOX", "mail", "Mailbox folder to read", False, "Empty: INBOX."),
+    ("SMS_MAILBOX", "mail", "Mailbox folder holding the forwarded SMS", False,
+     "A label/filter the relay's mail is filed under, e.g. sms. Empty: read the inbox and pick the messages whose subject starts with 'SMS from'."),
+    ("SMS_RELAY_URL", "mail", "Where the phone posts its SMS", False,
+     "The sms relay on this machine, e.g. http://127.0.0.1:8470. Empty: that default."),
+    ("MAIL_ALIAS_DOMAIN", "mail", "Domain the aliases are invented on", False,
+     "A domain of yours whose e-mail catch-all reaches the mailbox. Empty: no invented address."),
+    ("ACCOUNTS_PER_DAY", "mail", "Most accounts created on one site in a day", False, "Empty: 3."),
+    ("ALIASES_PER_DAY", "mail", "Most aliases invented on one domain in a day", False, "Empty: 5."),
+]
+GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links and access",
+          "launch": "Runs from the back-office", "local": "Local models (optional)",
+          "orch": "One-sentence tasks (optional)", "proxy": "Proxy (optional)", "stealth": "Stealth (optional)",
+          "mail": "Account creation (optional)"}
+GROUP_HELP = {
+    "ai": "At least one model provider drives tasks: Jev (TypeSafe) picks the clicks, OpenRouter runs the autopilot and the other models.",
+    "phone": "Optional. Get a notification on Telegram or ntfy when a task needs you (login, captcha, final click).",
+    "links": "Addresses your phone opens: links in notifications and the live browser view.",
+    "launch": "How many runs and how long they may last when started from the back-office.",
+    "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
+    "orch": "The tool that reads a task typed as one sentence (new-task form or Telegram).",
+    "proxy": "Optional. A residential or datacenter proxy for pages read without an account.",
+    "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
+    "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you.",
+}
+KEYS = {k for k, *_ in CATALOG}
+SECRET = {k for k, _, _, s, _ in CATALOG if s}
+# what compose hands the back-office container at `up` (compose.yaml): a change means recreating it
+BACKOFFICE_KEYS = {"PUBLIC_BASE", "DECISION_LOCAL_URL", "PROXY_HOST"}
+# never offered on a local-only instance (LAUNCH_ENGINES=local): nothing there may reach OpenRouter
+REMOTE_ONLY = {"OPENROUTER_API_KEY", "BRAIN_MODELS", "TEXT_MODEL_API_KEY", "TEXT_MODEL", "TEXT_MODEL_BASE_URL",
+               "TEXT_MODEL_REASONING"}
+WISH = "settings.wish.json"
+MAX_LEN = 4000
+# a value the runtime would choke on is refused at the save, not found broken at the next launch
+_INT = (r"[1-9][0-9]{0,3}", "a whole number, e.g. 3")
+_URL = (r"https?://\S+", "an address starting with http:// or https://")
+_TZ = (r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}", "a time zone name, e.g. Europe/Paris or America/New_York")
+CHECK = {"CLAUDE_MAX_PARALLEL": _INT, "CLAUDE_MAX_MINUTES": _INT,
+         "ACCOUNTS_PER_DAY": _INT, "ALIASES_PER_DAY": _INT,
+         "MAIL_IMAP_HOST": (r"[A-Za-z0-9.-]+", "a host name, e.g. imap.gmail.com"),
+         "TEXT_MODEL_REASONING": (r"none|low|medium|high", "none, low, medium or high"),
+         # a host with a dot: Telegram refuses a link to a bare name such as http://box (telegram.link_ok)
+         "PUBLIC_BASE": (r"https?://(localhost|[^\s/:]+\.[^\s/:]+)",
+                         "the machine's full name, e.g. http://machine.tailnet.ts.net, without port or path"),
+         "NEKO_NAT1TO1": (r"[0-9a-fA-F.:]+", "an IP address, e.g. 100.101.102.103"),
+         "TELEGRAM_CHAT_ID": (r"-?[0-9]+", "a number (negative for a group)"),
+         "TELEGRAM_BOT_TOKEN": (r"[0-9]+:[A-Za-z0-9_-]+", "the 123456:ABC… format given by @BotFather"),
+         "ORCHESTRATOR_HARNESS": (r"api|agy|claude|opencode|pi", "api, agy, claude, opencode or pi"),
+         "STEALTH": (r"[01]", "1 for on, 0 for off"), "SIGNUP": (r"[01]", "1 for on, 0 for off"),
+         "ORCHESTRATOR_MODEL": (r"[\w.\-/:@~]+(,[\w.\-/:@~]+)*", "a model identifier, or several separated by commas, without spaces"),
+         "NTFY_URL": _URL, "TEXT_MODEL_BASE_URL": _URL, "LOCAL_MODEL_URL": _URL, "DECISION_LOCAL_URL": _URL,
+         "PROXY_HOST": (r"[A-Za-z0-9.-]+(:[0-9]+)?", "a server name, e.g. proxy.example.com"),
+         "WORKER_TZ": _TZ, "PROXY_TZ": _TZ}
+
+
+class Invalid(ValueError):
+    pass
+
+
+def keys_for(local_only: bool) -> list[str]:
+    return [k for k in (c[0] for c in CATALOG) if not (local_only and k in REMOTE_ONLY)]
+
+
+def clean(changes: dict) -> dict[str, str | None]:
+    """A wish's values, checked: a known key, one line, no NUL; "" or None erases it."""
+    out: dict[str, str | None] = {}
+    for k, v in (changes or {}).items():
+        if k not in KEYS:
+            raise Invalid(f"unknown setting: {k}")
+        if v is None or str(v).strip() == "":
+            out[k] = None
+            continue
+        v = str(v).strip()
+        if "\n" in v or "\r" in v or "\0" in v or len(v) > MAX_LEN:
+            raise Invalid(f"{k}: one line only, no special characters")
+        if k in CHECK and not re.fullmatch(CHECK[k][0], v):
+            label = next(c[2] for c in CATALOG if c[0] == k)
+            raise Invalid(f"{label}: expected {CHECK[k][1]}")
+        out[k] = v
+    return out
+
+
+def _write_private(path: Path, text: str) -> None:
+    """Atomic, chmod 600 from the start: a secret never sits in a readable file, even for a moment."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+# ---- the back-office side: the wish ---------------------------------------------------
+
+def wish_path(data: Path) -> Path:
+    return data / WISH
+
+
+def add_wish(data: Path, changes: dict) -> list[str]:
+    """Merge with a wish not applied yet (two saves in a row lose nothing). Returns the keys waiting."""
+    changes = clean(changes)
+    path = wish_path(data)
+    with open(data / f".{WISH}.lock", "w") as lock:   # two saves at once (the API's thread pool) both land
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            pending = json.loads(path.read_text()).get("changes", {})
+        except (OSError, ValueError):
+            pending = {}
+        pending.update(changes)
+        _write_private(path, json.dumps({"changes": pending, "at": time.time()}))
+    return sorted(pending)
+
+
+def pending_keys(data: Path) -> list[str]:
+    keys = set()
+    for path in (wish_path(data), data / f"{WISH}.applying"):
+        try:
+            keys |= set(json.loads(path.read_text()).get("changes", {}))
+        except (OSError, ValueError):
+            pass
+    return sorted(keys)
+
+
+# ---- the host side: .env --------------------------------------------------------------
+
+def _real(path: Path) -> Path:
+    """A symlinked .env (kept in a secrets folder) is written through, never replaced by a plain file."""
+    return path.resolve() if path.is_symlink() else path
+
+
+_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
+
+
+def read_env(path: Path) -> dict[str, str]:
+    out = {}
+    try:
+        for line in path.read_text().splitlines():
+            m = _LINE.match(line)
+            if m and not line.lstrip().startswith("#"):
+                out[m.group(1)] = m.group(2).strip()
+    except OSError:
+        pass
+    return out
+
+
+def write_env(path: Path, changes: dict[str, str | None]) -> list[str]:
+    """Set or erase keys in .env, keeping its comments and order; a new key goes after its commented example
+    (`# KEY=`) if there is one, else at the end. Returns the keys whose value really changed."""
+    path = _real(path)
+    try:
+        lines = path.read_text().splitlines()
+    except FileNotFoundError:
+        lines = []
+    before = read_env(path)
+    changed = [k for k, v in changes.items() if before.get(k) != v and not (v is None and k not in before)]
+    for k in changed:
+        v = changes[k]
+        idx = [i for i, l in enumerate(lines) if (m := _LINE.match(l)) and m.group(1) == k and not l.lstrip().startswith("#")]
+        if v is None:
+            lines = [l for i, l in enumerate(lines) if i not in idx]
+            continue
+        if idx:
+            for i in idx[:-1]:   # a key written twice: the last one won, keep one line
+                lines[i] = None
+            lines[idx[-1]] = f"{k}={v}"
+            lines = [l for l in lines if l is not None]
+            continue
+        example = next((i for i, l in enumerate(lines) if re.match(rf"^\s*#\s*{k}\s*=", l)), None)
+        if example is None:
+            lines.append(f"{k}={v}")
+        else:
+            lines.insert(example + 1, f"{k}={v}")
+    if changed:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_private(path, "\n".join(lines) + "\n")
+    return changed
+
+
+def _bashrc() -> dict[str, str]:
+    rc = Path.home() / ".bashrc"
+    out = {}
+    try:
+        for m in re.finditer(r"^\s*export\s+([A-Z_][A-Z0-9_]*)=[\"']?([^\"'\s]*)", rc.read_text(), re.M):
+            if m.group(1) in KEYS:
+                out[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return out
+
+
+def hint(key: str, value: str) -> str:
+    if key not in SECRET:
+        return re.sub(r"(://)[^/@\s]+@", r"\1…@", value)   # a URL's user:password never shows
+    return f"…{value[-4:]}" if len(value) >= 16 else "set"
+
+
+def summary(env_file: Path, instance_env: Path | None = None) -> dict:
+    """What the page may know: per key, set or not, where from, and a hint (a secret's last 4 characters only).
+    A key in instance.env wins over .env (runtime loads it first): shown as such, the page does not offer to change it."""
+    env, rc = read_env(env_file), _bashrc()
+    inst = read_env(instance_env) if instance_env else {}
+    out = {}
+    for k in KEYS:
+        if inst.get(k):
+            out[k] = {"set": True, "from": "instance.env", "hint": hint(k, inst[k])}
+        elif env.get(k):
+            out[k] = {"set": True, "from": ".env", "hint": hint(k, env[k])}
+        elif rc.get(k):   # read too by brain.py and bin/browser-attach: a key from the shell still counts
+            out[k] = {"set": True, "from": "~/.bashrc", "hint": hint(k, rc[k])}
+        else:
+            out[k] = {"set": False, "from": "", "hint": ""}
+    return out
+
+
+def apply_pending(data: Path, env_file: Path) -> list[str]:
+    """The reconciler's step: the wish into .env, then the wish file goes. Returns the keys that changed."""
+    path, claimed = wish_path(data), data / f"{WISH}.applying"
+    if path.exists() and not claimed.exists():
+        with open(data / f".{WISH}.lock", "w") as lock:   # claimed under the page's lock: a save landing now waits
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            os.replace(path, claimed)
+    if not claimed.exists():
+        return []
+    try:
+        changes = clean(json.loads(claimed.read_text()).get("changes", {}))
+    except ValueError as exc:   # unreadable: kept aside for a look, never retried every pass
+        print(f"settings: wish set aside ({exc})", flush=True)
+        os.replace(claimed, data / f"{WISH}.failed")
+        return []
+    changed = write_env(env_file, changes)   # raises on a .env it cannot write: the wish stays claimed, retried
+    claimed.unlink(missing_ok=True)
+    for k in changed:   # this process acts on them right away (compose up below reads its environment)
+        if changes[k] is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = changes[k]
+    return changed

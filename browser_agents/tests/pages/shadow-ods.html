@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Shadow DOM form (OVHcloud ODS look-alike)</title>
+<style>
+  body { font: 16px sans-serif; margin: 20px; }
+  ods-form-field { display: block; margin: 12px 0; width: 360px; }
+  ods-select, ods-combobox { display: block; }
+  button { font-size: 16px; padding: 8px 14px; }
+</style>
+<!-- What OVHcloud's signup page is made of (ODS web components): `ods-select` keeps a tom-select <select> inside its open shadow root,
+     `ods-combobox` has `ods-combobox-item value=..` children and an input in its shadow root. A change of the list is heard
+     only through the CustomEvent `odsChange` of the host (plus a bubbling, composed change/input on the <select>): the
+     Continue button of the form is enabled only when every field has said so. Nothing here talks to any real site. -->
+<ods-form-field><label slot="label">Country</label>
+  <ods-select name="country"></ods-select></ods-form-field>
+<ods-form-field><label slot="label">Legal form</label>
+  <ods-combobox name="legalform">
+    <ods-combobox-item value="corp">Corporation</ods-combobox-item>
+    <ods-combobox-item value="indiv">Individual</ods-combobox-item>
+    <ods-combobox-item value="assoc">Association</ods-combobox-item>
+  </ods-combobox></ods-form-field>
+<ods-form-field><label slot="label">Plain list</label>
+  <select id="plain"><option value="">Pick</option><option value="a">Alpha</option><option value="b">Beta</option></select></ods-form-field>
+<my-card></my-card>
+<p><button id="go" disabled>Continue</button> <span id="state"></span></p>
+<script>
+  window.__events = []; window.__ods = {};
+  const need = ['country', 'legalform'];
+  const refresh = () => { document.getElementById('go').disabled = !need.every((n) => window.__ods[n]);
+    document.getElementById('state').textContent = JSON.stringify(window.__ods); };
+  document.addEventListener('odsChange', (e) => { window.__ods[e.detail.name] = e.detail.value; window.__events.push('odsChange:' + e.detail.name); refresh(); });
+
+  class OdsSelect extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({mode: 'open'});
+      root.innerHTML = `<style>.ts-wrapper{display:block;border:1px solid #888;height:32px;width:300px}
+        .ts-control input{border:0;width:280px;height:28px}
+        select.ts-hidden-accessible{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);margin:-1px;border:0}</style>
+        <div class="ts-wrapper"><div class="ts-control"><input placeholder="Select a country" autocomplete="off"></div></div>
+        <select class="tomselected ts-hidden-accessible" name="country"><option value=""></option>
+        <option value="FR">France</option><option value="BE">Belgium</option><option value="MA">Morocco</option></select>`;
+      const select = root.querySelector('select'), input = root.querySelector('input');
+      // a tom-select look-alike: setValue draws its own copy and updates the real <select>, but says nothing to the host
+      select.tomselect = {wrapper: root.querySelector('.ts-wrapper'), setValue(v) {
+        select.value = v; input.placeholder = select.options[select.selectedIndex].text; window.__events.push('tomselect.setValue:' + v); }};
+      for (const t of ['input', 'change']) this.addEventListener(t, (e) => window.__events.push('host:' + t + (e.composed ? ':composed' : '')));
+    }
+  }
+  class OdsCombobox extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({mode: 'open'});
+      root.innerHTML = `<style>input{width:290px;height:28px}</style><input placeholder="Search">`;
+    }
+  }
+  class MyCard extends HTMLElement {
+    connectedCallback() {
+      this.attachShadow({mode: 'open'}).innerHTML = `<div class="card"><span>Card</span><button class="inside"
+        onclick="window.__events.push('inside:clicked')">Next step</button></div>`;
+    }
+  }
+  customElements.define('ods-select', OdsSelect);
+  customElements.define('ods-combobox', OdsCombobox);
+  customElements.define('my-card', MyCard);
+</script>

@@ -1,0 +1,983 @@
+"""Back-office. Shows tasks and profiles, and manages PROFILES (create / start / stop / delete).
+One interface (`/`).
+
+What it can do, and what it cannot:
+- it writes only the desired state of profiles into the DB; the reconciler (on the host) makes containers match.
+  It has no access to the container engine and never starts a task or Claude itself.
+- tasks are shown here and can be ADDED here; "Lancer avec Claude" only records the wish (`launch`), and the host's
+  launcher (launcher.py, in the reconciler daemon) runs `claude -p` on the task (docs/policy.md, rule 2).
+- every route needs the back-office password (HTTP Basic, BACKOFFICE_PASSWORD), unless BACKOFFICE_AUTH=off (an
+  instance reached only over a private network such as a tailnet); mutations always need the
+  `X-Requested-With: browser_agents` header, so another website cannot make your browser call them.
+"""
+import asyncio
+import base64
+import binascii
+import hashlib
+import hmac
+import html
+import json
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
+from starlette.middleware.gzip import GZipMiddleware
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
+
+from . import db, outputs, remote, schedule, service
+from .runtime import WORKSPACES
+
+basic = HTTPBasic(realm="browser-agents", auto_error=False)
+
+
+def auth_off() -> bool:
+    """BACKOFFICE_AUTH=off: no password at all (the instance is reachable only over a private network, e.g. a tailnet
+    where every device is yours). The CSRF header below still applies."""
+    return os.environ.get("BACKOFFICE_AUTH", "").strip().lower() in ("off", "none", "0", "false", "no")
+
+
+def auth(request: Request, creds: HTTPBasicCredentials | None = Depends(basic)):
+    if not auth_off():
+        expected = os.environ.get("BACKOFFICE_PASSWORD", "")
+        if not expected:
+            raise HTTPException(503, "BACKOFFICE_PASSWORD is not set")
+        if creds is None or not secrets.compare_digest(creds.password.encode(), expected.encode()):
+            raise HTTPException(401, "bad credentials", headers={"WWW-Authenticate": 'Basic realm="browser-agents"'})
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-requested-with") != "browser_agents":
+        raise HTTPException(403, "missing X-Requested-With header")
+
+
+app = FastAPI(title="browser-agents", docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(auth)])
+
+REMEMBER_DAYS = 180
+
+
+def remember_cookie() -> tuple[str, str]:
+    """(name, value) of the « device remembered » cookie. The name carries the port: browsers share cookies between the
+    ports of one host, and each instance (browser-agents, my-project...) has its own password. The value is an HMAC of
+    the password: changing BACKOFFICE_PASSWORD signs every device out."""
+    pw = "" if auth_off() else os.environ.get("BACKOFFICE_PASSWORD", "")
+    name = f"browser_agents_remember_{os.environ.get('BACKOFFICE_PORT', '8090')}"
+    return name, hmac.new(pw.encode(), b"browser-agents-remember-v1", hashlib.sha256).hexdigest() if pw else ""
+
+
+@app.middleware("http")
+async def remember_device(request: Request, call_next):
+    """Chrome keeps Basic credentials in memory only: when Android closes the installed app on the phone, the next opening
+    asks for the password again. After one good sign-in, a cookie (HttpOnly, 180 days) stands in for it. Writes still need
+    the X-Requested-With header (CSRF), checked by `auth` as before."""
+    name, value = remember_cookie()
+    has = bool(value) and secrets.compare_digest(request.cookies.get(name, ""), value)
+    sent = "authorization" in request.headers
+    if has and not sent:
+        token = base64.b64encode(f"jev:{os.environ['BACKOFFICE_PASSWORD']}".encode()).decode()
+        request.scope["headers"] = [*request.scope["headers"], (b"authorization", f"Basic {token}".encode())]
+    response = await call_next(request)
+    if value and sent and not has and response.status_code < 400:
+        response.set_cookie(name, value, max_age=REMEMBER_DAYS * 86400, path="/", httponly=True, samesite="lax",
+                            secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https")
+    return response
+
+# /api/tasks is ~260 KB of JSON, read again on every change: ~4x smaller (60 KB) over the tailnet (phone). Starlette leaves
+# text/event-stream (/api/stream) and images alone.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
+
+
+def con():
+    return db.connect()
+
+
+def refused(fn, *a, **kw):
+    c = con()
+    try:
+        return fn(c, *a, **kw)
+    except service.Refused as exc:
+        raise HTTPException(422, str(exc))
+    finally:
+        c.close()
+
+
+# ---- tasks ------------------------------------------------------------------------
+
+# `cd <host folder> && claude --resume <id>`: host paths, written on the host (this container sees neither ~/.claude nor them)
+RESUME = re.compile(r"(?:cd \S+ && )?(?:claude --resume|agy --conversation) [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+@app.get("/api/tasks")
+def tasks(limit: int = 100):
+    c = con()
+    try:
+        idents = {i["name"]: i for i in c.execute("select * from identities")}
+        out = []
+        # the typed output's kind and size, from SQL: the data itself (up to 1 MB) is read when a row opens
+        q = ("select *, iif(json_valid(output), json_extract(output, '$.kind'), null) as output_kind, "
+             "iif(json_valid(output), json_array_length(output, '$.items'), null) as output_n "
+             "from tasks where id in (select id from tasks order by id desc limit ?) "
+             # an open task older than the window is still listed: « Needs you » must never miss one
+             f"or status not in ({','.join(repr(s) for s in db.DONE)}) order by id desc")
+        now = time.time()
+        for t in c.execute(q, (min(limit, 500),)):
+            t = dict(t)
+            kind, n = t.pop("output_kind"), t.pop("output_n")
+            t["output"] = {"kind": kind, "n": n} if kind else None
+            # every file of the task (admin image, --attach): shown under the result even when the output names none.
+            # a file this container cannot read (the label of a hard link made outside, #24) is named, never fatal:
+            # on 15/11 one unreadable video.mp4 answered 500 for the whole list, and the page showed no task at all.
+            unreadable = []
+            t["files"] = sorted(outputs.attached(DATA, t["id"], unreadable))
+            t["files_unreadable"] = sorted(unreadable)
+            # live view: the task's own browser (or the profile's, for --shared) while the task is active;
+            # never the profile's browser for a task that has no copy (yet, or any more): that shows another screen
+            i = idents.get(t["identity"] if t["shared"] else t["worker"])
+            live = bool(i) and t["status"] in service.ACTIVE and i["observed"] == "running"
+            t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
+            t["needs_human"] = t["status"] in db.NEEDS_HUMAN
+            # what the human is asked and what the buttons say (human.actions: the same on the take-over page and Telegram)
+            t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
+            # the take-over page (remote.py: the phone's touch page, or Neko with the task's tab in front on a PC)
+            t["takeover_url"] = remote.link_of(t) if live else None
+            t["model_calls"] = 0
+            t["last_shot"] = None
+            t["session"] = None
+            # the whole task, as the user lives it: from its creation to its end (else: running for), and what it cost
+            t["duration_s"] = round(max(0.0, (t["updated_at"] if t["status"] in db.DONE else now) - t["created_at"]))
+            t["cost_usd"] = 0.0
+            out.append(t)
+        by_id = {t["id"]: t for t in out}
+        if by_id:   # cost: TypeSafe calls, summed from the JSON jev events; the last screenshot (the profile card)
+            marks = ",".join("?" * len(by_id))
+            for e in c.execute(f"select task_id, ts, kind, message from events where kind in ('jev','read','run','launch','note','status') "
+                               f"and task_id in ({marks}) order by id", list(by_id)):
+                t = by_id[e["task_id"]]
+                if e["kind"] in ("jev", "read"):
+                    v = jev_event(e["message"])
+                    if e["kind"] == "jev":
+                        t["model_calls"] += v.get("calls", 0)
+                    if isinstance(v.get("shot"), str) and SHOT.match(v["shot"]):
+                        t["last_shot"] = v["shot"]
+                elif e["kind"] == "status":   # the moment it ended: the last status event naming an end
+                    if e["message"].split(" ", 1)[0] in db.DONE and t["status"] in db.DONE:
+                        t["duration_s"] = round(max(0.0, e["ts"] - t["created_at"]))
+                else:
+                    t["cost_usd"] = round(t["cost_usd"] + event_cost(e["kind"], e["message"]), 4)
+            # a pilot's proposed result (French before the English UI, English since) is not a result of the task
+            for r in c.execute(f"select task_id, count(*) n from events where kind='result' and message not like '(proposé par le pilote)%' "
+                               f"and message not like '(proposed by the pilot)%' and task_id in ({marks}) group by task_id", list(by_id)):
+                by_id[r["task_id"]]["results_n"] = r["n"]   # the results this task gave: the last one is tasks.result, earlier ones live in the timeline
+            # the way back to the task's Claude session: the last run's (launcher) or the terminal's (cli), as written
+            for e in c.execute(f"select task_id, message from events where kind in ('launch','session') and task_id in ({marks}) "
+                               "and (message like '%claude --resume %' or message like '%agy --conversation %') order by id", list(by_id)):
+                m = RESUME.search(e["message"])
+                if m:
+                    by_id[e["task_id"]]["session"] = m.group(0)
+        return out
+    finally:
+        c.close()
+
+
+# ---- live updates: the page is told as soon as what it shows changes in the DB -------------------------
+
+def marks(c) -> dict[str, str]:
+    """A fingerprint of what the pages draw, per kind. Only what they show: the reconciler commits every pass
+    (heartbeat, same `observed` written again), and that must not wake every open page."""
+    def h(rows) -> str:
+        return hashlib.blake2b(repr([tuple(r) for r in rows]).encode(), digest_size=8).hexdigest()
+    return {
+        "profiles": h(c.execute("select name, desired, observed, message, rename_to, notes, sites, accounts, watch, parent, avatar_at, tags "
+                                "from identities order by name")),
+        "tasks": h(c.execute("select (select count(*) from tasks), (select max(updated_at) from tasks), "
+                             "(select max(launch_at) from tasks), (select max(id) from events)")),
+        "schedules": h(c.execute("select id, enabled, next_run, last_run, message, cron, run_at, goal, engine from schedules")),
+    }
+
+
+STREAM_EVERY = 0.5   # s between two looks at the DB (one small read): the page knows within half a second
+STREAM_PING = 15     # s: a comment line, so a proxy never closes a quiet stream
+
+
+@app.get("/api/stream")
+async def stream(request: Request):
+    """Server-sent events: `profiles` or `tasks` when that part changed; the page then reads it again."""
+    def read():
+        c = db.connect(readonly=True)
+        try:
+            return marks(c)
+        finally:
+            c.close()
+
+    async def gen():
+        last, quiet = None, 0.0
+        yield "retry: 2000\n\n"
+        while not await request.is_disconnected():
+            try:
+                now = await asyncio.to_thread(read)
+            except Exception:   # a busy or missing DB: the next look will do
+                now = last
+            changed = [k for k in (now or {}) if last is not None and now[k] != last.get(k)]
+            last = now
+            for k in changed:
+                yield f"event: {k}\ndata: {now[k]}\n\n"
+            quiet = 0.0 if changed else quiet + STREAM_EVERY
+            if quiet >= STREAM_PING:
+                quiet = 0.0
+                yield ": ping\n\n"
+            await asyncio.sleep(STREAM_EVERY)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# what a run cost, as its events say it: a `run` JSON end (`cost_usd`), a Claude run's end written by the launcher
+# (« … coût 0.12 $ » or « … cost $0.12 »), an image generated (« Image générée : x (model, 0.067 $, 16 s) » or
+# « Image generated: x (model, $0.067, 16 s) »). Events written before the English UI stay French: both are read.
+COST = re.compile(r"(?:(?:coût|cost)\s+|\(|,\s+)(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*\$)")
+IMAGE_NOTE = ("Image générée", "Image generated")
+
+
+def event_cost(kind: str, message: str) -> float:
+    if kind == "run":
+        v = jev_event(message).get("cost_usd")
+        return float(v) if isinstance(v, (int, float)) else 0.0
+    if kind == "launch" or (kind == "note" and message.startswith(IMAGE_NOTE)):
+        m = COST.search(message.split("\n", 1)[0])
+        return float((m.group(1) or m.group(2)).replace(",", ".")) if m else 0.0
+    return 0.0
+
+
+def jev_event(message: str) -> dict:
+    """jev events are JSON since the timeline; older ones were one text line."""
+    try:
+        v = json.loads(message)
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
+
+
+DATA = db.db_path().parent
+SHOT = re.compile(r"^\d{10,16}\.jpg$")
+
+
+@app.get("/api/shots/{task_id}/{name}")
+def shot(task_id: int, name: str):
+    """A screenshot taken at the end of a jev step. May show a logged-in page: behind the password like the rest."""
+    path = DATA / "shots" / str(task_id) / name
+    if not SHOT.match(name) or not path.is_file():
+        raise HTTPException(404, "screenshot not found")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/tasks/{task_id}/output")
+def task_output(task_id: int):
+    """The typed data a task handed back (outputs.py), checked when it was stored; null when it has none."""
+    c = con()
+    try:
+        r = c.execute("select output from tasks where id=?", (task_id,)).fetchone()
+    finally:
+        c.close()
+    if not r:
+        raise HTTPException(404, "unknown task")
+    return json.loads(r["output"]) if r["output"] else None
+
+
+@app.get("/api/files/{task_id}/{name}")
+def task_file(task_id: int, name: str):
+    """A file attached to a task's result (`admin task result N ... --attach`): a capture, a download."""
+    path = outputs.files_dir(DATA, task_id) / name
+    if not outputs.FILE.match(name) or not path.is_file():
+        raise HTTPException(404, "file not found")
+    # never rendered as a page of this origin (an attached .html or .svg would run behind the password)
+    inline = path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif")   # a PDF downloads: the sandbox blocks the viewer
+    return FileResponse(path, filename=None if inline else name,
+                        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "sandbox"})
+
+
+@app.get("/api/cooldowns")
+def cooldowns():
+    """Sites paused after a refusal, for every instance on this machine (the shared DB, mounted at /shared)."""
+    c = db.shared(readonly=True)
+    try:
+        return [dict(r) for r in c.execute("select domain, until, reason from cooldowns where until > ? order by until",
+                                           (time.time(),))]
+    finally:
+        c.close()
+
+
+@app.get("/api/health")
+def health():
+    """Facts the reconciler writes for us (heartbeat, public IP, doctor) plus what the DB says about workers."""
+    c = con()
+    try:
+        meta = db.get_meta(c)
+        errors = [dict(r) for r in c.execute("select name, message from identities where observed='error'")]
+        running = c.execute("select count(*) from identities where observed='running'").fetchone()[0]
+        copies = c.execute("select count(*) from identities where observed='running' and parent != ''").fetchone()[0]
+        total = c.execute("select count(*) from tasks").fetchone()[0]
+        pending = db.pending_wishes(c)   # wishes the host has not acted on for a minute: shown when the PC is silent
+    finally:
+        c.close()
+    beat = (meta.get("reconciler_beat") or {}).get("value")
+    return {"now": time.time(), "reconciler_beat": beat, "public_ip": (meta.get("public_ip") or {}).get("value"),
+            "doctor": meta.get("doctor"), "workers_running": running, "workers_copies": copies, "tasks_total": total, "workers_error": errors, "pending": pending}
+
+
+DOCS = Path(os.environ.get("BROWSER_AGENTS_DOCS") or Path(__file__).resolve().parents[2] / "docs" / "index.html")
+
+
+@app.get("/docs", response_class=HTMLResponse)
+def docs():
+    if not DOCS.is_file():
+        raise HTTPException(404, "documentation missing from this container (docs/index.html)")
+    return DOCS.read_text()
+
+
+@app.get("/api/tasks/{task_id}/events")
+def events(task_id: int):
+    c = con()
+    try:
+        return [dict(r) for r in c.execute("select ts, kind, message from events where task_id=? order by id", (task_id,))]
+    finally:
+        c.close()
+
+
+class NewTask(BaseModel):
+    identity: str
+    goal: str
+    sites: list[str] = []
+    shared: bool = False
+    launch: str = ""       # also ask the host to run Claude Code on it right away, with this engine (launcher.ENGINES)
+    quiet: bool = False    # never notify the phone about it (a test)
+    proxy: bool = False    # old spelling of egress="proxy"
+    egress: str = "auto"   # which way it leaves (egress.CHOICES): auto | home (this machine's IP) | proxy (residential)
+    decision: str = ""     # the decision model of its jev steps (decision.DECISIONS), '' = Jev
+    depth: str = ""        # how far a launched run goes (depth.CHOICES), '' = normal
+    created_by: str = ""   # who creates it (provenance.py): the page says `backoffice`, a script says who it is; '' = an API client that did not (`api`)
+
+
+@app.post("/api/tasks", status_code=201)
+def create_task(body: NewTask):
+    """A task, en_attente: the back-office records it (and the wish to launch Claude on it), it never runs it."""
+    if body.launch:   # refused before the task exists: a Qwen and a local decision model on the same GPU
+        from .decision import conflict
+        c = con()
+        try:
+            entry = service.engine_lookup(c, body.launch)   # a local model the host published counts here too
+        finally:
+            c.close()
+        why = conflict(entry, body.decision)
+        if why:
+            raise HTTPException(422, why)
+    tid = refused(service.add_task, body.identity, body.goal, body.sites, body.shared, body.quiet, body.proxy,
+                  body.decision, body.egress, body.depth, body.created_by or "api")
+    if body.launch:
+        refused(service.request_launch, tid, body.launch)
+    return {"id": tid}
+
+
+class Launch(BaseModel):
+    engine: str = "sonnet"
+    decision: str | None = None   # also set the task's decision model (the row's « Décision » select)
+    depth: str = ""               # also set how far this run goes (depth.CHOICES); '' = the task's own
+
+
+@app.post("/api/tasks/{task_id}/launch", status_code=202)
+def launch_task(task_id: int, body: Launch | None = None):
+    """Ask the host to run Claude Code on an existing task (launcher.py picks it up within a few seconds)."""
+    body = body or Launch()
+    engine = body.engine
+    if body.decision is not None:
+        refused(service.set_decision, task_id, body.decision)
+    refused(service.request_launch, task_id, engine, depth=body.depth)
+    return {"id": task_id, "launch": "demandee", "engine": engine}
+
+
+class Followup(BaseModel):
+    text: str
+    engine: str = ""   # '' = the engine of the task's last run
+
+
+@app.post("/api/tasks/{task_id}/followup", status_code=202)
+def followup_task(task_id: int, body: Followup):
+    """Add instructions to a task, whatever its status: the host runs Claude on it again, in its own session when it
+    has one (service.request_followup, launcher.py)."""
+    engine = refused(service.request_followup, task_id, body.text, body.engine)
+    return {"id": task_id, "engine": engine}
+
+
+@app.post("/api/tasks/{task_id}/sendback")
+def send_back_task(task_id: int, body: Followup):
+    """« Renvoyer à l'IA » on a waiting task: the text goes to the IA as a consigne, the task is « en cours » again
+    (human.send_back)."""
+    from . import human
+    return {"id": task_id, "message": refused(human.send_back, task_id, body.text, "the back-office", body.engine)}
+
+
+@app.post("/api/tasks/{task_id}/ignore")
+def ignore_task(task_id: int):
+    """The human will not do this login/captcha/2FA/blocked page: the task goes on without the site (human.ignore)."""
+    from . import human
+    return {"id": task_id, "message": refused(human.ignore, task_id, "the back-office")}
+
+
+@app.post("/api/tasks/{task_id}/done")
+def step_done(task_id: int):
+    """« C'est fait »: the human did the login/captcha/2FA or got past the blocked page; Claude goes on (human.step_done)."""
+    from . import human
+    return {"id": task_id, "message": refused(human.step_done, task_id, "the back-office")}
+
+
+@app.post("/api/tasks/{task_id}/finish", status_code=202)
+def finish_task(task_id: int):
+    """The final click done by hand (« J'ai cliqué « Submit » »), « Valider » on a result to check: the host ends it « terminé » (human.finish)."""
+    from . import human
+    return {"id": task_id, "message": refused(human.finish, task_id, "the back-office"), "wish": "termine"}
+
+
+@app.delete("/api/cooldowns/{site}")
+def clear_cooldown(site: str):
+    """« Lever la pause »: the site may be tried again (machine-wide: every instance leaves through one IP)."""
+    if not service.clear_cooldown(site):
+        raise HTTPException(404, f"{site} is not paused")
+    return {"site": site, "cleared": True}
+
+
+@app.post("/api/tasks/{task_id}/stop", status_code=202)
+def stop_task(task_id: int):
+    """Ask the host to stop the task (launcher.wishes): its runs are killed, it ends « annulee »."""
+    refused(service.request_stop, task_id)
+    return {"id": task_id, "wish": "stop"}
+
+
+@app.delete("/api/tasks/{task_id}", status_code=202)
+def delete_task(task_id: int):
+    """Ask the host to delete the task and what it left on disk (stopped first if it runs)."""
+    refused(service.request_delete, task_id)
+    return {"id": task_id, "wish": "delete"}
+
+
+# ---- scheduled tasks (schedule.py): the back-office writes the schedule, the reconciler fires it ----------------
+
+class NewSchedule(NewTask):
+    cron: str = ""             # 5 fields, host local time (or @daily…); exactly one of cron / run_at
+    run_at: float | None = None   # one date, epoch seconds (the browser converts its local time)
+
+
+@app.get("/api/schedules")
+def list_schedules():
+    c = con()
+    try:
+        out = []
+        for r in c.execute("select * from schedules order by enabled desc, coalesce(next_run, 9e18), id"):
+            d = dict(r)
+            d["sites"] = json.loads(d["sites"] or "[]")
+            d["when"] = schedule.describe(d["cron"]) if d["cron"] else "once"
+            out.append(d)
+        return out
+    finally:
+        c.close()
+
+
+@app.post("/api/schedules", status_code=201)
+def create_schedule(body: NewSchedule):
+    return {"id": refused(service.add_schedule, body.identity, body.goal, body.cron, body.run_at, body.launch, body.sites,
+                          body.shared, body.quiet, body.egress, body.decision, body.depth)}
+
+
+class SchedulePatch(BaseModel):
+    enabled: bool | None = None
+    cron: str | None = None
+    run_at: float | None = None
+
+
+@app.patch("/api/schedules/{sid}")
+def patch_schedule(sid: int, body: SchedulePatch):
+    refused(service.update_schedule, sid, body.enabled, body.cron, body.run_at)
+    return {"id": sid}
+
+
+@app.post("/api/schedules/{sid}/run", status_code=202)
+def run_schedule_now(sid: int):
+    """Fire it at the next pass of the reconciler, besides its own times."""
+    refused(service.schedule_now, sid)
+    return {"id": sid}
+
+
+@app.delete("/api/schedules/{sid}")
+def delete_schedule(sid: int):
+    refused(service.delete_schedule, sid)
+    return {"id": sid}
+
+
+# ---- a task said in plain words (orchestrator.py): the page writes the words, the host reads them, the human creates ----
+
+class NewAsk(BaseModel):
+    text: str
+    identity: str = ""     # what the form had chosen: used when the words say nothing
+    launch: str = ""
+    quiet: bool = False
+    depth: str = ""        # the form's level when it is not the default: used when the words say nothing
+    parent: int | None = None   # a correction of that ask
+
+
+@app.post("/api/asks", status_code=201)
+def create_ask(body: NewAsk):
+    from . import orchestrator
+    defaults = None if body.parent and not (body.identity or body.launch) else \
+        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth}
+    return {"id": refused(orchestrator.add, body.text, "the back-office", defaults, body.parent)}
+
+
+@app.get("/api/asks/{aid}")
+def get_ask(aid: int):
+    from . import orchestrator
+    return refused(orchestrator.get, aid)
+
+
+@app.post("/api/asks/{aid}/create", status_code=201)
+def create_from_ask(aid: int):
+    """« Créer » on what was understood: the tasks (launched when they name an engine) and schedules."""
+    from . import orchestrator
+    created = refused(orchestrator.create, aid, "the back-office")
+    return {"created": created, "message": orchestrator.created_fr(created)}
+
+
+@app.post("/api/asks/{aid}/cancel")
+def cancel_ask(aid: int):
+    from . import orchestrator
+    refused(orchestrator.cancel, aid)
+    return {"id": aid}
+
+
+@app.get("/api/engines")
+def engines():
+    """The « Lancer avec » choices, in the order the select shows them.
+
+    The live list comes from the host's reconciler (launcher.engines(): what llama-swap runs right now, so the
+    menu names the model that will really answer): the container cannot see llama-swap itself. Fallback: this
+    container's own offer (the fixed engines) when the host never published one yet.
+    `harness` tells which runner drives it (claude = Anthropic, opencode = OpenRouter/Opencode, pi = local);
+    `full` (« Mon Claude ») exists only for claude. DeepSeek/Luna stay as favorites; any other
+    `openrouter/...` / `opencode/...` model is picked from /api/models/openrouter|opencode."""
+    c = con()
+    try:
+        stored = (db.get_meta(c).get("engines") or {}).get("value")
+    finally:
+        c.close()
+    from .launcher import engines as launch_engines
+    offered = stored if isinstance(stored, dict) else launch_engines()
+    return [{"key": k, "label": e["label"], "harness": e.get("harness", "claude"),
+             "full": bool(e.get("full")), "base": e.get("base", k)}
+            for k, e in offered.items()]
+
+
+def _catalog(key: str, live):
+    """One opencode model catalog for the pickers (service.model_catalog, the same list the Telegram bot searches)."""
+    c = con()
+    try:
+        return service.model_catalog(c, key, live)
+    finally:
+        c.close()
+
+
+@app.get("/api/models/openrouter")
+def models_openrouter():
+    """Every OpenRouter model (`openrouter/<publisher>/<model>`), from the host-published catalog."""
+    from .launcher import openrouter_models
+    return _catalog("openrouter_models", openrouter_models)
+
+
+@app.get("/api/models/opencode")
+def models_opencode():
+    """Every `opencode/...` model, from the host-published `opencode models` catalog."""
+    from .launcher import opencode_models
+    return _catalog("opencode_models", opencode_models)
+
+
+@app.get("/api/decisions")
+def decisions():
+    """The « Décision » choices (decision.available()), in the order the select shows them; the first is the default.
+    `openrouter`: whether an `openrouter/...` catalog model may decide too (never on a local-only instance)."""
+    from .decision import available
+    from .runtime import local_only
+    return {"decisions": [{"key": k, "label": d["label"]} for k, d in available().items()],
+            "openrouter": not local_only()}
+
+
+# ---- « Réglages »: keys and settings of this instance (settings.py) ------------------------------------------------
+
+@app.get("/api/settings")
+def get_settings():
+    """The catalog and what the host says is set. Never a value of a secret: its last 4 characters at most."""
+    from . import settings
+    from .runtime import local_only
+    c = con()
+    try:
+        meta = db.get_meta(c)
+    finally:
+        c.close()
+    known = (meta.get("settings") or {}).get("value") or {}
+    keys = set(settings.keys_for(local_only()))
+    from .orchestrator import HARNESSES
+    harnesses = [h for h in HARNESSES if h == "pi" or not local_only()]
+    # the reader of plain-words tasks: a list for its harness, suggestions for its model (any id stays allowed)
+    on_off = [["", "Off"], ["1", "On"]]
+    extra = {"ORCHESTRATOR_HARNESS": {"choices": [["", "Default"]] + [[h, HARNESSES[h]] for h in harnesses]},
+             "ORCHESTRATOR_MODEL": {"suggest": _model_suggestions(meta)},
+             "STEALTH": {"choices": on_off}, "SIGNUP": {"choices": on_off}}
+    return {"groups": [{"key": g, "label": label, "help": settings.GROUP_HELP.get(g, "")} for g, label in settings.GROUPS.items()],
+            "items": [{"key": k, "group": g, "label": lab, "secret": sec, "help": hlp, **(known.get(k) or {"set": False, "from": "", "hint": ""}),
+                       **extra.get(k, {})}
+                      for k, g, lab, sec, hlp in settings.CATALOG if k in keys],
+            "pending": settings.pending_keys(DATA), "applied": (meta.get("settings_applied") or {}).get("value"),
+            "known": bool(known)}
+
+
+def _model_suggestions(meta: dict) -> list[list[str]]:
+    """[id, label] the model field proposes: Claude Code's two, the local models the host runs, the OpenRouter catalog
+    (bare ids, for the direct call; opencode takes them with « openrouter/ » in front) and the Opencode one."""
+    from .runtime import local_only
+    out = [] if local_only() else [["haiku", "Claude Code: Haiku 5.5"], ["sonnet", "Claude Code: Sonnet 5.5"]]
+    eng = (meta.get("engines") or {}).get("value") or {}
+    out += [[k, f"pi: {e.get('label', k)}"] for k, e in eng.items() if isinstance(e, dict) and e.get("harness") == "pi"]
+    if not local_only():
+        for key, fmt in (("openrouter_models", "{}"), ("opencode_models", "{}")):
+            models = (meta.get(key) or {}).get("value") or {}
+            out += [[fmt.format(mid), (info or {}).get("label", mid) if isinstance(info, dict) else mid]
+                    for mid, info in models.items()]
+    return out
+
+
+class SettingsChange(BaseModel):
+    values: dict[str, str | None]
+
+
+@app.put("/api/settings", status_code=202)
+def put_settings(body: SettingsChange):
+    """A wish: the host's reconciler writes it into .env within seconds, then restarts on it."""
+    from . import settings
+    from .runtime import local_only
+    allowed = set(settings.keys_for(local_only()))
+    if any(k not in allowed for k in body.values):
+        raise HTTPException(422, "unknown setting, or not offered here")
+    try:
+        return {"pending": settings.add_wish(DATA, body.values)}
+    except settings.Invalid as exc:
+        raise HTTPException(422, str(exc))
+
+
+# ---- profiles ---------------------------------------------------------------------------------
+
+class NewProfile(BaseModel):
+    name: str
+    notes: str = ""
+
+
+@app.get("/api/profiles")
+def profiles():
+    c = con()
+    try:
+        home = (db.get_meta(c).get("host_home") or {}).get("value")   # the reconciler's: this container cannot know it
+        out = service.list_profiles(c)
+        for p in out:   # its Claude space (runtime.WORKSPACES), on the host
+            p["workspace"] = f"{home}/{WORKSPACES.name}/{p['name']}" if home else None
+        return out
+    finally:
+        c.close()
+
+
+@app.post("/api/profiles", status_code=201)
+def create_profile(body: NewProfile):
+    return refused(service.create_profile, body.name, body.notes)
+
+
+class Accounts(BaseModel):
+    accounts: list[str]
+
+
+@app.put("/api/profiles/{name}/accounts")
+def put_accounts(name: str, body: Accounts):
+    return {"accounts": refused(service.set_accounts, name, body.accounts)}
+
+
+class Tags(BaseModel):
+    tags: list[str]
+
+
+@app.put("/api/profiles/{name}/tags")
+def put_tags(name: str, body: Tags):
+    return {"tags": refused(service.set_tags, name, body.tags)}
+
+
+class Avatar(BaseModel):
+    data: str | None = None   # a data URL (data:image/webp;base64,...) or bare base64; null removes the photo
+
+
+@app.put("/api/profiles/{name}/avatar")
+def put_avatar(name: str, body: Avatar):
+    raw = None
+    if body.data:
+        b64 = body.data.partition(",")[2] if body.data.startswith("data:") else body.data
+        if len(b64) > service.AVATAR_MAX * 4 // 3 + 8:
+            raise HTTPException(422, f"image too large: {service.AVATAR_MAX // 1000} KB at most")
+        try:
+            raw = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(422, "unreadable image")
+    return {"avatar_at": refused(service.set_avatar, name, raw)}
+
+
+@app.get("/api/profiles/{name}/avatar")
+def get_avatar(name: str):
+    """The photo, behind the password like the rest. The page asks it with ?v=<avatar_at>: a new photo is a new URL,
+    so this one can be kept by the browser."""
+    c = con()
+    try:
+        got = service.get_avatar(c, name)
+    finally:
+        c.close()
+    if not got:
+        raise HTTPException(404, "no photo")
+    return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=31536000, immutable",
+                                                         "X-Content-Type-Options": "nosniff"})
+
+
+class Skills(BaseModel):
+    skills: list[str]
+
+
+@app.get("/api/skills")
+def main_skills():
+    """The main Claude's skills, as the reconciler last saw them on the host (this container cannot read them)."""
+    c = con()
+    try:
+        return (db.get_meta(c).get("main_skills") or {}).get("value") or []
+    finally:
+        c.close()
+
+
+@app.put("/api/profiles/{name}/skills")
+def put_skills(name: str, body: Skills):
+    return {"skills": refused(service.set_skills, name, body.skills)}
+
+
+class Watch(BaseModel):
+    site: str
+    on: bool
+
+
+@app.put("/api/profiles/{name}/watch")
+def put_watch(name: str, body: Watch):
+    """The bell on an account: a Telegram message with the browser's link when its login goes."""
+    return {"watch": refused(service.set_watch, name, body.site, body.on)}
+
+
+class Reconnect(BaseModel):
+    site: str
+
+
+@app.post("/api/profiles/{name}/reconnect", status_code=201)
+def reconnect_profile(name: str, body: Reconnect):
+    """« Se reconnecter » on an account of a profile: the same task the bell opens when a watched login goes
+    (reconciler.reconnect_task), minus the tab, which this container cannot open (no CDP from here): the task waits
+    « connexion requise » on the profile's own browser, and the reconciler ends it once the login is back
+    (reconciler.close_reconnects, through the same `watch` event). One open reconnect task per profile and site."""
+    c = con()
+    try:
+        return service.reconnect_profile(c, name, body.site, "the back-office")
+    except service.Refused as exc:
+        raise HTTPException(422, str(exc))
+    finally:
+        c.close()
+
+
+@app.post("/api/profiles/{name}/start")
+def start_profile(name: str):
+    refused(service.start_profile, name)
+    return {"ok": True}
+
+
+@app.post("/api/profiles/{name}/stop")
+def stop_profile(name: str):
+    refused(service.stop_profile, name)
+    return {"ok": True}
+
+
+class Rename(BaseModel):
+    to: str
+
+
+@app.post("/api/profiles/{name}/rename", status_code=202)
+def rename_profile(name: str, body: Rename):
+    refused(service.rename_profile, name, body.to)
+    return {"ok": True}
+
+
+@app.delete("/api/profiles/{name}")
+def delete_profile(name: str, purge: bool = True):
+    refused(service.delete_profile, name, purge=purge)
+    return {"ok": True}
+
+
+# ---- profile export: asked here, built by the reconciler (it has no access to the profile folders) -------
+
+EXPORTS = Path(os.environ.get("BROWSER_AGENTS_DB") or "/data/state.db").parent / "exports"
+
+
+@app.post("/api/profiles/{name}/export", status_code=202)
+def export_profile(name: str):
+    c = con()
+    try:
+        p = c.execute("select desired, observed, parent from identities where name=?", (name,)).fetchone()
+        if not p or p["parent"]:
+            raise HTTPException(404, "unknown profile")
+        if p["desired"] != "stopped" or p["observed"] != "stopped":
+            raise HTTPException(422, "stop the profile before exporting it (a running browser is still writing to it)")
+        token = secrets.token_urlsafe(18)
+        c.execute("insert into exports (token, name, created_at) values (?,?,?)", (token, name, time.time()))
+        c.commit()
+        return {"token": token}
+    finally:
+        c.close()
+
+
+def _export(c, token: str):
+    r = c.execute("select * from exports where token=?", (token,)).fetchone()
+    if not r:
+        raise HTTPException(404, "unknown or expired export")
+    return r
+
+
+@app.get("/api/exports/{token}")
+def export_status(token: str):
+    c = con()
+    try:
+        r = _export(c, token)
+        return {"status": r["status"], "message": r["message"]}
+    finally:
+        c.close()
+
+
+@app.get("/api/exports/{token}/file")
+def export_file(token: str):
+    """Single use: the archive holds live logins, so it is deleted as soon as it has been sent."""
+    c = con()
+    try:
+        r = _export(c, token)
+        if r["status"] != "ready":
+            raise HTTPException(409, r["message"] or "archive not ready")
+        path = EXPORTS / f"{token}.tar.gz"
+        if not path.exists():
+            raise HTTPException(404, "archive expired")
+        c.execute("delete from exports where token=?", (token,))
+        c.commit()
+    finally:
+        c.close()
+    return FileResponse(path, media_type="application/gzip", filename=f"{r['name']}.profile.tar.gz",
+                        background=BackgroundTask(lambda: path.unlink(missing_ok=True)))
+
+
+# ---- the page, with static/ui.js and static/ui.css ----------------
+
+HERE = Path(__file__).parent
+STATIC = (HERE / "static").resolve()
+TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png",
+         ".jpg": "image/jpeg", ".webp": "image/webp", ".json": "application/json", ".woff2": "font/woff2"}
+
+
+def _version() -> str:
+    """Changes with any static file: pages ask for /static/...?v=VERSION, so a new build is never served from cache."""
+    import hashlib
+    h = hashlib.sha1()
+    for f in sorted(STATIC.rglob("*")):
+        if f.is_file():
+            st = f.stat()
+            h.update(f"{f.relative_to(STATIC)}:{st.st_size}:{st.st_mtime_ns}".encode())
+    return h.hexdigest()[:10]
+
+
+VERSION = _version()
+
+# Each instance's tab: its own title, colour and pictogram, so several back-offices open side by side are told apart
+GLYPHS = {   # white, on the coloured square (32x32)
+    "window": "<g transform='scale(.0625)'><rect x='108' y='132' width='268' height='224' rx='46' fill='#fff' fill-opacity='.42'/><path d='M108 198v-20a46 46 0 0 1 46-46h176a46 46 0 0 1 46 46v20z' fill='#fff'/><circle cx='150' cy='165' r='11' fill='#0a63e0'/><circle cx='184' cy='165' r='11' fill='#0a63e0' fill-opacity='.55'/><path d='M240 236l160 62-68 28-30 68z' fill='#fff' stroke='#0a63e0' stroke-width='18' stroke-linejoin='round'/></g>",
+}
+BRANDS = {"browser-agents": ("browser-agents", "#0a63e0", "window")}
+
+
+def brand(instance: str) -> tuple[str, str, str]:
+    """(title, colour, glyph) of an instance; another one gets its name and a colour of its own (from its name)."""
+    if instance in BRANDS:
+        return BRANDS[instance]
+    hue = int(hashlib.sha1(instance.encode()).hexdigest()[:4], 16) % 360
+    return instance, f"hsl({hue},65%,42%)", "window"
+
+
+def icon(color: str, glyph: str) -> str:
+    from urllib.parse import quote
+    svg = (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' "
+           f"fill='{color}'/>{GLYPHS[glyph]}</svg>")
+    return "data:image/svg+xml," + quote(svg, safe="/:=' ")
+
+
+INSTANCE = (os.environ.get("BROWSER_AGENTS_INSTANCE") or "browser-agents").lower()
+TITLE, COLOR, GLYPH = brand(INSTANCE)
+
+
+def _page(name: str, glyph: str) -> str:
+    hub = html.escape((os.environ.get("HUB_ORIGIN") or "").strip(), quote=True)   # optional dashboard embedding this page
+    return ((HERE / name).read_text().replace("{{V}}", VERSION).replace("{{TITLE}}", TITLE)
+            .replace("{{ICON}}", icon(COLOR, glyph)).replace("{{COLOR}}", COLOR).replace("{{HUB_ORIGIN}}", hub))
+
+
+PAGE = _page("page.html", GLYPH)
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    """« Install » in Chrome, Brave or Edge: the back-office in its own window. Behind the password like every route, so the
+    pages link it with crossorigin=use-credentials. Icons are pre-rendered per instance (static/icons/); another one gets the default.
+    `-maskable-` icons: the same square at 70 % on a full-bleed fill of its colour, so Android's round mask never cuts the glyph.
+    theme_color is black like background_color (the phone's splash screen and status bar, dark first); once loaded, the
+    page's own theme-color meta takes over (the instance colour with a mouse, the page's background on a touch screen)."""
+    key = INSTANCE if INSTANCE in BRANDS else "browser-agents"
+    icons = [{"src": f"/static/icons/{key}-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": "any"} for n in (192, 512)]
+    icons += [{"src": f"/static/icons/{key}-maskable-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": "maskable"} for n in (192, 512)]
+    return JSONResponse({"name": TITLE, "short_name": TITLE, "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
+                         "lang": "en", "background_color": "#000000", "theme_color": "#000000", "icons": icons},
+                        media_type="application/manifest+json")
+
+
+@app.get("/static/{path:path}")
+def static(path: str, v: str = ""):
+    """Behind the password like every route (a StaticFiles mount would skip the app's auth dependency)."""
+    f = (STATIC / path).resolve()
+    if not f.is_relative_to(STATIC) or not f.is_file() or f.suffix not in TYPES:
+        raise HTTPException(404, "file not found")
+    cache = "private, max-age=31536000, immutable" if v == VERSION else "no-cache"
+    return FileResponse(f, media_type=TYPES[f.suffix], headers={"Cache-Control": cache})
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return PAGE
+
+
+WAKE = (Path(__file__).parent / "wake.html").read_text()
+
+
+@app.get("/wake/{name}", response_class=HTMLResponse)
+@app.get("/reveil/{name}", response_class=HTMLResponse)   # the old address: links already sent to the phone, bookmarks
+def wake_page(name: str):
+    """« Ouvrir » on a sleeping profile (back-office, Telegram): this page asks for its start (the same wish as
+    « Démarrer », POST /start), waits for its Neko to answer, then goes there. A profile the user stopped is started
+    only on a second, explicit tap. The Neko link itself is dead while its container sleeps."""
+    if not service.NAME_RX.match(name):
+        raise HTTPException(404, "unknown profile")
+    return WAKE.replace("{{NAME_JSON}}", json.dumps(name)).replace("{{NAME}}", name)
+

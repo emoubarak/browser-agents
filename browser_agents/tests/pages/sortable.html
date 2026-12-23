@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Lists reordered by drag and drop</title>
+<!-- test_drag_dom.py. #skills: as LinkedIn's « Reorder » skills (dnd-kit): a long list in a scrolling dialog, a handle per row,
+     rows moved by transforms while dragging, DOM order changed on drop; it lets go as soon as a move says no button is held.
+     #board: native HTML5 drag, two columns and a bin. #stubborn: puts the old order back. #skew: opens the wrong place. -->
+<style>body{font:14px sans-serif;margin:8px} ul{list-style:none;margin:0;padding:0} li{height:40px;display:flex;justify-content:space-between;align-items:center;background:#fff}
+#dlg{position:fixed;left:150px;top:20px;width:400px;height:300px;overflow:auto;border:1px solid;background:#fff} .col{display:inline-block;vertical-align:top;width:150px;min-height:120px;border:1px solid}
+.card{height:30px;border:1px solid #999;margin:4px}</style>
+<ul id="behind"><li>Skill 1</li><li>Skill 2</li></ul>
+<div id="board"><div class="col" id="todo"><b>To do</b><div class="cards"></div></div><div class="col" id="done"><b>Done</b><div class="cards"></div></div>
+<div class="col" id="empty">Archive box</div><div class="col" id="bin">Delete</div></div>
+<ul id="stubborn"></ul><ul id="skew"></ul>
+<div id="dlg" role="dialog" hidden><h2>Reorder</h2><ul id="skills"></ul></div>
+<script>
+window.drops = []; window.ends = 0;
+function sortable(ul, names, {revert = false, skew = 0} = {}) {
+  ul.innerHTML = names.map((n, i) => `<li><span>${n}</span><button aria-roledescription="sortable" aria-label="Reorder item ${i + 1}">::</button></li>`).join('');
+  let d = null; const sc = ul.closest('#dlg') || document.scrollingElement;
+  const clear = () => { [...ul.children].forEach((e) => e.style.transform = ''); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('keydown', key); sc.removeEventListener('scroll', draw); d = null; };
+  const draw = () => { if (!d || !d.on) return; const dy = d.y - d.y0 + sc.scrollTop - d.s0; const c = d.tops[d.i] + dy; let k = 0;
+    d.tops.forEach((t, n) => { if (Math.abs(t - c) < Math.abs(d.tops[k] - c)) k = n; }); k = Math.min(d.tops.length - 1, k + skew); d.k = k;
+    [...ul.children].forEach((e, n) => { e.style.transform = n === d.i ? `translateY(${dy}px)` : n > d.i && n <= k ? 'translateY(-40px)' : n < d.i && n >= k ? 'translateY(40px)' : ''; }); };
+  const move = (e) => { if (!(e.buttons & 1)) return clear(); d.y = e.clientY; if (Math.abs(d.y - d.y0) > 5) d.on = true; draw(); };
+  const key = (e) => { if (e.key === 'Escape') clear(); };
+  const up = () => { const {i, k, on} = d, row = ul.children[i]; clear(); if (!on || i === k) return; const before = [...ul.children]; row.remove(); ul.insertBefore(row, ul.children[k] || null);
+    drops.push([ul.id, i, k]); if (revert) setTimeout(() => before.forEach((e) => ul.append(e)), 500); };
+  ul.addEventListener('pointerdown', (e) => { if (!e.target.closest('button')) return; const row = e.target.closest('li');
+    d = {i: [...ul.children].indexOf(row), y0: e.clientY, y: e.clientY, s0: sc.scrollTop, on: false, tops: [...ul.children].map((x) => x.offsetTop)}; d.k = d.i;
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('keydown', key); sc.addEventListener('scroll', draw); });
+}
+function board() {
+  const cards = (c, names) => { document.querySelector(c + ' .cards').innerHTML = names.map((n) => `<div class="card" draggable="true">${n}</div>`).join(''); };
+  cards('#todo', ['Alpha', 'Beta', 'Gamma']); cards('#done', ['Delta', 'Omega']); let held = null; const b = document.getElementById('board');
+  b.addEventListener('dragstart', (e) => { held = e.target; e.dataTransfer.setData('text/plain', held.textContent); });
+  b.addEventListener('dragover', (e) => e.preventDefault()); b.addEventListener('dragend', () => { ends++; });
+  b.addEventListener('drop', (e) => { e.preventDefault(); const card = e.target.closest('.card'), col = e.target.closest('.col'); drops.push(['board', held.textContent, e.dataTransfer.getData('text/plain')]);
+    if (card && card !== held) { const r = card.getBoundingClientRect(); card[e.clientY < r.top + r.height / 2 ? 'before' : 'after'](held); } else if (!card) (col.querySelector('.cards') || col).append(held); });
+}
+board(); sortable(document.getElementById('stubborn'), ['Red one', 'Green one', 'Blue one'], {revert: true}); sortable(document.getElementById('skew'), ['North', 'East', 'South', 'West', 'Centre'], {skew: 1});
+function openDialog() { document.getElementById('dlg').hidden = false; sortable(document.getElementById('skills'), Array.from({length: 40}, (_, i) => 'Skill ' + (i + 1))); }
+</script></html>

@@ -1,0 +1,16 @@
+<!doctype html><meta charset=utf-8><title>x edit (offline fixture)</title>
+<body style="font:16px sans-serif">
+<div role="dialog" id="edit" style="position:fixed;top:10px;left:10px;width:520px;background:#fff;border:1px solid #888">
+  <h2>Edit post</h2>
+  <div id="ed" contenteditable="true" role="textbox" aria-label="Post text" style="min-height:60px;border:1px solid #ccc">old text</div>
+  <button data-testid="tweetButton" id="send">Update</button>
+</div>
+<div role="dialog" id="heads" style="position:fixed;top:120px;left:60px;width:420px;background:#fff;border:2px solid #000;z-index:9">
+  <p>Heads up. Edits are limited. <a href="#more" id="more">Read more</a></p>
+  <button id="gotit" onclick="document.getElementById('heads').remove()">Got it</button>
+  <button>Cancel</button>
+</div>
+<script>document.getElementById('more').focus();
+// the modal traps the focus as X's does: whatever takes it outside the modal gives it back to the "Read more" link
+document.addEventListener('focusin', (e) => { const h = document.getElementById('heads'); if (h && !h.contains(e.target)) document.getElementById('more').focus(); });
+</script>

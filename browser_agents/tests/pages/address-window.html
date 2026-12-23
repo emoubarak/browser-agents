@@ -1,0 +1,74 @@
+<!--
+  Demo page for #58 (a jev step ended `blocked` on amazon.fr with the delivery message already on the page): the address
+  window of a shop. Opening it hides the page from the observer (aria-hidden on #page) and locks its scroll; after
+  « Actualiser » the window closes by itself and the page stays hidden and locked for `tear` ms (2500 by default, set it in
+  the URL: ...#tear=4000), as the popover's teardown does. Old code: the observer sees an empty page offering « Scroll
+  down » and « Wait », the model waits then answers BLOCKED. Run it (real model, one task `[test] --quiet`):
+    URL="data:text/html;charset=utf-8,$(python3 -c 'import sys,urllib.parse as u; print(u.quote(open(sys.argv[1]).read(), safe=""))' browser_agents/tests/pages/address-window.html)#tear=4000"
+    bin/admin jev N "$URL" "Clique « Votre adresse de livraison » en haut, saisis le code postal 97400 dans le champ code postal, valide (Actualiser), ferme la fenêtre, puis lis le message de livraison sous le prix. Ne te connecte pas." --budget 90
+  Expected: `done`, `text` holds « Livraison à 19,51 € ».
+-->
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><title>Portable LG Gram - Boutique de démonstration</title>
+<style>
+  body{margin:0;font:14px Arial,sans-serif;color:#0f1111}
+  header{background:#232f3e;color:#fff;padding:10px 16px;display:flex;gap:24px;align-items:center}
+  header a{color:#fff;cursor:pointer;text-decoration:none}
+  .wrap{display:flex;gap:24px;padding:18px 16px}
+  .pic{width:420px;height:420px;background:#e7e7e7;flex:none}
+  .title{width:260px;font-size:22px;line-height:1.3}
+  .buy{width:240px;border:1px solid #ccc;border-radius:8px;padding:14px}
+  .price{font-size:28px;margin:4px 0 14px}
+  .deliv{margin:10px 0}
+  .buy a.loc{color:#007185;cursor:pointer;display:block;margin:8px 0 14px}
+  button.cta{display:block;width:100%;margin:8px 0;padding:8px;border-radius:18px;border:1px solid #fcd200;background:#ffd814}
+  .filler p{max-width:760px;margin:0 16px 18px}
+  #mask{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10}
+  #win{display:none;position:fixed;z-index:11;top:90px;left:50%;margin-left:-230px;width:460px;background:#fff;border-radius:8px;padding:0 18px 18px}
+  #win .bar{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ddd;margin:0 -18px 12px;padding:10px 18px}
+  #win .bar button{border:0;background:none;font-size:18px;cursor:pointer}
+  #win input{width:100%;box-sizing:border-box;padding:7px;margin:8px 0}
+  #win ul{margin:8px 0 0;padding-left:18px;max-height:90px;overflow:auto}
+  .lock{overflow:hidden}
+</style>
+<div id="page"><header><b>Boutique</b>
+  <a id="hdr" role="button" tabindex="0" onclick="openWin()"><span>Votre adresse de livraison:</span> <b id="hdrcity">Réunion</b></a>
+  <span>Compte et listes</span><span>Panier</span></header>
+<div class="wrap">
+  <div class="pic"></div>
+  <div class="title">LG Gram 15Z80T-G.AU8BF - PC Portable 15" 1290g, 32 Go, SSD 2 To</div>
+  <div class="buy">
+    <div>Acheter neuf</div>
+    <div class="price">1 999<sup>99</sup> €</div>
+    <div class="deliv" id="deliv">Livraison à 19,51 €</div>
+    <a class="loc" id="loc" role="link" tabindex="0" onclick="openWin()">Votre adresse de livraison: Réunion</a>
+    <div style="color:#007600;font-size:18px;margin-bottom:8px">En stock</div>
+    <button class="cta">Ajouter au panier</button>
+    <button class="cta" style="background:#ffa41c;border-color:#ff8f00">Acheter cet article</button>
+  </div>
+</div>
+<div class="filler" id="filler"></div></div>
+<div id="mask"></div>
+<div id="win" role="dialog" aria-label="Choisissez votre emplacement">
+  <div class="bar"><b>Choisissez votre emplacement</b><button aria-label="Close" onclick="closeWin()">&times;</button></div>
+  <p>Les options de livraison et la vitesse de livraison peuvent varier selon l'adresse.</p>
+  <button onclick="void 0">Identifiez-vous pour voir vos adresses</button>
+  <p style="margin:12px 0 0">ou entrez un code postal en France métropolitaine</p>
+  <input id="zip" type="text" aria-label="ou entrez un code postal en France métropolitaine" placeholder="code postal">
+  <button id="upd" onclick="refresh()">Actualiser</button>
+  <p style="margin:12px 0 0">ou choisissez un pays</p>
+  <ul><li>France</li><li>Belgique</li><li>Suisse</li><li>Réunion</li></ul>
+</div>
+<script>
+  for (let i = 0; i < 14; i++) document.getElementById('filler').insertAdjacentHTML('beforeend',
+    '<p>Description du produit, paragraphe ' + (i + 1) + '. Écran DCI-P3 99 %, processeur AMD Ryzen, 32 Go de RAM, SSD de 2 To, Windows 11, poids plume de 1,29 kg, autonomie de 72 Wh.</p>');
+  const q = new URLSearchParams(location.search + (location.hash ? '&' + location.hash.slice(1) : ''));
+  const TEAR = +(q.get('tear') || 2500);
+  function openWin() { mask.style.display = win.style.display = 'block'; document.body.classList.add('lock'); page.setAttribute('aria-hidden', 'true'); }
+  function closeWin() {
+    mask.style.display = win.style.display = 'none';
+    setTimeout(() => { page.removeAttribute('aria-hidden'); document.body.classList.remove('lock'); }, TEAR);   // the popover's teardown
+  }
+  function refresh() { setTimeout(closeWin, 400); }
+</script>
+</html>

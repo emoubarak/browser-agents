@@ -1,0 +1,121 @@
+"""Which cookies mean « logged in »: the curated list, the generic names, and the ones learned at a login hand-off."""
+import json
+import time
+
+from browser_agents import db, service
+
+
+def ck(name, domain, *, http=True, days=390.0, session=False):
+    return {"name": name, "domain": domain, "httpOnly": http, "session": session,
+            "expires": -1 if session else time.time() + days * 86400}
+
+
+def test_generic_names_only_for_unlisted_sites():
+    learned = {}
+    assert service.is_login_cookie("leboncoin.fr", "__Secure-Login", learned)
+    assert service.is_login_cookie("exemple.fr", "__Secure-Login-Lax", learned)
+    assert service.is_login_cookie("exemple.fr", "remember-me", learned)
+    # what a substring match caught on real profiles: anonymous cookies
+    for name in ("analytics_session_id", "axeptio_authorized_vendors", "logged_in_currency_v2", "csrftoken", "msToken"):
+        assert not service.is_login_cookie("exemple.fr", name, learned), name
+    # a listed site trusts only its own cookie: a generic name there means nothing
+    assert not service.is_login_cookie("fiverr.com", "remember-me", learned)
+    # a learned site too
+    assert service.is_login_cookie("exemple.fr", "sid_x", {"exemple.fr": {"sid_x"}})
+    assert not service.is_login_cookie("exemple.fr", "remember-me", {"exemple.fr": {"sid_x"}})
+
+
+def test_account_status_lost_for_learned_sites():
+    s = service.account_status(["exemple.fr", "autre.fr"], [], {"exemple.fr": {"sid_x"}})
+    assert s == [{"site": "exemple.fr", "state": "lost"}, {"site": "autre.fr", "state": "unchecked"}]
+
+
+def test_login_cookie_learned_after_handoff(tmpdb, monkeypatch):
+    service.create_profile(tmpdb, "p")
+    tid = service.add_task(tmpdb, "p", "publier une annonce", quiet=True)
+    jar = [ck("visitor", ".exemple.fr"), ck("FPID", ".exemple.fr")]
+    monkeypatch.setattr(service, "_site_cookies", lambda port: list(jar))
+    tmpdb.execute("update identities set observed='running' where name='p'")
+    service.snapshot_login(tmpdb, tid, 1, ["https://auth.exemple.fr/login", "https://www.exemple.fr/deposer"])
+    assert service.learn_login_cookies(tmpdb, tid) is None   # nobody signed in yet: the snapshot stays
+    jar += [ck("sess", ".exemple.fr"),                        # the login cookie
+            ck("ui_pref", ".exemple.fr", http=False),         # readable by scripts: a preference
+            ck("tmp", ".exemple.fr", days=0.5),               # an access token renewed from the real one
+            ck("cf_clearance", ".exemple.fr"),                # an anti-bot clearance
+            ck("other", ".ailleurs.fr")]                      # another site
+    assert service.learn_login_cookies(tmpdb, tid) == "login cookie learned: exemple.fr: sess"
+    assert service.learned_login_cookies() == {"exemple.fr": {"sess"}}
+    assert not tmpdb.execute("select 1 from login_snapshots").fetchone()
+    # a listed site is never snapshotted: its cookie is already known
+    service.snapshot_login(tmpdb, tid, 1, ["https://www.leboncoin.fr/compte"])
+    assert not tmpdb.execute("select 1 from login_snapshots").fetchone()
+
+
+def test_learned_cookies_survive_an_old_shared_db(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "old.db"
+    sqlite3.connect(path).execute("create table cooldowns (domain text)").connection.commit()
+    monkeypatch.setenv("BROWSER_AGENTS_SHARED_DB", str(path))
+    assert service.learned_login_cookies() == {}
+
+
+def test_watch_bell(tmpdb):
+    service.create_profile(tmpdb, "p")
+    assert service.set_watch(tmpdb, "p", "www.leboncoin.fr", True) == ["leboncoin.fr"]
+    tmpdb.execute("""update identities set sites='["leboncoin.fr","x.com"]' where name='p'""")
+    st = {a["site"]: a["watch"] for a in next(p for p in service.list_profiles(tmpdb) if p["name"] == "p")["account_status"]}
+    assert st == {"leboncoin.fr": True, "x.com": False}
+    assert service.set_watch(tmpdb, "p", "leboncoin.fr", False) == []
+
+
+def test_logout_alert_once_after_two_misses(monkeypatch):
+    from browser_agents import reconciler
+    monkeypatch.setattr(reconciler, "_missing", {})
+    w = reconciler.watch_logouts
+    assert w("p", ["a.fr"], ["a.fr"], ["a.fr"]) == []        # logged in
+    assert w("p", ["a.fr"], [], ["a.fr"]) == []              # one miss: maybe a cookie being rotated
+    assert w("p", [], ["a.fr"], ["a.fr"]) == []              # back: the count restarts
+    assert w("p", ["a.fr"], [], ["a.fr"]) == []
+    assert w("p", [], [], ["a.fr"]) == ["a.fr"]              # second miss in a row: the phone is told
+    assert w("p", [], [], ["a.fr"]) == []                    # once
+    assert w("p", [], [], ["b.fr"]) == []                    # never logged in since watching: nothing to report
+
+
+def test_logout_makes_a_reconnect_task_closed_when_back(tmpdb, monkeypatch, tmp_path):
+    from browser_agents import cli, reconciler
+    monkeypatch.setattr(service, "TABS_DIR", tmp_path / "tabs")
+    sent = []
+    monkeypatch.setattr(cli, "_notify_status", lambda con, tid, status, detail: sent.append((tid, status)))
+
+    class FakeCDP:
+        def __init__(self, port): pass
+        def call(self, method, **kw): return {"targetId": "T1"}
+        def close(self): pass
+    monkeypatch.setattr("browser_agents.cdp.CDP", FakeCDP)
+    monkeypatch.setattr(service, "close_task_tabs", lambda con, tid: 0)
+    service.create_profile(tmpdb, "p")
+    tid = reconciler.reconnect_task(tmpdb, "p", "leboncoin.fr", 1)
+    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    assert (t["status"], t["shared"], t["goal"]) == ("login", 1, "Log back in to leboncoin.fr")
+    assert t["detail"].startswith("on https://leboncoin.fr/")   # the site the phone page and « Skip » read
+    assert sent == [(tid, "login")]
+    assert json.loads((tmp_path / "tabs" / "p.json").read_text()) == {"T1": tid}   # the tab the phone page shows
+    assert reconciler.reconnect_task(tmpdb, "p", "leboncoin.fr", 1) is None      # one at a time
+    reconciler.close_reconnects(tmpdb, "p", ["x.com"])
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "login"
+    reconciler.close_reconnects(tmpdb, "p", ["leboncoin.fr"])
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "termine"
+
+
+def test_reconnect_ignored_is_closed_after_grace(tmpdb, monkeypatch):
+    from browser_agents import db as _db, reconciler
+    monkeypatch.setattr(service, "close_task_tabs", lambda con, tid: 0)
+    service.create_profile(tmpdb, "p")
+    tid = service.add_task(tmpdb, "p", "Log back in to a.fr", shared=True)
+    _db.add_event(tmpdb, tid, "watch", "a.fr")
+    tmpdb.execute("update tasks set status='en_cours', updated_at=? where id=?", (time.time() - 10, tid))
+    reconciler.close_reconnects(tmpdb, "p", [])
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "en_cours"
+    tmpdb.execute("update tasks set updated_at=? where id=?", (time.time() - 400, tid))
+    reconciler.close_reconnects(tmpdb, "p", [])
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "annulee"

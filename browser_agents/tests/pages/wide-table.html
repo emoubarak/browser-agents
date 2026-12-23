@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Publications (wide table)</title>
+<style>
+  body { margin: 0; font: 14px sans-serif; }
+  .shell { display: flex; height: 100vh; }
+  .nav { width: 80px; flex: none; border-right: 1px solid #ddd; }
+  /* TikTok Studio: the page itself does not scroll, the table lives in an inner container that scrolls both ways */
+  .main { flex: 1; min-width: 0; overflow: auto; }
+  table { border-collapse: collapse; width: 1400px; }
+  td, th { border-bottom: 1px solid #eee; padding: 12px; text-align: left; height: 70px; }
+  td.title { width: 300px; }
+  td.act { width: 200px; white-space: nowrap; }
+  .circle { display: inline-block; width: 32px; height: 32px; border-radius: 16px; border: 1px solid #ccc; background: #fff;
+            margin-right: 8px; cursor: pointer; vertical-align: middle; }
+  #log { position: fixed; left: 90px; bottom: 4px; background: #ffd; }
+</style></head>
+<body>
+<div class="shell">
+  <div class="nav">nav</div>
+  <div class="main" id="main">
+    <table>
+      <tr><th>Contenu</th><th>Vues</th><th>J'aime</th><th>Commentaires</th><th>Actions</th></tr>
+      <tr><td class="title">love bombing c'est quoi : une avalanche d'attention</td><td>0</td><td>0</td><td>0</td>
+        <td class="act"><button class="circle" aria-label="Modifier"></button><button class="circle" aria-label="Statistiques"></button><button class="circle" aria-label="Supprimer" onclick="log('supprimer-1')"></button></td></tr>
+      <tr><td class="title">il me fait la tête pendant des jours : ça s'appelle le silence punitif</td><td>0</td><td>0</td><td>0</td>
+        <td class="act"><button class="circle" aria-label="Modifier"></button><button class="circle" aria-label="Statistiques"></button><button class="circle" aria-label="Supprimer" onclick="log('supprimer-2')"></button></td></tr>
+      <tr><td class="title">DARVO c'est quoi</td><td>0</td><td>0</td><td>0</td>
+        <td class="act"><button class="circle" aria-label="Modifier"></button><button class="circle" aria-label="Statistiques"></button><button class="circle" aria-label="Supprimer" onclick="log('supprimer-3')"></button></td></tr>
+      <!-- TikTok Studio's scheduled rows: three disabled icons, then a bare button (no text, label nor title) inside a popover
+           container; its menu holds « Supprimer » and exists only once opened -->
+      <tr><td class="title">chantage affectif c'est quoi : te faire sentir coupable</td><td>0</td><td>0</td><td>0</td>
+        <td class="act"><span class="circle" style="cursor:not-allowed"></span><span class="circle" style="cursor:not-allowed"></span><span class="circle" style="cursor:not-allowed"></span>
+          <div aria-haspopup="true" aria-expanded="false" style="display:inline-block" class="pop"><div><button class="circle more" data-tt="Clickable" onclick="openMenu(this)"></button></div></div></td></tr>
+    </table>
+  </div>
+</div>
+<div id="log"></div>
+<script>
+  function openMenu(btn) {
+    const pop = btn.closest('[aria-haspopup]'); pop.setAttribute('aria-expanded', 'true'); log('menu-opened');
+    const m = document.createElement('div'); m.id = 'menu'; m.style.cssText = 'position:fixed;left:200px;top:200px;background:#fff;border:1px solid #ccc';
+    m.innerHTML = '<button id="del" onclick="log(\'supprimer-menu\')">Supprimer</button>'; document.body.appendChild(m);
+  }
+  function log(s) { document.getElementById('log').textContent = s; document.title = s; }
+</script>
+</body></html>

@@ -1,0 +1,532 @@
+"""Which way a task leaves: this PC's IP (a copy of its profile, the identity's cookies) or a residential proxy
+(a BLANK browser on its own exit IP, nothing of the identity in it). Decided once per task by a fixed rule, written on
+the task (`egress_used`), and changed only to go back home (a page that asks to log in, an action to prepare), or by
+the user (`admin task egress N`, a follow-up on an ended task). No model involved.
+
+home  when no proxy is configured (PROXY_* in .env, PROXY_AUTO=0 turns the rule off), the task runs on the profile
+      itself (--shared), it prepares an action (admin run --mode act, admin jev --keep), its goal is about the
+      profile's own account on one of its sites or an action in its name (« mes annonces », « poster »: ACCOUNT_GOAL),
+      or a site was seen
+      asking to log in (`login_sites`, machine-wide: learned once for every instance).
+      In auto only: the provider refuses the account (a 407 such as USER_RATE_LIMIT_EXCEEDED, probed every 5 min).
+proxy otherwise: reading pages. Each such task gets its own IP and its own pace (bin/browser-attach), so its pages are read
+      in parallel (lanes.py). A site the profile has an account on is scouted first (task 215: Leboncoin is logged in
+      on the profile, but its listings read the same logged out): one page alone on the proxy, then the rest in
+      parallel; a page that asks to log in sends the task home to the logged-in profile, without learning the site for
+      every task (the profile's account may be what that page wanted: its messages, its own ads).
+What each site has already answered on each exit is learned page by page (`exit_rep`, written by bin/browser-attach)
+      and beats the rule above: a site that refused this PC's IP is read on the proxy, one that refused residential IPs
+      is read at home, one that refused both is not the workers' job. When the
+      month's proxy budget (PROXY_BUDGET_GB) is spent, reads go home unless a site refuses this PC's IP.
+The user's choice on the task (`admin task add --egress home|proxy`) wins over the rule, except that a proxy is never
+used without its credentials.
+A `--proxy` profile (`admin profile add NAME --proxy residential`) is on the proxy whatever the rule would say (an
+account goal, a login site, PROXY_AUTO=0, --shared): its record says so. Only `--egress home` on a task takes a copy of
+it out, as a BLANK browser on this PC's IP (the identity's cookies never cross to an IP its profile never shows).
+What is written on a task is then checked against what really happens: the worker's own way out (`check_worker`) and
+the exit IP its browser is measured with (`note_measured`, from bin/browser-attach).
+"""
+import json
+import os
+import re
+import sqlite3
+import time
+
+from . import db
+from .runtime import load_env
+from .service import Refused, has_site, site_of
+
+NO_PROXY = ("a proxy was asked for but none is configured (PROXY_* missing from this instance's .env): the task does not run "
+            "on this PC's IP")
+
+NO_PROXY_PROFILE = ("profile \"{name}\" always goes out through the residential proxy (--proxy profile) but no proxy is "
+                    "configured (PROXY_* missing from this instance's .env): the task does not run on this PC's IP; "
+                    "to run it from here, choose \"My connection\" (--egress home) on the task")
+
+CHOICES = ("auto", "home", "proxy")
+SCOUTED = "Scout: "   # the timeline note of a site of the profile's accounts read fine on the blank proxied browser
+
+# A goal about the profile's own account (its ads, messages, orders) or an action in its name (post, publish, send,
+# reply, contact), not a search anyone could read: it stays home.
+# Replayed 2026-10-17 on the 13 tasks a profile account would have sent home: it keeps #128, #149, #150 (« l'annonce
+# de mon compte leboncoin », « de mon leboncoin ») and the login checks (#147 « Vinted connecté ? »), and lets the
+# searches (#35, #36, #73, #157, #215) scout the proxy.
+ACCOUNT_GOAL = re.compile(r"\b(?:mon|ma|mes)\s+(?:propre\s+)?(?:compte|profil|annonces?|messages?|messagerie|"
+                          r"conversations?|favoris|commandes?|achats?|ventes?|alertes?|abonnements?|panier|"
+                          r"leboncoin|vinted|facebook|linkedin|reddit|twitter|x)\b"
+                          r"|\bconnect[ée]e?s?\s*\?|\b(?:est|suis|es|bien|toujours|reste)\s+connect[ée]"
+                          r"|(?<!\bun )(?<!\ble )(?<!\bdu )(?<!\bau )\bposte\b(?!\s+(?:fixe|de travail|informatique|gamer))"
+                          r"|\b(?:poste[rz]|publie[rz]?|republie[rz]?|envoie[rz]?(?!-)|envoyer|commente[rz]?|"
+                          r"réponds(?!\s+en\b)|répondre|contacte[rz]?)\b"
+                          # the same in English: only first-person account phrases and login checks (a bare "post" or "send" is too common)
+                          r"|\bmy\s+(?:own\s+)?(?:account|profile|ads?|listings?|messages?|inbox|conversations?|favou?rites?|orders?|"
+                          r"purchases?|sales?|alerts?|subscriptions?|cart|basket|leboncoin|vinted|facebook|linkedin|reddit|twitter|x)\b"
+                          r"|\b(?:am|are|is|still|remain)\s+(?:(?:i|you|we|it|he|she|they)\s+)?(?:still\s+)?logged[ -]?in\b|\blogged[ -]?in\s*\?", re.I)
+PENDING = "attente"   # egress_used while a task has run only commands without a URL (admin exec, image): decided at its first URL
+
+# What Chrome, the relay or the provider say when the proxy itself fails (task 113: net::ERR_PROXY_AUTH_UNSUPPORTED on
+# every page). A page refused by a site is not this: that is a captcha or a block, handled by browser-attach (IP swap).
+PROXY_ERROR = re.compile(r"(net::ERR_(?:PROXY|TUNNEL|SOCKS)[A-Z_]*|\b407\b[^,;)]*|Proxy Authentication Required"
+                         r"|USER_RATE_LIMIT_EXCEEDED|NOT_ENOUGH_TRAFFIC|PROXY_[A-Z_]+_REFUSED|proxy (?:refus|indisponible|refused|unavailable)[^,;)]*)", re.I)
+
+
+def proxy_error(text: str | None) -> str:
+    """The proxy failure named in an error text ("" when it is not one)."""
+    m = PROXY_ERROR.search(text or "")
+    return m.group(1).strip() if m else ""
+
+
+def site_side(what: str) -> bool:
+    """A tunnel failure: the proxy could not reach the site (a dead or unknown host gives it too, checked 2026-10-10 on a
+    .invalid address). The task still goes home for that page, but the provider is not marked failing for every task."""
+    return "TUNNEL" in (what or "").upper()
+
+
+def note_proxy_failure(what: str) -> None:
+    """A page failed on the proxy itself: the next auto decisions (any task, PROBE_TTL) stay home without probing."""
+    from .runtime import DATA
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / "proxy-probe.json").write_text(json.dumps({"at": time.time(), "refused": what}))
+    except OSError:
+        pass
+
+
+def proxy_configured() -> bool:
+    """PROXY_CONFIGURED=1: the back-office container, which gets that flag from compose.yaml but never the credentials."""
+    load_env()
+    return os.environ.get("PROXY_CONFIGURED") == "1" or all(os.environ.get(k) for k in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS"))
+
+
+PROBE_TTL = 300   # seconds a provider answer is trusted (one probe per task start at most every 5 min)
+
+
+def provider_refuses() -> str:
+    """The provider's refusal ("" when it lets us in or cannot be reached): a CONNECT with the credentials, closed on the
+    status line, so no billed byte. A refused account (407: used-up traffic, rate limit, wrong password) would only
+    break the task (Chrome shows ERR_PROXY_AUTH_UNSUPPORTED). Cached in DATA for PROBE_TTL, shared by every call."""
+    import base64
+    import socket
+    from .runtime import DATA
+    cache = DATA / "proxy-probe.json"
+    try:
+        c = json.loads(cache.read_text())
+        if time.time() - c["at"] < PROBE_TTL:
+            return c["refused"]
+    except (OSError, ValueError, KeyError):
+        pass
+    refused = ""
+    auth = base64.b64encode(f"{os.environ['PROXY_USER']}:{os.environ['PROXY_PASS']}".encode()).decode()
+    try:
+        with socket.create_connection((os.environ["PROXY_HOST"], 823), timeout=8) as s:
+            s.sendall(f"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic {auth}\r\n\r\n".encode())
+            line = s.recv(256).split(b"\r\n")[0].decode(errors="replace")
+        if " 407" in line:
+            refused = line.split(" 407", 1)[1].strip() or "407"
+    except OSError:
+        return ""   # unreachable: not a verdict, the relay fails closed anyway
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"at": time.time(), "refused": refused}))
+    except OSError:
+        pass
+    return refused
+
+
+def login_sites() -> set[str]:
+    sh = db.shared()   # writable: creates the table on a shared DB made by an older version
+    try:
+        return {r["domain"] for r in sh.execute("select domain from login_sites")}
+    finally:
+        sh.close()
+
+
+REFUSAL_WINDOW = 10   # how many pages of one site on one exit decide what that exit is good for on that site
+
+
+def note_exit(domain: str, side: str, ok: bool = False, refused: bool = False) -> None:
+    """What one site answered on one way out (bin/browser-attach calls it for every page it reads): a page that came
+    back with text is `ok`, a captcha, a block page or an Akamai « Access Denied » is a refusal. A page that shows a
+    challenge and still has text counts as a refusal. Shared by every instance, so the harness stops guessing which
+    exit a site likes."""
+    if not domain or side not in ("home", "proxy"):
+        return
+    sh = db.shared()
+    try:
+        now = time.time()
+        sh.execute("insert or ignore into exit_rep (domain, side, ok, refused, last_refused, last_ok) values (?, ?, 0, 0, 0, 0)",
+                   (domain, side))
+        if refused:   # a challenge page that shows text is still a refusal: a captcha says nothing good about this IP
+            sh.execute("update exit_rep set refused = refused + 1, last_refused = ? where domain = ? and side = ?",
+                       (now, domain, side))
+        else:
+            sh.execute("update exit_rep set ok = ok + 1, last_ok = ? where domain = ? and side = ?", (now, domain, side))
+        sh.commit()
+    finally:
+        sh.close()
+
+
+def exit_rep(domain: str) -> dict:
+    """{"home": {ok, refused, refused_recent}, "proxy": {…}}: `refused_recent` is true when at least half of the last
+    REFUSAL_WINDOW pages of this site on that exit were refused, and the last refusal is less than a day old."""
+    sh = db.shared(readonly=True)
+    try:
+        out, now = {}, time.time()
+        for side in ("home", "proxy"):
+            r = sh.execute("select ok, refused, last_refused, last_ok from exit_rep where domain=? and side=?",
+                           (domain, side)).fetchone()
+            out[side] = {"ok": (r[0] if r else 0), "refused": (r[1] if r else 0),
+                        "refused_recent": bool(r and r[1] >= REFUSAL_WINDOW // 2 and now - r[2] < 86400)}
+        return out
+    except sqlite3.Error:
+        return {"home": {"ok": 0, "refused": 0, "refused_recent": False},
+               "proxy": {"ok": 0, "refused": 0, "refused_recent": False}}
+    finally:
+        sh.close()
+
+
+def proxy_bytes(days: int = 31) -> int:
+    """Billed bytes through the residential proxy over the last `days` days (the relays' own counters, read by the
+    reconciler into the shared DB)."""
+    try:
+        sh = db.shared(readonly=True)
+        try:
+            since = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+            return sum(r[0] for r in sh.execute("select bytes from proxy_usage_day where day >= ?", (since,)))
+        finally:
+            sh.close()
+    except sqlite3.Error:
+        return 0
+
+
+def proxy_budget_left() -> float | None:
+    """GB still allowed this month (PROXY_BUDGET_GB in .env), None when no budget is set."""
+    load_env()
+    try:
+        cap = float(os.environ.get("PROXY_BUDGET_GB", "") or 0)
+    except ValueError:
+        return None
+    return None if cap <= 0 else cap - proxy_bytes(31) / 1e9
+
+
+def learn_login(url: str, why: str) -> None:
+    """A page of this site asked to log in on a blank browser: its content needs an account, read it at home from now on.
+    A page that belongs to no site (data:, about:...) teaches none (#75)."""
+    if not has_site(url):
+        return
+    sh = db.shared()
+    try:
+        sh.execute("insert or replace into login_sites (domain, seen_at, why) values (?,?,?)", (site_of(url), time.time(), why))
+        sh.commit()
+    finally:
+        sh.close()
+
+
+def forget_login(site: str) -> bool:
+    sh = db.shared()
+    try:
+        n = sh.execute("delete from login_sites where domain=?", (site_of(site if "//" in site else "https://" + site),)).rowcount
+        sh.commit()
+        return bool(n)
+    finally:
+        sh.close()
+
+
+def task_sites(task, urls: list[str] | None = None) -> list[str]:
+    """The sites a task is known to touch: those saved on it (--sites), the domains written in its goal («  sur
+    x.com »), and those of the URLs of the call. The one place the launcher (one task per site at a time) and the
+    egress rule read them from."""
+    from .autopilot import sites_in_goal
+    sites = json.loads(task["sites"] or "[]")
+    for s in sites_in_goal(task["goal"] if "goal" in task.keys() else ""):
+        if s not in sites:
+            sites.append(s)
+    for u in urls or []:
+        if not u.startswith(("http://", "https://")):   # data: and about: pages are no site
+            continue
+        s = site_of(u)
+        if s and s not in sites:
+            sites.append(s)
+    return sites
+
+
+TERMINAL_SITES = "jev-terminal-sites.json"   # in a task copy's profile folder: what its terminal may reach (#2)
+
+
+def limited_sites(task) -> list[str] | None:
+    """« Sites précis » or « recherche libre », the user's choice when he writes the task (issues #1, #2): a task given
+    sites (« Sites autorisés », --sites) reaches those only, with the domains its goal names; a task given none
+    searches freely (None). A launched run never widens it (cli.agent_sites), only a human follow-up does."""
+    if not json.loads(task["sites"] or "[]"):
+        return None
+    return task_sites(task)
+
+
+def profile_accounts(con, name: str) -> set[str]:
+    r = con.execute("select accounts, sites from identities where name=?", (name,)).fetchone()
+    if not r:
+        return set()
+    return set(json.loads(r["accounts"] or "[]")) | set(json.loads(r["sites"] or "[]"))
+
+
+def profile_proxy(con, name: str) -> bool:
+    """A --proxy profile (`admin profile add NAME --proxy residential`): its own browser leaves through the proxy, and so
+    does every copy a task makes of it, unless the user takes that copy out with `--egress home` (#67)."""
+    r = con.execute("select proxy from identities where name=?", (name,)).fetchone()
+    return bool(r and r["proxy"])
+
+
+def _blank_by_design(con, name: str) -> bool:
+    """« Éphémère » (no identity to act as) or a --proxy profile (never this PC's IP): an action stays on its way."""
+    from .service import EPHEMERAL
+    return name == EPHEMERAL or profile_proxy(con, name)
+
+
+def decide(con, task, urls: list[str] | None = None, mode: str = "read") -> tuple[str, str]:
+    """(home|proxy, the reason in English, shown in the task's timeline)."""
+    wish = task["egress"] or "auto"
+    by_proxy = profile_proxy(con, task["identity"])
+    if task["shared"]:
+        if by_proxy:   # the profile's own browser is the one on the proxy (#67: this used to say home)
+            if not proxy_configured():
+                raise Refused(NO_PROXY_PROFILE.format(name=task["identity"]))
+            return "proxy", "task on the profile's own browser (--shared), which always goes out through the residential proxy (--proxy profile)"
+        return "home", "task on the profile's own browser (--shared)"
+    if wish == "proxy" and not proxy_configured():
+        raise Refused(NO_PROXY)   # asked for the proxy: never silently leave through this PC's IP
+    if by_proxy and wish != "home":   # whatever the rule below would say: the profile never shows this PC's IP (#67)
+        if not proxy_configured():
+            raise Refused(NO_PROXY_PROFILE.format(name=task["identity"]))
+        return "proxy", "the profile always goes out through the residential proxy (--proxy profile)"
+    if not proxy_configured():
+        return "home", "no proxy configured (no PROXY_* in .env)"
+    if wish == "home":
+        if by_proxy:
+            return "home", ("chosen on the task (--egress home): blank browser on this PC's IP, nothing of the --proxy profile "
+                            "leaves its proxy")
+        return "home", "chosen on the task (--egress home)"
+    if wish == "proxy":
+        return "proxy", "chosen on the task (--egress proxy)"
+    if os.environ.get("PROXY_AUTO", "1") == "0":
+        return "home", "automatic choice turned off (PROXY_AUTO=0)"
+    if mode == "act" and not _blank_by_design(con, task["identity"]):
+        return "home", "action to prepare (--mode act, jev --keep): it is done in the profile's name"
+    sites = task_sites(task, urls)
+    if not sites:
+        return PENDING, "no site known for the task"   # a command without a URL: decided at the first one
+    accounts = profile_accounts(con, task["identity"]) & set(sites)
+    goal = task["goal"] if "goal" in task.keys() else ""
+    if accounts and ACCOUNT_GOAL.search(goal or ""):
+        return "home", (f"the goal is about the profile's own account or an action in its name (\"{ACCOUNT_GOAL.search(goal).group(0)}\")"
+                        f" and the profile has an account on {', '.join(sorted(accounts))}")
+    need = login_sites() & set(sites)
+    if need:
+        return "home", f"login needed on {', '.join(sorted(need))} (seen on a blank browser)"
+    # What these sites already answered on each exit (exit_rep, learned page by page by bin/browser-attach): the
+    # evidence beats the prior. A site that refuses both is read by a human browser, not by a worker.
+    dead, side = [], None
+    for site in sites:
+        rep = exit_rep(site)
+        if rep["home"]["refused_recent"] and rep["proxy"]["refused_recent"]:
+            dead.append(site)
+        elif rep["home"]["refused_recent"]:
+            side = side or "proxy"
+        elif rep["proxy"]["refused_recent"] and rep["home"]["ok"]:
+            side = "home"
+    if dead:
+        raise Refused(f"{', '.join(sorted(dead))} refused both this PC's IP and a residential IP (more than half of the "
+                      "last 10 pages on each): the workers should not load it again. Read it with a browser you control (on the machine the dashboard is on)")
+    if side == "proxy" and not by_proxy:
+        return "proxy", "these sites refused this PC's IP and answered on a residential IP (learned page by page)"
+    if side == "home":
+        return "home", "these sites refused the residential IPs and answered on this PC's IP (learned page by page)"
+    left = proxy_budget_left()
+    if left is not None and left <= 0:
+        return "home", ("the month's proxy budget (PROXY_BUDGET_GB) is spent: reads go through this PC's IP, "
+                        "unless a site refuses it")
+    refused = provider_refuses()
+    if refused:
+        return "home", f"proxy refused by the provider ({refused}: credit used up or account limit at the proxy provider), reading on this PC's IP"
+    if accounts:
+        return "proxy", (f"scout on {', '.join(sorted(accounts))}: the profile has an account there, but one page is read first "
+                         "without an account on a blank browser (separate residential IP); if it asks to log in, the "
+                         "task moves to the logged-in profile, otherwise the rest is read in parallel")
+    return "proxy", f"reading without an account on {', '.join(sites)}: blank browser, separate residential IP"
+
+
+def ensure_decided(con, task, urls: list[str] | None = None, mode: str = "read"):
+    """The task row once its way out is decided (and recorded in its timeline). A task already on the proxy goes back
+    home when this call needs it (an action, a site with an account): its blank copy is dropped, the next worker is a
+    copy of the profile. Never the other way: what was done at home stays at home."""
+    used = task["egress_used"]
+    if not used and task["worker"]:   # started before this rule existed: it runs on what it already has
+        w = con.execute("select proxy from identities where name=?", (task["worker"],)).fetchone()
+        used = "proxy" if w and w["proxy"] else "home"
+        con.execute("update tasks set egress_used=? where id=?", (used, task["id"]))
+        con.commit()
+        task = con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+    if used == "home":
+        return task
+    choice, why = decide(con, task, urls, mode)
+    if used == "proxy" and choice == "proxy":
+        return task
+    if used == "proxy":
+        return switch_home(con, task, why)
+    if choice == PENDING:   # no URL yet (admin exec, image...): a provisional copy of the profile, nothing read on it
+        if used != PENDING:
+            con.execute("update tasks set egress_used=? where id=?", (PENDING, task["id"]))
+            db.add_event(con, task["id"], "note", f"Internet exit: not decided yet ({why}): copy of the profile until the first URL")
+            con.commit()
+            task = con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+        return task
+    if used == PENDING and choice == "proxy":   # the first URL says proxy: the provisional copy (no page read) goes
+        return switch_proxy(con, task, why)
+    con.execute("update tasks set egress_used=? where id=?", (choice, task["id"]))
+    db.add_event(con, task["id"], "note", f"Internet exit: {WAY_FR[choice]} ({why})")
+    con.commit()
+    return con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+
+
+WAY_FR = {"home": "this PC's IP", "proxy": "residential proxy"}   # displayed names (the name is historical)
+VIA = {"home": "this PC's IP", "proxy": "the residential proxy"}   # the same after « through »
+MEASURED = "Internet exit measured: "   # the timeline note of the exit IP a browser was seen with (bin/browser-attach), as opposed to « Internet exit: » (the decision)
+
+
+def check_worker(con, task, ident):
+    """The way out the task's worker REALLY has (`ident["proxy"]`: what its container is given) against the one written on
+    the task (#67: `--egress home` on a --proxy profile wrote "this PC's IP" on a worker that left through the proxy).
+    A task that asked for a side (--egress home|proxy) and runs on the other is refused, nothing is read; an automatic one
+    gets its record corrected, with a note. Returns the task row."""
+    used = task["egress_used"]
+    if used not in WAY_FR:
+        return task   # not decided yet, or waiting for its first URL
+    real = "proxy" if ident["proxy"] else "home"
+    if real == used:
+        return task
+    asked = task["egress"] or "auto"
+    if asked in WAY_FR:
+        raise Refused(f"task #{task['id']} asked for \"{asked}\" ({WAY_FR[asked]}) but its browser {ident['name']} goes out through "
+                      f"{VIA[real]}: refused, nothing is read. Recreate the task (admin task add ... --egress {asked})")
+    con.execute("update tasks set egress_used=? where id=?", (real, task["id"]))
+    db.add_event(con, task["id"], "note", f"Internet exit corrected: browser {ident['name']} goes out through {VIA[real]}, not through "
+                 f"{VIA[used]} as noted: the timeline says what really happens")
+    con.commit()
+    return con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+
+
+def note_measured(con, tid: int, ident, ip: str | None, is_home: bool) -> None:
+    """The exit IP a task's browser was seen with (bin/browser-attach loads a page that shows it, through the browser itself):
+    one timeline line, again only when it changes. What the browser is set to (`ident["proxy"]`) and what was measured
+    disagree only when something is wrong (a proxy that is not applied, a line that is not this machine's): said as such."""
+    if not ip:
+        return
+    if ident["proxy"]:
+        text = f"{MEASURED}{ip} (residential proxy)" if not is_home else \
+            f"{MEASURED}{ip}: WARNING, the browser is set to the residential proxy but goes out through this PC's IP"
+    else:
+        text = f"{MEASURED}{ip} (this PC's IP)" if is_home else \
+            f"{MEASURED}{ip}: WARNING, this is not this PC's IP although this browser has no proxy (VPN or another way out?)"
+    last = con.execute("select message from events where task_id=? and kind='note' and message like ? order by id desc limit 1",
+                       (tid, MEASURED + "%")).fetchone()
+    if last and last[0] == text:
+        return
+    db.add_event(con, tid, "note", text)
+    con.commit()
+
+
+def switch_proxy(con, task, why: str):
+    """A task that waited for its first URL on a provisional copy of the profile leaves through the proxy: that copy
+    (nothing was read on it; a terminal's /work goes with it) is dropped, the next worker is a blank proxied browser."""
+    gone = con.execute("update identities set desired='deleted', purge=1 where parent is not null and proxy = '' and name="
+                       "(select worker from tasks where id=?)", (task["id"],)).rowcount
+    con.execute("update tasks set egress_used='proxy'" + (", worker=null" if gone else "") + " where id=?", (task["id"],))
+    db.add_event(con, task["id"], "note", f"Internet exit: residential proxy ({why}); the provisional copy of the profile is dropped")
+    con.commit()
+    return con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+
+
+def switch_home(con, task, why: str):
+    """Leave the proxy for the rest of the task: drop its blank copy (deleted by the reconciler), the next worker is a
+    copy of the profile on this PC's IP. Never a task asked on the proxy (« IP masquée », --egress proxy): every
+    caller already fails it instead, this is the last lock."""
+    wish = task["egress"] or "auto"
+    if wish == "proxy" or (wish != "home" and profile_proxy(con, task["identity"])):   # a --proxy profile too (#67)
+        raise Refused(f"task #{task['id']} must go out through the residential proxy (\"Masked IP\" or a --proxy profile): it never runs "
+                      f"on this PC's IP ({why})")
+    gone = con.execute("update identities set desired='deleted', purge=1 where parent is not null and proxy != '' and name="
+                       "(select worker from tasks where id=?)", (task["id"],)).rowcount
+    if gone:
+        from .lanes import names_of
+        for name in names_of(con, task["worker"]):
+            con.execute("update identities set desired='deleted', purge=1 where name=?", (name,))
+    con.execute("update tasks set egress_used='home'" + (", worker=null" if gone else "") + " where id=?", (task["id"],))
+    db.add_event(con, task["id"], "note", f"Internet exit: back on this PC's IP ({why})")
+    con.commit()
+    return con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+
+
+def _drop_copy(con, task) -> None:
+    """The task's copy goes (deleted with its folder by the reconciler) and the task has none: the next read makes the
+    copy its way out asks for. Never a profile (a --shared task has no copy)."""
+    con.execute("update identities set desired='deleted', purge=1 where parent is not null and name=?", (task["worker"] or "",))
+    from .lanes import names_of
+    for name in names_of(con, task["worker"]):
+        con.execute("update identities set desired='deleted', purge=1 where name=?", (name,))
+    con.execute("update tasks set worker=null, egress_used='' where id=?", (task["id"],))
+
+
+def rewish(con, task, wish: str):
+    """The user changes a task's way out (`admin task egress N auto|home|proxy`, « utilise le proxy » in a consigne).
+    home: a task on the proxy goes home now. auto or proxy: a task that left from home (or waits for its first URL)
+    drops its copy and decides again at its next read, so a site of the profile's accounts is scouted on the proxy.
+    The caller holds the worker's lock (no command drives it). Returns the task row."""
+    if wish not in CHOICES:
+        raise Refused(f"unknown exit: {wish!r} ({', '.join(CHOICES)})")
+    if task["shared"]:
+        raise Refused(f"task #{task['id']} runs on the profile's own browser (--shared): always "
+                      + ("the residential proxy (--proxy profile)" if profile_proxy(con, task["identity"]) else "this PC's IP"))
+    if wish == "proxy" and not proxy_configured():
+        raise Refused(NO_PROXY)
+    if os.environ.get("BROWSER_AGENTS_AGENT") == "1":   # a « Lancer avec » run reads untrusted pages
+        if os.environ.get("BROWSER_AGENTS_LAUNCHED") != str(task["id"]):
+            raise Refused(f"a launched run only changes the exit of its own task, not that of task #{task['id']}")
+        if (task["egress"] or "auto") == "proxy" or wish == "home":
+            raise Refused("a launched run never takes a task off the proxy: only the user can "
+                          "(\"Masked IP\" or --egress home are chosen on the task)")
+    con.execute("update tasks set egress=? where id=?", (wish, task["id"]))
+    task = con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+    used = task["egress_used"]
+    label = {"auto": "automatic", "home": WAY_FR["home"], "proxy": WAY_FR["proxy"]}[wish]
+    if wish == "home" and used == "proxy":
+        return switch_home(con, task, "chosen on the task (admin task egress home)")
+    worker = con.execute("select proxy from identities where name=?", (task["worker"] or "",)).fetchone()
+    if wish == "home" and used == "home" and worker and worker["proxy"]:
+        # recorded home, running on the proxy (the state of task 764 before #67): its copy goes, the next read makes a real one
+        _drop_copy(con, task)
+        db.add_event(con, task["id"], "note", "Internet exit chosen: this PC's IP; the task's browser was in fact going out through the "
+                     "proxy, its copy is dropped and the next read makes one on this PC's IP")
+        con.commit()
+        return con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+    if wish != "home" and used in ("home", PENDING):
+        from .service import sync_cookies_back
+        try:
+            sync_cookies_back(con, task["id"], ending=True)   # a login done by hand in that copy reaches the profile first
+        except OSError:
+            pass
+        _drop_copy(con, task)
+        db.add_event(con, task["id"], "note", f"Internet exit chosen: {label}; the copy on this PC's IP is dropped, "
+                     "the next read decides again")
+    else:
+        db.add_event(con, task["id"], "note", f"Internet exit chosen: {label}")
+    con.commit()
+    return con.execute("select * from tasks where id=?", (task["id"],)).fetchone()
+
+
+def reopen(con, task_id: int) -> None:
+    """A consigne on an ended task (its copy was released): its next run decides its way out again, as a new task would.
+    Task 215: ended at home, a consigne « utilise le proxy pour paralléliser » ran at home again, one page every 6-11 s.
+    A task asked on one side (--egress home|proxy) keeps it."""
+    t = con.execute("select * from tasks where id=?", (task_id,)).fetchone()
+    if not t or t["status"] not in db.DONE or t["shared"] or (t["egress"] or "auto") != "auto" or not t["egress_used"]:
+        return
+    _drop_copy(con, t)

@@ -1,0 +1,56 @@
+#!/bin/sh
+# The private instance follows the engine: run by its user's timer (private-agents-engine.timer, every 2 min), as that user.
+# A new commit on GitHub main is tested offline on a copy first; a failing one is never adopted nor retried
+# (data/engine-refused), the next push is. Then: worker image rebuilt if worker/ changed, reconciler restarted,
+# back-office rebuilt. Nothing is committed or pushed: the engine clone is read-only (deploy key).
+set -e
+# run from the clone (<instance>/engine/tools/private-instance/): <instance>/bin/admin is the wrapper
+HERE="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$HERE"
+ENGINE=engine
+# Phone alert (Telegram / ntfy from the instance's .env, same notify() as the rest of the engine); never fails the run.
+alert() {
+  BROWSER_AGENTS_HOME="$HERE" uv run -q --project "$ENGINE/browser_agents" python -c \
+    'import sys; from browser_agents import runtime, cli; runtime.load_env(); cli.notify(sys.argv[1], sys.argv[2])' "$1" "$2" || true
+}
+before=$(git -C "$ENGINE" rev-parse HEAD)
+# GitHub unreachable (deploy key, network): fail visibly (unit failed on the services page). Exiting 0 here hid a
+# private instance stuck on an old engine for more than a day (2026-10-16 → 10-17).
+if ! remote=$(git -C "$ENGINE" ls-remote origin refs/heads/main | cut -f1) || [ -z "$remote" ]; then
+  echo "$(date -Is) GitHub unreachable from the private instance (git ls-remote origin failed): engine not checked" >&2
+  exit 1
+fi
+[ "$remote" = "$before" ] && exit 0
+grep -qx "$remote" data/engine-refused 2>/dev/null && exit 0
+git -C "$ENGINE" fetch -q origin main
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/browser-agents"
+git -C "$ENGINE" archive "$remote" | tar -x -C "$tmp/browser-agents"
+# The engine's tests run in their own PID namespace: a test that signals a fake pid (os.killpg(1) = kill(-1))
+# killed the whole user session three times on 2026-11-17. No namespace, no adoption (fail closed).
+if ! unshare -rpf --mount-proc true 2>/dev/null; then
+  echo "engine: unshare -rpf --mount-proc unavailable, tests not run outside isolation, not adopted" >&2
+  exit 1
+fi
+# The whole suite runs (no -x), then its failed tests are replayed once (--lf): a timing test can miss on a loaded
+# machine (load 37 on 2026-12-05 refused 69051fa and 40d748e that way); a real failure fails twice.
+run_tests() { (cd "$tmp/browser-agents" && unshare -rpf --mount-proc env -u BROWSER_AGENTS_HOME -u BROWSER_AGENTS_DB \
+               uv run -q --project browser_agents pytest -q "$@" >> "$tmp/tests.log" 2>&1); }
+if ! run_tests && ! { echo "-- replay of the failed tests --" >> "$tmp/tests.log"; run_tests --lf; }; then
+  echo "$remote" >> data/engine-refused
+  alert "Engine update refused" "$(basename "$HERE"): engine $(echo "$remote" | cut -c1-7) fails its tests and is not adopted ($(wc -l < data/engine-refused) refused so far)."
+  echo "$(date -Is) engine $(echo "$remote" | cut -c1-7): its tests fail, not adopted:" >&2
+  tail -20 "$tmp/tests.log" >&2
+  exit 1
+fi
+git -C "$ENGINE" checkout -q "$remote"
+echo "$(date -Is) engine $(echo "$before" | cut -c1-7) -> $(echo "$remote" | cut -c1-7)"
+git -C "$ENGINE" log --oneline "$before..$remote"
+. ./instance.env
+if [ -n "$(git -C "$ENGINE" diff --name-only "$before" "$remote" -- worker/)" ]; then
+  bin/admin build
+fi
+systemctl --user restart "$RECONCILER_UNIT"
+[ -e data/backoffice.enabled ] && bin/admin serve
+exit 0

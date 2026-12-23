@@ -1,0 +1,254 @@
+"""What a human does on a waiting task, the same from every place (the back-office, the take-over page, Telegram):
+a login, captcha, 2FA or blocked page done by hand or skipped, a final click done, a result accepted.
+
+Every one of them puts a pilot back on the task, so it never stays « en cours » with nobody driving it: its harness is asked
+again (the task's engine, else the instance's default), or, when a run is still finishing its turn, told to go on at
+the end of it (a follow-up). Ending a task is a wish (`wish='termine'`): the host ends it the normal way (cookies kept,
+browser copy released, phone told), so the back-office, which runs nothing, can ask for it too."""
+import re
+import time
+
+from . import db
+from .runtime import INSTANCE
+from .service import Refused, site_of, source_label
+
+HUMAN_STEPS = ("login", "captcha", "2fa", "bloque")   # « C'est fait » and « Ignorer » apply
+# the step's name in a sentence (cli.py says « resumed after <step> »; the task's detail says « <step> done by hand » or « <step> skipped »)
+STEP_FR = {"login": "login", "captcha": "captcha", "2fa": "2FA code", "bloque": "blocked site"}
+IGNORED = """create table if not exists ignored_sites (instance text not null, task_id integer not null, site text not null,
+  at real not null, primary key (instance, task_id, site))"""
+
+
+def _shared():
+    con = db.shared()
+    con.execute(IGNORED)
+    return con
+
+
+def ignored_sites(tid: int) -> set[str]:
+    """Sites the human chose to skip on this task: its reads and steps leave them out."""
+    sh = _shared()
+    try:
+        return {r[0] for r in sh.execute("select site from ignored_sites where instance=? and task_id=?", (INSTANCE, tid))}
+    finally:
+        sh.close()
+
+
+def _task(con, tid: int):
+    t = con.execute("select * from tasks where id=?", (tid,)).fetchone()
+    if not t:
+        raise Refused(f"task #{tid} not found")
+    return t
+
+
+def step_site(t) -> str:
+    """The site of the human step: the first address in its detail (« login needed on https://… », or the French
+    « connexion requise sur https://… » of an older row)."""
+    m = re.search(r"https?://\S+", t["detail"] or "")
+    return site_of(m.group(0).rstrip(":;,)")) if m else ""
+
+
+def _give_back(tid: int) -> None:
+    """The take-over page's hold on the tab (its phone size and browser, the translated text) goes before the pilot comes back,
+    whichever place the human tapped in (Telegram, the back-office, the take-over page): the reconciler's sweep would do it
+    within 3 s, a pilot started from a terminal reads sooner. A process with no take-over session has nothing to drop."""
+    try:
+        from . import remote
+        remote.drop(tid)
+    except Exception:
+        pass
+
+
+def resume_pilot(con, t, why: str, source: str, note: str = "") -> str:
+    """The task's harness takes it up again (its engine, else the instance's default). Returns the line said back
+    to the human (no commit)."""
+    from .launcher import DEFAULT_ENGINE, engine_entry, local_key
+    engine = local_key(t["launch_engine"]) if engine_entry(t["launch_engine"]) else DEFAULT_ENGINE
+    entry = engine_entry(engine)
+    if not entry:
+        return ""
+    from .decision import conflict
+    why_not = conflict(entry, t["decision_engine"])
+    if why_not:   # e.g. a Qwen and a local decision model on one GPU: say it, launch nothing
+        db.add_event(con, t["id"], "launch", f"No automatic restart: {why_not}")
+        return f"No automatic restart: {why_not}."
+    note = note or f"{why}. Pick the task up where it left off."
+    if t["launch"] in ("demandee", "en_cours"):   # its run is still going: it gets the note when its turn ends
+        pending = f"{t['followup']}\n\n{note}" if t["followup"] else note
+        con.execute("update tasks set followup=? where id=?", (pending, t["id"]))
+        at = db.waiting_until(t)
+        if at:   # Claude's usage limit: the run starts after the reset (a manual Run in the back-office starts it now)
+            when = db.waiting_text(at)
+            db.add_event(con, t["id"], "launch", f"The run starts after Claude's usage limit resets, at {when} "
+                         f"({source_label(source)})")
+            return f"The run starts after Claude's usage limit resets, at {when}."
+        db.add_event(con, t["id"], "launch", f"The run will take it up at the end of its turn ({source_label(source)})")
+        return "The run will pick the task up at the end of its turn."
+    con.execute("update tasks set launch='demandee', launch_engine=?, launch_at=? where id=?",
+                (engine, time.time(), t["id"]))
+    db.add_event(con, t["id"], "launch", f"Restarted from {source_label(source)}: {entry['label']}")
+    return f"{entry['label']} resumes the task."
+
+
+def step_done(con, tid: int, source: str) -> str:
+    """« C'est fait » on a login, captcha, 2FA or blocked page: the task goes on, a pilot with it. A blocked site the
+    human got through has its pause lifted (else the next step would be refused)."""
+    t = _task(con, tid)
+    if t["status"] not in HUMAN_STEPS:
+        raise Refused(f"task #{tid}: nothing to resume ({_fr(t['status'])})")
+    site = step_site(t)
+    if t["status"] == "bloque" and site:
+        from .service import clear_cooldown
+        clear_cooldown(site)
+    why = f"{STEP_FR[t['status']]} done by hand{f' on {site}' if site else ''}"
+    _give_back(tid)
+    con.execute("update tasks set status='en_cours', detail=?, updated_at=? where id=?", (why, time.time(), tid))
+    db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
+    said = resume_pilot(con, t, why, source)
+    con.commit()
+    return f"{why[0].upper()}{why[1:]}. {said}".strip()
+
+
+def ignore(con, tid: int, source: str) -> str:
+    """« Ignorer »: the human will not do this step; the task goes on without that site (its pages are skipped). On
+    a_valider: the final click will not be made (nothing is sent); the IA goes on with what is left of the goal (the
+    next directory, the next post), else ends the task saying what was not done."""
+    t = _task(con, tid)
+    if t["status"] == "a_valider":
+        if t["wish"]:
+            raise Refused(f"task #{tid}: a request is already in progress")
+        click = final_click(t)
+        why = f"{f'click “{click}”' if click else 'final click'} skipped by you: nothing is sent"
+        note = (f"The user will not make the prepared {f'click “{click}”' if click else 'final click'} ({t['detail'] or 'to review'}): "
+                "do not make it and do not ask for it again. If another part of the task is left, carry on with it; otherwise "
+                "end the task (`admin task result` then `annulee`) saying what was not done.")
+        _give_back(tid)
+        con.execute("update tasks set status='en_cours', detail=?, final_click='', updated_at=? where id=?",
+                    (why, time.time(), tid))
+        db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
+        said = resume_pilot(con, t, why, source, note)
+        con.commit()
+        return f"{why[0].upper()}{why[1:]}. {said}".strip()
+    if t["status"] not in HUMAN_STEPS:
+        raise Refused(f"task #{tid}: nothing to skip ({_fr(t['status'])})")
+    site = step_site(t)
+    if site:
+        sh = _shared()
+        try:
+            sh.execute("insert or ignore into ignored_sites (instance, task_id, site, at) values (?, ?, ?, ?)",
+                       (INSTANCE, tid, site, time.time()))
+            sh.commit()
+        finally:
+            sh.close()
+    why = f"{STEP_FR[t['status']]} skipped{f' on {site}' if site else ''}: the task goes on without this site"
+    _give_back(tid)
+    con.execute("update tasks set status='en_cours', detail=?, updated_at=? where id=?", (why, time.time(), tid))
+    db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
+    said = resume_pilot(con, t, why, source)
+    con.commit()
+    return f"{why[0].upper()}{why[1:]}. {said}".strip()
+
+
+def finish(con, tid: int, source: str) -> str:
+    """The final click done by hand (« J'ai cliqué « Submit » », else « C'est fait »), « Valider » on a result to check: the task ends « terminé » through
+    the host (launcher.wishes), with a result saying what the human did when the task had none."""
+    t = _task(con, tid)
+    if t["status"] not in ("a_valider", "a_verifier"):
+        raise Refused(f"task #{tid}: nothing to approve ({_fr(t['status'])})")
+    if t["wish"]:
+        raise Refused(f"task #{tid}: a request is already in progress")
+    if t["status"] == "a_valider":
+        click = final_click(t)
+        why = f"click “{click}” done by hand" if click else "last click done by hand"
+        result = f"Done by hand by you ({t['detail'] or why})."
+    else:
+        why, result = "result approved by you", ""
+    con.execute("update tasks set wish='termine', detail=?, result=iif(result='', ?, result), updated_at=? where id=?",
+                (why, result, time.time(), tid))
+    db.add_event(con, tid, "note", f"{why[0].upper()}{why[1:]} (from {source_label(source)})")
+    con.commit()
+    return f"{why[0].upper()}{why[1:]}: the task is ending."
+
+
+NO_PAGE = "nothing prepared in the browser"   # the head of an a_valider detail set with --no-page (cli.py)
+NO_PAGE_FR = "rien de préparé dans le navigateur"   # the same head in a row written before the English wording
+SEND_BACK = "Hand back to the AI"
+
+
+def final_click(t) -> str:
+    """The site's own label of the click left to the human (`admin task set N a_valider --click`, or the final click
+    `admin click` refused), "" when nobody said it."""
+    try:
+        return (t["final_click"] or "").strip()[:40]
+    except (IndexError, KeyError):
+        return ""
+
+
+def actions(t, site: str = "") -> dict:
+    """What a waiting task asks of the human and what its buttons say: the one source the take-over page, the
+    back-office and Telegram draw from (never « C'est posté » on a form, a listing or a cart).
+    todo: the sentence above the page; done: the main button ("" = none); confirm: its question; skip: « Ignorer »
+    applies (on a_valider too: the click is not made), skip_confirm: its question; back: « Renvoyer à l'IA » applies (any human step: the IA takes the page back with what the human says);
+    back_hint: the placeholder of that text; nopage: an a_valider with nothing in the browser (--no-page): the page
+    shows the result to copy instead of the tab."""
+    status, on = t["status"], f"on {site}" if site else "on the site"
+    out = {"todo": "", "done": "", "confirm": "", "skip": status in db.NEEDS_HUMAN, "back": status in db.NEEDS_HUMAN,
+           "skip_confirm": "The task goes on without this site: what was to be done there will not be done.",
+           "back_hint": "What is wrong or what is left to do (e.g. “use the Google account instead”)"}
+    if status in HUMAN_STEPS:
+        out["todo"] = {"login": f"Log in {on}, then tap “Done”.",
+                       "captcha": f"Solve the captcha {on}, then tap “Done”.",
+                       "2fa": f"Enter the code you received (SMS or app) {on}, then tap “Done”.",
+                       "bloque": f"{(site or 'The site')[0].upper() + (site or 'The site')[1:]} has blocked the task's browser: "
+                                 "pass the check yourself, then tap “Done”; or “Skip” to continue without this site."}[status]
+        out.update(done="Done", confirm=f"Step “{STEP_FR[status]}” done by hand? The AI resumes the task.")
+    elif status == "a_valider":
+        click = final_click(t)
+        if (t["detail"] or "").startswith((NO_PAGE, NO_PAGE_FR)):
+            out["todo"] = "Nothing to click in the browser: use the text below, then tap “Done”."
+            out["nopage"] = True
+            out.update(done="Done", confirm="Done on your side? The task ends.")
+        elif click:
+            out["todo"] = f"Read the page, fill in what is missing, then click “{click}” yourself."
+            out.update(done=f"I clicked “{click}”",
+                       confirm=f"Did you click “{click}”? The task ends. This button sends nothing.")
+        else:
+            out["todo"] = "Read the page, fill in what is missing, then make the last click yourself (send, publish…)."
+            out.update(done="Done", confirm="Did you make the last click on the site? The task ends. "
+                                            "This button sends nothing.")
+        out["skip_confirm"] = ("You will not make this click: nothing is sent. The AI carries on with the task if anything "
+                               "else is left, otherwise it closes it saying what was not done.")
+        out["back_hint"] = "What is wrong or what is left to do (e.g. “use the Home category”, “I published the first one, do the rest”)"
+    elif status == "a_verifier":
+        out.update(done="Approve the result",
+                   confirm="Approve the result? The task ends as “done” without a check by the AI.")
+    return out
+
+
+def send_back(con, tid: int, text: str, source: str, engine: str = "") -> str:
+    """« Renvoyer à l'IA » on a waiting task: what the human says goes to the IA (a consigne) and the task is
+    « en cours » again, so the page stops offering « C'est fait » while the IA works on it (task 114 was sent back
+    four times while still « à valider »). Returns the line said back."""
+    t = _task(con, tid)
+    if t["status"] not in db.NEEDS_HUMAN:
+        raise Refused(f"task #{tid}: nothing to send back ({_fr(t['status'])}); an instruction is enough")
+    if t["wish"]:
+        raise Refused(f"task #{tid}: a request is already in progress")
+    from .service import request_followup
+    why = f"handed back to the AI ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}"
+    _give_back(tid)
+    # one transaction: the status first, then the consigne (request_followup commits both), so a run the launcher
+    # starts on it never sees « a_valider » with its consigne; the click label goes (the next a_valider names its own)
+    con.execute("update tasks set status='en_cours', detail=?, final_click='', updated_at=? where id=?",
+                (why, time.time(), tid))
+    db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
+    try:
+        request_followup(con, tid, text, engine, source)   # checks the text and the engine
+    except Exception:
+        con.rollback()
+        raise
+    return "The AI resumes the task with your instruction."
+
+
+def _fr(status: str) -> str:
+    return db.status_label(status)

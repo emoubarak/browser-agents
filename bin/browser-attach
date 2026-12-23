@@ -1,0 +1,2956 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#   "jev-ultrafast @ git+https://github.com/browser-use/jev-ultrafast@1231850a0bf1a0c0341fe408ef1668dbbfdfac46",
+# ]
+# ///
+"""browser-attach: run a jev goal, or read pages without a model, on an ALREADY RUNNING worker browser (CDP); it never
+launches or kills one.
+
+    browser-attach --cdp http://127.0.0.1:9301 --name acme URL "goal" [--budget 90] [--links=REGEX] [--json]
+    browser-attach --cdp http://127.0.0.1:9301 --name acme [--scroll 2] [--links=REGEX] --read URL [URL ...]
+
+Differences from the global `jev`: the browser is the identity's persistent worker (its
+profile holds the logins), so this script only attaches. Each identity gets its own
+browser-harness daemon (BU_NAME), so parallel identities never share one.
+A goal step ends with one machine-readable JSON line (the last stdout line with --json):
+  {"status", "url", "actions", "needs": null|"login"|"captcha"|"2fa"|"blocked", "text", "ms", "model_ms", ...}
+`text` is the page's main text (not only what is on screen), capped by --text-chars; `links` ([{u, t}]) only with
+--links (`--links=` for every link of the main region, `--links=REGEX` to keep matching URLs from the whole page).
+`--read` uses no model: one JSON line per page as soon as it is read ({"page", "url", "final_url", "needs", "text",
+"links", "ms"}), then {"end": {...}}. It stops at the first page that needs a human or refused us.
+`needs` comes from the DOM (visible password field, captcha iframe, login/challenge URL) and, as a fallback, from the
+text VISIBLE on screen; never from the full page text, whose footers and help pages say "verification code" or
+"access denied" and would pause a healthy site. A captcha signal is re-checked for up to CHALLENGE_WAIT_S (20 s) first:
+anti-bot checks such as DataDome's « Vérification de l'appareil » clear by themselves, then show the real page.
+`--front` (task copies only): the agent's tab is brought to the front. Chrome never paints a background tab, so its
+screenshot hangs until a 5 s timeout; on a shared profile browser the tab stays behind (a human may be watching it) and
+a short screencast on it renders it for its screenshot (#134).
+Tabs: each tab we open is recorded under `--task` in data/tabs/<name>.json and closed at the end, even when the run is
+killed (SIGTERM/SIGHUP/SIGINT); a hand-off page stays open until the task runs again or ends.
+    browser-attach --sweep-daemons --keep NAME ... [--dry-run]
+stops, cleanly, the browser-harness daemons of workers not in --keep (the reconciler calls it).
+"""
+import argparse, json, os, random, re, signal, sys, threading, time
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlparse
+
+_HUMAN_CDP = None
+
+
+def page_url(session):
+    """The address this tab is on: what the pace of actions is booked under (bin/humanize.py). "" when the page
+    cannot be read (a daemon that does not answer, a test's stand-in browser)."""
+    try:
+        return evaluate(session, "location.href") or ""
+    except Exception:
+        return ""
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # bin/humanize.py: the mouse path, the typed keys, the pace of actions
+import humanize
+
+# Secondary hint only (word boundaries, real text). The DOM check below is the primary signal.
+TEXT_HINTS = {
+    "captcha": r"\bcaptcha\b|verify you are (a )?human|are you a robot|checking your browser|prove your humanity|"
+               r"drag to verify|faites glisser pour verif",
+    # X's own refusal words (2026-12-01, browser-agents#X): a rate-limited or frozen account is a refusal we must
+    # not keep clicking through. "Something went wrong" alone is not one: a shop's transient error is not a ban.
+    "blocked": r"acc[èe]s temporairement restreint|access (to this page )?(has been )?denied|you have been blocked|unusual traffic|trafic exceptionnel|trafic inhabituel|pardon our interruption|"
+               r"rate limit(?: exceeded)?|too many requests|your account is (?:suspended|frozen|locked|restricted)",
+    "2fa": r"\btwo-?factor\b|\b2fa\b|verification code|authenticator app|one-?time (code|password)|code de v[ée]rification",
+}
+# Wording that names a check without asking for it: a site's invitation to turn 2FA on is a dismissable modal, not a
+# code to type (X's « Boost your account security / Protect your account with two-factor authentication / Get
+# started », shown over x.com/compose/post on 2026-12-10, task #1963, made social-auto stop on a false « 2fa »).
+TEXT_NOT = {
+    "2fa": r"boost your account security|once enrolled|protect your account with (?:two-?factor|2fa)|"
+           r"(?:set ?up|turn on|enable|activate|add) (?:two-?factor|2fa)|(?:activez|activer) la (?:double authentification|2fa)",
+}
+# #147: how short a body may be for its words to count as a check. A control page (Alibaba's « Captcha Interception »,
+# a DataDome slide) speaks in a few lines; a page that drew has a long body whose paragraphs only name a check.
+TEXT_MAX = 400
+URL_HINTS = {"login": r"/(log-?in|sign-?in|signin|session|auth|connexion)\b",
+             # Alibaba/Taobao's interception path: /_____tmd_____/punish, /_____tmd_____/page/feedback (#102)
+             "captcha": r"/(challenge|checkpoint|captcha|_____tmd_____)\b"}
+# What a consent banner looks like. CONSENT_ZONE: where a refuse button may sit (an id or class of the button or of an
+# ancestor; broad on purpose, a button that says "refuse" is still needed). CONSENT_LAYER: a layer laid over the page,
+# which the DOM probe looks through when the banner stayed up (narrower: `banner` and `cmp` also name promo banners, AEM
+# components and modals, which do cover a form). CONSENT_FRAME: a provider's iframe, by its URL.
+CONSENT_ZONE = r"consent|cookie|cmp|didomi|onetrust|sp_message|qc-cmp|privacy|gdpr|tarteaucitron|axeptio|usercentrics|banner"
+CONSENT_LAYER = (r"consent|cookie|didomi|onetrust|sp_message|qc-cmp|privacy|gdpr|rgpd|tarteaucitron|axeptio|usercentrics|"
+                 r"quantcast|trustarc|osano|iubenda|complianz|cybot")
+CONSENT_FRAME = re.compile(r"privacy-mgmt|sourcepoint|consent|didomi|onetrust|cookielaw|quantcast|trustarc|usercentrics|"
+                           r"cmp[.\-/]|message_id=|privacy", re.I)
+DOM_PROBE = """(() => {
+  const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const layerRx = new RegExp(__LAYER__, 'i'), frameRx = new RegExp(__FRAME__, 'i');
+  const cls = e => typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '';
+  // a dialog that talks about cookies is a consent banner whatever its id and class (Facebook's login page: obfuscated
+  // class names, role=dialog aria-modal=true, "Allow the use of cookies..."): so is what is in it, what it is in (the
+  // layers of its portal), and the dimming layer behind it: an empty <div> (no child, no text, no picture) painted
+  // with a see-through colour or opacity (Bootstrap's .modal-backdrop is #000 at opacity .5), in the dialog's branch of the
+  // page or next to it. A layer with something in it, an
+  // opaque one, or one in some other branch (another modal's backdrop) is not.
+  let dialogs = null;
+  const alphaOf = c => { const m = /\\/\\s*([\\d.]+)\\s*\\)$/.exec(c) || /^rgba\\(.*,\\s*([\\d.]+)\\)$/.exec(c); return m ? +m[1] : 1; };
+  const cookieDialog = (h, el) => {
+    dialogs = dialogs || [...document.querySelectorAll('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]')]
+      .filter(d => vis(d) && /cookie|témoin/i.test((d.innerText || '').slice(0, 2000)));
+    return dialogs.some(d => {
+      if (d.contains(el)) return false;
+      if (d.contains(h) || (h.contains(d) && !h.contains(el))) return true;
+      if (h.tagName !== 'DIV' || h.firstElementChild || h.textContent.trim()) return false;
+      const s = getComputedStyle(h);
+      if (s.backgroundImage !== 'none' || alphaOf(s.backgroundColor) * parseFloat(s.opacity) > 0.85) return false;
+      let top = d;
+      for (let p = top.parentElement; p && p !== document.body && p !== document.documentElement && !p.contains(el); p = top.parentElement)
+        top = p;
+      return top.contains(h) || top.previousElementSibling === h || top.nextElementSibling === h;
+    });
+  };
+  // a consent banner or its provider's iframe (a banner that refuse_consent could not refuse), which does not hold the
+  // field: a wrapper named like a consent layer that holds the form is the page, not a banner
+  const consentLayer = (h, el) => {
+    if (h.tagName === 'IFRAME' && frameRx.test(h.src || '')) return true;
+    if (cookieDialog(h, el)) return true;
+    for (let p = h; p && p !== document.body && p !== document.documentElement && !p.contains(el); p = p.parentElement)
+      if (layerRx.test((p.id || '') + ' ' + cls(p))) return true;
+    return false;
+  };
+  // Where is a field for a person, and can they bring it into view (#51, #59)? Two walks up through the ancestors that
+  // can clip it: `drawn` (as the page is now) and `scrolled` (the regions a person can scroll are brought to the field).
+  // A form laid in the page below the fold, or scrolled out of the window by the lazy-list scroll, is a login wall: the
+  // page scrolls to it. A panel parked outside the page is not (infinytech-reunion.re: .logup {position: fixed;
+  // top: -1500px} holds its login and register forms). The walk reads, it never moves anything:
+  //  - a fixed box stays where it is, whatever the page scrolls: one outside the window is parked, one that scrolls inside
+  //    itself (an app shell, a modal) is looked at through its own scroll; but a fixed box inside an ancestor that makes
+  //    its own containing block (transform, filter, containment) is laid out in that ancestor, like an absolute one;
+  //  - clipped by an ancestor: overflow hidden/clip (a form folded to max-height:0); overflow auto/scroll is a region a
+  //    person scrolls, so `scrolled` brings the field into its box, unless the region is collapsed or the field sits
+  //    before the start of its content (the right edge of a right-to-left region); an absolutely positioned field is
+  //    clipped only by its containing block and what is below it; html never clips, and body only when it is the page's
+  //    scroller (html does not scroll, a banner's `overflow:hidden` on both is a lock, not a scroller);
+  //  - at least a crumb of a field left once clipped (16 x 8 px: a field cut to a 1 px box, sr-only, is a decoy).
+  const on = v => v && v !== 'none';
+  const holdsFixed = s => on(s.transform) || on(s.translate) || on(s.rotate) || on(s.scale) || on(s.filter) ||
+    on(s.backdropFilter) || on(s.perspective) || /layout|paint|strict|content/.test(s.contain) ||
+    /transform|filter|perspective|contain/.test(s.willChange || '');
+  const holds = s => s.position !== 'static' || holdsFixed(s);
+  const bodyScrolls = () => document.compatMode === 'CSS1Compat' &&
+    getComputedStyle(document.documentElement).overflowY !== 'visible' &&
+    /^(auto|scroll|overlay)$/.test(getComputedStyle(document.body).overflowY);
+  // a modal <dialog> or an open popover is in the top layer: no ancestor's containing block or clip reaches it
+  const topLayer = c => [':modal', ':popover-open'].some(q => { try { return c.matches(q); } catch (e) { return false; } });
+  const place = (el, scrolled) => {
+    const r = el.getBoundingClientRect();
+    let l = r.left, t = r.top, rt = r.right, b = r.bottom, anchored = false, abs = false, placed = [], pending = null, cb = null;
+    // an axis of the field [lo, hi] against an ancestor's box [aLo, aHi]: what is left of it (moved into the box when the
+    // ancestor scrolls and the field is not wholly in it), or null when it is clipped away
+    const fit = (ov, lo, hi, aLo, aHi, size, pos, rtl) => {
+      if (ov === 'visible') return [lo, hi];
+      if (scrolled && /^(auto|scroll|overlay)$/.test(ov) && (lo < aLo || hi > aHi)) {
+        if (size < 40 || (rtl ? hi - aHi + pos > 1 : lo - aLo + pos < -1)) return null;
+        const h = Math.min(hi - lo, aHi - aLo);
+        return lo < aLo ? [aLo, aLo + h] : [aHi - h, aHi];
+      }
+      return hi > aLo && lo < aHi ? [Math.max(lo, aLo), Math.min(hi, aHi)] : null;
+    };
+    for (let c = el, a = el.parentElement; ; c = a, a = a.parentElement) {
+      const cs = getComputedStyle(c);
+      // the page itself may be fixed (an iOS-style scroll lock: body{position:fixed; top:-Ypx}): still the page
+      if (cs.position === 'fixed' && c !== document.body && c !== document.documentElement) {
+        cb = null;
+        if (!topLayer(c))
+          for (let w = c.parentElement; w && w !== document.documentElement; w = w.parentElement)
+            if (holdsFixed(getComputedStyle(w))) { cb = w; break; }
+        if (!cb) { anchored = true; break; }
+        abs = true; placed.push(pending = {el: c, cb: null});
+      } else if (cs.position === 'absolute') { abs = true; placed.push(pending = {el: c, cb: null}); }
+      if (!a || a === document.documentElement) break;
+      if (a === document.body && !bodyScrolls()) continue;
+      const as = getComputedStyle(a);
+      if (as.display === 'contents') continue;   // no box of its own: neither a containing block nor a clip
+      if (abs && !(cb ? a === cb : holds(as))) continue;   // its containing block is further up: this ancestor does not clip it
+      if (pending) { pending.cb = a; pending = null; }
+      abs = false; cb = null;
+      if (as.display === 'inline') continue;   // it holds the box's place, but overflow does not apply to an inline box
+      const ar = a.getBoundingClientRect(), paint = /paint|strict|content/.test(as.contain);
+      const ox = paint && as.overflowX === 'visible' ? 'hidden' : as.overflowX;
+      const oy = paint && as.overflowY === 'visible' ? 'hidden' : as.overflowY;
+      const x = fit(ox, l, rt, ar.left, ar.right, a.clientWidth, a.scrollLeft, as.direction === 'rtl');
+      const y = fit(oy, t, b, ar.top, ar.bottom, a.clientHeight, a.scrollTop, false);
+      if (!x || !y) return null;
+      [l, rt] = x; [t, b] = y;
+      if (rt - l < 16 || b - t < 8) return null;
+    }
+    return {l, t, rt, b, anchored, placed};
+  };
+  // Does what `root` lays out in its flow (boxes that are not absolute or fixed and have no such ancestor, the end of root
+  // itself included) reach down to y (document coordinates)? Only asked for a box placed by position, and only past the
+  // first windows; a complete walk is kept.
+  const flowEnds = new Map();
+  const flowReaches = (root, y, top) => {
+    if (flowEnds.has(root)) return flowEnds.get(root) >= y;
+    let bottom = root.getBoundingClientRect().bottom + top, done = bottom >= y;
+    const walk = e => {
+      for (const c of e.children) {
+        if (done) return;
+        const s = getComputedStyle(c);
+        if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue;
+        const r = c.getBoundingClientRect();
+        if (r.width || r.height) { bottom = Math.max(bottom, r.bottom + top); done = bottom >= y; }
+        walk(c);
+      }
+    };
+    if (!done) { walk(root); if (!done) flowEnds.set(root, bottom); }
+    return done;
+  };
+  // Is the place `place` found one a person can scroll to? A fixed box: where it is, in the window (a crumb of 16 x 8 px at
+  // least: the sliver of a drawer translated away that peeks into the scrollbar's strip is not it). In the page:
+  // horizontally inside the window (a drawer, a menu off to the side is not on the page a person sees), not above the top
+  // of the document (top:-9999px), and, for a field laid out by position
+  // (absolute, or fixed inside a transformed ancestor), none of the boxes that set its place (it, or the wrappers it is in:
+  // a wrapper at top:0 holding the whole page is a layout) parked far past the flow of its containing block: the flow does
+  // not lead to it, so all that is left to tell a layout from a park is the distance. Within a window of the end of that
+  // flow, or of the first windows of the page (a short page with a form placed at top:900px), it is a layout; beyond, a park
+  // (top:9999px).
+  const inPage = p => {
+    if (p.anchored)
+      return Math.min(p.rt, innerWidth) - Math.max(p.l, 0) >= 16 && Math.min(p.b, innerHeight) - Math.max(p.t, 0) >= 8;
+    const locked = getComputedStyle(document.body).position === 'fixed';
+    const top = locked ? -document.body.getBoundingClientRect().top : scrollY;
+    const vw = document.documentElement.clientWidth;
+    if (Math.min(p.rt + scrollX, vw) - Math.max(p.l + scrollX, 0) < 16 || p.t + top <= -1) return false;
+    return p.placed.every(({el: e, cb}) => {
+      const y = e.getBoundingClientRect().top + top;
+      return y <= 2 * innerHeight || flowReaches(cb || document.body, y - innerHeight, top);
+    });
+  };
+  // A layer that stays put over the whole window (fixed, painting something, above the page, a consent banner aside) and
+  // does not hold the field: the page is under it, and so is the field, like an open modal <dialog> makes the rest of
+  // the page inert. A click-catcher with no background, a fixed backdrop behind the content, hide nothing.
+  const coveredByLayer = el => {
+    const shown = p => !p.checkVisibility || p.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
+    try {
+      const m = document.querySelector('dialog:modal');
+      if (m && !m.contains(el) && !consentLayer(m, el) && shown(m)) return true;
+    } catch (e) {}
+    return document.elementsFromPoint(innerWidth / 2, innerHeight / 2).some(h => {
+      if (consentLayer(h, el) || h.contains(el)) return false;
+      const s = getComputedStyle(h), r = h.getBoundingClientRect();
+      if (s.position !== 'fixed' || +s.zIndex < 0 || r.width < innerWidth * 0.9 || r.height < innerHeight * 0.9) return false;
+      const painted = s.backgroundImage !== 'none' || !/^(transparent|rgba\\(.*,\\s*0\\))$/.test(s.backgroundColor);
+      return painted && shown(h);
+    });
+  };
+  // A password field a person can use (#50, #51, #59): not in a panel parked away, a drawer translated off, a form folded to
+  // max-height:0, a decoy of 1 px, transparent, or under another element. A public shop keeps its hidden login and register
+  // forms in the page (infinytech-reunion.re); only a field really shown is a login wall. What is left of the field once its
+  // ancestors have clipped it, when it shows in the window: the element at its points must be the field, its label, or
+  // something inside its wrapper (parent or grandparent, never body), so a floating label or a show-password button does
+  // not hide a real login form; a consent banner on top does not count (the form under it is there). Otherwise (outside
+  // the window, or only reached through a region a person scrolls) `place` says whether the page can bring it into view.
+  // Whatever this check cannot work out counts as shown: a miss here would silence the login hand-off of the page.
+  const usable = el => {
+    if (!vis(el)) return false;
+    try {
+      if (el.checkVisibility && !el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) return false;   // a decoy, not a field
+      const d = place(el, false);
+      const l = d && Math.max(d.l, 0), t = d && Math.max(d.t, 0);
+      const rt = d && Math.min(d.rt, innerWidth), b = d && Math.min(d.b, innerHeight);
+      if (!d || rt - l < 16 || b - t < 8) {
+        const p = place(el, true);
+        return !!p && inPage(p) && !coveredByLayer(el);
+      }
+      const p = el.parentElement, g = p && p.parentElement, labels = [...(el.labels || [])];
+      const wrap = [p, g].filter(x => x && x !== document.body && x !== document.documentElement);
+      const near = h => h === el || el.contains(h) || labels.some(x => x.contains(h)) || wrap.some(x => x.contains(h));
+      const shownAt = (x, y) => {
+        for (const h of document.elementsFromPoint(x, y)) { if (near(h)) return true; if (!consentLayer(h, el)) return false; }
+        return false;
+      };
+      return [0.5, 0.1, 0.9].some(f => shownAt(l + (rt - l) * f, (t + b) / 2));
+    } catch (e) { return true; }
+  };
+  const iframes = [...document.querySelectorAll('iframe')], frames = iframes.map(f => f.src || '');
+  // a puzzle the human must see: an invisible reCAPTCHA (Reddit's composer scores the Post button with one) or a
+  // hidden frame is not one; its challenge pops up in a separate, visible frame (bframe) when it asks something
+  const shown = iframes.filter(f => vis(f) && !/[?&]size=invisible\\b/i.test(f.src || '')).map(f => f.src || '');
+  return {
+    password: [...document.querySelectorAll('input[type=password]')].some(usable),
+    captchaFrame: shown.some(u => /recaptcha|hcaptcha|challenges\\.cloudflare\\.com|turnstile|arkoselabs|captcha-delivery\\.com/i.test(u)),
+    // DataDome: a hard ban (t=bv) is a refusal, not a puzzle a human can solve
+    bannedFrame: frames.some(u => /captcha-delivery\\.com\\/.*[?&]t=bv\\b/i.test(u)),
+    path: location.pathname,
+    host: location.hostname,
+    title: document.title,
+    visibility: document.visibilityState,
+  };
+})()""".replace("__LAYER__", json.dumps(CONSENT_LAYER)).replace("__FRAME__", json.dumps(CONSENT_FRAME.pattern))
+# Kill CSS animations so a read does not wait for a carousel to fade: but only where nobody scores behaviour. On X,
+# LinkedIn or TikTok, a page whose every transition is instantly finished is itself a tell (bin/humanize.py lists the
+# sites that read gestures); there the animations stay, and the read waits for the page as a person would.
+KILL_ANIMATIONS = (
+    "(() => { const scored = __WATCHED__; const host = (location.hostname || '').toLowerCase().replace(/^www\\./, '');"
+    " if (scored.some((d) => host === d || host.endsWith('.' + d))) return;"
+    " const s = document.createElement('style');"
+    " s.textContent = '*,*::before,*::after{animation-duration:0s !important;"
+    "animation-delay:0s !important;transition-duration:0s !important;transition-delay:0s !important}';"
+    " (document.head || document.documentElement).appendChild(s); return true; })()"
+).replace("__WATCHED__", json.dumps(sorted(humanize.WATCHED)))
+# The page's main text (its <main> region when that holds the content, else the body) and, on request, its links with
+# their visible text (a listing card's link text is its title, price and place). Read-only. Called with the links
+# regex: null = no links, "" = every link of the main region, else matching URLs from the whole page.
+# Cookie banners are refused, never accepted (the user's rule, 2026-10-03). The button must say "refuse" in some language and,
+# in the page itself, sit inside a consent banner; inside a consent provider's iframe (Sourcepoint on marktplaats.nl,
+# which jev cannot see into) any such button counts. Read-only otherwise.
+CONSENT_REFUSE = r"^(tout refuser|refuser tout|refuser|continuer sans accepter|doorgaan zonder( te)? accepteren|alles weigeren|weigeren|reject all|reject|decline all|decline|deny all|alle ablehnen|ablehnen|nur notwendige|rifiuta tutto|rifiuta|rechazar todo|rechazar)\b"
+CONSENT_JS = """(anywhere => {
+  const refuse = new RegExp(%s, 'i');
+  const zone = new RegExp(%s, 'i');
+  const cls = e => typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '';
+  for (const e of document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]')) {
+    const t = (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ');
+    const r = e.getBoundingClientRect();
+    if (!t || t.length > 60 || !refuse.test(t) || !r.width || !r.height) continue;
+    let ok = anywhere;
+    for (let p = e; !ok && p && p !== document.body; p = p.parentElement) ok = zone.test((p.id || '') + ' ' + cls(p));
+    if (!ok) continue;
+    e.click();
+    return t;
+  }
+  return null;
+})""" % (json.dumps(CONSENT_REFUSE), json.dumps(CONSENT_ZONE))
+PAGE_READ = """((rx, cards, imgs, stubbed) => {
+  const main = [...document.querySelectorAll('main,[role=main]')].find(e => (e.innerText || '').trim().length > 200);
+  // --link-cards: the listing card around a link, painted or not (its text nodes: a card off screen has no innerText),
+  // the smallest ancestor with some text that holds no other listing's link; style and script contents left out
+  // (Leboncoin's cards start with their own CSS)
+  const textOf = el => {
+    const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode())
+      if (!n.parentElement.closest('style,script,noscript,template')) out.push(n.textContent);
+    return out.join(' ').replace(/\\s+/g, ' ').trim();
+  };
+  // cut at n UTF-16 units without leaving half an emoji (a lone surrogate): Python's json then refuses to print
+  // the page (« surrogates not allowed », TikTok search, 2026-11-19)
+  const cut = (s, n) => { s = s.slice(0, n); return /[\\uD800-\\uDBFF]$/.test(s) ? s.slice(0, -1) : s; };
+  const cardText = a => {
+    for (let p = a.parentElement, i = 0; p && p !== document.body && i < 8; p = p.parentElement, i++) {
+      if (new Set([...p.querySelectorAll('a[href]')].map(x => x.href.split('#')[0])).size > 2) return '';
+      const t = textOf(p);
+      if (t.length > 40) return cut(t, 800);
+    }
+    return '';
+  };
+  const largest = set => (set || '').split(',').map(x => x.trim().split(/\\s+/)).filter(x => x[0])
+    .sort((x, y) => (parseInt(y[1]) || 0) - (parseInt(x[1]) || 0)).map(x => x[0])[0];
+  // absolute: an image that failed to load keeps its currentSrc as written, often relative
+  const abs = u => { try { return u ? new URL(u, location.href).href : ''; } catch (e) { return ''; } };
+  const srcOf = im => abs(im.currentSrc || im.getAttribute('data-src') || largest(im.getAttribute('srcset') || im.getAttribute('data-srcset')) || im.src);
+  // its width: the file's own once loaded (0 when not loaded yet). With PhotoStub (`stubbed`, proxied reads) every photo
+  // "loaded" as a 1 px image: its width attribute then, 0 when nothing says. Never its laid-out width: a 1 px square
+  // drawn at the height the CSS sets is laid out as small as an icon (every books.toscrape photo, 2026-10-15)
+  const widthOf = im => stubbed ? (im.naturalWidth > 1 ? im.naturalWidth : parseInt(im.getAttribute('width')) || 0) : im.naturalWidth;
+  // its photo: the first image of the smallest ancestor that has one and holds no other listing's link (a lazy image
+  // not loaded yet counts by its data-src or srcset); icons (under 100 px wide), SVG and GIF left out
+  const cardPhoto = a => {
+    for (let p = a, i = 0; p && p !== document.body && i < 8; p = p.parentElement, i++) {
+      if (new Set([...p.querySelectorAll('a[href]')].map(x => x.href.split('#')[0])).size > 2) return '';
+      for (const im of p.querySelectorAll('img')) {
+        const w = widthOf(im);
+        if (w && w < 100) continue;
+        const u = srcOf(im);
+        if (u && /^https?:/.test(u) && !/\\.(svg|gif)(\\?|$)/i.test(u)) return u;
+      }
+    }
+    return '';
+  };
+  const root = main || document.body;
+  const text = root ? root.innerText.replace(/\\n{3,}/g, '\\n\\n').trim() : '';
+  let links = null;
+  if (rx !== null) {
+    const re = rx ? new RegExp(rx) : null, seen = new Map();
+    for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
+      const u = a.href.split('#')[0];
+      if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
+      const t = a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
+      const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
+      if (cards) {
+        item.c = cardText(a);
+        const photo = cardPhoto(a);
+        if (photo) item.i = photo;
+      }
+      seen.set(u, item);
+    }
+    links = [...seen].map(([u, item]) => ({u, ...item}));
+  }
+  // --images: the page's photos (an ad's gallery), not its icons: no SVG or GIF, no image under 300 px wide;
+  // a gallery's next photos are often not loaded yet (lazy): their src, data-src or largest srcset entry is kept
+  let images = null;
+  if (imgs) {
+    const seen = new Set();
+    images = [];
+    // the listing's own declared photos first: og:image and the structured data (JSON-LD) many ad sites publish
+    const add = u => { if (u && /^https?:/.test(u) && !/\\.(svg|gif)(\\?|$)/i.test(u) && !seen.has(u)) { seen.add(u); images.push(u); } };
+    const walk = (v, inImage) => {   // every "image" of the structured data, at any depth (strings, lists, ImageObjects)
+      if (!v) return;
+      if (typeof v === 'string') { if (inImage) add(v); return; }
+      if (Array.isArray(v)) { v.forEach(x => walk(x, inImage)); return; }
+      if (typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+        if (k === 'image' || k === 'images') walk(x, true);
+        else if (inImage && (k === 'url' || k === 'contentUrl')) walk(x, true);
+        else if (x && typeof x === 'object') walk(x, false);
+      }
+    };
+    document.querySelectorAll('meta[property="og:image"],meta[name="og:image"]').forEach(m => add(m.content));
+    for (const sc of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try { walk(JSON.parse(sc.textContent), false); } catch (e) {}
+    }
+    for (const im of document.querySelectorAll('img')) {
+      const w = widthOf(im);
+      if (w && w < 300) continue;
+      const u = srcOf(im);
+      if (!u || !/^https?:/.test(u) || /\\.(svg|gif)(\\?|$)/i.test(u) || seen.has(u)) continue;
+      seen.add(u);
+      images.push(u);
+    }
+  }
+  return {url: location.href, title: document.title, text, links, images};
+})"""
+
+
+
+# Scroll the window AND the largest element with its own scrollbar: lists such as TikTok Studio's /content load their
+# rows inside an inner scrolling frame, where scrolling the window loads nothing (#17). INNER_SCROLL_JS is the same
+# without the window: when the wheel already moved the window (bin/humanize.py), scrolling it twice would skip rows.
+SCROLL_JS = """(() => {
+  window.scrollBy(0, Math.round(innerHeight * 0.9));
+  let best = null, area = 0;
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150) continue;
+    const oy = getComputedStyle(el).overflowY;
+    if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') continue;
+    const a = el.clientWidth * el.clientHeight;
+    if (a > area) { area = a; best = el; }
+  }
+  if (best) best.scrollBy(0, Math.round(best.clientHeight * 0.9));
+  return best ? (best.tagName + '.' + (best.className || '').toString().slice(0, 40)) : null;
+})()"""
+
+INNER_SCROLL_JS = """(() => {
+  let best = null, area = 0;
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.scrollHeight <= el.clientHeight + 40 || el.clientHeight < 150) continue;
+    const oy = getComputedStyle(el).overflowY;
+    if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') continue;
+    const a = el.clientWidth * el.clientHeight;
+    if (a > area) { area = a; best = el; }
+  }
+  if (best) best.scrollBy(0, Math.round(best.clientHeight * 0.9));
+  return best ? (best.tagName + '.' + (best.className || '').toString().slice(0, 40)) : null;
+})()"""
+
+def load_key():
+    if os.environ.get("TYPESAFE_API_KEY") or os.environ.get("DECISION_PROVIDER") == "local":   # local: no key (decision.py)
+        return
+    rc = Path.home() / ".bashrc"
+    m = re.search(r"^\s*export\s+TYPESAFE_API_KEY=[\"']?([^\"'\s]+)", rc.read_text(), re.M) if rc.exists() else None
+    if not m:
+        sys.exit("TYPESAFE_API_KEY not found (env or ~/.bashrc)")
+    os.environ["TYPESAFE_API_KEY"] = m.group(1)
+
+
+def detect_needs(text, dom=None):
+    """DOM signals win (a captcha iframe, a password field shown in the window, a login/challenge URL path); the text regexes
+    are only a fallback: they read the document's own title always, and its body only while that body is a control
+    page's few lines (Alibaba's interception page (« Captcha Interception », #102) says it there and nowhere else, its
+    body text being one plain sentence). On a page that drew (#147), the « captcha » and « 2fa » families read the
+    title alone; « blocked » still reads the whole visible body. jev's own BLOCKED status is NOT a signal: it only means "no
+    useful action here" (a missing control, three clicks without effect), so it must not pause the site; Claude
+    reads it and decides."""
+    dom = dom or {}
+    if dom.get("bannedFrame"):   # the site refused us: NOT something a human can click through
+        return "blocked"
+    if dom.get("captchaFrame"):
+        return "captcha"
+    if dom.get("password"):
+        return "login"
+    path = (dom.get("path") or "").lower()
+    if path.startswith("/sorry/"):   # Google's « trafic exceptionnel » page: this IP is refused
+        return "blocked"
+    if re.search(URL_HINTS["captcha"], path):
+        return "captcha"
+    if re.search(URL_HINTS["login"], path) and dom.get("password", True):
+        return "login"
+    # a host that only signs people in (eBay's signin.ebay.de asks the e-mail first: no password field yet)
+    if re.match(r"(signin|login|auth|accounts?)\.", (dom.get("host") or "").lower()):
+        return "login"
+    # X's sign-in flow asks the username first, on its own path (x.com/i/jf/onboarding/web?...&mode=login, /i/flow/login)
+    if re.match(r"/i/(jf/onboarding|flow/login)\b", path):
+        return "login"
+    # #147: a page that drew has a long body whose paragraphs can name a login, a captcha or a 2FA code without
+    # being one; a control page speaks in a few lines. On a long page, the « captcha » and « 2fa » families read
+    # the title alone; « blocked » still reads the whole visible text (a refusal page may say it only in its body).
+    full = ((text or "") + " " + (dom.get("title") or "")).lower()
+    short = full if len((text or "").strip()) <= TEXT_MAX else (dom.get("title") or "").lower()
+    for kind, rx in TEXT_HINTS.items():
+        if re.search(rx, short if kind != "blocked" else full) and not re.search(TEXT_NOT.get(kind, r"(?!)"), full):
+            return kind
+    return None
+
+
+# The instance this run belongs to (bin/admin sets BROWSER_AGENTS_HOME; without it, the engine's own repo).
+HOME_DIR = Path(os.environ.get("BROWSER_AGENTS_HOME") or Path(__file__).resolve().parents[1])
+TABS_DIR = HOME_DIR / "data" / "tabs"
+DAEMON_PREFIX = os.environ.get("BROWSER_AGENTS_DAEMON_PREFIX") or "browser-agents-"
+BLANK = ("about:blank", "chrome://newtab/", "chrome://new-tab-page/")
+CHALLENGE_WAIT = float(os.environ.get("CHALLENGE_WAIT_S", 20))   # how long a self-clearing anti-bot check may take
+# A page with no text is not a page read (#117: Google Maps on the proxy, up to 90 % of 196 pages came back `text: ""`,
+# `needs: null`, counted as read). TEXT_WAIT_S: how long a page may stay blank before it is read (a single-page app
+# drawing late, a document replaced by a consent click). EMPTY_RETRIES: loads again of a page that still has no text:
+# the first in the same context, the next on a new exit IP (the swaps of a refused page, `--rotations`).
+TEXT_WAIT = float(os.environ.get("TEXT_WAIT_S", 20))
+EMPTY_RETRIES = int(os.environ.get("EMPTY_RETRIES", 2))
+# A skeleton is no page either: Google Maps drew only its side bar's icons and labels (« Enregistré · Récents · Obtenir
+# l'appli », 48 to 75 characters) on 2 of 50 pages of the #117 check, with `text` not empty. An HTML page (not an error
+# page: status 400 and up is the site's answer) whose text, icons and spaces left out, stays under MIN_TEXT_CHARS is given
+# THIN_WAIT_S to grow, then counts as blank (loaded again, `empty: true`). MIN_TEXT_CHARS=0 turns it off.
+MIN_TEXT = int(os.environ.get("MIN_TEXT_CHARS", 120))
+THIN_WAIT = float(os.environ.get("THIN_WAIT_S", 8))
+READ_TIMEOUT = 15.0   # a read or a scroll waits for the daemon this long: 50 contexts share one daemon, 5 s was too short
+INTERRUPTED = False
+
+
+class Interrupted(BaseException):
+    """SIGTERM / SIGHUP / SIGINT: close our tab, then exit. A killed run must not leave its page open."""
+
+
+def _on_signal(signum, frame):
+    global INTERRUPTED
+    if not INTERRUPTED:   # a second signal during the cleanup does not cut it short
+        INTERRUPTED = True
+        raise Interrupted(signum)
+
+
+@contextmanager
+def _tabs_file(name):
+    """This worker's record of the tabs our agents opened, {target id: task id}, read and rewritten under a lock:
+    `admin` rewrites it too when a task ends."""
+    import fcntl
+    TABS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(TABS_DIR / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = TABS_DIR / f"{name}.json"
+        try:
+            raw = json.loads(path.read_text())
+        except (OSError, ValueError):
+            raw = {}
+        owned = dict.fromkeys(raw) if isinstance(raw, list) else raw   # the first format was a bare list of ids
+        yield owned
+        path.write_text(json.dumps(owned))
+
+
+# A read's browser contexts are kept for the next read on this worker, for their HTTP cache only: a fresh context caches
+# nothing, so every read paid the site's scripts again (Marktplaats' bundles about 0.9 MB a context, 2026-10-15). Before
+# reuse a context loses its cookies and the storage of every origin it read (an id kept across exit IPs would tie them
+# together): the site sees a new visitor whose browser has its files cached. At most CONTEXTS_KEPT (memory).
+CONTEXTS_KEPT = 16
+CLEARED = "local_storage,indexeddb,service_workers,cache_storage,websql,file_systems,shared_storage,storage_buckets"
+
+
+@contextmanager
+def _contexts_file(name):
+    """This worker's kept contexts, {slot k: {"ctx": browserContextId, "origins": [...]}}, under the tabs lock."""
+    import fcntl
+    TABS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(TABS_DIR / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = TABS_DIR / f"{name}.contexts.json"
+        try:
+            kept = json.loads(path.read_text())
+        except (OSError, ValueError):
+            kept = {}
+        yield kept
+        path.write_text(json.dumps(kept))
+
+
+def own(name, target, task):
+    with _tabs_file(name) as owned:
+        owned[target] = task
+
+
+def close_leftover_tabs(base, name, task, live, spare=None):
+    """Close what earlier agent runs on THIS worker left open: blank tabs, this task's own pages (a killed run, or a
+    hand-off the human has finished since we run again) and pages of tasks that are over (`live` = the worker's tasks
+    still running or waiting). A page of another live task stays (its hand-off may be waiting for the human), and a
+    tab the human opened through Neko is never ours, so never touched. Never the last tab: Chrome quits with it.
+    `spare`: the page this run continues (`admin jev N - "goal"`): it is left open whoever owns it."""
+    import urllib.request
+    try:
+        tabs = {t["id"]: t for t in json.load(urllib.request.urlopen(f"{base}/json", timeout=5)) if t.get("type") == "page"}
+    except Exception:
+        return
+    with _tabs_file(name) as owned:
+        for tid, owner in list(owned.items()):
+            if tid not in tabs:
+                del owned[tid]
+                continue
+            if tid == spare:
+                continue
+            stale = tabs[tid].get("url") in BLANK or owner is None or owner == task or owner not in live
+            if stale and len(tabs) > 1:
+                try:
+                    urllib.request.urlopen(f"{base}/json/close/{tid}", timeout=5).read()
+                    del owned[tid], tabs[tid]
+                except Exception:
+                    pass
+
+
+def page_targets():
+    from browser_harness.helpers import cdp
+    try:
+        return {t["targetId"]: t.get("url", "") for t in cdp("Target.getTargets")["targetInfos"] if t["type"] == "page"}
+    except Exception:
+        return {}
+
+
+def close_own_tab(name, target):
+    """Close a tab we opened. The browser's last tab is blanked instead (closing it would quit Chrome and drop every
+    session on it); it stays recorded and goes at the next run."""
+    from browser_harness.helpers import cdp
+    try:
+        pages = page_targets()
+        if len(pages) > 1 or target not in pages:
+            cdp("Target.closeTarget", targetId=target)
+            with _tabs_file(name) as owned:
+                owned.pop(target, None)
+        else:
+            session = cdp("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+            cdp("Page.navigate", session_id=session, url="about:blank")
+    except Exception:
+        pass
+
+
+def attached_browser(base, target):
+    """A jev Browser (class `base`) on the page `target` that is already open and kept, with no new tab and no navigation:
+    `admin jev N - "goal"` continues where the last `--keep` step left the page (the form, the filled fields). Closing
+    it never closes the page: it stays the task's kept page (a failed step must not lose what was typed in it)."""
+    class Attached(base):
+        def __init__(self, url):
+            from browser_harness.admin import ensure_daemon
+            from browser_harness.helpers import cdp
+            ensure_daemon()
+            self.target = target
+            self.session = cdp("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+            self._viewport = None   # the page keeps the size it was prepared with
+            self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+
+        def close(self):
+            self.target = None
+    return Attached
+
+
+def daemon_tab():
+    """The tab this worker's browser-harness daemon keeps attached (it opens one when it starts), or None if unknown."""
+    from browser_harness import _ipc as ipc
+    c = None
+    try:
+        c, token = ipc.connect(os.environ["BU_NAME"], timeout=1.0)
+        return ipc.request(c, token, {"meta": "connection_status"}).get("target_id")
+    except Exception:
+        return None
+    finally:
+        if c:
+            c.close()
+
+
+def close_stray_blanks(base, name, keep):
+    """Close the about:blank tabs nobody owns: the browser's start tab and those of earlier browser-harness daemons
+    (each daemon opens one when it starts, and a restarted daemon leaves the old one behind), which piled up on the
+    Neko screen. Kept: `keep` (the current daemon's tab: closing it would restart the daemon at the next run), our
+    agents' tabs (`close_leftover_tabs`), a New Tab the human opened (chrome://newtab), and the last tab."""
+    import urllib.request
+    try:
+        pages = [t for t in json.load(urllib.request.urlopen(f"{base}/json", timeout=5)) if t.get("type") == "page"]
+    except Exception:
+        return
+    tabs = [t["id"] for t in pages]
+    with _tabs_file(name) as owned:
+        stray = [t["id"] for t in pages if t.get("url") == "about:blank" and t["id"] != keep and t["id"] not in owned]
+    for tid in stray:
+        if len(tabs) <= 1:
+            break
+        try:
+            urllib.request.urlopen(f"{base}/json/close/{tid}", timeout=5).read()
+            tabs.remove(tid)
+        except Exception:
+            pass
+
+
+def start_daemon(a):
+    """The browser-harness daemon of this worker (one per worker name), restarted if it lost its browser."""
+    live = set(a.live_tasks) | {a.task}
+    close_leftover_tabs(a.cdp.rstrip("/"), a.name, a.task, live, spare=getattr(a, "continue_target", None))
+    os.environ["BU_CDP_URL"] = a.cdp.rstrip("/")
+    os.environ["BU_NAME"] = f"{DAEMON_PREFIX}{a.name}"
+    os.environ.setdefault("BH_TELEMETRY", "0")
+    from browser_harness import admin
+    if admin.daemon_alive() and not admin.daemon_browser_ready():
+        admin.restart_daemon()
+    admin.ensure_daemon()
+    # official jev-ultrafast + our additions (decision providers, freshness, observation): bin/upstream_check.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import upstream_check
+    upstream_check.apply()
+    keep = daemon_tab()
+    # alone on this worker only: another run's brand-new tab is about:blank for a moment before it is recorded
+    if keep and live == {a.task}:
+        close_stray_blanks(a.cdp.rstrip("/"), a.name, keep)
+
+
+def daemon_files(filenames, prefix):
+    """{worker name: [file names]} of THIS instance's browser-harness daemons among `filenames`. Prefixes never
+    overlap: the engine's own instance uses "browser-agents-", another instance "browser_agents_<instance>_" (no "-" after
+    "browser_agents"), so one instance's sweep never sees another's daemons."""
+    found = {}
+    rx = re.compile(r"bu-" + re.escape(prefix) + r"([a-z0-9][a-z0-9-]*)\.(pid|sock|port|log)$")
+    for name in filenames:
+        m = rx.match(name)
+        if m:
+            found.setdefault(m.group(1), []).append(name)
+    return found
+
+
+def sweep_daemons(keep, prefix, dry_run=False):
+    """Stop the browser-harness daemons of this instance's workers that are gone or stopped (`keep` = the live worker
+    names) and remove their files. A clean shutdown: each daemon also closes the tab it opened for itself. No race with
+    a worker being created: its DB row exists seconds before its daemon starts (compose up, then the browser's start),
+    and `keep` is read from the DB just before this runs."""
+    from browser_harness import admin, paths
+    files = {}
+    for folder in (paths.runtime_dir(), paths.tmp_dir()):
+        for name, names in daemon_files([f.name for f in folder.glob("bu-*")], prefix).items():
+            files.setdefault(name, []).extend(folder / n for n in names)
+    stale = []
+    for name, paths_ in sorted(files.items()):
+        if name in keep:
+            continue
+        stale.append(name)
+        if dry_run:
+            continue
+        try:
+            admin.restart_daemon(f"{prefix}{name}")   # despite its name: shutdown, wait, clean the endpoint
+        except Exception:
+            pass
+        for f in paths_:
+            f.unlink(missing_ok=True)
+    print(json.dumps({"stale_daemons": stale, "dry_run": dry_run}))
+
+
+def evaluate(session, expression, timeout=5.0, wait=False):
+    from browser_harness.helpers import cdp
+    r = cdp("Runtime.evaluate", session_id=session, expression=expression, returnByValue=True, awaitPromise=wait,
+            _response_timeout=timeout)
+    if r.get("exceptionDetails"):
+        raise RuntimeError((r["exceptionDetails"].get("exception") or {}).get("description") or "evaluation failed")
+    return (r.get("result") or {}).get("value")
+
+
+PAGE_DATA = """(() => {
+  // --page-data: the data a page is built from (Next.js __NEXT_DATA__, else the JSON-LD blocks): a list page often
+  // carries every listing's full record there, more than its painted cards show
+  const nd = document.getElementById('__NEXT_DATA__');
+  if (nd) return nd.textContent;
+  const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].map(s => s.textContent);
+  return ld.length ? '[' + ld.join(',') + ']' : null;
+})()"""
+
+
+def page_data(session, cap=6_000_000):
+    try:
+        v = evaluate(session, PAGE_DATA)
+    except Exception:
+        return None
+    return v[:cap] if isinstance(v, str) else None
+
+
+def read_page(session, links_rx, text_chars, cards=False, images=False):
+    """The page's text, links and photos. `failed: True` when the browser did not answer (the document being replaced,
+    a daemon too busy: « Runtime.evaluate timed out ... waiting for the daemon »): that is no blank page, and the caller
+    looks again (#117: such a failure used to come back as `text: ""`)."""
+    failed = False
+    try:
+        v = evaluate(session, f"{PAGE_READ}({json.dumps(links_rx)}, {json.dumps(bool(cards))}, {json.dumps(bool(images))}, "
+                              f"{json.dumps(STUBBED)})", timeout=READ_TIMEOUT) or {}
+    except Exception:
+        v, failed = {}, True
+    links = v.get("links")
+    return {"url": v.get("url"), "title": v.get("title"), "text": (v.get("text") or "")[:text_chars],
+            "links": None if links is None else links[: 200 if links_rx else 60],
+            "images": None if v.get("images") is None else v["images"][:20], **({"failed": True} if failed else {})}
+
+
+def read_page_again(session, links_rx, text_chars, cards=False, images=False, tries=3):
+    """`read_page`, asked again (after a second) while the browser does not answer."""
+    for i in range(tries):
+        page = read_page(session, links_rx, text_chars, cards, images)
+        if not page.get("failed") or i == tries - 1:
+            return page
+        time.sleep(1.0)
+
+
+def page_state(session):
+    """TEXT_PROBE's answer, or None while the document is being replaced or the daemon does not answer."""
+    try:
+        v = evaluate(session, TEXT_PROBE, timeout=READ_TIMEOUT)
+    except Exception:
+        return None
+    return v if isinstance(v, list) and len(v) == 8 else None
+
+
+def is_text_page(kind):
+    """A document that shows text in its body: HTML, plain text, JSON. An image (SVG too), a video, an XML file (no body: a
+    read gives no text for it, whatever the wait) has none and is not waited for."""
+    return not kind or (kind.startswith("text/") and "xml" not in kind) or kind in ("application/xhtml+xml", "application/json")
+
+
+def wait_for_navigation(session, origin, window=4.0, sleep=None, clock=None):
+    """After a click that submits a form (Google's consent page: « Tout refuser » sends the visitor on to Maps), the old
+    document is still there until the answer arrives, with its own text: give the navigation `window` seconds to start.
+    True when the tab holds another document than the one with this timeOrigin. A look that got no answer (the daemon
+    busy, the document being replaced) says nothing either way."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    deadline = clock() + window
+    while True:
+        st = page_state(session)
+        if st is not None and st[4] != origin:
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(0.3)
+
+
+def wait_for_text(session, timeout=None, sleep=None, clock=None, origin=None):
+    """Wait until the document in the tab has text and, if it had none at first, has stopped growing: a page that was
+    drawn at once costs one look and no sleep; a single-page app that paints after 8 s is read after 8 s (#117: the read
+    came right after the consent click, before Maps had drawn anything). A skeleton (HTML, under MIN_TEXT_CHARS of text
+    without icons) gets THIN_WAIT_S more to fill in. Gives up after `timeout` (TEXT_WAIT_S). Returns the last look at the
+    tab (see TEXT_PROBE: content type, state, text length...), None when the browser never answered; the caller sees from
+    it whether the document is a page of text and whether it is still a skeleton. `origin`: the timeOrigin of a document
+    the tab is leaving (a consent page after its click): its text never counts."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    limit = TEXT_WAIT if timeout is None else timeout
+    deadline = clock() + limit
+    last, same, waited, thin_since, seen = 0, 0, False, None, None
+    while True:
+        st = page_state(session)
+        if st and origin is not None and st[4] == origin:
+            waited, same = True, 0   # still the old document: the page is not there yet
+        elif st:
+            seen = st
+            kind, ready, size, loading = st[0], st[1], st[2], st[3]
+            if not is_text_page(kind):
+                return st
+            skeleton = bool(MIN_TEXT) and st[5] < MIN_TEXT and (kind or "text/html") in HTML and not st[6] >= 400
+            if size and not loading and ready != "loading" and not skeleton:
+                if not waited:
+                    return st
+                same = same + 1 if abs(size - last) <= max(20, last // 100) else 0
+                last = size
+                if same >= 1:
+                    return st
+            else:
+                waited, same = True, 0
+                last = 0 if not size or loading else size
+                if size and skeleton and not loading and ready != "loading":
+                    thin_since = thin_since if thin_since is not None else clock()
+                    if clock() - thin_since >= min(THIN_WAIT, limit):
+                        return st   # it stays a skeleton
+                else:
+                    thin_since = None
+        else:
+            waited = True
+        if clock() >= deadline:
+            return seen
+        sleep(0.5)
+
+
+def wait_for_match(session, regex, timeout=None, sleep=None, clock=None):
+    """`--wait-for REGEX`: wait until the page shows what the caller came for, in its text or in a link's URL, then until
+    its text stops growing. X's search drew its menus and side column (340 characters, over MIN_TEXT_CHARS) and its list
+    of posts seconds later: the read came back with no post and no error (2026-12-14). False when it never came."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    deadline, last = clock() + (TEXT_WAIT if timeout is None else timeout), None
+    look = (f"(() => {{ const rx = new RegExp({json.dumps(regex)}), t = document.body ? document.body.innerText : ''; "
+            "return [rx.test(t) || [...document.links].some((l) => rx.test(l.href)), t.length]; })()")
+    while True:
+        try:
+            found, size = evaluate(session, look)
+        except Exception:
+            found, size = False, None   # the browser did not answer: looked at again
+        if found and size == last:
+            return True
+        last = size if found else None
+        if clock() >= deadline:
+            return bool(found)
+        sleep(0.5)
+
+
+HTML = ("text/html", "application/xhtml+xml")   # the documents a skeleton can be told in (a JSON or a text file is as long as it is)
+
+
+def probe(session):
+    try:
+        return evaluate(session, DOM_PROBE) or {}
+    except Exception:
+        return {}
+
+
+def visible_text(session):
+    """The text on screen (jev's own view of the page): the wording fallback of `detect_needs`."""
+    from jev_ultrafast.browser import READ_STATE   # after start_daemon: jev reads BU_NAME once, at import time
+    try:
+        return evaluate(session, f"(() => {{ const s = {READ_STATE}; return s ? s.text : ''; }})()") or ""
+    except Exception:
+        return ""
+
+
+def clear_challenge(session, timeout=None, step=1.0):
+    """Many anti-bot checks pass by themselves: DataDome's « Vérification de l'appareil » or Cloudflare's « Just a
+    moment » run a few seconds of JS, then show the real page. Before calling such a page a captcha, look again every
+    `step` until its signals are gone and the page has settled, or `timeout` (CHALLENGE_WAIT_S) ends. Only a captcha
+    waits: a ban, a login or a 2FA is final at once. Returns the needs of the page then on screen."""
+    deadline = time.monotonic() + (CHALLENGE_WAIT if timeout is None else timeout)
+    while time.monotonic() < deadline:
+        time.sleep(step)
+        dom = probe(session)
+        if not dom or detect_needs(visible_text(session), dom) == "captcha":
+            continue   # no answer while the document is replaced: not a sign that the check is over
+        settle(session, max(1.0, deadline - time.monotonic()))
+        needs = detect_needs(visible_text(session), probe(session))
+        if needs != "captcha":
+            return needs
+    return "captcha"
+
+
+def _child_frames(tree):
+    """(frame id, url) of every frame below a Page.getFrameTree node."""
+    out = []
+    for child in tree.get("childFrames") or []:
+        frame = child.get("frame") or {}
+        out.append((frame.get("id"), frame.get("url") or ""))
+        out += _child_frames(child)
+    return out
+
+
+def refuse_consent(session, cdp=None):
+    """Refuse a cookie banner if one shows: in the page; else in a consent provider's iframe, which jev and the page
+    cannot reach: a same-site one (in the page's process) through an isolated world in that frame, a cross-site one
+    through its own target. Returns the button's text, or None. A refused banner stays refused for the profile."""
+    if cdp is None:
+        from browser_harness.helpers import cdp
+    try:
+        hit = evaluate(session, f"{CONSENT_JS}(false)")
+    except Exception:
+        hit = None
+    if not hit:
+        try:
+            frames = [fid for fid, url in _child_frames(cdp("Page.getFrameTree", session_id=session)["frameTree"])
+                      if CONSENT_FRAME.search(url)]
+        except Exception:
+            frames = []
+        for fid in frames:
+            try:
+                ctx = cdp("Page.createIsolatedWorld", session_id=session, frameId=fid,
+                          worldName="jev-consent")["executionContextId"]
+                r = cdp("Runtime.evaluate", session_id=session, contextId=ctx, expression=f"{CONSENT_JS}(true)",
+                        returnByValue=True)
+                hit = (r.get("result") or {}).get("value")
+            except Exception:
+                continue   # a cross-site frame runs in its own process: reached through its target below
+            if hit:
+                break
+    if not hit:
+        try:
+            frames = [t for t in cdp("Target.getTargets")["targetInfos"]
+                      if t.get("type") == "iframe" and CONSENT_FRAME.search(t.get("url") or "")]
+        except Exception:
+            frames = []
+        for f in frames:
+            try:
+                fs = cdp("Target.attachToTarget", targetId=f["targetId"], flatten=True)["sessionId"]
+                try:
+                    hit = evaluate(fs, f"{CONSENT_JS}(true)")
+                finally:
+                    cdp("Target.detachFromTarget", sessionId=fs)
+            except Exception:
+                continue
+            if hit:
+                break
+    if hit:
+        settle(session, 5.0)   # the banner closes, sometimes the page reloads
+    return hit
+
+
+def front(session):
+    from browser_harness.helpers import cdp
+    try:
+        cdp("Page.bringToFront", session_id=session)
+    except Exception:
+        pass
+
+
+def screenshot(session, path, in_front):
+    """A JPEG of the page for the back-office. Chrome never paints a background tab, so its capture waits for a frame that
+    never comes: every step on a --shared profile's browser (whose tab stays behind, a human may be watching another)
+    waited 1.5 s and had no picture (#134). A screencast on the tab makes Chrome render it without bringing it to the
+    front: started for the capture (tiny frames, never read), stopped right after."""
+    import base64
+    from browser_harness.helpers import cdp
+    cast = False
+    if not in_front:
+        try:
+            cdp("Page.startScreencast", session_id=session, format="jpeg", quality=1, maxWidth=16, maxHeight=16)
+            cast = True
+        except Exception:
+            pass
+    try:
+        data = cdp("Page.captureScreenshot", session_id=session, format="jpeg", quality=60,
+                   _response_timeout=5.0 if in_front or cast else 1.5)["data"]
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_bytes(base64.b64decode(data))
+        return Path(path).name
+    except Exception:
+        return None
+    finally:
+        if cast:
+            try:
+                cdp("Page.stopScreencast", session_id=session)
+            except Exception:
+                pass
+
+
+def wait_first_observation(agent, timeout=8.0):
+    """jev's first look can sample the about:blank document before navigation commits, see an empty page and end
+    at once as BLOCKED (upstream issue #1). Re-observe until the real page shows controls or text."""
+    def usable(page):
+        kinds = {x.get("kind") for x in page.get("actions", [])}
+        return (page.get("url") or "about:blank") not in BLANK and (kinds & {"click", "fill", "select"} or
+                                                                     (page.get("text") or "").strip())
+    deadline = time.monotonic() + timeout
+    agent.browser._settle_hidden = False   # this loop is the wait: a look that waited again (upstream_check, hidden page) would double it
+    try:
+        while not usable(agent.state["page"]) and time.monotonic() < deadline:
+            time.sleep(0.4)
+            try:
+                agent.state["page"] = agent.browser.observe(screenshot=agent.screenshots)
+            except Exception:
+                continue
+    finally:
+        agent.browser._settle_hidden = True
+
+
+LOOP_REPEATS = 4
+CYCLE_REPEATS = 3   # a cycle of 2 or 3 different actions, gone round this many times in a row
+
+
+def _step(h):
+    """One executed action as the loop checks compare it: the label as the page paints it (jev reads the same link as
+    « Votre adresse de livraison: 97400 » then with a line break and a zero-width mark inside), its kind, and the text
+    of a fill (two fills of one field with other words are progress)."""
+    label = re.sub(r"\s+", " ", re.sub("[\u200b-\u200f\u2060\ufeff]", "", h.get("action") or "")).strip().lower()
+    return (label, h.get("kind"), h.get("text") if h.get("kind") == "fill" else None)
+
+
+def looping(history):
+    """jev goes round in circles. Either the same click (or fill) executed LOOP_REPEATS times in a row (an accordion it
+    opens and closes, lacentrale.fr: 55 times), or a cycle of 2 or 3 different actions gone round CYCLE_REPEATS times
+    (amazon.fr's « Livrer à » window: open it, close it unused, open it... 60 actions, 55 s, #58). jev's own stop only
+    catches clicks that change nothing, and these change the page every time."""
+    tail = [_step(h)[:2] for h in history[-LOOP_REPEATS:]]
+    if len(tail) == LOOP_REPEATS and len(set(tail)) == 1 and tail[0][1] in ("click", "fill"):
+        return True
+    return bool(cycle_of(history, CYCLE_REPEATS))
+
+
+def cycle_of(history, repeats=2):
+    """The cycle the last `repeats` rounds of actions repeat: its steps, first one being the next to come. A cycle has
+    2 or 3 steps (a single action repeated is `looping`'s first test), at least two different ones and at least one
+    click or fill (scrolling down a page is progress). [] when the end of the history is no cycle."""
+    steps = [_step(h) for h in history]
+    for p in (2, 3):
+        tail = steps[-p * repeats:]
+        if (len(tail) == p * repeats and all(tail[i] == tail[i - p] for i in range(p, len(tail)))
+                and len(set(tail[:p])) > 1 and any(k in ("click", "fill") for _, k, _ in tail[:p])):
+            return tail[:p]
+    return []
+
+
+def traced(choose, trace):
+    """jev's model call, recorded: what it chose, by the label of the element on the page it chose from. jev's own
+    output only lists the actions it EXECUTED, so a step that keeps choosing and being refused showed nothing."""
+    def wrapper(page, goal, history):
+        d = choose(page, goal, history)
+        label = next((x.get("label") for x in page.get("actions", []) if x.get("id") == d.get("choice")), None)
+        trace.append({"op": d.get("operation"), "target": (label or d.get("choice") or "")[:60]})
+        return d
+    return wrapper
+
+
+def run_goal(a):
+    started = time.monotonic()
+    load_key()
+    resume = a.continue_target   # `admin jev N -`: no new tab, no navigation, the kept page as it is
+    agent = state = error = shot = None
+    needs, page, waited, seen, decided, consent, egress_ip = None, {}, 0.0, None, [], None, None
+    try:
+        start_daemon(a)
+        from browser_harness.helpers import cdp
+        from jev_ultrafast import Agent
+        import jev_ultrafast.agent as jev_agent
+        jev_agent.choose = traced(jev_agent.choose, decided)
+        egress_ip = egress_checked(a) if EGRESS else exit_seen(a)
+        before = page_targets()
+        if resume:
+            if resume not in before:
+                raise RuntimeError("the kept page is no longer open: nothing done (prepare it with a step that has a URL and --keep)")
+            jev_agent.Browser = attached_browser(jev_agent.Browser, resume)   # agent.py imported the name itself
+        else:
+            waited = pace(a.url, a.pause)
+        try:
+            agent = Agent(a.url, a.goal)
+        except BaseException:
+            if resume:
+                raise   # nothing was opened, and the kept page is never closed
+            # jev opens its tab before it navigates: a failure after that would leave it open. Close the tab it opened
+            # (new, and blank or on the goal's site), never one the human opened meanwhile.
+            for tid, url in page_targets().items():
+                if tid not in before and (url in BLANK or site_of(url) == site_of(a.url)):
+                    close_own_tab(a.name, tid)
+            raise
+        own(a.name, agent.browser.target, a.task)
+        if resume:
+            a.keep_open = True   # continuing on the kept page: it stays open for the next step, whatever happens
+        if a.front:
+            front(agent.browser.session)
+        if EGRESS:
+            block_ads(agent.browser.session)   # ads only: the model looks at the page, its photos and icons stay
+        try:
+            cdp("Page.addScriptToEvaluateOnNewDocument", session_id=agent.browser.session,
+                source=f"try {{ {KILL_ANIMATIONS} }} catch (e) {{}}")
+            cdp("Runtime.evaluate", session_id=agent.browser.session,
+                expression=KILL_ANIMATIONS, returnByValue=True)
+        except Exception:
+            pass
+        wait_first_observation(agent)
+        session = agent.browser.session
+        if detect_needs(visible_text(session), probe(session)) == "captcha" and clear_challenge(session) != "captcha":
+            agent.state["page"] = agent.browser.observe(screenshot=agent.screenshots)   # the real page, not the check
+        consent = refuse_consent(session)
+        if consent:
+            agent.state["page"] = agent.browser.observe(screenshot=agent.screenshots)   # the page without the banner
+        seen = [(x.get("label") or "")[:50] for x in agent.state["page"].get("actions", [])]   # what jev can act on
+        deadline = time.monotonic() + a.budget
+        for state in agent.run():
+            if not consent:
+                consent = refuse_consent(session)   # a banner that came after the first look blocks every click
+                if consent:
+                    agent.state["page"] = agent.browser.observe(screenshot=agent.screenshots)
+            last = (state["history"] or [{}])[-1]
+            print(f"  {state['elapsed_ms']:>7} ms  {state['status']:<9} {(last.get('action') or '')[:70]}",
+                  file=sys.stderr, flush=True)
+            if looping(state["history"]):
+                again = cycle_of(state["history"], CYCLE_REPEATS)
+                error = (f"loop: {' then '.join('« ' + (h.get('action') or '').strip()[:50] + ' »' for h in state['history'][-len(again):])} "
+                         f"{CYCLE_REPEATS} times in a row" if again else
+                         f"loop: « {last.get('action')} » {LOOP_REPEATS} times in a row")
+                break
+            if time.monotonic() > deadline:
+                error = f"budget of {a.budget:g}s exhausted"
+                break
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    finally:
+        if agent is not None and INTERRUPTED and not resume:
+            close_own_tab(a.name, agent.browser.target)   # killed: no verdict to give, just do not leave the page open
+        elif agent is not None:
+            session = agent.browser.session
+            state = agent.snapshot()
+            agent.browser._settle_hidden = False   # four short looks of its own: not 4 s each on a page that stays hidden
+            for _ in range(4):
+                try:
+                    fresh = agent.browser.observe(screenshot=False)
+                except Exception:
+                    break
+                if (fresh.get("text") or "").strip():
+                    state["page"] = fresh
+                    break
+                time.sleep(0.3)
+            needs = detect_needs((state.get("page") or {}).get("text"), probe(session))
+            if needs == "captcha":
+                needs = clear_challenge(session)   # a step that ends on a self-clearing check: wait for the page
+                if needs != "captcha":
+                    try:
+                        state["page"] = agent.browser.observe(screenshot=False)
+                    except Exception:
+                        pass
+            if a.keep_open and not needs:
+                dismiss_modal(session)   # an informational modal must not sit over the composer handed back
+            page = read_page(session, a.links, a.text_chars)
+            if a.shot:
+                shot = screenshot(session, a.shot, a.front)
+            if needs or a.keep_open:
+                # hand-off, or a page prepared for the human's final click (--keep-open): the human must find THIS page in
+                # front on the Neko screen. It stays open (and recorded): the next run of this task, or the task's end,
+                # closes it.
+                front(session)
+            else:
+                close_own_tab(a.name, agent.browser.target)   # only the agent's own tab, never the worker browser
+    if state is not None:
+        mark_visit(a.url)
+        mark_visit((state.get("page") or {}).get("url"))
+    if state is None:
+        out = {"status": "error", "url": None, "actions": [], "needs": None, "text": "", "error": error}
+    else:
+        view = (state.get("page") or {})
+        out = {"status": state.get("status"), "url": view.get("url"),
+               "actions": [h.get("action") for h in state.get("history", [])],
+               "needs": needs, "text": page.get("text") or (view.get("text") or "")[: a.text_chars],
+               "model_calls": len(state.get("decisions") or []), "shot": shot,
+               "model_ms": sum(d.get("latency_ms") or 0 for d in state.get("decisions") or []),
+               "seen": (seen or [])[:80], "decided": decided[-12:], "consent": consent}
+        if page.get("links") is not None:
+            out["links"] = page["links"]
+        if error:
+            out["error"] = error
+        if out["url"] and out["text"] and not needs:
+            keep_page(a.task, a.url, out["url"], page.get("title") or "", out["text"], out.get("links"))
+        note_exit(out.get("url") or a.url, "proxy" if EGRESS else "home",
+                  ok=bool(out["text"]) and not needs, refused=needs in ("captcha", "blocked"))
+    out["ms"] = round((time.monotonic() - started) * 1000)
+    out["waited_ms"] = round(waited * 1000)
+    if egress_ip:
+        out["ip"] = egress_ip   # the exit IP the step ran on, measured from the browser (the proxy's, or this machine's: #67)
+        out["ip_home"] = at_home(egress_ip)
+    if a.json:
+        print(json.dumps(out, ensure_ascii=False))
+    else:
+        print(f"status : {out['status']}" + (f"  (error: {out.get('error')})" if out.get("error") else ""))
+        print(f"url    : {out['url']}\nneeds  : {out['needs']}\nactions: {out['actions']}\ntime   : {out['ms']} ms")
+        print("--- page text ---\n" + out["text"])
+        for link in out.get("links") or []:
+            print(f"{link['u']}  {link['t']}")
+
+
+PUBLIC_SLD = {"co", "com", "net", "org", "gov", "gouv", "ac", "edu", "ne", "or", "asso", "nom", "ltd", "plc", "sch", "mil"}
+
+
+def site_of(url):
+    """The site's registrable name, as browser_agents/service.py:site_of (keep both identical): amazon.co.uk, leboncoin.fr."""
+    labels = (urlparse(url if "//" in url else "//" + url).hostname or "").lower().split(".")
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in PUBLIC_SLD:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+_SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):(?!\d)", re.I)   # `host:8080` has digits right after the colon: no scheme
+
+
+def has_site(url):
+    """Whether this address belongs to a site: an http(s) page with a host, or a bare `host/path`. A data:, about:,
+    file:, blob:, chrome: or javascript: page belongs to none: what is read there (a refusal, a login wall) says nothing
+    about a site, so no machine-wide fact (a pause, a learned login) may be recorded under the name `site_of` makes up
+    for it (`data`, `about:blank` -> `about`, #75). As browser_agents/service.py:has_site (keep both identical)."""
+    u = (url or "").strip()
+    scheme = _SCHEME.match(u)
+    if scheme and scheme.group(1).lower() not in ("http", "https"):
+        return False
+    return bool(site_of(u))
+
+
+# per-site pacing is machine-wide: every instance of the engine leaves through the same IP
+DB_PATH = Path(os.environ.get("BROWSER_AGENTS_SHARED_DB") or Path.home() / ".local" / "share" / "browser-agents" / "shared.db")
+# A worker of a proxied profile leaves through its own residential IP instead: its pages are paced on their own key
+# (« leboncoin.fr|px:19305 »), so N proxied workers read a site N times faster, each at a person's pace, without
+# touching the pace of this machine's IP. Set in main() from the instance's state DB. Cooldowns stay per site.
+EGRESS = ""
+
+
+def proxy_port(cdp_port):
+    """As browser_agents/runtime.py:proxy_port (keep both identical)."""
+    return 10000 + cdp_port % 10000
+
+
+def egress_of(name, cdp_url):
+    """'' for a worker on this machine's IP, else 'px:<provider port>' (the identities row says how it leaves)."""
+    import sqlite3
+    path = Path(os.environ.get("BROWSER_AGENTS_DB") or HOME_DIR / "data" / "state.db")
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+        try:
+            row = con.execute("select proxy from identities where name=?", (name,)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return ""
+    if not row or not row[0]:
+        return ""
+    return f"px:{proxy_port(int(urlparse(cdp_url).port))}"
+
+
+def home_ip():
+    """This machine's public IP as the reconciler last saw it (meta), else asked now: what a proxied worker must hide."""
+    import sqlite3
+    path = Path(os.environ.get("BROWSER_AGENTS_DB") or HOME_DIR / "data" / "state.db")
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+        try:
+            row = con.execute("select value, updated from meta where key='public_ip'").fetchone()
+        finally:
+            con.close()
+        if row and json.loads(row[0]) and time.time() - row[1] < 600:   # older: the line may have a new IP since
+            return json.loads(row[0])
+    except (sqlite3.Error, ValueError):
+        pass
+    import urllib.request
+    return urllib.request.urlopen("https://api.ipify.org", timeout=8).read().decode().strip()
+
+
+# What a blank tab asks to learn the address it is seen with (#73). Plain http first, https when that fails: through a residential
+# proxy every new connection costs round trips of the exit (a blank tab shares no connection), https needs four of them
+# (proxy, tunnel, handshake, request) and http two. Measured from a blank tab of a proxied worker, api.ipify.org: http 0.95 s,
+# https 1.7 s, the page loaded and waited for 2.1 to 3.4 s; the three give the same address, before and after an IP rotation.
+# Asking in clear cannot hide a leak: a browser that skipped the proxy asks from this machine and gets this machine's address.
+IP_FETCH = ('fetch("http://api.ipify.org/?format=json", {cache: "no-store"}).then(r => r.json()).then(j => j.ip)'
+            '.catch(() => fetch("https://api.ipify.org/?format=json", {cache: "no-store"}).then(r => r.json()).then(j => j.ip))')
+
+
+def browser_ip(timeout=15.0, fetch=False):
+    """The address the browser itself is seen with: its own tab asks a page that shows it, closed after (None when the page
+    did not say). `fetch`: asked by the page of a blank tab (`IP_FETCH`: the browser's own network path, 0.5 s on this
+    machine's line, 1 s through the proxy) instead of loading the page and waiting for it to settle (2 s and more)."""
+    from browser_harness.helpers import cdp
+    target = cdp("Target.createTarget", url="about:blank", background=True)["targetId"]
+    try:
+        session = cdp("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        if fetch:
+            return evaluate(session, IP_FETCH, timeout=timeout, wait=True) or None
+        load(session, "https://api.ipify.org/?format=json", timeout)
+        try:
+            return json.loads(evaluate(session, "document.body.innerText") or "{}").get("ip")
+        except ValueError:
+            return None
+    finally:
+        try:
+            cdp("Target.closeTarget", targetId=target)
+        except Exception:
+            pass
+
+
+def _ip_or_none(value):
+    """`value` when it is an IP address, else None: an error page or any other answer is never taken for an exit IP (it would
+    differ from this machine's and pass the check)."""
+    import ipaddress
+    try:
+        ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return None
+    return str(value).strip()
+
+
+def seen_by_browser(timeout=15.0):
+    """The address the browser is seen with, the fastest way that is still its own network path (#73): a fetch from the page
+    of a blank tab (`IP_FETCH`, 1 s through the proxy), and only when that gives no address (an error, a timeout, an answer
+    that is not one) the page that shows it, loaded and waited for (2 s and more). Never an address from anywhere else; None
+    when neither says, which `check_egress` refuses."""
+    try:
+        seen = _ip_or_none(browser_ip(min(timeout, 8.0), fetch=True))
+    except Exception:
+        seen = None
+    return seen or _ip_or_none(browser_ip(timeout))
+
+
+def check_egress(a):
+    """Fail closed before a proxied worker loads any site: its browser must leave through an IP that is not this
+    machine's. Reads the address the browser itself is seen with (`seen_by_browser`: its own tab, closed after).
+    Returns that IP."""
+    seen = seen_by_browser()
+    home = home_ip()
+    if not seen or seen == home:
+        raise RuntimeError(f"egress check failed: the browser leaves through {seen or 'nothing'} (this machine: {home}); "
+                           "nothing was loaded")
+    _egress_cache(a, seen)
+    return seen
+
+
+EGRESS_TTL = 600   # s a checked exit IP is trusted for the same browser process (the check costs ~1 s through the proxy)
+
+
+def _browser_id(a):
+    """The id of the browser process behind the CDP port: it changes whenever Chrome restarts (a worker recreated, maybe
+    without its proxy settings), which voids a cached check."""
+    import urllib.request
+    url = json.load(urllib.request.urlopen(f"{a.cdp.rstrip('/')}/json/version", timeout=5))["webSocketDebuggerUrl"]
+    return url.rsplit("/", 1)[-1]
+
+
+def _egress_cache(a, ip):
+    try:
+        TABS_DIR.mkdir(parents=True, exist_ok=True)
+        (TABS_DIR / f"{a.name}.egress.json").write_text(json.dumps({"browser": _browser_id(a), "ip": ip, "at": time.time()}))
+    except Exception:
+        pass
+
+
+def egress_checked(a):
+    """check_egress, skipped when THIS browser process was seen leaving through a non-home IP less than EGRESS_TTL ago.
+    Its proxy is pinned for the life of the process (managed policy), so only a restart (new id) or a rotation (which
+    checks again itself) can change the way out; the sticky IP may change, never to this machine's."""
+    try:
+        c = json.loads((TABS_DIR / f"{a.name}.egress.json").read_text())
+        if c["ip"] and c["browser"] == _browser_id(a) and time.time() - c["at"] < EGRESS_TTL and c["ip"] != home_ip():
+            return c["ip"]
+    except Exception:
+        pass
+    return check_egress(a)
+
+
+MISS_TTL = 120   # s a failed measurement of a home worker's exit IP is not tried again (ipify down must not slow every step)
+
+
+def exit_seen(a):
+    """The exit IP of a worker that is NOT on the proxy, measured the way a proxied one is (#67): what its browser is seen
+    with, not what the task's record says. Never a failure: None when it cannot be told (offline, the page did not
+    answer within 5 s), and the step goes on. Cached for the browser process like `egress_checked`; a miss for MISS_TTL."""
+    try:
+        c = json.loads((TABS_DIR / f"{a.name}.egress.json").read_text())
+        if c["browser"] == _browser_id(a) and time.time() - c["at"] < (EGRESS_TTL if c["ip"] else MISS_TTL):
+            return c["ip"]
+    except Exception:
+        pass
+    try:
+        seen = browser_ip(5.0, fetch=True)
+    except Exception:
+        seen = None
+    _egress_cache(a, seen)
+    return seen
+
+
+def at_home(ip):
+    """True when `ip` is this machine's own address, False when it is another, None when that cannot be told."""
+    if not ip:
+        return None
+    try:
+        return ip == home_ip()
+    except Exception:
+        return None
+
+
+ROTATIONS = int(os.environ.get("IP_ROTATIONS", "3" if humanize.stealth() else "0"))   # new exit IPs tried on one page before it counts as a refusal (stealth mode)
+#                                                       (`--rotations N` of one read overrides it: `admin read --no-rotate`, #70)
+
+
+def rotate_ip(a):
+    """A proxied worker's IP was refused: ask the relay (inside the worker, 127.0.0.1:3128, reached by the browser
+    itself: loopback is never proxied) for another sticky port, then return the IP the browser is seen with now."""
+    from browser_harness.helpers import cdp
+    target = cdp("Target.createTarget", url="about:blank", background=True)["targetId"]
+    try:
+        session = cdp("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        load(session, "http://127.0.0.1:3128/rotate")
+    finally:
+        try:
+            cdp("Target.closeTarget", targetId=target)
+        except Exception:
+            pass
+    return check_egress(a)
+
+
+def _visits():
+    import sqlite3
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB_PATH, timeout=30, isolation_level=None)
+    con.execute("create table if not exists site_visits (domain text primary key, last_at real not null)")
+    return con
+
+
+def note_exit(url, side, ok=False, refused=False):
+    """What this site answered on this way out (browser_agents/egress.py chooses the exit from it, and docs/policy.md
+    is the human version of the same knowledge): a page with text on this exit is a yes, a captcha, a block page or an
+    Akamai « Access Denied » a no. An empty page, a timeout or a network error teaches nothing about the site's taste
+    for this IP, so nothing is written then."""
+    if not (ok or refused) or side not in ("home", "proxy"):
+        return
+    site = (urlparse(url or "").hostname or "").removeprefix("www.")
+    if not site:
+        return
+    try:
+        con = _visits()
+        try:
+            con.execute("create table if not exists exit_rep (domain text not null, side text not null, ok integer not null default 0, "
+                        "refused integer not null default 0, last_refused real not null default 0, last_ok real not null default 0, "
+                        "primary key (domain, side))")
+            now = time.time()
+            con.execute("insert or ignore into exit_rep (domain, side, ok, refused, last_refused, last_ok) values (?,?,0,0,0,0)", (site, side))
+            if refused:   # a challenge page with text is still a refusal: a captcha says nothing good about this IP
+                con.execute("update exit_rep set refused = refused + 1, last_refused = ? where domain=? and side=?", (now, site, side))
+            else:
+                con.execute("update exit_rep set ok = ok + 1, last_ok = ? where domain=? and side=?", (now, site, side))
+        finally:
+            con.close()
+    except Exception:
+        pass
+
+
+def pace(url, gap, egress=None):
+    """Wait for this site's turn. Every page load an agent starts, on any worker and in any process, comes a random
+    human gap (`gap` = (min, max) s) after the site's previous load ENDED (mark_visit), booked atomically in the shared
+    DB: all workers leave through the same IP, and a fast caller (the autopilot) must not chain pages faster than a
+    person reads them. `egress`: the exit IP's key when it is not the worker's (a browser context, --contexts).
+    Returns the seconds waited."""
+    import sqlite3
+    if not has_site(url):
+        return 0.0
+    site = site_of(url)
+    key = EGRESS if egress is None else egress
+    site += f"|{key}" if key else ""
+    try:
+        con = _visits()
+        try:
+            con.execute("begin immediate")
+            row = con.execute("select last_at from site_visits where domain=?", (site,)).fetchone()
+            now = time.time()
+            slot = now if row is None else max(now, row[0] + random.uniform(*gap))
+            con.execute("insert or replace into site_visits (domain, last_at) values (?, ?)", (site, slot))
+            con.execute("commit")
+        finally:
+            con.close()
+    except sqlite3.Error:
+        slot = time.time() + random.uniform(*gap)   # no bookkeeping: still never faster than a person
+    wait = slot - time.time()
+    if wait > 0:
+        time.sleep(wait)
+    return max(0.0, wait)
+
+
+def keep_page(task, url, final_url, title, text, links):
+    """Every page a task read, kept with its text (data/pages/<task>.jsonl.gz, next to state.db like the screenshots):
+    a resumed autopilot gets back what it read, and a result is checked against it without loading the site again
+    (`admin read --cached`). Logged-in pages included, as the screenshots."""
+    if not task:
+        return
+    import gzip
+    path = Path(os.environ.get("BROWSER_AGENTS_DB") or HOME_DIR / "data" / "state.db").parent / "pages" / f"{task}.jsonl.gz"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"at": time.time(), "url": url, "final_url": final_url, "title": title or "", "text": text or "",
+               "links": [x["u"] for x in links or [] if isinstance(x, dict) and x.get("u")]}
+        # one gzip member per page, appended in ONE write: the lanes of a read append to the same file at once
+        data = gzip.compress((json.dumps(rec, ensure_ascii=False) + "\n").encode())
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def mark_visit(url, egress=None):
+    """A step ends on this site now (a jev step clicks through pages after its start): the next load is spaced from here."""
+    import sqlite3
+    if not has_site(url):
+        return
+    site = site_of(url or "")
+    key = EGRESS if egress is None else egress
+    site += f"|{key}" if key else ""
+    try:
+        con = _visits()
+        try:
+            con.execute("insert into site_visits (domain, last_at) values (?, ?) on conflict(domain) do update "
+                        "set last_at = max(last_at, excluded.last_at)", (site, time.time()))
+        finally:
+            con.close()
+    except sqlite3.Error:
+        pass
+
+
+# --click: the control a person presses to open a hidden part of the page, whose own text (else its aria-label) is
+# exactly this label: a button or link (« Voir plus » under a cut description), a tab (role=tab, data-toggle: LDLC's
+# « Fiche technique » is a <span role="tab">, #56) or a disclosure (summary, aria-expanded, aria-controls). Spaces are
+# compared flat (a no-break space) and case is ignored: innerText already gives what text-transform paints. A bare
+# element (a <div> tab: TikTok Studio's « Spectateurs », #121) only counts when the page itself shows it is pressable
+# (EXPAND_BARE below). EXPAND only FINDS it (the element, or null): the click comes after the
+# final-click check (press_label, #60), on that very element. EXPAND_WHY says what the page held when nothing was found.
+_EXPAND_FIND = """
+  const flat = v => (v || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const want = flat(label);
+  const shown = el => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+  };
+  const all = [...document.querySelectorAll('button,a,[role=button],[role=tab],[role=link],summary,[aria-expanded],[aria-controls],[data-toggle],[data-bs-toggle]')];
+  const byText = all.filter(el => flat(el.innerText) === want), byLabel = all.filter(el => flat(el.getAttribute('aria-label')) === want);
+  const el = byText.find(shown) || byLabel.find(shown);
+"""
+EXPAND = "((label) => {" + _EXPAND_FIND + "  return el || null;\n})"
+EXPAND_WHY = "((label) => {" + _EXPAND_FIND + """  if (el) return {ok: false, why: 'the control went away'};
+  const hit = byText.length + byLabel.length;
+  if (hit) return {ok: false, why: hit + ' control(s) say that, none is shown (hidden, folded or in a closed menu)'};
+  const near = [...new Set(all.map(e => flat(e.innerText)).filter(t => t && t.length < 80 && (t.includes(want) || (want.length > 3 && want.includes(t)))))].slice(0, 5);
+  if (near.length) return {ok: false, why: 'no control says exactly that; close: ' + JSON.stringify(near)};
+  const bare = [...document.querySelectorAll('body *')].find(e => e.childElementCount <= 2 && flat(e.innerText) === want && shown(e));
+  if (bare) return {ok: false, why: 'the text is on a <' + bare.tagName.toLowerCase() + '> with no pointer cursor, onclick or role=tab/button on it or around it: nothing says it can be pressed'};
+  return {ok: false, why: 'no element with that text in the page'};
+})"""
+# The second look, only when no button, link, tab or disclosure says the label (#121): an element with no role whose own
+# text is exactly the label (the smallest one, shown), pressable because the page paints it so: `cursor: pointer`
+# (computed: it is inherited, so the element itself says it when a parent does), a role=tab/button/link around it, or
+# an onclick. The element pressed is the OUTERMOST one around it that still says nothing but the label (the tab, not
+# the <span> inside it), within 5 levels. Final-click words are read on that element afterwards, as for any other.
+EXPAND_BARE = """((label) => {
+  const flat = v => (v || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const want = flat(label);
+  const shown = el => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+  };
+  const pressable = el => getComputedStyle(el).cursor === 'pointer' || el.hasAttribute('onclick') ||
+    !!el.closest('[role=tab],[role=button],[role=link],[onclick]');
+  const hits = [...document.querySelectorAll('body *')].filter(e => flat(e.innerText) === want && shown(e));
+  const leaves = hits.filter(e => !hits.some(o => o !== e && e.contains(o)));   // the smallest elements saying it
+  for (const leaf of leaves) {
+    if (!pressable(leaf)) continue;
+    let el = leaf;
+    for (let i = 0; i < 5 && el.parentElement && flat(el.parentElement.innerText) === want && pressable(el.parentElement); i++)
+      el = el.parentElement;
+    return el;
+  }
+  return null;
+})"""
+# A real mouse press needs the element's point, after bringing it into view; `hit` says the point lands on it.
+POINT_OF = """function () {
+  this.scrollIntoView({block: 'center', inline: 'center'});
+  const r = this.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+  return {x, y, hit: !!top && (top === this || this.contains(top))};
+}"""
+CLICK_THIS = "function () { this.click(); return this.tagName.toLowerCase(); }"
+
+_FINAL_WORDS = None
+
+
+def final_words():
+    """The user's final-click rule, shared with `admin click` (browser_agents/final_words.py: the one list and the one rule).
+    Loaded by name from this checkout's package, never through media.py (which pulls in the runtime and its environment);
+    the file is stdlib only, so this script still needs nothing but jev-ultrafast."""
+    global _FINAL_WORDS
+    if _FINAL_WORDS is None:
+        pkg = str(Path(__file__).resolve().parent.parent / "browser_agents")
+        sys.path.insert(0, pkg)   # first: this checkout's file, not another copy of the package; taken out right after
+        try:
+            from browser_agents import final_words as fw
+        finally:
+            sys.path.remove(pkg)
+        _FINAL_WORDS = fw
+    return _FINAL_WORDS
+
+
+def click_refusal(labels):
+    """The refusal message for the first `--click` label that says the user's final click (Acheter, Ajouter au panier,
+    Supprimer, Envoyer...), else None. Same list as `admin click`: checked before any page is loaded."""
+    for label in labels or []:
+        why = final_words().label_refusal(label)
+        if why:
+            return why
+    return None
+
+
+def cdp_send(method, session, **params):
+    """A raw CDP call on this tab: every press is preceded by a cursor path, every insertText of a short text
+    becomes keystrokes (bin/humanize.py). `HUMAN_INPUT=0` gives back the plain calls."""
+    global _HUMAN_CDP
+    if _HUMAN_CDP is None:
+        from browser_harness.helpers import cdp
+        _HUMAN_CDP = humanize.wrap_cdp(cdp)   # built once: the cursor of each tab is remembered between calls
+    return _HUMAN_CDP(method, session_id=session, **params)
+
+
+# A kept composer can be covered by an informational dialog (X's 2FA invitation). A dialog is dismissed only when it
+# has a visible close control, holds no field of its own, and the page still has an editable field outside it: the
+# composer itself, and a dialog waiting for input, are left alone.
+DISMISS_DIALOG = """(() => {
+  const visible = e => {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' &&
+      (!e.checkVisibility || e.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+  };
+  const field = e => e.isContentEditable || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' ||
+    e.getAttribute('role') === 'textbox' ||
+    (e.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image'].includes(e.type));
+  const fields = [...document.querySelectorAll('input,textarea,select,[contenteditable],[role=textbox]')]
+    .filter(e => field(e) && visible(e));
+  if (!fields.length) return null;
+  const flat = v => (v || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const dismiss = /^(close|fermer|dismiss|cancel|annuler|not now|no thanks|non merci|plus tard|[x×✕✖])$/;
+  const words = b => [b.innerText, b.getAttribute('aria-label'), b.getAttribute('title'), b.value,
+    b.getAttribute('data-testid')].map(flat).filter(Boolean);
+  const dialogs = [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]')].filter(visible);
+  for (const d of dialogs.reverse()) {
+    if (fields.some(f => d.contains(f))) continue;
+    const inputs = [...d.querySelectorAll('input,textarea,select,[contenteditable],[role=textbox]')]
+      .filter(e => field(e) && visible(e));
+    if (inputs.length) continue;
+    const close = [...d.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]')]
+      .filter(visible).find(b => words(b).some(w => dismiss.test(w)));
+    if (close) return close;
+  }
+  return null;
+})()"""
+
+
+def dismiss_modal(session):
+    """Close the last dismissable dialog over a kept field, using the same real-mouse path as other presses."""
+    try:
+        found = cdp_send("Runtime.evaluate", session, expression=DISMISS_DIALOG, returnByValue=False,
+                         objectGroup="jev-dismiss", _response_timeout=5.0)
+        if found.get("exceptionDetails"):
+            return False
+        oid = (found.get("result") or {}).get("objectId")
+        if not oid:
+            return False
+        pt = (cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=POINT_OF,
+                       returnByValue=True).get("result") or {}).get("value") or {}
+        if pt.get("hit"):
+            humanize.pace_action(page_url(session), os.environ.get("BA_IDENTITY", ""), EGRESS)
+            for kind in ("mousePressed", "mouseReleased"):
+                cdp_send("Input.dispatchMouseEvent", session, type=kind, x=pt["x"], y=pt["y"], button="left",
+                         buttons=0 if kind == "mouseReleased" else 1, clickCount=1)
+        else:
+            cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=CLICK_THIS,
+                     returnByValue=True)
+        time.sleep(0.5)   # let the site remove the dialog before the kept page is read back
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            cdp_send("Runtime.releaseObjectGroup", session, objectGroup="jev-dismiss")
+        except Exception:
+            pass
+
+
+def human_fingerprint(session):
+    """Declare this identity's own core count on this tab (bin/humanize.py): fourteen identities all answering
+    this machine's 16 cores is a fleet, not fourteen people. Silently skipped when the hand is off or the tab
+    refuses the override (the read then goes on with the plain number)."""
+    humanize.set_cores(lambda method, **p: cdp_send(method, session, **p),
+                       os.environ.get("BA_IDENTITY") or os.environ.get("BU_NAME", ""))
+
+
+def press_label(session, label):
+    """Find the control a person would press for `label`, refuse it when its own words (text, aria-label, id,
+    data-testid... of it and of the button or link around it) say a final click, else press it. The words are read on
+    the element that is then clicked, not on a second look at the page. Answers {ok, tag}, or {ok: False, why}: why it
+    was not pressed (not found, not shown, refused)."""
+    fw = final_words()
+    why = fw.label_refusal(label)   # the caller refuses first; a direct call gets the same answer
+    if why:
+        return {"ok": False, "why": why}
+    found = cdp_send("Runtime.evaluate", session, expression=f"{EXPAND}({json.dumps(label)})", returnByValue=False,
+                     objectGroup="jev-expand", _response_timeout=5.0)
+    if found.get("exceptionDetails"):
+        raise RuntimeError((found["exceptionDetails"].get("exception") or {}).get("description") or "evaluation failed")
+    oid = (found.get("result") or {}).get("objectId")
+    bare = False
+    if not oid:   # no button, link or tab says it: a bare element the page paints as pressable (#121)
+        found = cdp_send("Runtime.evaluate", session, expression=f"{EXPAND_BARE}({json.dumps(label)})", returnByValue=False,
+                         objectGroup="jev-expand", _response_timeout=5.0)
+        if found.get("exceptionDetails"):
+            raise RuntimeError((found["exceptionDetails"].get("exception") or {}).get("description") or "evaluation failed")
+        oid = (found.get("result") or {}).get("objectId")
+        bare = bool(oid)
+    if not oid:
+        return evaluate(session, f"{EXPAND_WHY}({json.dumps(label)})")
+    try:
+        words = (cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=fw.WORDS_JS,
+                          returnByValue=True).get("result") or {}).get("value") or ""
+        why = fw.control_refusal(label, words)
+        if why:
+            return {"ok": False, "why": why}
+        # A person presses with a mouse: the cursor walks to the control, the press lands on it. The script's
+        # click() is kept for what the mouse cannot reach (something covers the centre, the element is off screen).
+        pt = (cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=POINT_OF,
+                       returnByValue=True).get("result") or {}).get("value") or {}
+        if pt.get("hit"):
+            waited = humanize.pace_action(page_url(session), os.environ.get("BA_IDENTITY", ""), EGRESS)   # only on the sites that score behaviour
+            for kind in ("mousePressed", "mouseReleased"):
+                cdp_send("Input.dispatchMouseEvent", session, type=kind, x=pt["x"], y=pt["y"], button="left",
+                         buttons=0 if kind == "mouseReleased" else 1, clickCount=1)
+            return {"ok": True, "tag": "bare" if bare else "mouse", "bare": bare, "waited_ms": round(waited * 1000)}
+        tag = (cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=CLICK_THIS,
+                        returnByValue=True).get("result") or {}).get("value")
+        return {"ok": True, "tag": tag}
+    finally:
+        try:
+            cdp_send("Runtime.releaseObjectGroup", session, objectGroup="jev-expand")
+        except Exception:
+            pass
+
+
+def body_text(session):
+    try:
+        return evaluate(session, "document.body ? document.body.innerText : ''") or ""
+    except Exception:
+        return ""
+
+
+def wait_text_change(session, before, timeout=6.0):
+    """After a press on a bare element: up to `timeout` s for the page's text to differ from `before`, then until it stops
+    changing (two equal looks), so a tab's data is read, not the skeleton or the old tab. True when it changed."""
+    deadline, changed, last, same = time.monotonic() + timeout, False, None, 0
+    while time.monotonic() < deadline:
+        now = body_text(session)
+        if not changed:
+            changed = now != before
+        elif now == last:
+            same += 1
+            if same >= 2:
+                return True
+        else:
+            same = 0
+        last = now
+        time.sleep(0.4)
+    return changed
+
+
+def expand(session, labels, missed=None):
+    """Click each label once if the page shows it (a text cut behind « Voir plus », a tab). Returns the labels clicked;
+    `missed`, when given, receives {label: why} for each one that was not (not found, not shown, not a control, a final
+    click of the user's: refused, #60)."""
+    clicked = []
+    for label in labels or []:
+        before = body_text(session)
+        try:
+            r = press_label(session, label)
+        except Exception as exc:
+            r = {"ok": False, "why": f"could not look: {type(exc).__name__}: {exc}"[:160]}
+        if isinstance(r, dict) and r.get("ok"):
+            clicked.append(label)
+            time.sleep(0.8)
+            if r.get("bare"):   # a <div> tab swaps its content in place: wait for the text to change, then to stop moving (#121)
+                wait_text_change(session, before)
+        elif missed is not None:
+            missed[label] = (r.get("why") if isinstance(r, dict) else None) or "not found"
+    return clicked
+
+
+def load(session, url, timeout=15.0):
+    """Navigate, then wait until the NEW document's text stops growing (`settle`)."""
+    from browser_harness.helpers import cdp
+    try:
+        origin = evaluate(session, "performance.timeOrigin")
+    except Exception:
+        origin = None
+    nav = cdp("Page.navigate", session_id=session, url=url, _response_timeout=timeout)
+    if nav.get("errorText"):
+        raise RuntimeError(nav["errorText"])
+    settle(session, timeout, origin)
+
+
+# A page that only says it is loading is not read yet, however long that text stays the same: the RDW's app showed
+# « Aan het laden... een moment geduld » on 29 of 35 plates read on fresh proxied contexts (2026-10-15), each billed.
+LOADING = r"aan het laden|een moment geduld|chargement en cours|veuillez patienter|wird geladen|bitte warten|^\s*loading\b|please wait"
+# What the tab shows right now (#117), cheap enough to ask from every context twice a second: [content type, readyState,
+# length of the body's text, whether it is a short text that only says it is loading, the document's timeOrigin]. Not
+# PAGE_READ: with --link-cards that walks every link of the page.
+TEXT_PROBE = f"""(() => {{
+  const t = document.body ? document.body.innerText : '';
+  const nav = (performance.getEntriesByType('navigation')[0] || {{}});
+  return [document.contentType, document.readyState, t.trim().length,
+    !!document.body && t.length < 600 && new RegExp({json.dumps(LOADING)}, 'im').test(t),
+    performance.timeOrigin, t.replace(/[\\s\\ue000-\\uf8ff]/g, '').length, nav.responseStatus || 0, location.hostname];
+}})()"""
+THIN_RX = re.compile(r"[\s\ue000-\uf8ff]")   # what TEXT_PROBE leaves out too: spaces and the private-use glyphs icon fonts draw
+
+
+def bare_len(text):
+    """The length of a text without its spaces and icon glyphs: what `MIN_TEXT_CHARS` is measured on."""
+    return len(THIN_RX.sub("", text or ""))
+
+
+def settle(session, timeout, origin=None):
+    """Wait until the document (a new one, when `origin` is the old document's timeOrigin) stops growing. No fixed
+    sleep: a fast page is read at once, a slow one gets up to `timeout`. A short page that says it is loading waits."""
+    deadline, last, same = time.monotonic() + timeout, -1, 0
+    while time.monotonic() < deadline:
+        time.sleep(0.4)
+        try:
+            o, ready, size, loading = evaluate(session, "[performance.timeOrigin, document.readyState, "
+                                               "document.body ? document.body.innerText.length : 0, "
+                                               f"!!document.body && document.body.innerText.length < 600 && "
+                                               f"new RegExp({json.dumps(LOADING)}, 'im').test(document.body.innerText)]")
+        except Exception:
+            continue   # the old document is going away
+        if o == origin or ready == "loading" or loading:
+            continue
+        same = same + 1 if abs(size - last) <= max(20, last // 100) else 0
+        last = size
+        # a full page settles after two equal looks; a short one (a login form, a refusal page) or a skeleton still
+        # filling in after three, so a sign-in page is not read at the full timeout
+        if ready == "complete" and same >= (1 if size > 200 else 3) or size > 200 and same >= 2:
+            return
+
+
+# A PDF is no page: the browser shows it in its own viewer, whose document has no text (a read gave `chars: 0`,
+# `needs: null`, and nothing said the file was not read: #57). The file itself is taken from the tab, as the browser got
+# it (its cookies, its exit IP: on the proxy a fetch from the host would leave on the machine's address), and read by
+# `pdftotext` (poppler-utils) on the host when it has it. The record says what it is: `pdf: {bytes, pages, chars,
+# extracted, error?, truncated?}`; `needs` stays null (a hand-off is for a login, a captcha, a block).
+PDF_MAX_BYTES = 40 * 1024 * 1024
+PDF_TEXT_TIMEOUT = 60
+
+
+def is_pdf(session):
+    """True when the tab shows a PDF (the document's own type: a link ending in .pdf can redirect to a page, a page
+    without that ending can be a PDF)."""
+    try:
+        return evaluate(session, "document.contentType") == "application/pdf"
+    except Exception:
+        return False
+
+
+def pdf_bytes(session):
+    """(the PDF's bytes, None) or (None, why not). First the copy the browser keeps of what it loaded (CDP
+    Page.getResourceContent: no second request), else the page's own fetch, from its HTTP cache when it can."""
+    import base64
+    from browser_harness.helpers import cdp
+    try:
+        size = evaluate(session, "(performance.getEntriesByType('navigation')[0] || {}).decodedBodySize || 0") or 0
+    except Exception:
+        size = 0
+    if size > PDF_MAX_BYTES:
+        return None, f"PDF too large to read here ({size // 1024 // 1024} MB, the limit is {PDF_MAX_BYTES // 1024 // 1024} MB)"
+    data = None
+    try:
+        cdp("Page.enable", session_id=session)
+        frame = cdp("Page.getFrameTree", session_id=session)["frameTree"]["frame"]
+        got = cdp("Page.getResourceContent", session_id=session, frameId=frame["id"], url=frame["url"])
+        if got.get("content"):
+            data = base64.b64decode(got["content"]) if got.get("base64Encoded") else got["content"].encode("latin-1", "replace")
+    except Exception:
+        data = None
+    if not data or not data.startswith(b"%PDF"):
+        try:
+            b64 = evaluate(session, "fetch(location.href, {cache: 'force-cache'}).then(async r => { const b = new Uint8Array("
+                                    "await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += "
+                                    "String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); })",
+                           timeout=60, wait=True)
+            data = base64.b64decode(b64 or "")
+        except Exception as exc:
+            return None, f"the PDF could not be taken from the tab ({type(exc).__name__}: {exc})"[:200]
+    if not data.startswith(b"%PDF"):
+        return None, "the tab's content is not a PDF file"
+    if len(data) > PDF_MAX_BYTES:
+        return None, f"PDF too large to read here ({len(data) // 1024 // 1024} MB, the limit is {PDF_MAX_BYTES // 1024 // 1024} MB)"
+    return data, None
+
+
+def pdf_text(data):
+    """(text, pages, None) or (None, None, why not): `pdftotext -layout` (columns of a table kept) on the host."""
+    import shutil
+    import subprocess
+    exe = shutil.which("pdftotext")
+    if not exe:
+        return None, None, "pdftotext is not installed on this host (poppler-utils): the PDF was not read"
+    try:
+        done = subprocess.run([exe, "-layout", "-enc", "UTF-8", "-q", "-", "-"], input=data, capture_output=True,
+                              timeout=PDF_TEXT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None, None, f"pdftotext took more than {PDF_TEXT_TIMEOUT} s"
+    if done.returncode:
+        return None, None, f"pdftotext failed (exit {done.returncode}): {done.stderr.decode('utf-8', 'replace').strip()[:120]}"
+    raw = done.stdout.decode("utf-8", "replace")
+    pages = raw.count("\f")   # pdftotext ends every page with a form feed
+    text = re.sub(r"[ \t]{3,}", "  ", raw.replace("\f", "\n\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip(), pages, None
+
+
+def read_pdf(session, text_chars):
+    """What `admin read` gives for a tab that shows a PDF: {"text": ..., "pdf": {...}}, never silent about it."""
+    info = {"extracted": False}
+    data, why = pdf_bytes(session)
+    if data is None:
+        info["error"] = why
+        return {"text": "", "pdf": info}
+    info["bytes"] = len(data)
+    text, pages, why = pdf_text(data)
+    if text is None:
+        info["error"] = why
+        return {"text": "", "pdf": info}
+    info["pages"] = pages
+    info["chars"] = len(text)
+    if not text:
+        info["error"] = "no text layer in this PDF (scanned pages?): nothing to read without OCR"
+        return {"text": "", "pdf": info}
+    info["extracted"] = True
+    if len(text) > text_chars:
+        info["truncated"] = True
+    return {"text": text[:text_chars], "pdf": info}
+
+
+def read_once(a, session, url, n, egress=None, rotate=None, budget=None):
+    """One load and read of a page in this tab, as `admin read` gives it: paced on its exit IP, a refused IP swapped
+    (`rotate()` gives another one; up to `a.rotations` times, else ROTATIONS: 0 loads a refused page once, #70), a
+    self-clearing check waited for, the cookie banner refused, the page waited for until it has text (#117), lazy
+    lists scrolled. `budget`: the swaps left for this page (None: all of them). Returns (record, needs); `read_at` loads
+    again a page that came back with no text."""
+    waited = pace(url, a.pause, egress)   # a person reading, not a crawler: spaced from this site's last load
+    limit = ROTATIONS if getattr(a, "rotations", None) is None else a.rotations
+    if limit and humanize.watched(url) and getattr(a, "rotations", None) is None:
+        limit = 0   # on a site that scores behaviour, a new IP for the same page restarts its challenge and spends the
+        # month's proxy data: what gets through there is the human hand (bin/humanize.py), not a swapped IP
+    t = time.monotonic()
+    rec = {"page": n, "url": url, "waited_ms": round(waited * 1000)}
+    needs = None
+    try:
+        load(session, url)
+        for rot in range(limit if budget is None else min(limit, budget)) if rotate else ():   # refused on this IP: another one, same page
+            seen = detect_needs(visible_text(session), probe(session))
+            if seen not in ("blocked", "captcha"):
+                break
+            if seen == "captcha" and clear_challenge(session) != "captcha":
+                break   # it was a check that passes by itself
+            try:
+                rec["ip"] = rotate()
+            except Exception:
+                rec["ip_lost"] = True   # the context may sit on a port nobody checked: never read again through it
+                raise
+            rec["rotations"] = rot + 1
+            time.sleep(random.uniform(*a.pause))
+            try:
+                load(session, url, timeout=30)   # a fresh IP opens its connections slowly
+            except Exception as exc:
+                rec["rotation_error"] = f"{type(exc).__name__}: {exc}"[:120]
+        if detect_needs(visible_text(session), probe(session)) == "captcha":
+            c = time.monotonic()
+            clear_challenge(session)   # most anti-bot checks pass by themselves in a few seconds
+            rec["challenge_ms"] = round((time.monotonic() - c) * 1000)
+        refused = refuse_consent(session)
+        if refused:
+            rec["consent"] = f"refusé ({refused})"
+        doc = is_pdf(session)   # the viewer's page has no text of its own: scroll and consent have nothing to act on
+        stale = None   # timeOrigin of a consent page whose click must lead somewhere else
+        if a.click:
+            before = page_state(session) or [None] * 8
+            missed = {}
+            rec["clicked"] = expand(session, a.click, missed)
+            if missed:   # said, not silent: a label that clicked nothing used to leave only `clicked: []` (#56)
+                rec["click_missed"] = missed
+            # a consent button sends the visitor on to the page itself (Google: consent.google.com, then Maps): the old
+            # document, with the banner's own text, stays until the answer arrives, longer than a few seconds through a
+            # busy proxy. A page that is only there to be left (a `consent.` host) is waited out for the whole text wait,
+            # the new document alone counts (#117); an in-page banner gets a short look.
+            if before[4] is not None and any(re.match(CONSENT_REFUSE, x.strip(), re.I) for x in rec["clicked"]):
+                leaving = str(before[7] or "").startswith("consent.")
+                if wait_for_navigation(session, before[4], TEXT_WAIT if leaving else 1.5) is False and leaving:
+                    stale = before[4]
+        t_text, looked = time.monotonic(), None
+        if not doc:   # the viewer's page has no text of its own: the file is read below
+            looked = wait_for_text(session, origin=stale)
+            if looked and not is_text_page(looked[0]):   # an image, a video: no text is expected of it
+                rec["content_type"] = looked[0]
+            elif time.monotonic() - t_text > 0.6:
+                rec["text_wait_ms"] = round((time.monotonic() - t_text) * 1000)   # the page drew its text late (#117)
+        if getattr(a, "wait_for", None) and not doc and "content_type" not in rec \
+                and not detect_needs(visible_text(session), probe(session)):   # a login or a refusal: it will not come
+            t_for = time.monotonic()
+            if not wait_for_match(session, a.wait_for):
+                rec["wait_for_missed"] = True   # said, not silent: the page was read without it
+            rec["wait_for_ms"] = round((time.monotonic() - t_for) * 1000)
+        page = read_page_again(session, a.links, a.text_chars, a.link_cards, a.images)
+        text, links = page["text"], {x["u"]: x for x in page["links"] or []}
+        images = list(page["images"] or [])
+        still = 0   # lazy lists: keep the longest text, gather links seen on the way; a page that stopped
+        scrolls = 0 if doc or not text else a.scroll   # a page with no text yet has nothing to scroll: it is loaded again
+        for _ in range(scrolls):   # growing on two consecutive scrolls is done (a short list, a last page)
+            try:
+                scroll_once(session)
+            except Exception as exc:   # a slow page: keep what was read so far instead of losing the whole page
+                rec["scroll_error"] = f"{type(exc).__name__}: {exc}"[:120]
+                rec["scroll_end"] = "erreur"
+                break
+            # after a scroll that brought nothing, wait longer: a slow list must not pass for its end
+            time.sleep(random.uniform(1.2, 2.2) + (2.5 if still else 0))
+            more = read_page_again(session, a.links, a.text_chars, a.link_cards, a.images, tries=2)
+            grown = len(more["text"]) > len(text) or any(x["u"] not in links for x in more["links"] or []) \
+                or any(u not in images for u in more["images"] or [])
+            text = more["text"] if len(more["text"]) > len(text) else text
+            links.update({x["u"]: x for x in more["links"] or [] if x["u"] not in links})
+            images += [u for u in more["images"] or [] if u not in images]
+            still = 0 if grown else still + 1
+            if still >= 2:
+                rec["scroll_end"] = "bas"   # nothing new on two scrolls in a row: the end of the list
+                break
+        else:
+            if scrolls:
+                rec["scroll_end"] = "limite"   # stopped by --scroll N while the page was still growing
+        refused = refused or refuse_consent(session)   # a banner that came late: refused before the next page
+        if refused:
+            rec["consent"] = f"refusé ({refused})"
+        needs = detect_needs(visible_text(session), probe(session))
+        # a skeleton (#117): HTML with an answer that is not an error page, whose text is only a side bar's labels
+        # (the length is the longest of what was read, cut by --text-chars, and what the probe measured on the whole page)
+        if stale is not None and (page_state(session) or [None] * 8)[4] == stale:
+            rec["thin"] = True   # the consent page is all there is: the click led nowhere, nothing was read
+        elif MIN_TEXT and text and not doc and "content_type" not in rec \
+                and max(bare_len(text), looked[5] if looked else 0) < MIN_TEXT \
+                and (not looked or ((looked[0] or "text/html") in HTML and not looked[6] >= 400)):
+            rec["thin"] = True
+        if doc:   # #57: its text comes from the file, and the record says it is a PDF
+            pdf = read_pdf(session, a.text_chars)
+            text = pdf["text"]
+            rec["pdf"] = pdf["pdf"]
+        rec.update(final_url=page["url"], title=page["title"], needs=needs, text=text)
+        if rotate and needs in ("blocked", "captcha"):   # refused with every allowed swap spent (0: none): said, #70
+            rec["rotations_max"] = limit
+        if a.links is not None:
+            rec["links"] = list(links.values())[: 200 if a.links else 60]
+        if a.images:
+            rec["images"] = images[:20]
+        if a.page_data:
+            rec["data"] = page_data(session)
+        if not needs and text and not rec.get("thin"):   # a blank is not kept: a later `--cached` read would serve it (#117)
+            keep_page(a.task, url, rec["final_url"], rec["title"], text, rec.get("links"))
+    except Exception as exc:
+        rec["error"] = f"{type(exc).__name__}: {exc}"
+    mark_visit(rec.get("final_url") or url, egress)   # the pause before the next page counts from here: reading time
+    rec["ms"] = round((time.monotonic() - t) * 1000)
+    return rec, needs
+
+
+def scroll_once(session):
+    """One scroll of the page and of its largest inner scroller; asked again once when the daemon did not answer (50
+    contexts share one: « Runtime.evaluate timed out after 5s waiting for the daemon » cut 63 to 123 scrolls a read, #117).
+    The window is moved by a wheel gesture (a hand), the inner scroller by the script: a page that counts gestures
+    sees none when everything moves by scrollBy. The scripted scroll stays the fallback for the window when the wheel
+    moved nothing (its own scroll lock) and is always used for the inner frames."""
+    humanize.pace_action(page_url(session), os.environ.get("BA_IDENTITY", ""), EGRESS)
+    wheel = lambda method, session_id=None, **p: cdp_send(method, session_id, **p)
+    try:
+        moved = humanize.scroll_window(wheel, session)
+    except Exception:
+        moved = False
+    if not moved:
+        try:
+            evaluate(session, SCROLL_JS, timeout=READ_TIMEOUT)
+        except Exception:
+            time.sleep(1.0)
+            evaluate(session, SCROLL_JS, timeout=READ_TIMEOUT)
+    else:
+        try:
+            evaluate(session, INNER_SCROLL_JS, timeout=READ_TIMEOUT)
+        except Exception:
+            pass
+
+
+# What a load that gave nothing says when it is worth asking again: the browser or the proxy was too slow (a timeout), not
+# the site's answer (a refused name, a refused connection) and not the proxy failing (cli.py's PROXY_ERROR: the task goes home).
+RETRY_ERROR = re.compile(r"timed out|ERR_TIMED_OUT|ERR_CONNECTION_(?:RESET|CLOSED|TIMED_OUT)|ERR_EMPTY_RESPONSE|ERR_HTTP2", re.I)
+
+
+
+# On the residential proxy a page the site still refuses after its IP swaps (captcha, access denied) is that page's problem,
+# never the site's for the whole machine (#124, task 948: Google's /sorry/ on 10 to 30 % of 526 IPs paused google.com for
+# every task, the home IP's included). The line says `refused: "blocked"|"captcha"` with `needs` null and the read goes
+# on; only a site that refuses most of its pages stops (RefusalWatch).
+REFUSAL_WINDOW = 20   # the last pages of one site that are looked at
+REFUSAL_MAX = 10      # more refused than this among them (over half): the read of that site stops
+
+
+class RefusalWatch:
+    """Per site, the answers to its last REFUSAL_WINDOW pages: `note` returns the site when more than half of a full
+    window was refused on the proxy (the loop that would otherwise swap IPs for ever), else None."""
+    def __init__(self):
+        self.recent = {}
+        self.lock = threading.Lock()
+
+    def note(self, rec, needs):
+        url = rec.get("final_url") or rec.get("url") or ""
+        site = (urlparse(url).hostname or "").removeprefix("www.")
+        if not site or rec.get("empty") or rec.get("error"):
+            return None
+        with self.lock:
+            last = self.recent.setdefault(site, [])
+            last.append(bool(rec.get("refused")))
+            del last[:-REFUSAL_WINDOW]
+            if len(last) == REFUSAL_WINDOW and sum(last) > REFUSAL_MAX:
+                return site
+
+
+def proxy_refusal(rec, needs, rotate):
+    """A refusal on the proxy (`rotate` given: a blank browser on a residential IP) stays on the page: `refused` says
+    what, `needs` goes. Login and 2FA still stop the read (a human or the home profile); at home, nothing changes."""
+    if rotate and needs in ("blocked", "captcha"):
+        rec["refused"], rec["needs"] = needs, None
+        return None
+    return needs
+
+
+def refusal_message(site, n=REFUSAL_WINDOW):
+    return (f"{site} refused over half of its last {n} pages on the residential proxy: the read of this site stops "
+            "(nothing is paused on this machine; read it later, or on the home IP with --egress home)")
+
+
+def read_at(a, session, url, n, egress=None, rotate=None):
+    """Read one page in this tab (`read_once`), and never let a blank pass for a page read (#117). A page that comes back
+    with no text (a single-page app that had drawn nothing yet, a load or a read that timed out under load) is loaded
+    again: first in the same context, then on a new exit IP, which spends the swaps of a refused page (`--rotations N`:
+    with 0, a `--quiet` test task or `--no-rotate`, the IP stays). Pages with a human step (`needs`), a PDF and a file
+    that is no text (an image) are left alone. A page still blank says `empty: true` (its `error` stays when it has one),
+    and the line says what each earlier try gave (`retries`). Returns (record, needs)."""
+    limit = ROTATIONS if getattr(a, "rotations", None) is None else a.rotations
+    started, why, swaps = time.monotonic(), [], 0
+    for attempt in range(1 + max(0, EMPTY_RETRIES)):
+        ip = None
+        if attempt >= 2 and rotate and swaps < limit:   # the same context did not help: another exit IP, as for a refused page
+            try:
+                ip = rotate()
+            except Exception as exc:
+                rec["error"] = f"{type(exc).__name__}: {exc}"[:200]
+                rec["ip_lost"] = True
+                break   # an exit IP that could not be checked is never used
+            swaps += 1
+        rec, needs = read_once(a, session, url, n, egress, rotate, budget=max(0, limit - swaps))
+        swaps += rec.get("rotations", 0)
+        if ip:
+            rec["ip"] = rec.get("ip") or ip
+        if needs or (rec.get("text") and not rec.get("thin")) or rec.get("pdf") or rec.get("content_type") or INTERRUPTED \
+                or rec.get("ip_lost"):
+            break
+        error = rec.get("error") or ""
+        if (error and not RETRY_ERROR.search(error)) or attempt >= EMPTY_RETRIES:
+            break   # a refused name or connection gives the same answer again; and the last try is the last
+        why.append((error or ("skeleton only" if rec.get("thin") else "no text"))[:100])
+    if why:
+        rec["retries"] = why
+    if swaps:
+        rec["rotations"] = swaps
+    if not needs and (not rec.get("text") or rec.get("thin")) and not rec.get("pdf") and not rec.get("content_type"):
+        rec["empty"] = True   # no text, or only a skeleton
+    rec.pop("thin", None)
+    rec["ms"] = round((time.monotonic() - started) * 1000)
+    return rec, needs
+
+
+def run_read(a):
+    """Read pages one after the other in one tab, like a person: no model, no click. Each page load waits for its site's
+    turn (pace: --pause after the site's last load, never under 3 s). Stops at the first page that needs a human or
+    refused us. On a proxied worker with --contexts N > 1: run_read_contexts (N exit IPs at once)."""
+    if EGRESS and a.contexts > 1 and len(a.read) > 1:
+        return run_read_contexts(a)
+    started = time.monotonic()
+    target = session = needs = error = shot = egress_ip = stub = None
+    count = empty = 0
+    watch, refused_site = RefusalWatch(), None
+    try:
+        start_daemon(a)   # BEFORE importing browser_harness.helpers / jev: they read BU_NAME once, at import time
+        from browser_harness.helpers import cdp
+        egress_ip = egress_checked(a) if EGRESS else exit_seen(a)
+        target = cdp("Target.createTarget", url="about:blank", background=not a.front)["targetId"]
+        own(a.name, target, a.task)
+        session = cdp("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        if a.front:
+            front(session)
+        human_fingerprint(session)
+        cdp("Page.addScriptToEvaluateOnNewDocument", session_id=session, source=f"try {{ {KILL_ANIMATIONS} }} catch (e) {{}}")
+        if EGRESS:
+            block_ads(session, reading=True)
+            stub = photo_stub(a)
+            if stub:
+                try:
+                    stub.add(target)
+                except Exception as exc:   # the read goes on, its photos fetched (billed) rather than failing
+                    print(f"photo stub off: {type(exc).__name__}: {exc}", file=sys.stderr)
+                    stub.close()
+                    stub = None
+        for n, url in enumerate(a.read, 1):
+            rotate = (lambda: rotate_ip(a)) if EGRESS else None
+            rec, needs = read_at(a, session, url, n, rotate=rotate)
+            needs = proxy_refusal(rec, needs, rotate)
+            note_exit(rec.get("final_url") or url, "proxy" if EGRESS else "home",
+                      ok=bool(rec.get("text")) and not needs and not rec.get("empty"),
+                      refused=bool(rec.get("refused")) or needs in ("captcha", "blocked"))
+            egress_ip = rec.get("ip") or egress_ip
+            print(json.dumps(rec, ensure_ascii=False), flush=True)
+            count += 1
+            empty += bool(rec.get("empty"))
+            if needs:
+                break
+            refused_site = watch.note(rec, needs)
+            if refused_site:
+                error = error or refusal_message(refused_site)
+                break
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    finally:
+        if target and INTERRUPTED:
+            close_own_tab(a.name, target)
+        else:
+            if session and a.shot:
+                shot = screenshot(session, a.shot, a.front)
+            if needs or a.keep_open:
+                if EGRESS and a.keep_open and not needs:
+                    unblock(session, stub, target)   # #43: the read page stays open to be acted on: its photos load again
+                front(session)   # hand-off, or the page kept for `admin click`/`admin type` (#43): the human finds it in front
+            elif target:
+                close_own_tab(a.name, target)
+        if stub:
+            stub.close()
+    print(json.dumps({"end": {"pages": count, "needs": needs, "shot": shot, "error": error, "empty": empty,
+                              "ms": round((time.monotonic() - started) * 1000),
+                              **({"refused_site": refused_site} if refused_site else {}),
+                              **({"egress": egress_ip, "egress_home": at_home(egress_ip)} if egress_ip else {})}}, ensure_ascii=False), flush=True)
+
+
+# ---- parallel reads: one browser context per exit IP (--contexts) ---------------------------------------------------
+
+# Ads and trackers: on the proxy every byte is billed (Marktplaats, 2026-10-09: 4.9 MB a page, a third of it ad servers
+# and the tag manager). Blocked on every proxied page (reads and jev steps); never a site's own bot check (awswaf,
+# DataDome, an unknown obfuscated host).
+AD_HOSTS = ["*doubleclick.net*", "*googlesyndication.com*", "*googletagservices.com*", "*googletagmanager.com*",
+            "*google-analytics.com*", "*://load.tagmanager.*", "*pubmatic.com*", "*adnxs.com*", "*criteo.*",
+            "*amazon-adsystem.com*", "*rubiconproject.com*", "*openx.net*", "*casalemedia.com*", "*taboola.com*",
+            "*outbrain.com*", "*scorecardresearch.com*", "*hotjar.com*", "*adsrvr.org*", "*smartadserver.com*",
+            "*teads.tv*", "*moatads.com*", "*quantserve.com*", "*bing.com/bat*", "*clarity.ms*",
+            "*datadoghq-browser-agent.com*", "*browser-intake-datadoghq.*", "*js.monitor.azure.com*",
+            "*adtrafficquality.google*", "*syndicatedsearch.goog*"]
+# A read (no model looks at the page) needs neither fonts nor photos: the text and the photos' addresses are in the page
+# (src, data-src, srcset, JSON-LD), and whoever needs a photo's bytes fetches it by its address (my-project's vision model:
+# OpenRouter's provider, never this proxy). 2026-10-15: the RDW page loaded 7 MB of icon fonts on every fresh context
+# (3.5 MB billed a plate), Marktplaats' photos were 74 MB of 531. Fonts and videos are blocked (patterns end on the
+# extension); photos are answered by PhotoStub, not blocked: Marktplaats shows a card's photo only once it loaded.
+# A page handed to a human gets everything back (unblock).
+READ_ONLY = [p for ext in ("woff2", "woff", "ttf", "otf", "eot", "mp4", "webm") for p in (f"*.{ext}", f"*.{ext}?*")] + [
+    "*://fonts.gstatic.com/*"]
+BLOCK = os.environ.get("BROWSER_BLOCK", "1") != "0"   # BROWSER_BLOCK=0: load everything (a comparison, a site that needs it)
+
+
+def block_ads(session, reading=False):
+    """Block ads and trackers on this tab, and on a read also fonts and photos. Proxied workers only (the caller)."""
+    from browser_harness.helpers import cdp
+    if not BLOCK:
+        return
+    try:
+        cdp("Network.enable", session_id=session)
+        cdp("Network.setBlockedURLs", session_id=session, urls=AD_HOSTS + (READ_ONLY if reading else []))
+    except Exception:
+        pass
+
+
+def unblock(session, stub=None, target=None):
+    """A page handed to a human: everything loads again (photos fetched for real), and the page is reloaded so its
+    photos (a captcha's images) appear."""
+    from browser_harness.helpers import cdp
+    if not BLOCK:
+        return
+    if stub and target:
+        stub.remove(target)
+    try:
+        cdp("Network.setBlockedURLs", session_id=session, urls=[])
+        cdp("Page.reload", session_id=session)
+        mark_visit(evaluate(session, "location.href") or "")   # a load of the site: the next one waits after it
+    except Exception:
+        pass
+
+
+class PhotoStub:
+    """On a proxied read every photo is answered here with a 1 px PNG instead of being fetched: nothing billed, and the
+    page sees a photo that loaded, its address still in the page (blocking it made Marktplaats drop its cards' photos,
+    and their addresses with them: it shows a card's photo only once it loaded, 2026-10-15). It has its own CDP
+    connection: when this process ends, however it ends, the connection closes, Chrome drops the interception and
+    fetches photos itself again; no tab is ever left waiting on a photo nobody answers."""
+    PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+    def __init__(self, base):
+        import base64, socket, threading, urllib.request
+        ws = json.load(urllib.request.urlopen(f"{base}/json/version", timeout=5))["webSocketDebuggerUrl"]
+        u = urlparse(base)
+        self.sock = socket.create_connection((u.hostname, u.port), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET /{ws.split('/', 3)[3]} HTTP/1.1\r\nHost: {u.hostname}:{u.port}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.sock.recv(1)
+            if not chunk:
+                raise OSError("PhotoStub: CDP handshake failed")
+            head += chunk
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise OSError("PhotoStub: CDP refused the WebSocket")
+        self.sock.settimeout(None)
+        self.lock, self.next_id, self.waiting, self.sessions = threading.Lock(), 0, {}, {}
+        self.photos = 0
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _send(self, method, params, session=None, waiter=None):
+        import struct
+        with self.lock:   # one frame at a time on the socket, ids in order
+            self.next_id += 1
+            mid = self.next_id
+            if waiter:
+                self.waiting[mid] = waiter
+            msg = {"id": mid, "method": method, "params": params}
+            if session:
+                msg["sessionId"] = session
+            data, mask = json.dumps(msg).encode(), os.urandom(4)
+            n = len(data)
+            head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n)
+                                    if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
+            self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+            return mid
+
+    def call(self, method, session=None, **params):
+        import threading
+        done, box = threading.Event(), {}
+        self._send(method, params, session, waiter=(done, box))
+        if not done.wait(10):
+            raise TimeoutError(f"PhotoStub: no answer to {method}")
+        if "error" in box:
+            raise RuntimeError(f"PhotoStub: {method}: {box['error'].get('message')}")
+        return box.get("result", {})
+
+    def _read(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise OSError("closed")
+            buf += chunk
+        return buf
+
+    def _loop(self):
+        import struct
+        try:
+            while True:
+                msg, op = b"", None
+                while True:
+                    b1, b2 = self._read(2)
+                    n = b2 & 0x7F
+                    n = struct.unpack(">H", self._read(2))[0] if n == 126 else struct.unpack(">Q", self._read(8))[0] if n == 127 else n
+                    op = op if (b1 & 0x0F) == 0 else b1 & 0x0F
+                    msg += self._read(n)
+                    if b1 & 0x80:
+                        break
+                if op != 1:
+                    continue
+                m = json.loads(msg)
+                if "id" in m:
+                    w = self.waiting.pop(m["id"], None)
+                    if w:
+                        w[1].update(m)
+                        w[0].set()
+                elif m.get("method") == "Fetch.requestPaused":
+                    self.photos += 1
+                    self._send("Fetch.fulfillRequest", {"requestId": m["params"]["requestId"], "responseCode": 200,
+                               "responseHeaders": [{"name": "Content-Type", "value": "image/png"},
+                                                   {"name": "Cache-Control", "value": "no-store"}],
+                               "body": self.PNG}, m.get("sessionId"))
+        except Exception:
+            pass
+        finally:
+            self.close()   # whatever stopped this loop: Chrome drops the interception, photos load for real again
+
+    def add(self, target):
+        """Answer this tab's photos from now on (before it loads the page)."""
+        sid = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        self.call("Fetch.enable", session=sid, patterns=[{"urlPattern": "*", "resourceType": "Image", "requestStage": "Request"}])
+        self.sessions[target] = sid
+
+    def remove(self, target):
+        """This tab fetches its photos again (a page handed to a human)."""
+        sid = self.sessions.pop(target, None)
+        if sid:
+            try:
+                self.call("Fetch.disable", session=sid)
+                self.call("Target.detachFromTarget", sessionId=sid)
+            except Exception:
+                pass
+
+    def close(self):
+        import socket
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)   # wakes the reader thread blocked in recv; close() alone does not
+        except Exception:
+            pass
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+STUBBED = False   # this read's photos are answered by a PhotoStub (PAGE_READ then sizes images by their attribute)
+
+
+def photo_stub(a):
+    """A PhotoStub for this read, or None (BROWSER_BLOCK=0, or it could not connect: the read goes on, photos fetched)."""
+    global STUBBED
+    if not BLOCK:
+        return None
+    try:
+        stub = PhotoStub(a.cdp)
+        STUBBED = True
+        return stub
+    except Exception as exc:
+        print(f"photo stub off: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
+
+
+POOL_BASE = 3200       # the relay's parallel-read slots: 127.0.0.1:3200+k (worker/proxy-relay.py)
+POOL_PORTS = (10000, 18999)   # sticky ports leased to contexts; a worker's own port is 10000 + CDP port % 10000 (19xxx)
+LEASE_S = 2 * 3600
+
+
+def lease_ports(n, holder):
+    """n provider ports, none of them held by another worker of this machine (shared DB, every instance): two
+    contexts on one port would be one IP read at twice the pace. A holder that already holds ports keeps them and
+    renews the lease: the same identity reads the same site from the same residential IPs, which is what a site that
+    watches the visitor's IP wants (its challenge cookie, set on one IP, means nothing on the next) and it costs fewer
+    pages. A lease lasts LEASE_S unless released."""
+    con = _visits()
+    try:
+        con.execute("create table if not exists proxy_ports (port integer primary key, holder text not null, until real not null)")
+        con.execute("delete from proxy_ports where until < ?", (time.time(),))
+        con.execute("begin immediate")
+        now = time.time()
+        mine = [r[0] for r in con.execute("select port from proxy_ports where holder=? order by port", (holder,))]
+        taken = {r[0] for r in con.execute("select port from proxy_ports")}
+        free = [p for p in range(POOL_PORTS[0], POOL_PORTS[1] + 1) if p not in taken]
+        got = mine[:n] if len(mine) >= n else mine + random.sample(free, min(n - len(mine), len(free)))
+        con.executemany("insert or replace into proxy_ports (port, holder, until) values (?, ?, ?)",
+                        [(p, holder, now + LEASE_S) for p in got])
+        con.execute("commit")
+        return got
+    finally:
+        con.close()
+
+
+def release_ports(ports=(), holder=None, keep=None):
+    """Give ports back: these, or every port of `holder` but `keep` (a hand-off context keeps its IP)."""
+    con = _visits()
+    try:
+        con.execute("create table if not exists proxy_ports (port integer primary key, holder text not null, until real not null)")
+        con.executemany("delete from proxy_ports where port=?", [(p,) for p in ports])
+        if holder:
+            con.execute("delete from proxy_ports where holder=? and port != ?", (holder, keep or -1))
+    finally:
+        con.close()
+
+
+def _ip_in(session):
+    """The exit IP this tab's context is seen with (loads ipify in the tab)."""
+    load(session, "https://api.ipify.org/?format=json")
+    try:
+        return json.loads(evaluate(session, "document.body.innerText") or "{}").get("ip")
+    except ValueError:
+        return None
+
+
+def frame_urls(session):
+    """The URLs of this tab's frames, iframes included (their origins' storage is wiped before a kept context is reused)."""
+    from browser_harness.helpers import cdp
+    out = []
+
+    def walk(node):
+        out.append(node["frame"].get("url", ""))
+        for child in node.get("childFrames") or []:
+            walk(child)
+    try:
+        walk(cdp("Page.getFrameTree", session_id=session)["frameTree"])
+    except Exception:
+        pass
+    return out
+
+
+def _free_slot(session, k):
+    """Take relay slot k back (port=0): a kept context with no tab could still send a background request, never through
+    a port another context leases next."""
+    try:
+        load(session, f"http://127.0.0.1:3128/slot?k={k}&port=0", timeout=5)
+    except Exception:
+        pass
+
+
+def _set_slot(session, k, port):
+    """Point relay slot k at this sticky port (loopback: never proxied, the tab reaches the relay itself)."""
+    load(session, f"http://127.0.0.1:3128/slot?k={k}&port={port}", timeout=5)
+    got = json.loads(evaluate(session, "document.body.innerText") or "{}")
+    if got.get("port") != port:
+        raise RuntimeError(f"relay slot {k}: {got.get('error') or 'no answer'} (worker image without parallel slots? admin build)")
+
+
+class Throttle:
+    """How many contexts of a parallel read may start a page (#117). The read starts with all of them; a page that needed
+    a second try or ended blank (the daemon too busy, the machine out of memory) takes a quarter of them away, at most once
+    per COOLDOWN (a burst of timeouts is one signal), never under FLOOR; every 2 x limit clean pages give one back. A lane
+    over the limit waits, it does not stop: the pages in hand are finished, the next ones are dealt to fewer lanes. `low`
+    is the smallest limit reached: the end line says so when it is under the lanes asked."""
+
+    FLOOR, COOLDOWN, LOW_MB = 3, 10.0, 1200
+
+    def __init__(self, n, clock=None):
+        self.n = self.limit = self.low = n
+        self.clock, self.last, self.good, self.busy = clock or time.monotonic, None, 0, 0
+        self.lock = threading.Lock()
+
+    def allowed(self, k, free=None):
+        """May the lane of rank k (0 = first) start a page? Always when no lane is reading: lanes that stopped (a context
+        lost its IP) must never leave every other one parked."""
+        if free is not None and free < self.LOW_MB:   # the machine itself is short of memory: the same signal
+            self.report(False)
+        return k < self.limit or self.busy == 0
+
+    def enter(self):
+        with self.lock:
+            self.busy += 1
+
+    def leave(self):
+        with self.lock:
+            self.busy -= 1
+
+    def report(self, ok):
+        with self.lock:
+            now = self.clock()
+            if ok:
+                self.good += 1
+                if self.limit < self.n and self.good >= 2 * self.limit:
+                    self.limit, self.good = self.limit + 1, 0
+            elif self.last is None or now - self.last >= self.COOLDOWN:
+                floor = min(self.FLOOR, self.n)
+                self.limit, self.last, self.good = max(floor, self.limit * 3 // 4), now, 0
+                self.low = min(self.low, self.limit)
+
+
+def free_mb():
+    """The host's available memory in MB, None when it cannot be read."""
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    return None
+
+
+def run_read_contexts(a):
+    """Read the pages through N browser contexts of this one Chrome, each on its own relay slot, so its own residential
+    IP (a sticky port leased machine-wide) and its own pace (`site|px:<port>`). Every context's IP is checked before its
+    first page: never this machine's, never another context's (fail closed per context). Pages are dealt as contexts
+    get free; each record says its `lane` and `ip`. The first page that needs a human stops every context; that page
+    stays open in its context for the hand-off. Nothing of the identity is in any context (fresh, like incognito)."""
+    import queue
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    started = time.monotonic()
+    out_lock, stop, state = threading.Lock(), threading.Event(), {"needs": None, "handoff": None, "count": 0, "empty": 0,
+                                                                 "site_refused": None}
+    watch = RefusalWatch()
+    ctxs, error, shot, stub, throttle = [], None, None, None, None
+    holder = a.name or os.environ.get("BU_NAME", "")   # the same identity keeps its residential IPs between reads (lease_ports)
+    try:
+        start_daemon(a)
+        from browser_harness.helpers import cdp
+        home = home_ip()
+        n = min(a.contexts, len(a.read))
+        ports = lease_ports(n, holder)
+        seen_ips, ip_lock = set(), threading.Lock()
+        stub = photo_stub(a)
+        with _contexts_file(a.name) as kept:
+            kept = dict(kept)
+        try:
+            alive = set(cdp("Target.getBrowserContexts")["browserContextIds"])
+            # a context with a page still open is never reused (a hand-off a human may be working on)
+            alive -= {t.get("browserContextId") for t in cdp("Target.getTargets")["targetInfos"] if t["type"] == "page"}
+        except Exception:
+            alive = set()
+
+        def fresh_ip(c):
+            """Lease another port for this context until its IP is neither home nor another context's (3 tries)."""
+            for _ in range(3):
+                ip = _ip_in(c["session"])
+                with ip_lock:
+                    if ip and ip != home and ip not in seen_ips:
+                        seen_ips.add(ip)
+                        c["ip"] = ip
+                        return ip
+                new = lease_ports(1, holder)
+                if not new:
+                    break
+                release_ports([c["port"]])
+                c["port"] = new[0]
+                _set_slot(c["session"], c["k"], c["port"])
+            raise RuntimeError(f"context {c['k'] + 1}: no distinct residential IP (seen {ip}, this machine {home})")
+
+        def open_ctx(k):
+            c = {"k": k, "port": ports[k], "ctx": None, "target": None, "session": None, "ip": None, "origins": set()}
+            old = kept.get(str(k)) or {}
+            if old.get("ctx") in alive:   # kept from an earlier read: its cache stays, its cookies and storage go
+                c["ctx"], c["origins"] = old["ctx"], set(old.get("origins") or [])
+            else:
+                c["ctx"] = cdp("Target.createBrowserContext", proxyServer=f"http://127.0.0.1:{POOL_BASE + k}")["browserContextId"]
+            ctxs.append(c)   # from now on, ours: disposed or kept at the end whatever fails below
+            c["target"] = cdp("Target.createTarget", url="about:blank", browserContextId=c["ctx"], background=True)["targetId"]
+            own(a.name, c["target"], a.task)
+            c["session"] = cdp("Target.attachToTarget", targetId=c["target"], flatten=True)["sessionId"]
+            human_fingerprint(c["session"])
+            if old.get("ctx") == c["ctx"]:
+                cdp("Network.clearBrowserCookies", session_id=c["session"])   # every cookie of this tab's context
+                for o in c["origins"]:
+                    cdp("Storage.clearDataForOrigin", session_id=c["session"], origin=o, storageTypes=CLEARED)
+                c["origins"] = set()
+            cdp("Page.addScriptToEvaluateOnNewDocument", session_id=c["session"],
+                source=f"try {{ {KILL_ANIMATIONS} }} catch (e) {{}}")
+            block_ads(c["session"], reading=True)
+            if stub:
+                try:
+                    stub.add(c["target"])
+                except Exception as exc:   # this context reads with its photos fetched (billed), not failing
+                    print(f"photo stub off for context {k + 1}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            _set_slot(c["session"], k, c["port"])
+            fresh_ip(c)
+            return c
+
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            opened = list(pool.map(lambda k: _try(open_ctx, k), range(len(ports))))
+        ready = [c for c in opened if isinstance(c, dict)]
+        failed = [str(c) for c in opened if not isinstance(c, dict)]
+        if not ready:
+            raise RuntimeError("no context got a residential IP: " + "; ".join(failed)[:300])
+        todo = queue.Queue()
+        for i, url in enumerate(a.read, 1):
+            todo.put((i, url))
+
+        def rotate(c, url):
+            new = lease_ports(1, holder)
+            if not new:
+                raise RuntimeError("no free provider port to rotate to")
+            release_ports([c["port"]])
+            c["port"] = new[0]
+            _set_slot(c["session"], c["k"], c["port"])
+            # a fresh IP with the cookie the anti-bot set on the refused one is the same suspect (task 217: 4 Leboncoin
+            # pages kept DataDome's captcha through 3 new IPs each): the context starts blank again, cookies and storage
+            try:
+                cdp("Network.clearBrowserCookies", session_id=c["session"])
+                for o in c["origins"] | {"{0.scheme}://{0.netloc}".format(urlparse(url))}:
+                    cdp("Storage.clearDataForOrigin", session_id=c["session"], origin=o, storageTypes=CLEARED)
+            except Exception as exc:
+                print(f"context {c['k'] + 1}: not cleared before its new IP: {type(exc).__name__}: {exc}", file=sys.stderr)
+            with ip_lock:
+                seen_ips.discard(c["ip"])
+            return fresh_ip(c)
+
+        throttle = Throttle(len(ready))
+
+        rank = {c["k"]: i for i, c in enumerate(ready)}   # a context that failed to open leaves a gap in the k's, not in the ranks
+
+        def lane(c):
+            while not stop.is_set() and not INTERRUPTED:
+                if not throttle.allowed(rank[c["k"]], free_mb()):   # the machine or the daemon is struggling: this lane waits
+                    if todo.empty():
+                        return
+                    time.sleep(1.0)
+                    continue
+                try:
+                    i, url = todo.get_nowait()
+                except queue.Empty:
+                    return
+                throttle.enter()
+                try:
+                    rotate_c = lambda: rotate(c, url)
+                    rec, needs = read_at(a, c["session"], url, i, egress=f"px:{c['port']}", rotate=rotate_c)
+                    needs = proxy_refusal(rec, needs, rotate_c)
+                    note_exit(rec.get("final_url") or url, "proxy",
+                              ok=bool(rec.get("text")) and not needs and not rec.get("empty"),
+                              refused=bool(rec.get("refused")) or needs in ("captcha", "blocked"))
+                finally:
+                    throttle.leave()
+                lost = bool(rec.get("ip_lost"))   # a swap that could not be checked: this context sits on an unknown port
+                throttle.report(not rec.get("retries"))   # only a page that needed another try says the load is too high
+                rec.update(lane=c["k"] + 1, ip=None if lost else c["ip"])
+                for u in (url, rec.get("final_url"), *frame_urls(c["session"])):   # iframes too (a consent's id)
+                    if u and u.startswith("http"):
+                        c["origins"].add("{0.scheme}://{0.netloc}".format(urlparse(u)))
+                with out_lock:
+                    print(json.dumps(rec, ensure_ascii=False), flush=True)
+                    state["count"] += 1
+                    state["empty"] += bool(rec.get("empty"))
+                    if needs and not stop.is_set():
+                        state["needs"], state["handoff"] = needs, c
+                        stop.set()
+                    elif not stop.is_set() and (site := watch.note(rec, needs)):
+                        state["site_refused"] = site
+                        stop.set()
+                if lost:
+                    return   # this lane stops here; the others deal the pages left
+
+        threads = [threading.Thread(target=lane, args=(c,), daemon=True) for c in ready]
+        [t.start() for t in threads]
+        while any(t.is_alive() for t in threads):
+            [t.join(0.5) for t in threads]
+        while not stop.is_set() and not INTERRUPTED and not todo.empty():   # every lane stopped: the pages left are said, not lost
+            i, url = todo.get_nowait()
+            print(json.dumps({"page": i, "url": url, "empty": True, "error": "not read: every context lost its exit IP"},
+                             ensure_ascii=False), flush=True)
+            state["count"] += 1
+            state["empty"] += 1
+        if failed:
+            error = f"{len(failed)} context(s) without an IP: " + "; ".join(failed)[:200]
+        if state["site_refused"]:
+            error = refusal_message(state["site_refused"]) + (f"; {error}" if error else "")
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    finally:
+        from browser_harness.helpers import cdp
+        hand = state["handoff"]
+        if hand and not INTERRUPTED:
+            if a.shot:
+                shot = screenshot(hand["session"], a.shot, a.front)
+            unblock(hand["session"], stub, hand["target"])
+            front(hand["session"])   # the hand-off page stays open, in front, in its context (closed by the next run)
+        elif ctxs and a.shot and not INTERRUPTED:
+            shot = screenshot(ctxs[0]["session"], a.shot, False)
+        for c in ctxs:
+            held = c is hand and not INTERRUPTED   # its tab stays for the human (closed by the next run)
+            keep = held or (c["k"] < CONTEXTS_KEPT and not INTERRUPTED)
+            if keep and not held:
+                try:
+                    _free_slot(c["session"], c["k"])
+                    cdp("Target.closeTarget", targetId=c["target"])   # the context and its cache stay
+                except Exception:
+                    keep = False
+            if not keep:
+                try:
+                    cdp("Target.disposeBrowserContext", browserContextId=c["ctx"])   # its tab goes with it
+                except Exception:
+                    if c["target"]:
+                        close_own_tab(a.name, c["target"])
+            if not held:
+                with _tabs_file(a.name) as owned:
+                    owned.pop(c["target"], None)
+            with _contexts_file(a.name) as kept_now:
+                if keep and not held:   # a hand-off's context is never reused: a human may be on its page
+                    kept_now[str(c["k"])] = {"ctx": c["ctx"], "origins": sorted(c["origins"])}
+                    lease_ports(1, holder)   # renew the lease of the IP this context keeps
+                else:
+                    kept_now.pop(str(c["k"]), None)
+                    release_ports([c["port"]])
+        if INTERRUPTED:
+            release_ports(holder=holder)   # killed mid-read: the machine's pool gets every port back
+        else:
+            lease_ports(len(ports), holder)   # the IPs stay this identity's for LEASE_S: the next read of the same
+            # site meets the same residential IPs, and a challenge a site set on them still means something there
+        if stub:
+            stub.close()
+    print(json.dumps({"end": {"pages": state["count"], "needs": state["needs"], "shot": shot, "error": error,
+                              "ms": round((time.monotonic() - started) * 1000), "contexts": len(ctxs),
+                              "empty": state["empty"], **({"refused_site": state["site_refused"]} if state["site_refused"] else {}),
+                              **({"lanes_low": throttle.low} if throttle and throttle.low < throttle.n else {}),
+                              "egress": sorted({c["ip"] for c in ctxs if c.get("ip")})}}, ensure_ascii=False), flush=True)
+
+
+def _try(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+
+
+def pause_range(value):
+    try:
+        lo, hi = (float(x) for x in value.split("-")) if "-" in value else (float(value),) * 2
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected MIN-MAX seconds, e.g. 6-11")
+    if lo < 3 or hi < lo:
+        raise argparse.ArgumentTypeError("the pause is at least 3 s (MIN-MAX, MIN >= 3)")
+    return lo, hi
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("url", nargs="?"); ap.add_argument("goal", nargs="?")
+    ap.add_argument("--cdp", help="worker CDP base URL, e.g. http://127.0.0.1:9301")
+    ap.add_argument("--name", help="worker name: isolates its browser-harness daemon and its record of our tabs")
+    ap.add_argument("--task", type=int, help="the task this run belongs to: its tabs are recorded under it")
+    ap.add_argument("--live-tasks", type=lambda v: [int(x) for x in v.split(",") if x], default=[], metavar="N,N",
+                    help="the worker's other tasks still running or waiting: their pages are left open")
+    ap.add_argument("--budget", type=float, default=90)
+    ap.add_argument("--text-chars", type=int, default=6000, help="cap of the returned text (per page with --read)")
+    ap.add_argument("--links", nargs="?", const="", default=None, metavar="REGEX",
+                    help="also return links: --links= for the main region's, --links=REGEX for matching URLs")
+    ap.add_argument("--link-cards", action="store_true",
+                    help="with --links: each link also gets its listing card's text as c (cards off screen included) and its photo as i")
+    ap.add_argument("--click", action="append", metavar="LABEL",
+                    help="with --read: click the button or link with exactly this text before reading (« Voir plus »)")
+    ap.add_argument("--wait-for", metavar="REGEX",
+                    help="with --read: wait until the text or a link's URL matches before reading (TEXT_WAIT_S at most)")
+    ap.add_argument("--page-data", action="store_true",
+                    help="with --read: also return the page's own data as a string (Next.js __NEXT_DATA__, else JSON-LD)")
+    ap.add_argument("--images", action="store_true",
+                    help="with --read: also return the page's photos (loaded images 300 px wide or more) as images")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--shot", help="save a JPEG of the page at the end here (the back-office shows it)")
+    ap.add_argument("--front", action="store_true", help="bring the agent's tab to the front (task copies only)")
+    ap.add_argument("--continue-target", metavar="TARGET", default=None, help="with URL and goal: do not open a tab nor "
+                    "navigate, continue on this already open page (the kept page of `admin jev N - GOAL`; URL is its current address; implies --keep-open)")
+    ap.add_argument("--keep-open", action="store_true", help="leave the page open in front (a form prepared for the "
+                    "human's final click, a file to add with admin upload; with --read: the read page, for admin click/type)")
+    ap.add_argument("--read", nargs="+", metavar="URL", help="read these pages without a model (no goal)")
+    ap.add_argument("--scroll", type=int, default=0, help="with --read: scroll each page this many times")
+    ap.add_argument("--rotations", type=int, default=None, metavar="N",
+                    help="with --read on the proxy: new exit IPs tried on a refused page before it counts as a refusal "
+                         "(0: load it once). Default: IP_ROTATIONS of the environment (3)")
+    ap.add_argument("--contexts", type=int, default=1, metavar="N",
+                    help="with --read on a proxied worker: N browser contexts at once, each on its own residential IP")
+    ap.add_argument("--pause", type=pause_range, default=(6.0, 11.0), metavar="MIN-MAX",
+                    help="seconds between two page loads on one site, across calls and workers (default 6-11, never under 3)")
+    ap.add_argument("--sweep-daemons", action="store_true",
+                    help="stop the daemons of workers not in --keep (gone or stopped), remove their files")
+    ap.add_argument("--keep", nargs="*", default=[], metavar="NAME", help="with --sweep-daemons: the live workers")
+    ap.add_argument("--dry-run", action="store_true", help="with --sweep-daemons: only list them")
+    ap.add_argument("--prefix", default=DAEMON_PREFIX, help="with --sweep-daemons: this instance's daemon name prefix")
+    a = ap.parse_args()
+    if not a.sweep_daemons and not (a.cdp and a.name):
+        ap.error("--cdp and --name are required")
+    global EGRESS
+    if a.cdp and a.name:
+        EGRESS = egress_of(a.name, a.cdp)
+    os.environ["BA_IDENTITY"] = a.name or ""      # for the pace of actions (bin/humanize.py, bin/upstream_check.py)
+    os.environ["BA_EGRESS"] = EGRESS
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, _on_signal)
+    try:
+        if a.sweep_daemons:
+            sweep_daemons(set(a.keep), a.prefix, a.dry_run)
+        elif a.read:
+            refused = click_refusal(a.click)   # #60: before any tab, pause or page: the user's final click is never read-pressed
+            if refused:
+                print(json.dumps({"end": {"pages": 0, "needs": None, "shot": None, "error": refused, "ms": 0}},
+                                 ensure_ascii=False), flush=True)
+                sys.exit(2)
+            run_read(a)
+        elif a.url and a.goal:
+            run_goal(a)
+        else:
+            ap.error("give URL and goal, or --read URL [URL ...]")
+    except Interrupted:
+        print(json.dumps({"status": "error", "error": "interrupted"}), flush=True)
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()

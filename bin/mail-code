@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Read a code out of the mailbox, without a model (account helpers, opt-in).
+
+    bin/mail-code --to studio-4821@example.com --minutes 10 [--site x.com] [--regex REGEX] [--task 123]
+    bin/mail-code --sms --minutes 15                      # the phone's forwarded SMS, in SMS_MAILBOX
+    bin/mail-code --domains                                # which alias domain each site flagged
+    bin/mail-code --seen                                   # the last codes read, and who used them
+
+Prints one JSON line: {"ok", "code", "from", "subject", "to", "uid", "at"} — the body is never printed, and
+`mail_seen` remembers the message so a code is never read twice. Credentials: MAIL_IMAP_HOST, MAIL_IMAP_USER,
+MAIL_IMAP_PASSWORD (an app password), MAIL_IMAP_MAILBOX, SMS_MAILBOX — in the instance's .env, never on the command
+line.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser_agents"))
+
+from browser_agents import accounts, db, mail, runtime   # noqa: E402
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="read a code from the mailbox, by the code and not by a model")
+    p.add_argument("--to", default="", help="the alias the code must have arrived at")
+    p.add_argument("--minutes", type=float, default=10.0)
+    p.add_argument("--site", default="", help="the site the code comes from (its code shape)")
+    p.add_argument("--regex", default="", help="this site's code pattern, if the default is wrong")
+    p.add_argument("--sms", action="store_true", help="read the SMS mailbox (SMS_MAILBOX)")
+    p.add_argument("--task", type=int, default=None, help="mark the code as used by this task")
+    p.add_argument("--domains", action="store_true", help="what each alias domain got through, per site")
+    p.add_argument("--seen", action="store_true", help="the last codes read, and who used them")
+    a = p.parse_args()
+    runtime.load_env()
+
+    if a.domains:
+        sh = db.shared(readonly=True)
+        rows = sh.execute("select domain, site, ok, flagged from mail_rep order by domain, site").fetchall()
+        print(json.dumps([dict(r) for r in rows], indent=1))
+        return 0
+    if a.seen:
+        sh = db.shared(readonly=True)
+        rows = sh.execute("select uid, recipient, from_, subject, code, received_at, source, used_by "
+                          "from mail_seen order by received_at desc limit 20").fetchall()
+        print(json.dumps([dict(r) for r in rows], indent=1))
+        return 0
+
+    if not mail.configured():
+        print(json.dumps({"ok": False, "why": "MAIL_IMAP_USER and MAIL_IMAP_PASSWORD are not set"}))
+        return 1
+    result = mail.get_code(a.to, a.minutes, mail.sms_mailbox() if a.sms else None, a.site, a.regex, a.task)
+    print(json.dumps(result))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
