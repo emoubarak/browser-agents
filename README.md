@@ -1,97 +1,107 @@
-# browser-agents
+<p align="center">
+  <img src="docs/assets/hero.png" alt="browser-agents: your AI, with its own browser" width="100%">
+</p>
 
-An AI you drive from the terminal that pilots a real Google Chrome in **dedicated, persistent browsers** to do
-online tasks for you. Each profile is an identity with its own browser folder, logins, screen and IP. When a task
-needs a login, a captcha or a 2FA code, it stops, notifies you, and you take over through a browser link from your
-phone or any PC.
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9bff"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3a9bff">
+  <img alt="Chromium + Neko" src="https://img.shields.io/badge/browser-Chromium%20%2B%20Neko-7c5cff">
+  <img alt="Works with Claude Code, opencode, pi" src="https://img.shields.io/badge/agent-Claude%20Code%20%C2%B7%20opencode%20%C2%B7%20pi-30d158">
+</p>
 
-```
-you ── terminal ──▶ your agent (Claude Code, opencode, pi…) ──▶ bin/admin ──▶ browser-attach ──CDP──▶ worker (Chrome + Neko)
-                         │                                                          ▲
-                         └──▶ state.db (SQLite) ◀──────────── back-office            └── you, via Neko, when a human is needed
-                                  │  “Run with”: launch=requested
-                                  └──▶ reconciler (host) ──▶ admin claude N ──▶ harness (same CLI on the task)
-```
+<h3 align="center">Give your AI its own browser. Keep your hands on the wheel.</h3>
 
-- **One worker per identity**: a brand, a person or a use. Its own Chrome profile in `profiles/<name>/`, its own
-  time zone, a visible browser streamed by Neko over WebRTC. Different identities run in parallel; one identity is
-  driven by one task at a time. Each task runs in a throw-away copy of the profile, so logins stay in the profile and
-  several tasks on one profile do not collide.
-- **Tasks**: add one from the CLI, the back-office or Telegram. A task has a goal, a profile, a level (quick, normal,
-  thorough), optional allowed sites, a proxy choice, and an engine: the built-in autopilot (`admin run`, driven by an
-  LLM through `jev-ultrafast`), or a coding agent started from the back-office with **Run with** (Claude Code,
-  opencode, pi with a local model). The back-office only records the wish; the reconciler on the host starts it.
-- **Human in the loop**: when a step meets a login, a captcha, a 2FA code or a blocked page, the task waits, you are
-  notified (Telegram, ntfy or the back-office) and the take-over page opens the task's tab on your phone or PC. Press
-  **Done** when the page is ready, **Skip** to go on without that site, **Hand back to the AI** with an instruction,
-  or approve a result. A final click (Post, Send, Buy, Delete) is never pressed by the agent alone: it stops with a
-  draft and you click it yourself. The task list shows what needs you, with **Take over**, **Log back in** on a
-  profile whose session expired, **Lift pause** on a paused site, **Full result**, **Task details** and every step's
-  screenshot.
-- **Back-office** (`bin/admin serve`, `#profiles`, `#tasks`, `#settings`): profiles, tasks, schedules, the machine's
-  health, and **Settings** for keys and options (Telegram, AI models, local models, proxy, optional sections). Links
-  in notifications open the back-office, the live browser or the take-over page; a sleeping profile wakes through
-  `/wake/<name>`.
-- **Reads without a model**: `admin read N <url>` loads pages with the same guard rails (pacing, hand-offs, locks)
-  and returns their text and links. `admin jev` runs one goal step with the model; `admin ask` turns a plain sentence
-  into a task; `admin schedule` repeats tasks on a cron or a date.
+<p align="center">
+Persistent, logged-in Chrome profiles driven from your terminal or back-office.<br>
+When a task hits a login, a captcha or a final "Buy" button, it stops and hands the page to your phone.
+</p>
 
-## Requirements
+<p align="center">
+<a href="#quick-start">Quick start</a> · <a href="#how-it-works">How it works</a> · <a href="#the-back-office">Back-office</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
+</p>
 
-- Linux with `uv`, and `podman` (with `podman-compose`) **or** Docker with the compose plugin.
-- A terminal agent if you want to drive tasks that way (the CLI works on its own too).
-- An LLM provider for the click decisions: `TYPESAFE_API_KEY` (Jev, the default model) and/or `OPENROUTER_API_KEY`
-  (autopilot, OpenRouter models, images, translation). Optional: a local model server (llama-swap, `LOCAL_MODEL_URL`)
-  and/or Claude Code / opencode / pi for **Run with**.
+---
+
+## The 20-second demo
+
+![browser-agents demo: create a task, hand over a login on your phone, get the result](docs/assets/demo.gif)
+
+Type a task, watch the agent work, sign in on your phone when it asks, collect the result. The browser keeps its logins for the next time.
+
+## Why another browser agent?
+
+Most automation loses the session, or gets stuck the moment a site asks for a human. browser-agents is built around **one identity, one persistent browser** and treats **the human as part of the loop**:
+
+- **Real profiles, real logins.** Each profile is a folder in `profiles/<name>/` with its own cookies, history and screen. Sign in once by hand; every task runs in a throwaway copy and writes renewed sessions back.
+- **Human take-over that actually works on a phone.** A login, captcha, 2FA code, blocked page, final click or result to approve pauses the task. Telegram, ntfy or the back-office notifies you; the take-over page gives you the task's tab, a **Done** / **Skip** / **Hand back to the AI** button and a live view of the browser.
+- **It never presses the final button alone.** Post, Send, Buy, Delete: the agent stops at the draft and you click. Approve a result when it is wrong.
+- **Your agent, your models.** Drive it from Claude Code with **Run with**, from opencode, from pi on a local model, from the built-in autopilot (`admin run`), or just the CLI. No model at all for page reads: `admin read` collects text and links with the same guard rails.
+- **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
+- **Runs on your PC.** Everything is rootless podman (or Docker) on `127.0.0.1`; optional Tailscale for your phone. No cloud account, no hosted service.
+
+## How it works
+
+![browser-agents architecture: your agent drives bin/admin, the reconciler starts workers, a human step pauses the loop](docs/assets/flow.png)
+
+1. **Your agent or the back-office** asks for a task: goal, profile, level, optional sites.
+2. **`bin/admin`** records it in SQLite. The reconciler on your PC starts a worker for it: a Chromium streamed by Neko over WebRTC, reachable by CDP.
+3. **`jev` / `admin read`** drive the page: a model picks each click, or plain reads skip the model.
+4. **A human step stops the loop.** You finish the page from your phone or PC; **Done** resumes the same task from where it stopped, **Skip** leaves that site out, **Hand back to the AI** adds an instruction.
+5. **The result comes back** in the task: text, typed output, files, screenshots, cost.
+
+## The back-office
+
+![browser-agents back-office: profiles, tasks needing you, running tasks, results](docs/assets/backoffice.png)
+
+`bin/admin serve` opens on `http://127.0.0.1:8090`: **Profiles** (`#profiles`), **Tasks** (`#tasks`) and **Settings** (`#settings`). It shows what needs you first (with **Take over**, **Log back in**, **Lift pause**), every task's timeline, **Full result**, **Task details**, schedules, account health per profile, and the state of the machine. A sleeping profile wakes through `/wake/<name>`. On a phone it installs as a web app.
 
 ## Quick start
 
+Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. A model key for click decisions: `TYPESAFE_API_KEY` (Jev) and/or `OPENROUTER_API_KEY`. Optional: a local model server (llama-swap), Claude Code, opencode or pi for **Run with**.
+
 ```bash
-bin/admin daemon install                # once: the reconciler, a systemd user service
-bin/admin profile add work              # or create it in the back-office (Profiles)
+git clone https://github.com/emoubarak/browser-agents.git
+cd browser-agents
+cp .env.example .env            # fill secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, keys...
+bin/admin daemon install        # once: the reconciler, a systemd user service
+bin/admin profile add work      # or create it in the back-office
 # open the profile's browser and sign in to that identity's accounts by hand (once; the profile keeps them)
-bin/admin serve                         # back-office on http://127.0.0.1:8090
-bin/admin task add work "Read the prices on example.com, stop before buying" --sites example.com
-bin/admin run 1 --sites example.com     # autopilot: the model picks the clicks; stops on a human step
+bin/admin serve                 # back-office on http://127.0.0.1:8090
+bin/admin task add work "Read the 12 newest listings on example.com" --sites example.com
+bin/admin run 1 --sites example.com   # autopilot: the model picks the clicks; stops on a human step
 ```
 
-Secrets live in `.env` at the instance root (gitignored, chmod 600; see `.env.example`): `BACKOFFICE_PASSWORD`,
-`VNC_PASSWORD`, optional `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL`, `OPENROUTER_API_KEY`,
-`TYPESAFE_API_KEY`, optional `PROXY_HOST`/`PROXY_USER`/`PROXY_PASS`. The back-office is password protected (user:
-anything) unless `BACKOFFICE_AUTH=off` on a private network. Workers are published on `127.0.0.1` only; expose the
-back-office, the phone page and the Neko/WebRTC port ranges with `tailscale serve` (or a reverse proxy), never on a
-public interface: anyone who reaches a worker controls its logged-in browser.
+Expose the back-office, the phone page and the Neko/WebRTC ports to your phone with `tailscale serve` (or a reverse proxy), never on a public interface: anyone who reaches a worker controls its logged-in browser. `docs/deploy.md` has the port ranges, Tailscale tips, several-instances setup and backups.
 
 ## Optional modules (off by default)
 
-- **Stealth mode** (`STEALTH=1`): human-like gestures and pacing, a screen and core count per profile, the exit IP's
-  time zone, phone browser emulation in the take-over page and IP rotation on refused pages. Off by default: plain
-  input, one screen, this PC's time zone. Turn it on only on sites whose terms allow automated access.
-- **Account creation helpers** (`SIGNUP=1`): mailbox code reading and alias addresses for `admin account new`. Off by
-  default; the final “Create account” click always stays with a human.
-- **Residential proxy** (`PROXY_*`): pages read without an account can leave through your proxy. A task with an
-  account stays on your own connection unless you ask otherwise.
+- **Stealth mode (`STEALTH=1`)**: human-like gestures and pacing, a screen and core count per profile, the exit IP's time zone, phone browser emulation in the take-over page and IP rotation on refused pages. Off by default: plain input, one screen, this PC's time zone.
+- **Account creation helpers (`SIGNUP=1`)**: mailbox code reading and alias addresses for `admin account new`. Off by default; the final "Create account" click always stays with a human.
+- **Residential proxy (`PROXY_*`)**: pages read without an account can leave through your proxy. A task with an account stays on your own connection unless you ask otherwise.
 
-Read `docs/policy.md` before automating a site. `docs/deploy.md` covers ports, Tailscale, several instances on one
-machine and backups. `docs/operations.md` is the detailed reference for every flag and behaviour.
+Turn them on only where automated access is allowed. Read [`docs/policy.md`](docs/policy.md) before automating a site.
 
-## Tests
+## Built-in guardrails
+
+- One identity, one persistent profile. Tasks run on throwaway copies; cookies go back only from a hand-off you did, add or extend only, never delete.
+- A final click stays with you. A launched run stops at `a_valider`; `admin click` refuses Post / Send / Buy / Delete unless you type the flag at the terminal.
+- Cookie banners are refused, never accepted.
+- Site refusals pause that site instead of hammering it; a blocked page becomes a human step.
+- `admin doctor` audits secrets permissions, services, workers, ports, disk and leaks.
+
+## Docs
+
+- [`docs/policy.md`](docs/policy.md): what the system may and may not do, and where data goes.
+- [`docs/deploy.md`](docs/deploy.md): ports, Tailscale, another machine, several instances, backups.
+- [`docs/operations.md`](docs/operations.md): the detailed reference for every command and behaviour.
+- [`docs/index.html`](docs/index.html): the visual documentation, served in the back-office at `/docs`.
+
+Tests run offline, no browser, no network, no container:
 
 ```bash
-cd browser_agents && uv run pytest -q    # offline: no browser, no network, no container, no real .env
+cd browser_agents && uv run pytest -q
 ```
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `bin/admin` | the CLI: profiles, tasks, reads, jev steps, schedules, settings, doctor, daemon/serve |
-| `bin/browser-attach` | attaches to a worker's CDP port: runs jev goals or reads pages, no browser lifecycle |
-| `bin/humanize.py`, `bin/mail-code`, `bin/upstream_check.py` | gestures/pacing (stealth), mailbox code reader, jev additions |
-| `browser_agents/` | Python package: back-office app, reconciler, launcher, take-over page, Telegram bot, settings, tests |
-| `worker/` | the worker image: Neko + Google Chrome, entrypoint, proxy relay, policies |
-| `compose.yaml`, `docs/` | back-office compose file, deployment and policy docs, visual documentation (`docs/index.html`) |
 
 ## License
 
-MIT — see `LICENSE`. Third-party components: `NOTICE.md`.
+MIT. See [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md) for third-party components (jev-ultrafast, Neko, Google Chrome, Inter, Python packages).
