@@ -45,7 +45,7 @@ pages at once from rotating residential IPs, archives the raw pages and links (`
 
 ## Configure it
 
-Any HTTP proxy provider works. You need three values in `.env` (or the back-office's **Settings**, section
+Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-setup) (affiliate link, see below). You need three values in `.env` (or the back-office's **Settings**, section
 "Proxy (optional)"):
 
 ```bash
@@ -61,10 +61,11 @@ by site. `admin doctor` checks the configuration and the budget.
 
 ### Recommended provider (affiliate link)
 
-We use [DataImpulse](https://dataimpulse.com/affiliate/) for residential proxies: pay as you go (about $1/GB, no
-subscription), sticky sessions and a gateway that works with the configuration above. **This is an affiliate link**:
-if you sign up through it, the project earns a commission at no extra cost to you. You do not have to use it; the
-mechanism is provider-agnostic.
+We use and recommend [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-docs) for residential proxies: $1/GB pay as you go,
+no subscription, 90M+ IPs in 195 countries, sticky sessions and a gateway that works with the configuration above.
+[Create your DataImpulse account](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-docs) and copy `PROXY_USER` / `PROXY_PASS` from its
+dashboard into `.env`. **This is an affiliate link**: if you sign up through it, the project earns a commission at no
+extra cost to you. Any HTTP proxy provider works; the mechanism is provider-agnostic.
 
 ## Commands and flags
 

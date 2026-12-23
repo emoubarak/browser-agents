@@ -63,7 +63,13 @@ Reading 50 marketplace pages from one IP is how accounts get flagged and how a r
 - **Pacing shared machine-wide.** Refused sites pause, reads keep a human pace, and the opt-in stealth mode (`STEALTH=1`, off by default) retries a refused page on up to 3 new residential IPs.
 - **No model needed to read.** `admin read` collects text, links, card text, page data and images, archived to disk (`--out`), ready for your own analysis.
 
-Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use DataImpulse (affiliate link and setup in [`docs/proxy.md`](docs/proxy.md)).
+### Recommended residential proxy
+
+Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and recommend **[DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents)**: $1/GB pay-as-you-go, no subscription, 90M+ IPs in 195 countries, sticky sessions, and a gateway that works with the configuration above.
+
+**[Get your DataImpulse proxy](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-get)** · setup steps in [`docs/proxy.md`](docs/proxy.md)
+
+*Affiliate link: signing up through it supports the project at no extra cost to you. Any proxy provider works.*
 
 ## The back-office
 

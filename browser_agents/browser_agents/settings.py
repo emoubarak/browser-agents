@@ -54,7 +54,7 @@ CATALOG = [
     ("LOCAL_MODEL_URL", "local", "Local model server (llama-swap)", False, "E.g. http://localhost:8089. Empty: no local model."),
     ("LOCAL_MODEL", "local", "Default local model", False, "Its name in llama-swap."),
     ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe) or OpenRouter."),
-    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. A residential proxy lets public reads run on many IPs in parallel; see docs/proxy.md."),
+    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. A residential proxy lets public reads run on many IPs in parallel; setup and our DataImpulse link: docs/proxy.md."),
     ("PROXY_USER", "proxy", "Proxy username", True, "From your proxy provider's dashboard."),
     ("PROXY_PASS", "proxy", "Proxy password", True,
      "Same dashboard. Browsers already open on the proxy keep the old one until they restart."),
