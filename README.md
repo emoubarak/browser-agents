@@ -37,6 +37,7 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 - **It never presses the final button alone.** Post, Send, Buy, Delete: the agent stops at the draft and you click. Approve a result when it is wrong.
 - **Your agent, your models.** Drive it from Claude Code with **Run with**, from opencode, from pi on a local model, from the built-in autopilot (`admin run`), or just the CLI. No model at all for page reads: `admin read` collects text and links with the same guard rails.
 - **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
+- **Built for research at scale.** Reading marketplaces, directories or price lists happens in blank browsers on residential exit IPs, in parallel, while your logged-in profiles stay on your own connection. See [Research at scale](#research-at-scale-residential-proxy--parallel-reads).
 - **Runs on your PC.** Everything is rootless podman (or Docker) on `127.0.0.1`; optional Tailscale for your phone. No cloud account, no hosted service.
 
 ## How it works
@@ -48,6 +49,21 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 3. **`jev` / `admin read`** drive the page: a model picks each click, or plain reads skip the model.
 4. **A human step stops the loop.** You finish the page from your phone or PC; **Done** resumes the same task from where it stopped, **Skip** leaves that site out, **Hand back to the AI** adds an instruction.
 5. **The result comes back** in the task: text, typed output, files, screenshots, cost.
+
+
+## Research at scale: residential proxy + parallel reads
+
+![Residential proxy and parallel reads: one task fans out over residential exit IPs in blank browser contexts](docs/assets/proxy.png)
+
+Reading 50 marketplace pages from one IP is how accounts get flagged and how a run takes ten minutes. browser-agents splits the read across many residential exits:
+
+- **One task, many exit IPs.** On the proxy, a read spreads pages over separate browser contexts (50 by default, one per residential IP): 50 pages on 50 distinct IPs in 16 seconds, measured on `books.toscrape.com`. Contexts are tabs in one Chrome, not extra containers.
+- **Blank browsers, no identity.** Proxied reads carry none of your cookies. A task about your account stays at home in a copy of the logged-in profile; a site you have an account on is scouted first, and a page that asks to log in switches the task home by itself.
+- **Learned per exit, page by page.** Refused on this PC's IP: read on the proxy. Refused on residential IPs: read at home. Refused by both: stop, no retry loop. A monthly budget (`PROXY_BUDGET_GB`) caps the bill.
+- **Pacing shared machine-wide.** Refused sites pause, reads keep a human pace, and the opt-in stealth mode (`STEALTH=1`, off by default) retries a refused page on up to 3 new residential IPs.
+- **No model needed to read.** `admin read` collects text, links, card text, page data and images, archived to disk (`--out`), ready for your own analysis.
+
+Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use DataImpulse (affiliate link and setup in [`docs/proxy.md`](docs/proxy.md)).
 
 ## The back-office
 
