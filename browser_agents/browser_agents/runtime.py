@@ -300,7 +300,7 @@ def worker_mem_limit() -> str:
 
 
 # ---- the browser's timezone is the one of the IP it leaves through (#53) ---------------------------------------------
-# A zone that does not match the exit IP is a classic proxy or VPN tell: this machine's line is in La Réunion (UTC+4)
+# A zone that does not match the exit IP is a classic proxy or VPN tell: the machine's line was four hours ahead of Paris
 # while every worker said Europe/Paris. A worker on the residential proxy leaves from a French IP (Europe/Paris, PROXY_TZ
 # to change); every other one from this machine's line: the zone of that IP, looked up once and kept in SHARED (one IP
 # for every instance of the machine), or WORKER_TZ when it is set. Fixed once decided: a profile keeps its zone for its
