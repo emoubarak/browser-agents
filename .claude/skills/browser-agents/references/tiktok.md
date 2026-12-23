@@ -50,7 +50,7 @@
     window). On a scheduled row Pen / ChartRise / Comments are disabled; the only live one is the bare « ... » button at the
     row's end (inside `aria-haspopup`), which opens a menu: `bin/admin click N 'button[data-tt="components_ActionCell_Clickable"]'
     --css --near "<start of the caption>"` (no `--final`: a no-word control that only opens a menu is allowed). The menu's
-    « Supprimer » is then a labelled final click (`click N "Supprimer" --final "<his words>"`, then the dialog's own button). A post with « Divulgation du contenu » on (Ta marque / Contenu de marque) cannot be
+    « Supprimer » is then a labelled final click (`click N "Supprimer" --final "<their words>"`, then the dialog's own button). A post with « Divulgation du contenu » on (Ta marque / Contenu de marque) cannot be
     deleted nor edited on the web: « Supprimer » is greyed with the tooltip « Les vidéos à contenu commercial ne peuvent être
     modifiées que sur l'application TikTok » (checked 2026-11-29, task 1477) : only the app can.
     jev lays every tiktok.com page out at 1366 px (`WIDE_SITES` in bin/upstream_check.py; upstream's 1120 hid that button

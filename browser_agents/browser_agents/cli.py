@@ -2207,6 +2207,61 @@ def cmd_guide(a) -> None:
     print(sheets[a.topic].read_text(encoding="utf-8"), end="")
 
 
+SKILL_DIR = GUIDES.parent
+# Where agent harnesses look for user-level skills (their docs, read 2026-12-23): ~/.claude/skills for Claude Code;
+# ~/.agents/skills, the cross-tool Agent Skills folder, for Codex, Gemini CLI, Antigravity, opencode and pi.
+SKILL_ROOTS = ((".claude", "skills"), (".agents", "skills"))
+SHIM_MARK = "# browser-agents shim"
+
+
+def _shim_text() -> str:
+    return (f"#!/bin/sh\n{SHIM_MARK}, written by `bin/admin skill install`: this instance's CLI from any folder\n"
+            f"export BROWSER_AGENTS_HOME=\"${{BROWSER_AGENTS_HOME:-{HOME}}}\"\n"
+            f"exec \"{CODE / 'bin' / 'admin'}\" \"$@\"\n")
+
+
+def cmd_skill(a) -> None:
+    """Make the browser-agents skill available to every agent harness of this user, from any folder: a link to the
+    skill in each user-level skills folder (SKILL_ROOTS) and a `browser-agents` command in ~/.local/bin that runs
+    this instance's bin/admin. Touches only what it made: a link or file it did not write is kept and reported."""
+    home = Path.home()
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")   # Claude Code's own folder when moved
+    links = [(claude if r[0] == ".claude" else home / r[0]) / r[1] / SKILL_DIR.name for r in SKILL_ROOTS]
+    shim = home / ".local" / "bin" / a.name
+
+    def ours_link(p: Path) -> bool:
+        return p.is_symlink() and p.resolve() == SKILL_DIR.resolve()
+
+    def ours_shim(p: Path) -> bool:
+        return p.is_file() and not p.is_symlink() and SHIM_MARK in p.read_text(errors="replace")
+
+    if a.action == "status":
+        for p in links:
+            print(f"{p}: {'installed' if ours_link(p) else 'other' if p.exists() or p.is_symlink() else 'missing'}")
+        print(f"{shim}: {'installed' if ours_shim(shim) else 'other' if shim.exists() else 'missing'}")
+        return
+    if a.action == "uninstall":
+        for p in [*links, shim]:
+            if ours_link(p) or (p == shim and ours_shim(p)):
+                p.unlink(); print(f"removed {p}")
+        return
+    for p in links:
+        if ours_link(p):
+            print(f"ok {p}")
+        elif p.exists() or p.is_symlink():
+            print(f"kept {p}: something else is there, not replaced")
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True); p.symlink_to(SKILL_DIR, target_is_directory=True)
+            print(f"linked {p} -> {SKILL_DIR}")
+    if shim.exists() and not ours_shim(shim):
+        print(f"kept {shim}: another file has that name (pick one with --name)")
+    else:
+        shim.parent.mkdir(parents=True, exist_ok=True); shim.write_text(_shim_text()); shim.chmod(0o755)
+        print(f"wrote {shim} (runs {CODE / 'bin' / 'admin'} for {HOME})")
+        if str(shim.parent) not in os.environ.get("PATH", "").split(os.pathsep):
+            print(f"note: {shim.parent} is not on your PATH; add it to use `{a.name}` from any folder")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="admin")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -2478,6 +2533,10 @@ def main() -> None:
     x.add_argument("--identity", default="", help="which identity this number belongs to")
     x.add_argument("--note", default="", help="what the number is for, e.g. the phone that receives it")
     ph.add_parser("list", help="every number in the pool and how it behaved")
+    psk = sub.add_parser("skill", help="install the browser-agents skill for every agent harness of this user "
+                         "(~/.claude/skills, ~/.agents/skills) and a `browser-agents` command usable from any folder")
+    psk.add_argument("action", nargs="?", default="install", choices=["install", "uninstall", "status"])
+    psk.add_argument("--name", default="browser-agents", help="the command's name in ~/.local/bin (one per instance)")
     sub.add_parser("serve", help="start the back-office")
     sub.add_parser("build", help="rebuild the worker image")
     sub.add_parser("doctor", help="audit the whole system (secrets, services, workers, network)")
@@ -2487,7 +2546,7 @@ def main() -> None:
     agent_gate(a)
     {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "captcha": cmd_captcha, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
-     "proxy": cmd_proxy, "guide": cmd_guide,
+     "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
      "egress": cmd_egress, "claude": cmd_claude, "schedule": cmd_schedule, "ask": cmd_ask,
      "account": cmd_account, "mail": cmd_mail, "phone": cmd_phone}[a.cmd](a)
 

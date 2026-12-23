@@ -35,7 +35,7 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
   days (HttpOnly cookie `browser_agents_remember_<port>`, an HMAC of the password: changing it signs every device out), since
   Chrome forgets Basic credentials whenever Android closes the installed app on the phone. `BACKOFFICE_AUTH=off` in `.env`
   removes the password (no prompt, no cookie) for an instance reached only over a private network: this machine's
-  instances since 01/12/2026, the tailnet being his devices only; writes still need the `X-Requested-With` header.
+  instances since 01/12/2026, the tailnet being the owner's devices only; writes still need the `X-Requested-With` header.
 - **« Level »** (`depth.py`, `tasks.depth`, `admin task add --depth`, `admin task depth N <level>`, API `depth`, also
   per schedule and next to « Run with »): how far a launched run goes. **quick**: does what is asked and stops
   (first result page, nothing re-measured), 10 min at most; **normal** (default): reads what matters and checks before
@@ -72,8 +72,8 @@ bin/admin profile add acme          # or create it in the back-office (Profiles 
 # open the link, sign in to that identity's accounts by hand (once; the profile keeps the session)
 bin/admin serve                         # back-office on http://127.0.0.1:8090
 bin/admin task add acme "Post this text on X, stop before Publish" --sites x.com   # -> task id
-# then, in Claude Code (this repo has the `browser-agents` skill): "do task 1"
-# Claude starts the autopilot (bin/admin run 1), verifies its result, and takes over when it hands back
+# then, in your agent (Claude Code, Codex, opencode...; `bin/admin skill install` once to use it outside this folder): "do task 1"
+# the agent starts the autopilot (bin/admin run 1), verifies its result, and takes over when it hands back
 ```
 
 Requirements: `uv`, and `podman` (with `podman-compose`) **or** Docker with the compose plugin.
@@ -229,7 +229,7 @@ widget never opens) and a **sheet** opens on the phone instead, in the page's st
 field above ten options that matches the original label, the code and the French, the current option highlighted and scrolled to
 the middle, Échap or a tap on the background close it, 48 px rows), the phone's own picker for a date, a time or a colour. **A row
 takes a touch only if that touch began on that row, 400 ms or more after the sheet appeared** (task 874, 2026-11-21: the user touched « +86 »,
-nothing showed for half a second, he touched again; the sheet opened under his finger and that second touch chose « +852 », the row just
+nothing showed for half a second, the user touched again; the sheet opened under their finger and that second touch chose « +852 », the row just
 below « +86 », replayed on a test task with real touch events). The sheet sits above the keyboard (the search field on top, the list
 filling what the keyboard leaves), the keyboard's Enter picks the only row left (never the first of several), and a toast says what the
 page now shows.
@@ -492,7 +492,7 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   generates an image through OpenRouter with this machine's key (default `openai/gpt-image-2.6-sunburst`, quality
   low: 0.006 $, 16 s measured on 2.5, same per-token price for 2.6 checked 18/11/2026; `--model`, `--quality`; never in the terminal) into the task's files and `/files`; `admin upload N post.png [--click "Media"]` puts it into
   the page's file input or the chooser a button opens (intercepted: no dialog); `admin click N "Next"` presses a step
-  of the site's own flow, never the final Post/Send/Buy/Delete (unless the user, at the terminal, asks for it: `--final "<his
+  of the site's own flow, never the final Post/Send/Buy/Delete (unless the user, at the terminal, asks for it: `--final "<their
   words>"`, refused in a launched run).
   `admin select N "<field>" "<option label>" [--nth K]` chooses an option of a native `<select>` list, or of a web-component
   list in an open shadow root (OVHcloud ODS: an `ods-select` over a tom-select goes through `tomselect.setValue` then `input`, `change`
@@ -511,6 +511,10 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   (LinkedIn's skills): `--dry-run` does the gesture and puts the item back. Tests on `tests/pages/sortable.html`.
   `admin guide [topic]` prints a side sheet of the skill (`.claude/skills/browser-agents/references/`: site recipes, rare
   commands), the only way a launched run can read one.
+  `admin skill [install|uninstall|status] [--name NAME]` makes the skill reachable from any folder and any harness: a link in
+  `~/.claude/skills/` (Claude Code) and in `~/.agents/skills/` (Codex, Gemini CLI, Antigravity, opencode and pi read it),
+  plus `~/.local/bin/browser-agents`, a two-line script that runs this instance's `bin/admin`. It never replaces a link
+  or file it did not write; `uninstall` removes only its own. Refused in a launched run.
   `admin captcha N`
   detects the captcha on the kept page (`{"kind": "slider"|"image"|"text"|"none"}`) and, for a slider, drags it by hand: a non-slider
   is reported and never guessed (the human or the paid solver takes it); `admin page N [--field LABEL]` reads the kept page back
@@ -770,7 +774,7 @@ publish them with `tailscale serve` or a reverse proxy, never raw. See `docs/dep
 | `browser_agents/tests/` | offline tests (`uv run --project browser_agents pytest`) |
 | `bin/browser-attach` | runs a jev goal on a running worker, or reads pages without a model (`--read`); attach only, never launches or kills it |
 | `bin/admin` | CLI wrapper |
-| `.claude/skills/browser-agents/` | teaches a terminal Claude Code session the workflow and its rules |
+| `.claude/skills/browser-agents/` | teaches an agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi) the workflow and its rules; `.agents/skills` links to it; `admin skill install` makes it global |
 | `docs/` | `policy.md` (Anthropic terms), `deploy.md` (this PC, other PCs, cloud) |
 
 ## Known limits

@@ -1077,10 +1077,10 @@ def command(tid: int, engine: str = DEFAULT_ENGINE, identity: str = "") -> list[
 
 
 def _egpu():
-    """egpu, the arbiter of box's RTX (~/repos/emoubarak-lab/bin/egpu, 20/11/2026), or None on a machine without it.
+    """egpu, an optional arbiter of the machine's GPU (EGPU_BIN, else `egpu` on PATH), or None on a machine without it.
     Its state folder (leases and usages) is EGPU_RUN: every test sets its own (tests/conftest.py), so a reservation on
     the host never makes a fake local run red (browser-agents#81)."""
-    chemin = Path(os.environ.get("EGPU_BIN") or Path.home() / "repos" / "emoubarak-lab" / "bin" / "egpu")
+    chemin = Path(os.environ.get("EGPU_BIN") or shutil.which("egpu") or "/nonexistent")
     if not chemin.exists():
         return None
     try:
@@ -1094,10 +1094,10 @@ def _egpu():
 
 
 def _limite():
-    """limite-claude, the one reader of the Claude subscription's usage limit (~/repos/emoubarak-lab/bin/limite-claude,
-    24/11/2026; Routines, llm-delegue and the other automatic tools load the same file), or None on a machine without it:
+    """limite-claude, an optional reader of the Claude subscription's usage limit (LIMITE_CLAUDE_BIN, else `limite-claude`
+    on PATH; other automatic tools can load the same file), or None on a machine without it:
     then a limit stays the ordinary error it was before. Not copied here: the formats it reads change with Claude Code."""
-    chemin = Path(os.environ.get("LIMITE_CLAUDE_BIN") or Path.home() / "repos" / "emoubarak-lab" / "bin" / "limite-claude")
+    chemin = Path(os.environ.get("LIMITE_CLAUDE_BIN") or shutil.which("limite-claude") or "/nonexistent")
     if not chemin.exists():
         return None
     try:

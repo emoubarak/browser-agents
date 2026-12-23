@@ -1,11 +1,11 @@
 """« Modèle local » et l'arbitre egpu de la RTX (browser-agents#48) : le run tient le verrou partagé, et il est refusé
 pendant une réservation de la RTX."""
-import json, os, tempfile, unittest
+import json, os, shutil, tempfile, unittest
 from pathlib import Path
 
 from browser_agents import launcher
 
-EGPU = Path.home() / "repos" / "emoubarak-lab" / "bin" / "egpu"
+EGPU = Path(shutil.which("egpu") or "/nonexistent")
 
 
 @unittest.skipUnless(EGPU.exists(), "egpu absent de cette machine")

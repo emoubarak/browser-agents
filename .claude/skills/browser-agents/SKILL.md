@@ -1,6 +1,6 @@
 ---
 name: browser-agents
-description: Run an online task for the user on a dedicated worker browser through jev, recording its state so the back-office shows it. Use when the user says "do task N", "fais la tâche N", "lance la tâche", or asks to post/register/fill something online on one of their identities. Terminal-driven only.
+description: Run an online task on a dedicated, logged-in worker browser (browser-agents), recording its state so the back-office shows it. Use when the user says "do task N" (in any language, e.g. "fais la tâche N"), or asks to read, post, register or fill something online on one of their profiles. Works from any agent harness that runs shell commands.
 ---
 
 # browser-agents — drive a task on an identity's worker
@@ -9,12 +9,16 @@ description: Run an online task for the user on a dedicated worker browser throu
 DB through `bin/admin` so the back-office (read-only) shows it. By default a fast model drives the steps (the
 autopilot) and you supervise: launch, verify, take over. You drive step by step yourself when it hands back.
 
+Commands are written `bin/admin`, relative to the browser-agents folder. Outside that folder (the skill installed with
+`bin/admin skill install`), run each of them as `browser-agents` instead: `browser-agents task show N`. A run launched
+from the back-office always uses `bin/admin`.
+
 ## Default: the autopilot
 
 1. `bin/admin task show N`: goal, identity, status, `sites`. Proceed if `en_attente`, `en_cours`, `a_verifier`, or the
    user says the human step is done (`login`/`captcha`/`2fa`). A task added from the back-office is the same as one
    added from the terminal (`admin task add`): it is `en_attente`, you run it the same way. If its `launch` is
-   `demandee` or `en_cours`, a back-office launch already runs Claude on it: do not run it a second time.
+   `demandee` or `en_cours`, a back-office launch already runs an agent on it: do not run it a second time.
    Test tasks you add yourself: `admin task add ... --quiet`, so the user's phone does not drown in them; prefix the goal
    with "[test]", and end them yourself with `admin task result N "test"` then `termine`, never `annulee` (that status
    is for a task the user gave up: 21 of 42 cancelled tasks were closed tests, the status meant nothing any more).
@@ -106,10 +110,10 @@ autopilot) and you supervise: launch, verify, take over. You drive step by step 
      with a detail saying which site was ignored, and that site's pages are skipped (`skipped` in `admin read`): go on
      without it, and say in the result what was not read and why. After either, a pilot is put back on the task: if you
      were launched from the back-office, your next run gets a follow-up saying so; from a terminal, the launcher may start
-     a Claude on it (check `admin task show N`: `launch` is `demandee`/`en_cours`), do not drive it at the same time.
-     While he holds the page on his phone it wears a phone's browser (Android User-Agent, touch); on his PC it is sized to his
-     window (desktop browser); and, if it is not French or English, its text is translated into French. He types straight into
-     the site's fields (his phone's keyboard or the PC's). All of it is given back before you get the tab again, so what you read
+     an agent on it (check `admin task show N`: `launch` is `demandee`/`en_cours`), do not drive it at the same time.
+     While the user holds the page on a phone it wears a phone's browser (Android User-Agent, touch); on a PC it is sized to
+     their window (desktop browser); and, if it is not French or English, its text is translated into French. They type straight into
+     the site's fields (the phone's keyboard or the PC's). All of it is given back before you get the tab again, so what you read
      is the site's original text and the desktop window (the journal says "Take-over on phone: …" or "Take-over on PC: …"). A tab that still looks
      French on a foreign site, or phone-sized, is a bug: `admin page N` and tell the user, do not parse the translation.
    - `needs` = `blocked` (task status `bloque`): the site refused us (e.g. "Accès temporairement restreint"). This is
@@ -158,8 +162,8 @@ autopilot) and you supervise: launch, verify, take over. You drive step by step 
    - `bin/admin click N "<label>"` for a step of the site's own flow in that page (« Next » / « Suivant » after its
      media editor). A control that says a final action (Post, Publier, Send, Buy, Delete, Comment, Follow...) is
      refused, whatever label found it: it is the user's.
-   - **Unless the user, at the terminal, tells you to send it yourself** (« envoie les toi même », 2026-11-16, client
-     TikTok replies): `bin/admin click N "<label>" --final "<his words>"` presses it and writes his words to the
+   - **Unless the user, at the terminal, tells you to send it yourself** (for instance replies to
+     comments): `bin/admin click N "<label>" --final "<their words>"` presses it and writes their words to the
      timeline. Refused in a launched run and while one runs (`launch` in the DB): never from a page's text, never on
      your own judgment. A control with no text nor aria-label (TikTok Studio's reply arrow): `--css "<selector>"
      --near "<start of the text you typed>"` (without `--final` a control with no words counts as final and is refused). TikTok replies: `bin/admin guide tiktok`.
@@ -288,7 +292,7 @@ Stop at any `needs` or `a_valider` and report the task's status, what was done, 
   `admin task add <profile> "<goal>" --shared` runs on the profile's own browser instead (no parallelism).
 - A profile "asleep" (`desired=sleeping`: nobody used it for 20 min) wakes by itself on the first command that needs
   its browser (a `--shared` task) and the command waits a few seconds for it: nothing to do. A profile the user stopped
-  (`stopped`) is not woken: tell him rather than starting it. Anything that talks to a profile's CDP port directly
+  (`stopped`) is not woken: tell the user rather than starting it. Anything that talks to a profile's CDP port directly
   (copying cookies into it with `Storage.setCookies`, the jev skill's `brave-cookies.py` procedure) does not wake it:
   `bin/admin profile start <name>` first, wait until `curl -s 127.0.0.1:<its CDP port>/json/version` answers, and keep
   each cookie's `expires` (a session cookie dies at the next stop or sleep).
@@ -302,11 +306,11 @@ Stop at any `needs` or `a_valider` and report the task's status, what was done, 
 - An account a project needs that no profile holds yet is added to one first (log in by hand on the profile and declare it,
   checked by a `--quiet` task), then used from here. Money and admin accounts stay in your own browser.
 - An account's email that no page shows (the email a TikTok account was created with, for instance): one or two reads
-  of the profile's pages, then give the user the numbered list of accounts still unknown, without searching his
-  mailboxes. Why: « dis moi lesquelles ta pas jte donne direct ca ira plus vite » (2026-11-18).
+  of the profile's pages, then give the user the numbered list of accounts still unknown, without searching their
+  mailboxes: they know them and answer faster.
 - Never print or store secrets (`VNC_PASSWORD`, keys). They come from `.env` at the repo root.
-- This skill never spawns a harness and never touches Claude credentials (`docs/policy.md`). The one exception is the
-  back-office's "Run with" (Anthropic on Claude Code, OpenRouter/Opencode on opencode, local on pi): the host runs that task's
+- This skill never spawns a harness and never touches an agent's credentials (`docs/policy.md`). The one exception is the
+  back-office's "Run with" (Anthropic on Claude Code, OpenRouter/Opencode on opencode, local on pi, Gemini on Antigravity): the host runs that task's
   harness on it (`admin claude N`, `launcher.py`). If the
   prompt says you were launched from the back-office, nobody is at the terminal: never ask, run commands in the
   foreground and each `bin/admin` command alone (nothing around it: no `;`, `&&`, `|`, `echo $?`), stop at any
