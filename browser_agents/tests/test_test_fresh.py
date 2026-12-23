@@ -4,9 +4,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 
 
+# test-fresh refuses to run outside its own PID namespace; some hosts (GitHub's runners) forbid user namespaces
+NO_UNSHARE = subprocess.run(["unshare", "-rpf", "--mount-proc", "true"], capture_output=True).returncode != 0 \
+    if shutil.which("unshare") else True
+
+
+@pytest.mark.skipif(NO_UNSHARE, reason="unshare -rpf unavailable here: test-fresh refuses to run without it")
 def test_test_fresh_keeps_the_output_and_names_the_failing_test(tmp_path):
     repo = tmp_path / "repo"
     for d in ("tools", "browser_agents", "tests"):

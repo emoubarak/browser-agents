@@ -202,7 +202,10 @@ def test_the_lookup_asks_a_second_service_when_the_first_fails(monkeypatch):
 def test_regenerating_the_compose_file_never_looks_the_zone_up(tmp_path):
     home = tmp_path / "inst"
     home.mkdir()
-    v = probe({"BROWSER_AGENTS_HOME": str(home), "BROWSER_AGENTS_DB": str(tmp_path / "s.db"), "BROWSER_AGENTS_SHARED": str(tmp_path / "empty")}, """
+    # STEALTH=1 as in every test here (the probe's own environment does not inherit the fixture's): the mode that would look
+    # the zone up; without it the worker takes this machine's zone, which depends on the machine (UTC on a CI runner)
+    v = probe({"BROWSER_AGENTS_HOME": str(home), "BROWSER_AGENTS_DB": str(tmp_path / "s.db"), "BROWSER_AGENTS_SHARED": str(tmp_path / "empty"),
+               "STEALTH": "1"}, """
         import json
         from browser_agents import db, runtime
         def boom(*a, **k):
