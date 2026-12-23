@@ -161,3 +161,14 @@ def test_the_catalog_is_in_english():
         settings.clean({"CLAUDE_MAX_MINUTES": "3\n4"})
     with pytest.raises(settings.Invalid, match="Most runs at the same time: expected a whole number"):
         settings.clean({"CLAUDE_MAX_PARALLEL": "many"})
+
+
+def test_the_proxy_group_carries_the_affiliate_call_to_action(tmpdb, monkeypatch, tmp_path):
+    from browser_agents import app
+    monkeypatch.setattr(app, "DATA", tmp_path)
+    monkeypatch.delenv("LAUNCH_ENGINES", raising=False)
+    got = app.get_settings()
+    proxy = next(g for g in got["groups"] if g["key"] == "proxy")
+    assert "aff" in proxy["cta"]["url"] and "utm_source=browser-agents-app" in proxy["cta"]["url"]
+    assert "affiliate" in proxy["cta"]["label"].lower()
+    assert all("cta" not in g for g in got["groups"] if g["key"] != "proxy")

@@ -630,7 +630,7 @@ def get_settings():
     extra = {"ORCHESTRATOR_HARNESS": {"choices": [["", "Default"]] + [[h, HARNESSES[h]] for h in harnesses]},
              "ORCHESTRATOR_MODEL": {"suggest": _model_suggestions(meta)},
              "STEALTH": {"choices": on_off}, "SIGNUP": {"choices": on_off}}
-    return {"groups": [{"key": g, "label": label, "help": settings.GROUP_HELP.get(g, "")} for g, label in settings.GROUPS.items()],
+    return {"groups": [{"key": g, "label": label, "help": settings.GROUP_HELP.get(g, ""), **({"cta": settings.GROUP_CTA[g]} if g in settings.GROUP_CTA else {})} for g, label in settings.GROUPS.items()],
             "items": [{"key": k, "group": g, "label": lab, "secret": sec, "help": hlp, **(known.get(k) or {"set": False, "from": "", "hint": ""}),
                        **extra.get(k, {})}
                       for k, g, lab, sec, hlp in settings.CATALOG if k in keys],

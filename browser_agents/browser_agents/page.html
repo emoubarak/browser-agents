@@ -118,6 +118,7 @@ main{padding:40px clamp(18px,4vw,52px) 80px;max-width:1240px;width:100%}
 /* un secret : masqué sans type=password, que les gestionnaires de mots de passe rempliraient avec celui du back-office */
 .srow input.secret{-webkit-text-security:disc;text-security:disc}
 .sgroup .gh{margin:-4px 0 10px;color:var(--mut);font-size:13px;line-height:1.4;max-width:72ch}
+.sgroup .gcta{margin:-4px 0 10px}.sgroup .gcta a{text-decoration:none}
 .empty .onb{text-align:left;max-width:62ch;margin:12px auto 0;padding-left:22px;line-height:1.65;color:var(--fg)}
 .empty .onbnote{margin:12px 0 0;font-size:13px}
 .srow.dirty .lab::after{content:" · edited";color:var(--acc);font-weight:500}
@@ -261,7 +262,7 @@ function sState(it,pending){
 function sDraw(d){
   sItems=d.items;
   const known=d.known?"":`<div class="empty soft">The machine has not reported what is set yet: is the service that runs the browsers running? You can still save, it will be applied when it is back.</div>`;
-  sv.innerHTML=known+d.groups.filter(g=>d.items.some(i=>i.group===g.key)).map(g=>`<div class="sgroup"><h2>${esc(g.label)}</h2>${g.help?`<p class="gh">${esc(g.help)}</p>`:""}<div class="card">${
+  sv.innerHTML=known+d.groups.filter(g=>d.items.some(i=>i.group===g.key)).map(g=>`<div class="sgroup"><h2>${esc(g.label)}</h2>${g.help?`<p class="gh">${esc(g.help)}</p>`:""}${g.cta?`<p class="gcta"><a class="btn mini" href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${esc(g.cta.label)}</a></p>`:""}<div class="card">${
     d.items.filter(i=>i.group===g.key).map(i=>`<div class="srow" data-k="${i.key}"><div><div class="lab">${esc(i.label)}</div><div class="help" title="${esc(i.help)}" tabindex="0" role="button" aria-expanded="false">${esc(i.help)}</div><div class="st"></div></div>
       <div class="fld">${i.choices?`<select aria-label="${esc(i.label)}" ${i.from==="instance.env"?"disabled":""}>${i.choices.map(([v,l])=>`<option value="${esc(v)}" ${v===sPre(i)?"selected":""}>${esc(l)}</option>`).join("")}</select>`
         :`<input type="text" class="${i.secret?"secret":""}" autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false" autocapitalize="off" autocorrect="off" ${/(_URL|_BASE)$/.test(i.key)?'inputmode="url"':""} aria-label="${esc(i.label)}" ${i.suggest?`list="sg-${i.key}"`:""}

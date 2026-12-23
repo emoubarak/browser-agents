@@ -54,7 +54,7 @@ CATALOG = [
     ("LOCAL_MODEL_URL", "local", "Local model server (llama-swap)", False, "E.g. http://localhost:8089. Empty: no local model."),
     ("LOCAL_MODEL", "local", "Default local model", False, "Its name in llama-swap."),
     ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe) or OpenRouter."),
-    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. A residential proxy lets public reads run on many IPs in parallel; setup and our DataImpulse link: docs/proxy.md."),
+    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. A residential proxy lets public reads run on many IPs in parallel; recommended provider link above, setup in docs/proxy.md."),
     ("PROXY_USER", "proxy", "Proxy username", True, "From your proxy provider's dashboard."),
     ("PROXY_PASS", "proxy", "Proxy password", True,
      "Same dashboard. Browsers already open on the proxy keep the old one until they restart."),
@@ -109,9 +109,14 @@ GROUP_HELP = {
     "launch": "How many runs and how long they may last when started from the back-office.",
     "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
     "orch": "The tool that reads a task typed as one sentence (new-task form or Telegram).",
-    "proxy": "Optional. A residential or datacenter proxy for pages read without an account.",
+    "proxy": "Optional. A residential or datacenter proxy for pages read without an account. Our recommended provider is DataImpulse (affiliate link):",
     "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
     "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you.",
+}
+# an optional call to action shown under a group's help (only our proxy partner so far)
+GROUP_CTA = {
+    "proxy": {"label": "Get a residential proxy on DataImpulse (affiliate link)",
+              "url": "https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-app"},
 }
 KEYS = {k for k, *_ in CATALOG}
 SECRET = {k for k, _, _, s, _ in CATALOG if s}
