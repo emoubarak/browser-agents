@@ -95,3 +95,13 @@ def test_migration_keeps_the_former_models_once(config, monkeypatch):
 def test_migration_never_edits_a_file_the_owner_wrote(config):
     config("# mine\n")
     assert migrate_engines.main() == 1 and engines.config_path().read_text() == "# mine\n"
+
+
+def test_doctor_under_a_foreign_home_runs_no_container_engine(monkeypatch, tmp_path, capsys):
+    """conftest refuses podman and docker in tests: reaching one would fail the run."""
+    from browser_agents import doctor
+    monkeypatch.setenv("HOME", str(tmp_path))
+    doctor.main(as_json=True)
+    rows = json.loads(capsys.readouterr().out)
+    assert all(set(r) == {"status", "name", "detail"} for r in rows)
+    assert any("container checks skipped" in r["name"] for r in rows) and not any("could not run" in r["name"] for r in rows)

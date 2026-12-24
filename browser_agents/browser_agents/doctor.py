@@ -125,7 +125,7 @@ def check_instance() -> None:
         rec("WARN", f"data folder of the engine's former name: {', '.join(str(p) for p in old)}",
             "a process started before the rename still writes there: find it (fuser -v FOLDER/shared.db), let it end, merge its "
             f"shared.db into {SHARED / 'shared.db'} (insert or ignore, the larger last_at) and remove the folder (#105)")
-    others = sorted({l for l in sh(engine(), "ps", "-a", "--format", '{{index .Labels "com.docker.compose.project"}}').split()
+    others = sorted({l for l in ("" if foreign_home() else sh(engine(), "ps", "-a", "--format", '{{index .Labels "com.docker.compose.project"}}')).split()
                      if l and l != PROJECT})
     if others:
         rec("OK", f"other compose projects on this engine (never touched): {', '.join(others)}")

@@ -103,7 +103,7 @@ def conmon_line(name, root):
             f"--exit-command-arg container --exit-command-arg cleanup --exit-command-arg 0a1b")
 
 
-OWN = "/home/me/.local/share/containers/storage"
+OWN = "/home/you/.local/share/containers/storage"
 OTHER = "/tmp/scratch/ocdata/containers/storage"
 PS = "\n".join(["/usr/bin/tmux -L dashboard new-session", conmon_line("browser-agents_backoffice_1", OWN),
                 conmon_line("kuma", OTHER), conmon_line("browser-agents_worker-recherche_1", OTHER),

@@ -20,3 +20,5 @@ jobs:
       - name: Offline suite (no container, no network, no .env)
         working-directory: browser_agents
         run: uv run pytest -q
+      - name: The command itself
+        run: python3 -m unittest discover -s tests -v
