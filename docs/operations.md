@@ -697,8 +697,8 @@ and `admin jev`:
 Statistics (median, mean...) are computed by the code from the values the model lists. The result is only
 **proposed** (`a_verifier`, with its sources): Claude verifies it, then sets `termine`. The exit
 code says what happened: 0 proposed, 3 a human must act, 2 handed back to Claude, 1 error. It needs
-`OPENROUTER_API_KEY` (env, `.env` or `~/.bashrc`). `BRAIN_MODELS` picks the models: the default is DeepSeek v4.1 Flash
-on Together, with gpt-oss-120b on Cerebras as the fallback. `admin brain check` says whether they answer;
+`OPENROUTER_API_KEY` (env, `.env` or `~/.bashrc`). `BRAIN_MODELS` or `config.toml` picks the models ([`engines.md`](engines.md)); there
+is no built-in one. `admin brain check` says whether they answer;
 `admin brain exam` scores them on the production prompt, in 10 cases, and costs a few cents.
 Page text goes to OpenRouter and the pinned provider (`docs/policy.md`). Offline tests:
 `uv run --project browser_agents pytest`.

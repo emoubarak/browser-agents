@@ -1,0 +1,6 @@
+name = "browser-agents"
+summary = "Run online tasks on persistent, logged-in browsers, with a human for logins, captchas and final clicks."
+command = "bin/admin"
+skill = ".claude/skills/browser-agents"
+approvals = false
+engine = true

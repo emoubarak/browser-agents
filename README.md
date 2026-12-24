@@ -18,7 +18,7 @@ When a task hits a login, a captcha or a final "Buy" button, it stops and hands 
 </p>
 
 <p align="center">
-<a href="#quick-start">Quick start</a> · <a href="#use-it-from-any-agent">Any agent</a> · <a href="#how-it-works">How it works</a> · <a href="#the-back-office">Back-office</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
+<a href="#install">Install</a> · <a href="#use">Any agent</a> · <a href="#how-it-works">How it works</a> · <a href="#the-back-office">Back-office</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
 </p>
 
 ---
@@ -79,15 +79,15 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 
 `bin/admin serve` opens on `http://127.0.0.1:8090`: **Profiles** (`#profiles`), **Tasks** (`#tasks`) and **Settings** (`#settings`). It shows what needs you first (with **Take over**, **Log back in**, **Lift pause**), every task's timeline, **Full result**, **Task details**, schedules, account health per profile, and the state of the machine. A sleeping profile wakes through `/wake/<name>`. On a phone it installs as a web app.
 
-## Quick start
+## Install
 
-Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. Model keys: `TYPESAFE_API_KEY` for the model that picks each click (TypeSafe's Jev Decisions, the default; `--decision openrouter/<model>` uses OpenRouter instead), and `OPENROUTER_API_KEY` for the autopilot (`admin run`), which can also run on a local model (`BRAIN_MODELS`, `BRAIN_LOCAL_URL`). `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
+Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. Model keys: `TYPESAFE_API_KEY` for the model that picks each click (TypeSafe's Jev Decisions, the default; `--decision openrouter/<model>` uses OpenRouter instead), and and for the autopilot (`admin run`) the engine you name: any OpenAI-compatible endpoint or command line program ([`docs/engines.md`](docs/engines.md)). There is no default model. `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
 
 ```bash
 git clone https://github.com/emoubarak/browser-agents.git
 cd browser-agents
 cp .env.example .env            # fill secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, keys...
-bin/admin daemon install        # once: the reconciler, a systemd user service
+bin/admin install --enable      # once: config.toml and the reconciler, a systemd user service
 bin/admin profile add work      # or create it in the back-office; prints the browser's link
 # open that link (http://127.0.0.1:6301/...) and sign in to the profile's accounts by hand: once, the profile keeps them
 bin/admin serve                 # back-office on http://127.0.0.1:8090
@@ -97,7 +97,10 @@ bin/admin run 1 --sites example.com   # autopilot: the model picks the clicks; s
 
 Expose the back-office, the phone page and the Neko/WebRTC ports to your phone with `tailscale serve` (or a reverse proxy), never on a public interface: anyone who reaches a worker controls its logged-in browser. `docs/deploy.md` has the port ranges, Tailscale tips, several-instances setup and backups.
 
-## Use it from any agent
+## Use
+
+It works from any agent that runs shell commands, and by hand: `bin/admin --help` lists every verb. `install`, `uninstall`,
+`doctor [--json]`, `config [--path]`, `status [--json]` and `serve` cover the setup.
 
 The skill in `.claude/skills/browser-agents/` teaches an agent the loop: start the autopilot, check its result, hand a login to you, finish the task. It follows the open [Agent Skills](https://agentskills.io) format, so one copy serves every harness.
 
@@ -117,6 +120,14 @@ It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and writes `
 | Gemini CLI | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
 
 Inside this folder no install is needed: every harness above reads `.claude/skills/` or `.agents/skills/` here. Another agent without skills support can read [`SKILL.md`](.claude/skills/browser-agents/SKILL.md) as its instructions: everything goes through `bin/admin`.
+
+## Configuration
+
+- `.env` at the instance's root (`chmod 600`, gitignored): secrets and settings, commented in `.env.example`.
+- `config.toml`: your engines ([`docs/engines.md`](docs/engines.md)).
+- `instance.env`, `BROWSER_AGENTS_HOME`: a second instance of the same engine ([`docs/deploy.md`](docs/deploy.md)).
+
+`bin/admin config` shows what is in force, without any secret value.
 
 ## Optional modules (off by default)
 
@@ -145,19 +156,55 @@ browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use
 - Site refusals pause that site instead of hammering it; a blocked page becomes a human step.
 - `admin doctor` audits secrets permissions, services, workers, ports, disk and leaks.
 
-## Docs
+## Scope
 
-- [`docs/policy.md`](docs/policy.md): what the system may and may not do, and where data goes.
-- [`docs/deploy.md`](docs/deploy.md): ports, Tailscale, another machine, several instances, backups.
-- [`docs/operations.md`](docs/operations.md): the detailed reference for every command and behaviour.
-- [`docs/engineering-notes.md`](docs/engineering-notes.md): four bugs, from symptom to measured cause, fix and test.
-- [`docs/index.html`](docs/index.html): the visual documentation, served in the back-office at `/docs`.
+It owns the persistent browser profiles, the task queue and its back-office, the hand-over to a human, and the reads and
+clicks on those browsers. It does not pick a model or an agent for you, press a final button on its own, solve your
+logins, create accounts unless you turn that on, or publish its ports beyond `127.0.0.1`.
 
-Tests run offline, no browser, no network, no container:
+## Data sources
+
+| Source | How | Why |
+|---|---|---|
+| The sites of a task | a browser (Chromium in a container) | the tasks happen on logged-in pages that have no suitable API |
+| Models | your endpoint or program; OpenRouter's API and model list when you use it | the autopilot, translation, images |
+| Click decisions (jev) | TypeSafe's API by default | [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) |
+| Phone notifications | Telegram Bot API, ntfy | official APIs |
+| Codes for account creation (off by default) | IMAP on your mailbox | standard protocol, read by a regex |
+| Exit IP and time zone (stealth mode, proxy) | ipify, ipwho.is, ipinfo.io | public APIs |
+| Chrome's stable version | Google's download server | to say when the worker image is old |
+
+## Works with
+
+Each is optional. Without it, the rest works.
+
+- Claude Code, opencode, pi, Antigravity, or your own agent: **Run with**. Without one, use the autopilot or drive `bin/admin` yourself.
+- A local model server (llama-swap or any OpenAI-compatible one), if present: the autopilot, translation and pi run on your machine.
+- `egpu` (a GPU arbiter), if present: a local run waits for the card. Without it, it starts at once.
+- `limite-claude` (a usage-limit reader), if present: a run stopped by a subscription limit restarts after the reset. Without it, it ends in error.
+- Tailscale, if present: the take-over page on your phone.
+
+## Tests
 
 ```bash
 cd browser_agents && uv run pytest -q
 ```
+
+Offline: no browser, no network, no container.
+
+## Limits
+
+Linux only, with rootless podman or Docker. One machine means one IP for every identity. Sites change their pages and
+their rules; [`docs/policy.md`](docs/policy.md) says what the tool refuses to do.
+
+## Docs
+
+- [`docs/policy.md`](docs/policy.md): what the system may and may not do, and where data goes.
+- [`docs/engines.md`](docs/engines.md): naming your model or your agent.
+- [`docs/deploy.md`](docs/deploy.md): ports, Tailscale, another machine, several instances, backups.
+- [`docs/operations.md`](docs/operations.md): the detailed reference for every command and behaviour.
+- [`docs/engineering-notes.md`](docs/engineering-notes.md): four bugs, from symptom to measured cause, fix and test.
+- [`docs/index.html`](docs/index.html): the visual documentation, served in the back-office at `/docs`.
 
 ## License
 

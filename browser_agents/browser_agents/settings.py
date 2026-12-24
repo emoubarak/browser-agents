@@ -26,7 +26,7 @@ CATALOG = [
      "openrouter.ai/settings/keys. Used by the autopilot, by “Run with” OpenRouter models, and for images."),
     ("TYPESAFE_API_KEY", "ai", "TypeSafe key (jev)", True, "What runs jev, the agent that reads and clicks in pages."),
     ("BRAIN_MODELS", "ai", "Autopilot models", False,
-     "model@provider[:off|low], in the order they are tried. Empty: the default choice."),
+     "model@provider[:off|low] or NAME@engine, in the order they are tried. Empty: what config.toml says (docs/engines.md)."),
     ("TEXT_MODEL_API_KEY", "ai", "Key of the model that types the text", True, "Usually the same OpenRouter key."),
     ("TEXT_MODEL", "ai", "Model that types the text", False, "E.g. a cheap vision model on OpenRouter."),
     ("TEXT_MODEL_BASE_URL", "ai", "Address of this model", False, "E.g. https://openrouter.ai/api/v1."),

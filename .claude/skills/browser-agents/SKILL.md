@@ -13,6 +13,11 @@ Commands are written `bin/admin`, relative to the browser-agents folder. Outside
 `bin/admin skill install`), run each of them as `browser-agents` instead: `browser-agents task show N`. A run launched
 from the back-office always uses `bin/admin`.
 
+## Setup
+
+`bin/admin doctor` when something does not work; `status` (the reconciler), `config` (what is in force), `install --enable`
+(first use). `admin run` needs an engine the user named (`docs/engines.md`): never pick one for them.
+
 ## Default: the autopilot
 
 1. `bin/admin task show N`: goal, identity, status, `sites`. Proceed if `en_attente`, `en_cours`, `a_verifier`, or the
