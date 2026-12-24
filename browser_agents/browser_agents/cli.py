@@ -1310,6 +1310,8 @@ def cmd_type(a) -> None:
         extra = {"nth": a.nth} if getattr(a, "nth", None) else {}
         if getattr(a, "enter", False):
             extra["enter"] = True
+        if getattr(a, "keys", False):
+            extra["keys"] = True
         out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
     except (media.MediaError, OSError, ValueError) as exc:
         db.add_event(con, a.id, "note", f"Typing: failed ({exc})"[:300])
@@ -2353,6 +2355,9 @@ def main() -> None:
                     "(three price boxes all named « $0.00 »); without it the last one is taken")
     pt.add_argument("--replace", action="store_true", help="clear what the field holds first (a default text the site put "
                     "there, such as the file name in a TikTok description)")
+    pt.add_argument("--keys", action="store_true", help="press a real key for every character (300 at most) instead of "
+                    "inserting the text: a field that ignores inserted text, such as the hour and minute boxes of Meta "
+                    "Business Suite's scheduler")
     ps = sub.add_parser("select", help="choose an option of a native <select> list (no model) of the page a `admin jev --keep` "
                         "step left open, by its visible label; read back, never a final click")
     ps.add_argument("id", type=int)

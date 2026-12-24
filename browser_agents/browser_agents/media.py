@@ -537,10 +537,11 @@ def x_edit_refusal(state: dict | None) -> str | None:
 
 
 def type_text(port: int, target: str, text: str, label: str | None = None, shot: Path | None = None,
-              replace: bool = False, nth: int | None = None, enter: bool = False) -> dict:
+              replace: bool = False, nth: int | None = None, enter: bool = False, keys: bool = False) -> dict:
     """Type `text` exactly (no model) into a field of the page `target`, at the end of what it holds (or in its place
     with `replace`): up to TYPE_CHARS_MAX characters typed key by key (bin/humanize.py), the rest pasted, one
-    insertText per line."""
+    insertText per line. `keys`: every character as a real key press whatever the humanize setting, for fields that
+    ignore inserted text (the hour and minute boxes of Meta Business Suite's scheduler)."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
@@ -599,7 +600,9 @@ def type_text(port: int, target: str, text: str, label: str | None = None, shot:
                 c.call("Input.dispatchKeyEvent", type="keyDown", text="\r", unmodifiedText="\r", **enter_key)
                 c.call("Input.dispatchKeyEvent", type="keyUp", **enter_key)
             if line:
-                if h and h.enabled() and 0 < len(line) <= h.TYPE_CHARS_MAX:
+                if keys and not h:
+                    raise MediaError("--keys needs bin/humanize.py (the key press helper), not found")
+                if h and (keys or h.enabled()) and 0 < len(line) <= h.TYPE_CHARS_MAX:
                     # a post, a comment: typed key by key at a typing speed, not pasted in one call
                     for ch, ms in h.keystrokes(line):
                         h.key(typed, None, ch)
