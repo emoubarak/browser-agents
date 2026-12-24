@@ -42,4 +42,4 @@ def test_ta_marque_row():
 
 
 def test_the_script_is_referenced():
-    assert "publier_tiktok.py" in section(), "the section must point at tableau/publier_tiktok.py (contenu#6)"
+    assert "tiktok_prepare.py" in section(), "the section must point at content-board's tiktok_prepare.py"

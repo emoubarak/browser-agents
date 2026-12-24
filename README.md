@@ -39,7 +39,7 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 - **Your agent, your models.** Any coding agent that runs shell commands drives it through one skill: Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi. The back-office's **Run with** starts Claude Code, opencode, pi (local model) or Antigravity on a task for you, and the built-in autopilot (`admin run`) needs no agent at all. Page reads need no model either: `admin read` collects text and links with the same guard rails.
 - **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
 - **Built for research at scale.** Reading marketplaces, directories or price lists happens in blank browsers on residential exit IPs, in parallel, while your logged-in profiles stay on your own connection. See [Research at scale](#research-at-scale-residential-proxy--parallel-reads).
-- **Runs on your PC.** Everything is rootless podman (or Docker) on `127.0.0.1`; optional Tailscale for your phone. No cloud account, no hosted service.
+- **Runs on your PC.** Everything is rootless podman (or Docker) on `127.0.0.1`; optional Tailscale for your phone. No hosted service to run your browsers; the models are your choice, hosted or local (see Requirements).
 
 ## How it works
 
@@ -168,11 +168,14 @@ logins, create accounts unless you turn that on, or publish its ports beyond `12
 |---|---|---|
 | The sites of a task | a browser (Chromium in a container) | the tasks happen on logged-in pages that have no suitable API |
 | Models | your endpoint or program; OpenRouter's API and model list when you use it | the autopilot, translation, images |
-| Click decisions (jev) | TypeSafe's API by default | [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) |
+| Click decisions (jev) | TypeSafe's API or the model you set | [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) |
 | Phone notifications | Telegram Bot API, ntfy | official APIs |
 | Codes for account creation (off by default) | IMAP on your mailbox | standard protocol, read by a regex |
 | Exit IP and time zone (stealth mode, proxy) | ipify, ipwho.is, ipinfo.io | public APIs |
 | Chrome's stable version | Google's download server | to say when the worker image is old |
+
+Where a site's official API covers your need, use it instead of a browser. Automating a site with your account can break its
+terms and get the account restricted or banned: see [docs/policy.md](docs/policy.md).
 
 ## Works with
 
