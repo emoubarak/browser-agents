@@ -16,7 +16,7 @@ How, measured 2026-11-21 on the Taobao login page (74 texts, 65 distinct, 549 le
   the script puts it back by itself if this process dies (translate.js WATCHDOG_MS).
 
 Which models: TRANSLATE_MODELS (« model[@provider][:off|low],... », brain.parse_specs), tried in order; by default the local model
-first (`local-model@local:off`, llama-swap: nothing leaves the machine), then DeepSeek (TRANSLATE_MODEL), then Qwen on OpenRouter.
+from [use] translate or the autopilot's engine (docs/engines.md); none is built in.
 A local model that fails (down, reserved, cold, too slow) is skipped for LOCAL_PAUSE_S so that the next batches go straight to the
 fallback instead of each waiting for it.
 
@@ -38,9 +38,6 @@ from pathlib import Path
 from .cdp import CDP
 
 API = "https://openrouter.ai/api/v1/chat/completions"
-MODEL = "deepseek/deepseek-v4.1-flash"
-FALLBACK = "qwen/qwen3.7-flash"
-LOCAL_SPEC = "local-model@local:off"
 LOCAL_PAUSE_S = 120        # a local model that failed is not asked again for this long (its batch went to the fallback)
 WORLD = "jevtr"            # the isolated world's name (translate.js runs there)
 TICK_S = 0.4               # how often the page is asked for new text
@@ -83,6 +80,11 @@ def language_name(code: str) -> str:
 def available() -> str:
     """"" when translating can run here, else why not (shown on the take-over page)."""
     from .runtime import local_only
+    if not models():
+        if local_only():
+            return "Translation is not available on this instance (local model only)."
+        from .engines import missing
+        return "Translation is " + missing("translate") + "."
     if local_only():
         return "Translation is not available on this instance (local model only)."
     if not key():
@@ -91,9 +93,18 @@ def available() -> str:
 
 
 def models() -> list[str]:
-    """The specs to ask, in order, as written (« model[@provider][:off|low] »): TRANSLATE_MODELS, else the local model, TRANSLATE_MODEL
-    (DeepSeek) and FALLBACK. On a local-only instance only the local ones: no payant spec is ever returned there."""
-    raw = os.environ.get("TRANSLATE_MODELS") or ",".join([LOCAL_SPEC, os.environ.get("TRANSLATE_MODEL") or MODEL, FALLBACK])
+    """The specs to ask, in order, as written (« model[@provider][:off|low] » or « NAME@engine »): TRANSLATE_MODELS, else
+    [use] translate, else TRANSLATE_MODEL, else the autopilot's [engine] or `models`. On a local-only instance only the
+    local ones: no payant spec is ever returned there. Empty: nothing is configured."""
+    from .engines import default_models, use
+    raw = os.environ.get("TRANSLATE_MODELS")
+    if not raw:
+        chain = [i.strip() for i in (use("translate") or default_models()).split(",") if i.strip()]
+        own = os.environ.get("TRANSLATE_MODEL")   # « the payant model »: takes the place of the chain's first one
+        if own:
+            at = next((n for n, i in enumerate(chain) if not i.endswith(("@local", "@local:off", "@local:low"))), len(chain))
+            chain[at:at + 1] = [own]
+        raw = ",".join(chain)
     from .brain import LOCAL, SPEC_OPEN
     from .runtime import local_only
     items = [i.strip() for i in raw.split(",") if i.strip()]
@@ -115,13 +126,13 @@ def model() -> str:
 
 def key() -> str | None:
     """What `ask` is given: the OpenRouter key, or "local" when only a local model can be asked (no key needed); None: nothing to ask."""
-    from .brain import LOCAL, SPEC_OPEN, api_key
+    from .brain import OWN, SPEC_OPEN, api_key
     k = api_key()
     if not models():
         return None   # a local-only instance with no local model: nothing may be asked
     if k:
         return k
-    return "local" if any((SPEC_OPEN.fullmatch(i) or [0] * 3)[2] == LOCAL for i in models()) else None
+    return "local" if any((SPEC_OPEN.fullmatch(i) or [0] * 3)[2] in OWN for i in models()) else None
 
 
 _local_down = {"until": 0.0}
@@ -232,10 +243,16 @@ def ask(texts: list[str], source: str, key: str, mdl: str, timeout: float = 40) 
     llama-swap, no key, no cost; otherwise OpenRouter). The answer is refused when it was cut (`finish_reason=length`), is not
     one string per text, or is not JSON (the lessons of #71). Thinking is off; a model that refuses that field (HTTP 400) is
     asked again without it."""
-    from .brain import LOCAL, SPEC_OPEN, local_chat_model_for, local_url, parse_json
+    from .brain import ENGINE, LOCAL, SPEC_OPEN, local_chat_model_for, local_url, parse_json
     m = SPEC_OPEN.fullmatch(mdl)
     name, provider = (m.group(1), m.group(2) or "") if m else (mdl, "")
     is_local = provider == LOCAL
+    own = None
+    if provider == ENGINE:   # the owner's own (engines.py)
+        from .engines import entries
+        own = entries().get(name)
+        if not own:
+            raise TranslateError(f"no usable [engines.{name}]")
     body = {"model": name, "temperature": 0, "usage": {"include": True},
             "max_tokens": max(600, min(8000, sum(len(t) for t in texts) * 3 + 300)),
             "messages": [{"role": "system", "content": SYSTEM.format(source=source)},
@@ -244,6 +261,14 @@ def ask(texts: list[str], source: str, key: str, mdl: str, timeout: float = 40) 
         body.update({"reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False},
                      "model": local_chat_model_for(name)})
         url = local_url()
+    elif own:
+        if own["type"] == "openai":
+            body.update({"model": own["model"]})
+            del body["usage"]
+            url = own["base_url"].rstrip("/") + "/chat/completions"
+            key = os.environ.get(own.get("api_key_env") or "", "") or "local"
+        else:
+            url = ""
     else:
         body.update({"response_format": {"type": "json_object"}, "reasoning": {"enabled": False}})
         if provider:
@@ -251,6 +276,13 @@ def ask(texts: list[str], source: str, key: str, mdl: str, timeout: float = 40) 
         url = API
 
     def post() -> dict:
+        if not url:   # a command line engine: the text on its standard input, as one answer
+            from .launcher import ask_command
+            try:
+                said = ask_command(own["command"], "\n\n".join(x["content"] for x in body["messages"]), timeout)
+            except RuntimeError as exc:
+                raise OSError(str(exc)) from None
+            return {"choices": [{"message": {"content": said}, "finish_reason": "stop"}]}
         req = urllib.request.Request(url, json.dumps(body).encode(), {
             "Authorization": f"Bearer {key}", "Content-Type": "application/json", "X-Title": "browser-agents translation"})
         with urllib.request.urlopen(req, timeout=timeout) as r:

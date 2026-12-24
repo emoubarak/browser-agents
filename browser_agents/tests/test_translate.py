@@ -14,6 +14,9 @@ import pytest
 
 from browser_agents import translate
 
+# the chain a migrated instance has (no model is built into translate.py any more)
+from browser_agents.migrate_engines import LOCAL_TRANSLATE as LOCAL_SPEC, TRANSLATE as MODEL, TRANSLATE_FALLBACK as FALLBACK
+
 JS = (Path(translate.__file__).parent / "translate.js").read_text()
 NODE = pytest.mark.skipif(not shutil.which("node"), reason="node absent")
 
@@ -148,7 +151,7 @@ def test_the_request_has_thinking_off_the_text_as_data_and_the_answer_is_checked
         return answer(json.dumps({"t": ["Se connecter", "Mot de passe"]}))
 
     monkeypatch.setattr(translate.urllib.request, "urlopen", urlopen)
-    out, meta = translate.ask(["登录", "密码"], "chinois", "k", translate.MODEL)
+    out, meta = translate.ask(["登录", "密码"], "chinois", "k", MODEL)
     assert out == ["Se connecter", "Mot de passe"] and meta["cost"] == 0.0004
     body = sent[0]
     assert body["reasoning"] == {"enabled": False} and body["temperature"] == 0 and body["response_format"] == {"type": "json_object"}
@@ -163,7 +166,7 @@ def test_a_cut_or_miscounted_answer_is_refused(monkeypatch):
                  answer("pas du JSON"), answer(json.dumps({"x": []})), answer(json.dumps({"t": ["a", 2]}))):
         monkeypatch.setattr(translate.urllib.request, "urlopen", lambda req, timeout=0, r=resp: r)
         with pytest.raises(translate.TranslateError):
-            translate.ask(["登录", "密码"], "chinois", "k", translate.MODEL)
+            translate.ask(["登录", "密码"], "chinois", "k", MODEL)
 
 
 def test_a_provider_that_refuses_the_thinking_field_is_asked_again_without_it(monkeypatch):
@@ -176,14 +179,14 @@ def test_a_provider_that_refuses_the_thinking_field_is_asked_again_without_it(mo
         return answer(json.dumps({"t": ["Se connecter"]}))
 
     monkeypatch.setattr(translate.urllib.request, "urlopen", urlopen)
-    assert translate.ask(["登录"], "chinois", "k", translate.MODEL)[0] == ["Se connecter"]
+    assert translate.ask(["登录"], "chinois", "k", MODEL)[0] == ["Se connecter"]
     assert len(bodies) == 2 and "reasoning" not in bodies[1]
 
 
 @pytest.fixture(autouse=True)
 def paid_models_only(monkeypatch):
     """The older tests are about the payant pair; the local model has its own tests below."""
-    monkeypatch.setenv("TRANSLATE_MODELS", f"{translate.MODEL},{translate.FALLBACK}")
+    monkeypatch.setenv("TRANSLATE_MODELS", f"{MODEL},{FALLBACK}")
     monkeypatch.delenv("TRANSLATE_MODEL", raising=False)
     translate._local_down["until"] = 0.0
 
@@ -201,9 +204,9 @@ def asker(table, log=None, fail=()):
 
 def test_the_fallback_model_answers_when_the_first_is_down():
     log = []
-    done, failed, meta = translate.batch(["登录", "密码"], "chinois", "k", asker({"登录": "Se connecter"}, log, fail=(translate.MODEL,)))
+    done, failed, meta = translate.batch(["登录", "密码"], "chinois", "k", asker({"登录": "Se connecter"}, log, fail=(MODEL,)))
     assert done == {"登录": "Se connecter", "密码": "FR 密码"} and not failed and meta["error"] == ""
-    assert [m for m, _ in log] == [translate.MODEL, translate.FALLBACK]
+    assert [m for m, _ in log] == [MODEL, FALLBACK]
 
 
 def test_a_batch_the_model_answers_badly_is_split_and_a_text_alone_is_given_up():
@@ -396,7 +399,7 @@ def test_unavailable_says_why_on_a_local_only_instance_and_without_a_key(monkeyp
     assert "instance" in translate.available()                   # like `admin image`: never OpenRouter there
     monkeypatch.setattr(runtime, "local_only", lambda: False)
     monkeypatch.setattr(brain, "api_key", lambda: None)
-    monkeypatch.setenv("TRANSLATE_MODELS", f"{translate.MODEL},{translate.FALLBACK}")   # (undo() dropped the fixture's)
+    monkeypatch.setenv("TRANSLATE_MODELS", f"{MODEL},{FALLBACK}")   # (undo() dropped the fixture's)
     assert "key" in translate.available()                        # payant models only: a key is needed
     monkeypatch.delenv("TRANSLATE_MODELS")                       # default: the local model first, it needs none
     monkeypatch.delenv("TRANSLATE_MODEL", raising=False)
@@ -408,31 +411,31 @@ def test_unavailable_says_why_on_a_local_only_instance_and_without_a_key(monkeyp
 def test_models_default_to_local_then_deepseek_then_qwen_and_never_payant_on_a_local_only_instance(monkeypatch):
     from browser_agents import runtime
     monkeypatch.delenv("TRANSLATE_MODELS")
-    assert translate.models() == [translate.LOCAL_SPEC, translate.MODEL, translate.FALLBACK]
+    assert translate.models() == [LOCAL_SPEC, MODEL, FALLBACK]
     monkeypatch.setenv("TRANSLATE_MODEL", "x/y")                 # the old setting still names the payant one
     assert translate.models()[1] == "x/y"
     monkeypatch.setattr(runtime, "local_only", lambda: True)
-    assert translate.models() == [translate.LOCAL_SPEC]
-    monkeypatch.setenv("TRANSLATE_MODELS", f"{translate.MODEL},{translate.FALLBACK}")
+    assert translate.models() == [LOCAL_SPEC]
+    monkeypatch.setenv("TRANSLATE_MODELS", f"{MODEL},{FALLBACK}")
     assert translate.models() == [] and translate.key() is None
 
 
 def test_a_local_model_that_is_down_goes_to_the_fallback_and_is_not_asked_again_for_a_while(monkeypatch):
-    monkeypatch.setenv("TRANSLATE_MODELS", f"{translate.LOCAL_SPEC},{translate.MODEL}")
+    monkeypatch.setenv("TRANSLATE_MODELS", f"{LOCAL_SPEC},{MODEL}")
     log = []
-    a = asker({}, log, fail=(translate.LOCAL_SPEC,))
+    a = asker({}, log, fail=(LOCAL_SPEC,))
     done, failed, meta = translate.batch(["登录"], "chinois", "k", a)
-    assert done == {"登录": "FR 登录"} and [m for m, _ in log] == [translate.LOCAL_SPEC, translate.MODEL]
+    assert done == {"登录": "FR 登录"} and [m for m, _ in log] == [LOCAL_SPEC, MODEL]
     log.clear()
     translate.batch(["密码"], "chinois", "k", a)
-    assert [m for m, _ in log] == [translate.MODEL]              # paused: straight to the fallback, no wait
+    assert [m for m, _ in log] == [MODEL]              # paused: straight to the fallback, no wait
     translate._local_down["until"] = 0.0
     translate.batch(["注册"], "chinois", "k", a)
-    assert [m for m, _ in log][1] == translate.LOCAL_SPEC        # asked again once the pause is over
+    assert [m for m, _ in log][1] == LOCAL_SPEC        # asked again once the pause is over
 
 
 def test_a_local_answer_is_free_and_never_stops_on_a_refused_key(monkeypatch):
-    monkeypatch.setenv("TRANSLATE_MODELS", f"{translate.LOCAL_SPEC},{translate.MODEL}")
+    monkeypatch.setenv("TRANSLATE_MODELS", f"{LOCAL_SPEC},{MODEL}")
     sent = []
 
     def urlopen(req, timeout=0):
@@ -443,9 +446,9 @@ def test_a_local_answer_is_free_and_never_stops_on_a_refused_key(monkeypatch):
 
     monkeypatch.setattr(translate.urllib.request, "urlopen", urlopen)
     with pytest.raises(translate.TranslateError) as e:
-        translate.ask(["登录"], "chinois", "local", translate.LOCAL_SPEC)
+        translate.ask(["登录"], "chinois", "local", LOCAL_SPEC)
     assert not e.value.fatal                                     # 401 from a local server is not « the key is the problem »
-    out, _ = translate.ask(["登录"], "chinois", "local", translate.LOCAL_SPEC)
+    out, _ = translate.ask(["登录"], "chinois", "local", LOCAL_SPEC)
     url, body, auth = sent[1]
     assert out == ["Se connecter"] and "openrouter" not in url and "response_format" not in body
     assert body["chat_template_kwargs"] == {"enable_thinking": False} and "provider" not in body
@@ -517,7 +520,7 @@ def test_a_provider_hiccup_tries_the_other_model_without_splitting_and_a_refused
         raise translate.TranslateError(f"{mdl}: HTTP 429")
 
     done, failed, meta = translate.batch([str(i) for i in range(20)], "chinois", "k", hiccup)
-    assert not done and len(failed) == 20 and calls == [(translate.MODEL, 20), (translate.FALLBACK, 20)]   # two calls, not thirty
+    assert not done and len(failed) == 20 and calls == [(MODEL, 20), (FALLBACK, 20)]   # two calls, not thirty
     assert meta["error"].endswith("HTTP 429")
     calls.clear()
 
@@ -526,7 +529,7 @@ def test_a_provider_hiccup_tries_the_other_model_without_splitting_and_a_refused
         raise translate.TranslateError(f"{mdl}: HTTP 402", fatal=True)
 
     done, failed, _ = translate.batch(["a", "b"], "chinois", "k", refused)
-    assert calls == [translate.MODEL] and failed == ["a", "b"]    # the credit is the problem: no other model, no retry
+    assert calls == [MODEL] and failed == ["a", "b"]    # the credit is the problem: no other model, no retry
 
 
 def test_a_refused_answer_is_still_billed_and_nothing_is_asked_once_the_take_over_is_over():

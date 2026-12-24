@@ -18,10 +18,7 @@ def test_parse_json_tolerant():
 
 def test_parse_specs(monkeypatch):
     monkeypatch.delenv("BRAIN_MODELS", raising=False)
-    with pytest.raises(ValueError, match="no engine configured"):   # no built-in model (test_engines: the migration)
-        parse_specs()
-    from browser_agents.migrate_engines import FORMER_MODELS
-    former = parse_specs(FORMER_MODELS)
+    former = parse_specs()   # from the migrated config: no model is built in (test_engines)
     assert former[0] == Spec("deepseek/deepseek-v4.1-flash", "together", "off") and former[1].provider == "cerebras"
     assert parse_specs("a/b@groq:low, c/d@together") == [Spec("a/b", "groq", "low"), Spec("c/d", "together", "off")]
     monkeypatch.setenv("BRAIN_MODELS", "x/y@cerebras:none")

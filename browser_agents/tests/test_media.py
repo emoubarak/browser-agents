@@ -56,7 +56,7 @@ def test_the_default_is_gpt_image_sunburst_low_on_the_images_endpoint(monkeypatc
     monkeypatch.setattr(media.urllib.request, "urlopen", fake)
     ref = tmp_path / "ref.png"
     ref.write_bytes(b"png")
-    assert media.generate_image("k", "un dessin", refs=[ref]) == (png, "png", 0.01)
+    assert media.generate_image("k", "un dessin", media.image_engine("")[0], refs=[ref]) == (png, "png", 0.01)
     assert urls == ["https://openrouter.ai/api/v1/images"]
     body = seen[0]
     assert (body["model"], body["quality"], body["n"]) == ("openai/gpt-image-2.6-sunburst", "low", 1)
@@ -86,7 +86,7 @@ def test_files_are_placed_by_name_only(tmp_path, monkeypatch):
 def test_a_local_only_instance_makes_no_image(monkeypatch):
     monkeypatch.setenv("LAUNCH_ENGINES", "local")
     with pytest.raises(SystemExit, match="local-only"):
-        cli.cmd_image(SimpleNamespace(id=1, prompt="x", model=media.IMAGE_MODEL, aspect="1:1", ref=None, name=None, quality="low"))
+        cli.cmd_image(SimpleNamespace(id=1, prompt="x", model="", aspect="1:1", ref=None, name=None, quality="low"))
 
 
 def test_the_kept_page_is_the_tasks_last_open_one(monkeypatch):
@@ -105,7 +105,7 @@ def test_upload_and_image_refuse_a_shared_task_with_the_true_reason(tmpdb, tmp_p
     with pytest.raises(SystemExit, match="--shared.*has no /files folder"):
         cli.cmd_upload(SimpleNamespace(id=tid, files=["x.png"], click=None))
     with pytest.raises(SystemExit, match="--shared.*has no /files folder"):
-        cli.cmd_image(SimpleNamespace(id=tid, prompt="x", model=media.IMAGE_MODEL, aspect="1:1", ref=None, name=None,
+        cli.cmd_image(SimpleNamespace(id=tid, prompt="x", model="", aspect="1:1", ref=None, name=None,
                                       quality="low"))
 
 

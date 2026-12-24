@@ -323,12 +323,13 @@ def _short(key: str) -> str:
 def _remembered_engine() -> str:
     """The engine of the « Lancer » button: the last one used from the phone, else the instance's default. « Mon
     Claude » is chosen task by task, never remembered."""
-    from .launcher import DEFAULT_ENGINE, engine_entry
+    from .launcher import engine_entry, resume_engine
     eng = _engines()
     k = (_ctx["st"].get("prefs") or {}).get("launch", "")
     if k and (k in eng or engine_entry(k)) and not (eng.get(k) or {}).get("full"):
         return k
-    return DEFAULT_ENGINE if DEFAULT_ENGINE in eng else next(iter(eng), "")
+    chosen = resume_engine()
+    return chosen if chosen in eng else next(iter(eng), "")
 
 
 def _backoffice() -> str:
@@ -861,8 +862,8 @@ def _ask_followup(con, st: dict, tid: int) -> tuple[str, list]:
     t = _task_row(con, tid)
     text, kb = ask(st, "sendback" if t["status"] in db.NEEDS_HUMAN else "followup", tid)
     eng = _ctx_engine(con, st, ["f", tid])
-    from .launcher import DEFAULT_ENGINE
-    text += f"\nWith: <b>{_esc(_eng_label(eng or DEFAULT_ENGINE))}</b>"
+    from .launcher import resume_engine
+    text += f"\nWith: <b>{_esc(_eng_label(eng or resume_engine()))}</b>"
     return text, [[_btn("⚙️ Change model", "fE", tid)]] + kb
 
 
@@ -1150,9 +1151,10 @@ def _draft_from(st: dict, it: dict) -> None:
 def _new_draft(st: dict, identity: str = "", goal: str = "") -> None:
     prefs = st.setdefault("prefs", {})
     eng = _engines()
-    launch = prefs.get("launch", "sonnet" if "sonnet" in eng else next(iter(eng), ""))
+    first = next((k for k, e in eng.items() if e.get("default")), next(iter(eng), ""))
+    launch = prefs.get("launch", first)
     if eng.get(launch, {}).get("full"):   # « My Claude » is chosen task by task, never the default
-        launch = "sonnet" if "sonnet" in eng else ""
+        launch = first if not eng.get(first, {}).get("full") else ""
     st["draft"] = {"identity": identity or prefs.get("profile", ""), "goal": goal, "sites": [],
                    "launch": launch if launch in eng else "", "shared": False, "proxy": False, "quiet": False,
                    "egress": "auto", "depth": "normal", "decision": "", "cron": "", "run_at": None}

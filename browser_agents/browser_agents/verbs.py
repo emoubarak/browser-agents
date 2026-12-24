@@ -30,6 +30,16 @@ TEMPLATE = """# browser-agents configuration (docs/engines.md). Every table is o
 # command = ["llm"]
 
 # An agent under « Run with ». No guard of this project wraps it: only one with its own sandbox.
+# Per use (each falls back to [engine] where that makes sense; docs/engines.md)
+# [use]
+# autopilot = "my-model@local"
+# read = "my-model@local"
+# translate = "my-model@local"
+# click = "jev"                 # or "openrouter/<model>"
+# type = "my-typing-engine"     # an [engines.NAME] of type "openai"
+# image = "<image model id>"
+# run = "<a Run with key>"
+
 # [engines.my-agent]
 # type = "command"
 # command = ["my-agent", "--sandboxed"]
@@ -113,7 +123,7 @@ def effective_config() -> dict:
     """What is in force, without any secret value: the engines name the variable holding their key, never the key."""
     cfg = engines.load()
     return {"instance": INSTANCE, "home": str(HOME), "engine_code": str(CODE), "config": str(engines.config_path()),
-            "autopilot_models": os.environ.get("BRAIN_MODELS") or engines.default_models(),
+            "uses": {name: engines.resolved(name) for name in engines.USES},
             "engines": {name: {k: e[k] for k in ("type", "base_url", "model", "api_key_env", "unguarded", "label") if k in e}
                         | ({"program": e["command"][0]} if e["type"] == "command" else {})
                         for name, e in engines.entries().items()},

@@ -60,6 +60,55 @@ def problem(entry: dict) -> str:
     return 'type must be "command" or "openai"'
 
 
+# every use of a model: its config key under [use], the environment setting that wins over it, what to write
+USES = {
+    "autopilot": ("BRAIN_MODELS", '[use] autopilot, [engine] or BRAIN_MODELS'),
+    "read": ("ORCHESTRATOR_MODEL", '[use] read, [engine] or ORCHESTRATOR_MODEL'),
+    "translate": ("TRANSLATE_MODELS", '[use] translate, [engine] or TRANSLATE_MODELS'),
+    "click": ("DECISION_PROVIDER", '[use] click = "jev" or "openrouter/<model>", or an [engine] of type "openai"'),
+    "type": ("TEXT_MODEL", '[use] type = "NAME" of an [engines.NAME] of type "openai", such an [engine], or TEXT_MODEL'),
+    "image": ("", '[use] image = a model id (OpenRouter) or the NAME of an [engines.NAME] of type "openai", or --model'),
+    "run": ("", '[use] run = the key of a « Run with » entry (claude, opencode, pi or your own)'),
+}
+
+
+def use(name: str) -> str:
+    """[use] NAME of the config file, '' when unset (or the file cannot be read: `admin doctor` says why)."""
+    try:
+        return str((load().get("use") or {}).get(name) or "")
+    except ValueError:
+        return ""
+
+
+def missing(name: str) -> str:
+    """What to tell someone whose use has nothing configured."""
+    return f"not configured: set {USES[name][1]} ({config_path()}, docs/engines.md)"
+
+
+def openai_for(name: str) -> dict:
+    """The OpenAI-compatible table serving this use: the one [use] NAME names, else [engine]; {} when there is none."""
+    try:
+        tables, wanted = entries(), use(name)
+    except ValueError:
+        return {}
+    entry = tables.get(wanted or DEFAULT_NAME) or {}
+    return entry if entry.get("type") == "openai" else {}
+
+
+def resolved(name: str) -> str:
+    """What a use would ask now, for `doctor` and `config`: a spec or key, never a secret; '' when nothing."""
+    env = USES[name][0]
+    if env and os.environ.get(env):
+        return f"{env} (environment or .env)"
+    if use(name):
+        return use(name)
+    if name in ("autopilot", "read", "translate"):
+        return default_models()
+    if name in ("click", "type") and openai_for(name):
+        return f"{DEFAULT_NAME}@engine"
+    return ""
+
+
 def default_models() -> str:
     """What the autopilot asks when BRAIN_MODELS is unset: `models` of the file, else its [engine]; '' without either."""
     cfg = load()

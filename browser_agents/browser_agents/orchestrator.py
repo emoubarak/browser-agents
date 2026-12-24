@@ -25,8 +25,6 @@ from .service import Refused
 
 HARNESSES = {"api": "Direct OpenRouter call (the fastest)", "claude": "Claude Code (your subscription)",
              "opencode": "opencode", "pi": "pi (local model)"}
-DEFAULT_MODEL = {"api": "deepseek/deepseek-v4.1-flash@together:off", "claude": "haiku",
-                 "opencode": "openrouter/deepseek/deepseek-v4.1-flash", "pi": ""}   # pi: LOCAL_MODEL
 STATUS_FR = {"demandee": "waiting for the PC", "en_cours": "reading", "prete": "understood", "creee": "created",
              "annulee": "cancelled", "erreur": "not understood"}   # (the key keeps its name: pages and Telegram read it)
 MAX_TASKS = 10
@@ -92,19 +90,26 @@ def config() -> tuple[str, str]:
         raise Refused(f"unknown harness to read requests: {h!r} ({', '.join(HARNESSES)})")
     if local_only() and h != "pi":
         raise Refused("this instance is local-only: requests are read with pi (local model) only")
-    m = (os.environ.get("ORCHESTRATOR_MODEL") or "").strip() or DEFAULT_MODEL[h] or os.environ.get("LOCAL_MODEL", "")
+    from .engines import default_models, missing, use
+    fallback = {"api": default_models(), "pi": os.environ.get("LOCAL_MODEL", "")}.get(h, "")
+    chosen = use("read")
+    if "@" in chosen and h != "api":   # a « model@provider » spec belongs to the direct call only
+        chosen = ""
+    order = (fallback, chosen) if h == "pi" else (chosen, fallback)   # pi: LOCAL_MODEL is its own setting
+    m = (os.environ.get("ORCHESTRATOR_MODEL") or "").strip() or order[0] or order[1]
     if h == "pi" and "/" not in m:   # a llama-swap name: the one that answers with the loaded model (launcher)
         from .launcher import LOCAL, local_chat_model
         m = local_chat_model("" if m == LOCAL else m)   # « local » (the engine key the field suggests) = LOCAL_MODEL
     if not m:
-        raise Refused("no local model (LOCAL_MODEL) to read requests with")
+        raise Refused("no local model (LOCAL_MODEL) to read requests with" if h == "pi"
+                      else "reading a task written in one sentence is " + missing("read"))
     if h == "api":
-        from .brain import LOCAL, api_key, parse_specs
+        from .brain import OWN, api_key, parse_specs
         try:
             specs = parse_specs(m, provider_optional=True, name="ORCHESTRATOR_MODEL")
         except ValueError as exc:
             raise Refused(str(exc)) from None
-        if not api_key() and all(s.provider != LOCAL for s in specs):   # the key is for a payant spec only
+        if not api_key() and all(s.provider not in OWN for s in specs):   # the key is for a payant spec only
             raise Refused("OPENROUTER_API_KEY is missing: the direct call cannot read the request")
     return h, m
 

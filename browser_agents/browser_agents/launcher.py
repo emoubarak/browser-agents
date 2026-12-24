@@ -201,6 +201,9 @@ def engines() -> dict:
         keep = {e.strip() for e in allowed.split(",") if e.strip()}
         out = {k: e for k, e in out.items()
                if k in keep or e.get("harness", "claude") in keep or (e.get("local") and "local" in keep)}
+    chosen = default_engine()
+    if chosen in out:
+        out[chosen] = {**out[chosen], "default": True}   # the back-office and Telegram preselect it
     return out
 
 
@@ -469,8 +472,16 @@ if os.environ.get("LAUNCH_ENGINES"):
 # `admin claude N` on a task asked before engines existed, or by hand.
 # LAUNCH_ENGINES=local (the private instance): no fixed engine survives the filter above: fall back to the
 # legacy "local" key (engine_entry resolves it, harness pi), never to the subscription.
-DEFAULT_ENGINE = ("agy-carbon" if "agy-carbon" in ENGINES
-                  else ("sonnet" if "sonnet" in ENGINES else next(iter(ENGINES), None) or "local"))
+def default_engine() -> str:
+    """The « Run with » entry used when none is named: [use] run of config.toml; '' when unset."""
+    from .engines import use
+    return local_key(use("run"))
+
+
+def resume_engine() -> str:
+    """The entry for a run or a follow-up on a task that names none: [use] resume, else [use] run."""
+    from .engines import use
+    return local_key(use("resume")) or default_engine()
 
 # the stored task statuses and depth levels as the events and notifications say them (display only)
 STATUS_EN = {"termine": "done", "echec": "failed", "annulee": "cancelled"}
@@ -683,6 +694,9 @@ def engine_args(key: str) -> tuple[list[str], dict]:
     """The harness model arguments and the environment changes of an engine. Raises ValueError with the reason."""
     e = engine_entry(key)
     if not e:
+        if not key:
+            from .engines import missing
+            raise ValueError("no agent for this run: " + missing("run"))
         raise ValueError(f"unknown engine: {key!r}")
     if e.get("harness") == "command":
         return [], {}
@@ -1065,7 +1079,7 @@ def opencode_guard_env(tid: int, env: dict, identity: str = "") -> dict:
     return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False)}
 
 
-def command(tid: int, engine: str = DEFAULT_ENGINE, identity: str = "") -> list[str]:
+def command(tid: int, engine: str = "", identity: str = "") -> list[str]:
     """One harness per family, all with the browser-agents skill:
     - claude (Anthropic): `claude -p`, prompt on stdin, skill via --append-system-prompt-file. Sandbox:
       Bash and Write only, `bin/admin` only, inbox only, no user settings, no MCP. « Mon Claude » (full):
@@ -1079,6 +1093,7 @@ def command(tid: int, engine: str = DEFAULT_ENGINE, identity: str = "") -> list[
       skills), each checked by guard/pi.ts.
       The local-llm provider (ensure_pi_provider) points pi at llama-swap. The profile's skills are passed too
       (pi discovers `.pi/skills`, never `.claude/skills`)."""
+    engine = engine or resume_engine()
     h = harness(engine)
     if h == "command":   # the owner's program, as written: _run gives it the skill and the task
         return list(engine_entry(engine)["command"])
@@ -1228,7 +1243,7 @@ def run(tid: int) -> int:
     if not t:
         pidfile.unlink(missing_ok=True)
         sys.exit(f"no task {tid}")
-    engine = t["launch_engine"] or DEFAULT_ENGINE
+    engine = t["launch_engine"] or resume_engine()
     followup = t["followup"]
     # taken by this run: what is added from now on waits for the next one (tick asks it when this one ends)
     con.execute("update tasks set launch='en_cours', launch_engine=?, launch_at=?, followup=substr(followup, ?) "
@@ -1293,7 +1308,7 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     from .cli import notify, service as svc   # notify lives with the CLI's other phone messages
     from .runtime import BACKOFFICE_PORT
     tid = t["id"]
-    engine = t["launch_engine"] or DEFAULT_ENGINE
+    engine = t["launch_engine"] or resume_engine()
     args, changes = engine_args(engine)   # a missing key or local server setting: the run fails with that reason
     if harness(engine) == "pi":
         ensure_pi_provider()
@@ -1545,7 +1560,7 @@ def one_shot(harness_name: str, model: str, system: str, prompt: str, timeout: f
     if harness_name == "agy":
         import tempfile
         vide = tempfile.mkdtemp(prefix="jev-agy-")
-        args = AGY_MODELS.get(model) or ["--model", model or "gemini-4-carbon-medium"]
+        args = AGY_MODELS.get(model) or ["--model", model]
         (Path(vide) / ".agents").mkdir(exist_ok=True)
         (Path(vide) / ".agents" / "hooks.json").write_text(json.dumps({"deny-all": {"PreToolUse": [{"matcher": ".*", "hooks": [
             {"type": "command", "command": "printf '{\"decision\":\"deny\",\"reason\":\"text-only: tools disabled\"}\\n'"}]}]}}))

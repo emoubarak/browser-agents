@@ -401,7 +401,7 @@ const depthTitle="How far the task goes. Quick: does what is asked and stops (10
 const depthOptions=cur=>DEPTHS.map(([k,l])=>`<option value="${k}" ${k===(cur||"normal")?"selected":""}>${l}</option>`).join("");
 const egressTitle="Where the task's browser goes out to the internet. Automatic: my connection whenever an account is involved, otherwise a masked IP to read pages without an account. My connection: always this PC's IP. Masked IP: always the residential proxy, in a blank browser (never with an account)";
 const CRON_PRESETS=[["0 9 * * *","Every day at 9:00"],["0 9 * * 1-5","Monday to Friday at 9:00"],["0 9 * * 1","Every Monday at 9:00"],["0 9 1 * *","1st of every month at 9:00"],["0 * * * *","Every hour"],["*/30 * * * *","Every 30 minutes"]];
-export const newTaskForm=(p,names=[])=>{const saved=store.get("launch-engine","sonnet")||"sonnet",main=mainOf(saved);
+export const newTaskForm=(p,names=[])=>{const saved=store.get("launch-engine","")||DEF,main=mainOf(saved);
   const isPick=main===OR_CHOOSE||main===OC_CHOOSE,prov=main===OC_CHOOSE?"oc":"or";
   const omodel=saved&&isDyn(saved)?saved:store.get(prov==="oc"?"launch-omodel-oc":"launch-omodel-or","");
   const savedDec=store.get("decision","jev")||"jev",decMain=decMainOf(savedDec),isDecPick=decMain===DEC_CHOOSE;
@@ -689,7 +689,7 @@ function filesView(id,files,o,blocked){const used=new Set([o&&o.file,...((o&&o.i
 /* une consigne de plus sur une tâche, quel que soit son statut : le PC relance Claude dans la session de la tâche
    (service.request_followup) ; le texte en cours de saisie est gardé au redessin (data-keep), la note suit l'état */
 function followForm(t){const busy=t.launch==="en_cours",back=!!(t.needs_human&&t.human&&t.human.back);   /* une tâche qui attend : « Renvoyer à l'IA » (human.send_back, elle repasse en cours) */
-  const saved=t.launch_engine||store.get("launch-engine","sonnet")||"sonnet",main=mainOf(saved),cur=isDyn(saved)?saved:"";
+  const saved=t.launch_engine||store.get("launch-engine","")||DEF,main=mainOf(saved),cur=isDyn(saved)?saved:"";
   const prov=main===OC_CHOOSE?"oc":"or",ns=prov;
   return`<form class="follow" data-follow="${t.id}" ${back?'data-back="1"':""} onclick="event.stopPropagation()">
     ${back?`<div class="olbl">Hand back to the AI</div>`:""}
@@ -744,15 +744,17 @@ export async function taskOutput(t,el){
 /* ---- tâches : filtres, lignes dépliables, chronologie ---- */
 /* Claude Code lancé depuis ici (tasks.launch) avec un moteur (tasks.launch_engine, mêmes clés que launcher.ENGINES) :
    demandé, puis pris par le PC, puis fini */
+/* the agent preselected: the one the host marks as default, else the first offered */
+let DEF="";
 export let ENGINES=[["sonnet","Claude Sonnet 5.5"],["haiku","Claude Haiku 5.5 (low effort)"],["local","Local model (the one that is loaded)"],["deepseek","DeepSeek V4.1 Flash (OpenRouter)"],["luna","GPT-6 Luna (OpenRouter)"]];
 /* la case « mon Claude » : le même modèle Anthropic avec tout son environnement (skills, MCP, clés du ~/.bashrc) au lieu du
    run isolé (launcher.ENGINES, clés « <modèle>-moi », harness claude uniquement) ; elle se coche tâche par tâche, jamais retenue */
 let MINE={sonnet:"sonnet-moi",haiku:"haiku-moi"},BASE={"sonnet-moi":"sonnet","haiku-moi":"haiku"};
 const withMine=(engine,mine)=>mine&&MINE[engine]||engine,baseOf=k=>BASE[k]||k;
-const rememberEngine=v=>store.set("launch-engine",v||"sonnet");
+const rememberEngine=v=>store.set("launch-engine",v||DEF);
 const mineTitle="Checked: Claude runs with your whole environment (your skills, your MCP servers, the keys in ~/.bashrc, your files), as in your terminal; a page it reads could influence it. Unchecked: the profile's isolated Claude (only bin/admin)";
 const mineBox=(attrs,on)=>`<label class="chk" title="${mineTitle}" onclick="event.stopPropagation()"><input type="checkbox" ${attrs} ${on?"checked":""}> My Claude (my tools and my keys)</label>`;
-const enginesP=get("/api/engines").then(es=>{ENGINES=es.filter(e=>!e.full).map(e=>[e.key,e.label]);
+const enginesP=get("/api/engines").then(es=>{DEF=(es.find(e=>e.default)||es[0]||{}).key||"";ENGINES=es.filter(e=>!e.full).map(e=>[e.key,e.label]);
   HAS_OPENCODE=es.some(e=>e.harness==="opencode");
   MINE={};BASE={};es.filter(e=>e.full).forEach(e=>{MINE[e.base]=e.key;BASE[e.key]=e.base})}).catch(()=>{});   /* ceux que l'instance propose */
 const ENGINE_SHORT={sonnet:"Sonnet",haiku:"Haiku",moi:"My Claude",local:"Local model",deepseek:"DeepSeek",luna:"GPT Luna"};
@@ -784,7 +786,7 @@ const togglePin=(ns,k)=>{let a=pinsGet(ns);a=a.includes(k)?a.filter(x=>x!==k):[.
 const pinLabel=k=>{const m=OR_MODELS.find(m=>m.id===k)||OC_MODELS.find(m=>m.id===k);return m?m.label:k.split("/").pop()};
 const pinnedMainOpts=ns=>pinsGet(ns).map(k=>[k,`📌 ${pinLabel(k)}`]);
 const mainOf=k=>{k=legacyLocal(k);if(isDyn(k)&&(pinsGet("or").includes(k)||pinsGet("oc").includes(k)))return k;
-  return isOR(k)?OR_CHOOSE:isOC(k)?OC_CHOOSE:(k||"sonnet")};
+  return isOR(k)?OR_CHOOSE:isOC(k)?OC_CHOOSE:(k||DEF)};
 const decMainOf=k=>{if(isOR(k)&&pinsGet("dec").includes(k))return k;return isOR(k)?DEC_CHOOSE:(k||"jev")};
 /* « Choisir un modèle… » d'abord : sans modèle retenu, rien n'est choisi en douce (le premier du catalogue) */
 const modelPh=cur=>`<option value="" ${cur?"":"selected"}>Choose a model…</option>`;
@@ -878,7 +880,7 @@ export const engineOptions=(cur,none)=>{const main=mainOf(cur),cats=HAS_OPENCODE
   return (none?[["","Don't run (waits for the terminal)"],...ENGINES,...cats,...pins]:[...ENGINES,...cats,...pins])
   .map(([k,l])=>`<option value="${k}" ${k===main?"selected":""}>${esc(l)}</option>`).join("")};
 /* Le moteur réellement envoyé : le modèle choisi du catalogue quand un provider est sélectionné, sinon le moteur. */
-export const resolveEngine=(main,omodel)=>main===OR_CHOOSE||main===OC_CHOOSE?(omodel||""):(main||"sonnet");
+export const resolveEngine=(main,omodel)=>main===OR_CHOOSE||main===OC_CHOOSE?(omodel||""):(main||DEF);
 /* qui a créé la tâche (provenance.py) : la clé stockée (`unit:ia-stats`, `schedule:3`, vide = inconnu) dite en mots ici seulement */
 const BY_FAMILY={backoffice:"Back-office",telegram:"Telegram",schedule:"Schedule",unit:"Timer or service",routine:"Routine",run:"Launched run",session:"Claude session",api:"API client",watch:"Login watch",terminal:"Terminal"};
 const BY_DETAIL=["unit","routine","schedule","run"];   /* les familles dont chaque valeur est une source à part (une routine, un minuteur) : listées une à une dans le filtre */
@@ -1008,7 +1010,7 @@ export class TaskList{
       el.querySelector("[data-seeall]").onclick=()=>{this.fProf="all";store.set("f-prof","all");this.render()};return}
     /* une ligne par tâche ; celles qui attendent un humain d'abord, dans leur propre groupe. La ligne garde l'essentiel
        (objectif, état, une ou deux actions) ; le choix du modèle, la consigne, la chronologie sont dans la ligne dépliée */
-    const saved=store.get("launch-engine","sonnet")||"sonnet",main=mainOf(saved);
+    const saved=store.get("launch-engine","")||DEF,main=mainOf(saved);
     const eng=main===OR_CHOOSE||main===OC_CHOOSE?saved:(ENGINES.some(e=>e[0]===saved)?saved:(ENGINES[0]||[])[0]);   /* retiré de l'instance : le premier proposé ; un catalogue : la clé complète */
     const down=pcDown();
     /* Claude sur le PC : une pastille seulement quand elle dit quelque chose (demandé, en erreur, ou en cours sur une tâche
@@ -1018,7 +1020,7 @@ export class TaskList{
     const later=t=>t.launch==="demandee"&&t.launch_at>Date.now()/1000+60;
     const clock=at=>new Date(at*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
     const launchBadge=t=>later(t)?`<span class="pill en_attente" title="A run is scheduled: the PC starts it at that time (usage limit of the model, or a set time)">run at ${clock(t.launch_at)}</span>`:LAUNCH[t.launch]&&t.launch!=="finie"&&!(t.launch==="en_cours"&&t.status==="en_cours")?`<span class="pill ${LAUNCHC[t.launch]}" title="Claude Code on the PC: ${LAUNCH[t.launch]}${t.launch_at?` (${agoText(t.launch_at)})`:""}">${esc(launchPill(t))}${t.launch==="demandee"&&t.launch_at?` · ${esc(agoText(t.launch_at))}`:""}</span>${t.launch==="demandee"&&down?`<span class="pill echec" title="The PC's service has stopped responding: it won't start anything until it answers">${PCDOWN}</span>`:""}`:"";
-    const statusText=t=>esc(TASK[t.status]||t.status)+(t.launch==="en_cours"&&t.status==="en_cours"?` · ${esc(shortOf(t.launch_engine||"sonnet"))}`:"");
+    const statusText=t=>esc(TASK[t.status]||t.status)+(t.launch==="en_cours"&&t.status==="en_cours"?` · ${esc(shortOf(t.launch_engine||DEF))}`:"");
     /* un terminal peut réfléchir plusieurs minutes sans rien écrire : la pastille dit ce qui est mesuré (le silence), pas « personne » */
     const orphanPill=t=>orphan(t)?`<span class="pill en_attente" title="Marked running, with no update for ${esc(ago(t.updated_at))}. A terminal session may still be working on it; if none is, open the task and press “Resume”">no update · ${esc(ago(t.updated_at))}</span>`:"";
     const kind=t=>t.output&&OUT[t.output.kind]?`<span class="pill kind" title="What the task returned">${esc(OUT[t.output.kind])}${t.output.n!=null?` · ${t.output.n}`:""}</span>`:isReport(t.result)?`<span class="pill kind" title="What the task returned: text with headings, lists or tables">report</span>`:"";

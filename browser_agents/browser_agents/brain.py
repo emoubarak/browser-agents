@@ -97,8 +97,8 @@ def parse_specs(text: str | None = None, provider_optional: bool = False, defaul
     specs = []
     wanted = text or _env(name) or default
     if not wanted:
-        from .engines import default_models
-        wanted = default_models()
+        from .engines import default_models, use
+        wanted = (use("autopilot") if name == "BRAIN_MODELS" else "") or default_models()
     if not wanted:
         raise ValueError(f"{name}: {NO_ENGINE}")
     for item in wanted.split(","):

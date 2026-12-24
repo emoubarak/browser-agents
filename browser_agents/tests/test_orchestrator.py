@@ -156,6 +156,9 @@ def test_reader_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "ENV_FILE", tmp_path / "no.env")   # never this machine's .env (its ORCHESTRATOR_MODEL)
     monkeypatch.setenv("ORCHESTRATOR_HARNESS", "claude")
     monkeypatch.delenv("ORCHESTRATOR_MODEL", raising=False)
+    config = tmp_path / "config.toml"
+    config.write_text('[use]\nread = "haiku"\n')
+    monkeypatch.setenv("BROWSER_AGENTS_CONFIG", str(config))
     assert orchestrator.config() == ("claude", "haiku")
     monkeypatch.setenv("ORCHESTRATOR_HARNESS", "opencode")
     monkeypatch.setenv("ORCHESTRATOR_MODEL", "openrouter/z-ai/glm-5")

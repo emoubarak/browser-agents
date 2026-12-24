@@ -92,6 +92,7 @@ def check_secrets() -> None:
         rec("OK" if api_key() else "WARN", "OPENROUTER_API_KEY available (admin run)",
             "export OPENROUTER_API_KEY=… in ~/.bashrc or in .env: without it `admin run` is unavailable (admin jev/read still work)")
     check_engines()
+    check_uses()
 
 
 def check_engines() -> None:
@@ -105,6 +106,14 @@ def check_engines() -> None:
         why = engines.problem(e) if isinstance(e, dict) else "not a table"
         if why:
             rec("FAIL", f"engine {name}: {why}", str(engines.config_path()))
+
+
+def check_uses() -> None:
+    """Which model each use would ask; a use with nothing configured says what to set."""
+    from . import engines
+    for name in engines.USES:
+        now = engines.resolved(name)
+        rec("OK" if now else "WARN", f"model for {name}: {now or 'none'}", "" if now else engines.missing(name))
 
 
 # Data folders the engine wrote under a former name (#105): a process started before a rename (a long `admin run`) recreates

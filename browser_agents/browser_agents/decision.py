@@ -44,12 +44,37 @@ def conflict(engine: dict | None, key: str) -> str:
     return ""
 
 
+class NotConfigured(Exception):
+    """Nothing says which model decides the clicks."""
+
+
 def env(key: str) -> dict:
-    """What a browser-attach child needs for this decision model, on top of the current environment."""
-    key = resolve(key)
-    if is_openrouter_key(key):
+    """What a browser-attach child needs for jev's two models (click decision and text typing), on top of the current
+    environment. `key` is the task's choice; '' or the default name: what the configuration says. Raises NotConfigured."""
+    from . import engines
+    out = dict(os.environ)
+    explicit = key == DEFAULT   # « Jev » picked on the task
+    # a task's own choice is Jev or an OpenRouter model; any other stored key (a removed local model) says nothing
+    chosen = key if is_openrouter_key(key) else "" if explicit else engines.use("click")
+    if is_openrouter_key(chosen):
         # any OpenRouter chat model answers the operation/target choice as JSON (bin/upstream_check.py);
-        # TEXT_MODEL_* stay as configured. OPENROUTER_API_KEY is required: the step fails loudly without it.
-        return {**os.environ, "DECISION_PROVIDER": "openrouter",
-                "TYPESAFE_MODEL": key[len("openrouter/"):], "DECISION_TIMEOUT": "60"}
-    return dict(os.environ)
+        # OPENROUTER_API_KEY is required: the step fails loudly without it.
+        out.update({"DECISION_PROVIDER": "openrouter", "TYPESAFE_MODEL": chosen[len("openrouter/"):], "DECISION_TIMEOUT": "60"})
+    elif explicit or chosen == DEFAULT or out.get("DECISION_PROVIDER"):
+        pass   # TypeSafe's Jev, or a provider set in the environment
+    else:
+        own = engines.entries().get(chosen) if chosen else engines.openai_for("click")
+        if not own or own.get("type") != "openai":
+            raise NotConfigured("the model that picks the clicks is " + engines.missing("click"))
+        out.update({"DECISION_PROVIDER": "openrouter", "TYPESAFE_MODEL": own["model"], "DECISION_TIMEOUT": "60",
+                    "DECISION_OPENROUTER_BASE_URL": own["base_url"],
+                    "OPENROUTER_API_KEY": os.environ.get(own.get("api_key_env") or "", "") or "local"})
+    text = engines.openai_for("type")
+    if text:   # TEXT_MODEL* set by the user win, one by one
+        out.setdefault("TEXT_MODEL", text["model"])
+        out.setdefault("TEXT_MODEL_BASE_URL", text["base_url"])
+        key_of = os.environ.get(text.get("api_key_env") or "", "")
+        out.setdefault("TEXT_MODEL_API_KEY", key_of or "local")
+    elif not (out.get("TEXT_MODEL") and out.get("TEXT_MODEL_BASE_URL")):
+        out.pop("TEXT_MODEL_API_KEY", None)   # jev's own built-in model is never used: typing says what is missing
+    return out

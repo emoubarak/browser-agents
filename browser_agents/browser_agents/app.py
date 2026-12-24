@@ -381,7 +381,7 @@ def create_task(body: NewTask):
 
 
 class Launch(BaseModel):
-    engine: str = "sonnet"
+    engine: str = ""
     decision: str | None = None   # also set the task's decision model (the row's « Décision » select)
     depth: str = ""               # also set how far this run goes (depth.CHOICES); '' = the task's own
 
@@ -394,6 +394,11 @@ def launch_task(task_id: int, body: Launch | None = None):
     if body.decision is not None:
         refused(service.set_decision, task_id, body.decision)
     refused(service.request_launch, task_id, engine, depth=body.depth)
+    c = con()
+    try:
+        engine = c.execute("select launch_engine from tasks where id=?", (task_id,)).fetchone()[0]
+    finally:
+        c.close()
     return {"id": task_id, "launch": "demandee", "engine": engine}
 
 
@@ -572,7 +577,7 @@ def engines():
     from .launcher import engines as launch_engines
     offered = stored if isinstance(stored, dict) else launch_engines()
     return [{"key": k, "label": e["label"], "harness": e.get("harness", "claude"),
-             "full": bool(e.get("full")), "base": e.get("base", k)}
+             "full": bool(e.get("full")), "base": e.get("base", k), "default": bool(e.get("default"))}
             for k, e in offered.items()]
 
 

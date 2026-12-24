@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,20 @@ import pytest
 os.environ["BROWSER_AGENTS_INSTANCE"] = "browser-agents"
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _migrated() -> str:
+    """The config of an instance migrated from the former built-in models (test_engines covers the unconfigured case)."""
+    from browser_agents import migrate_engines as m
+    return m.block({"autopilot": m.BRAIN, "read": m.READ["api"], "translate": ",".join([m.LOCAL_TRANSLATE, m.TRANSLATE,
+                    m.TRANSLATE_FALLBACK]), "click": m.CLICK, "image": m.IMAGE, "run": m.RUN, "resume": m.RESUME}, {})
+
+
+MIGRATED = _migrated()
+# also for the tests that undo their fixtures: never this machine's config.toml
+_session_config = Path(tempfile.mkdtemp(prefix="ba-test-config-")) / "config.toml"
+_session_config.write_text(MIGRATED)
+os.environ["BROWSER_AGENTS_CONFIG"] = str(_session_config)
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +82,9 @@ def isolated_shared(tmp_path, monkeypatch):
     # every engine commit on one before adopting it, tools/private-instance/update-engine)
     from browser_agents import runtime
     monkeypatch.setattr(runtime, "ENV_FILE", tmp_path / "no.env")
-    monkeypatch.setenv("BROWSER_AGENTS_CONFIG", str(tmp_path / "no-config.toml"))
+    config = tmp_path / "instance-config.toml"
+    config.write_text(MIGRATED)
+    monkeypatch.setenv("BROWSER_AGENTS_CONFIG", str(config))
     # nor this machine's RTX arbiter (bin/egpu, launcher.egpu_usage): its state folder is EGPU_RUN, and a test that
     # launches the « local » engine with a fake harness must not fail because a real LoRA run holds the GPU on the
     # host (browser-agents#81). Every test gets its own, empty folder: local_dispo() answers as if nothing were reserved.

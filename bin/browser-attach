@@ -457,7 +457,7 @@ INNER_SCROLL_JS = """(() => {
 })()"""
 
 def load_key():
-    if os.environ.get("TYPESAFE_API_KEY") or os.environ.get("DECISION_PROVIDER") == "local":   # local: no key (decision.py)
+    if os.environ.get("TYPESAFE_API_KEY") or os.environ.get("DECISION_PROVIDER") in ("local", "openrouter"):   # their own key (decision.py)
         return
     rc = Path.home() / ".bashrc"
     m = re.search(r"^\s*export\s+TYPESAFE_API_KEY=[\"']?([^\"'\s]+)", rc.read_text(), re.M) if rc.exists() else None

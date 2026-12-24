@@ -749,7 +749,8 @@ def set_decision_check(decision: str) -> str:
             raise Refused(f"the model that picks the clicks is unknown or not available on this instance: {decision!r}")
         if local_only():
             raise Refused(f"the model that picks the clicks ({decision!r}): this instance is local-only (never OpenRouter)")
-    return "" if decision == dec.DEFAULT else decision
+    from .engines import use
+    return "" if decision == (use("click") or dec.DEFAULT) else decision
 
 
 def set_decision(con, task_id: int, decision: str) -> None:
@@ -779,12 +780,25 @@ def engine_lookup(con, key: str) -> dict | None:
     return stored.get(key)
 
 
-def request_launch(con, task_id: int, engine: str = "sonnet", source: str = "the back-office", depth: str = "") -> None:
+def _run_default(con, use_name: str = "run") -> str:
+    """The agent used when none is named: [use] of the host's config.toml, or what the host published (the back-office
+    container cannot read the file). Raises Refused when nothing says."""
+    from .engines import missing, use
+    from .launcher import default_engine
+    stored = (db.get_meta(con).get("engines") or {}).get("value") or {}
+    chosen = (use(use_name) or default_engine()
+              or next((k for k, e in stored.items() if isinstance(e, dict) and e.get("default")), ""))
+    if not chosen:
+        raise Refused("no agent was named: pick one, or the one used by default is " + missing("run"))
+    return chosen
+
+
+def request_launch(con, task_id: int, engine: str = "", source: str = "the back-office", depth: str = "") -> None:
     """Ask the host to run this task with `engine` (launcher.ENGINES), at `depth` when given (else the task's own).
     Only a wish: the back-office never runs it. Raises Refused for an unknown engine, an unknown or ended task, or one already asked for or running."""
     from . import decision as dec
     from .launcher import local_key
-    engine = local_key(engine)   # any name of the local model is recorded as `local`: resolved at launch, never pinned
+    engine = local_key(engine or _run_default(con))   # any name of the local model is recorded as `local`: resolved at launch, never pinned
     entry = engine_lookup(con, engine)
     if not entry:
         raise Refused(f"unknown engine: {engine!r}")
@@ -826,7 +840,7 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     """Add instructions to a task, whatever its status: the host runs its harness on it again, in the task's own session
     when it has one (launcher.py, Claude only). A run in progress gets them when it ends; an ended task is reopened. Only a wish.
     Returns the engine. Raises Refused for an empty text, an unknown task or engine, a stop or delete asked."""
-    from .launcher import DEFAULT_ENGINE
+    from .launcher import resume_engine
     text = (text or "").strip()
     if not text:
         raise Refused("the instruction is empty")
@@ -837,13 +851,13 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     if t["wish"]:
         raise Refused(f"task #{task_id}: {'stop' if t['wish'] == 'stop' else 'deletion'} in progress")
     from .launcher import local_key
-    engine = local_key(engine or t["launch_engine"] or DEFAULT_ENGINE)   # a legacy local id: the `local` entry
+    engine = local_key(engine or t["launch_engine"] or _run_default(con, "resume"))   # a legacy local id: the `local` entry
     entry = engine_lookup(con, engine)
     if not entry:
         raise Refused(f"unknown engine: {engine!r}")
     if entry.get("full") and entry.get("harness", "claude") != "claude":
         raise Refused("“My Claude” only exists for Anthropic models (Claude Code)")
-    running = local_key(t["launch_engine"] or DEFAULT_ENGINE)
+    running = local_key(t["launch_engine"] or resume_engine() or engine)
     if t["launch"] == "en_cours" and engine != running:   # the per-model caps count the running engine
         raise Refused(f"A run is going with {(engine_lookup(con, running) or {}).get('label', running)}: "
                       "the instruction will go with that model, or wait for this turn to end to change it")

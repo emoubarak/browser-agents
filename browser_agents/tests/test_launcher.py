@@ -1,6 +1,8 @@
 """« Lancer avec Claude »: the back-office records the wish, the host's launcher claims it and runs `claude -p`."""
 import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -132,9 +134,9 @@ def test_the_command_allows_only_bin_admin():
     assert launcher.SKILL.is_file() and cmd[cmd.index("--append-system-prompt-file") + 1] == str(launcher.SKILL)
 
 
-def test_default_engine_is_antigravity_and_sandboxed(prof, tmp_path, monkeypatch):
+def test_antigravity_is_sandboxed(prof, tmp_path, monkeypatch):
     """Default engine is agy-carbon on Antigravity, with bin/admin allowlist and dangerous commands denied."""
-    assert launcher.DEFAULT_ENGINE == "agy-carbon"
+    assert launcher.default_engine() == "sonnet"   # [use] run of the config: none is built in
     cmd = launcher.command(7)
     assert cmd[cmd.index("--model") + 1] == "gemini-4-carbon-medium"
     assert "--dangerously-skip-permissions" not in cmd
@@ -629,12 +631,13 @@ def test_an_instance_can_offer_only_the_local_engine(prof, monkeypatch):
     """LAUNCH_ENGINES=local (the private instance): Claude/opencode are never offered, and pi stays the default."""
     import importlib
     monkeypatch.setenv("LAUNCH_ENGINES", "local")
+    Path(os.environ["BROWSER_AGENTS_CONFIG"]).write_text('[use]\nrun = "local"\n')
     try:
         mod = importlib.reload(launcher)
         monkeypatch.setattr(mod, "local_models", lambda: {"qwen-x": {"label": "Qwen X"}})
         monkeypatch.setenv("LOCAL_MODEL_URL", "http://127.0.0.1:9/")
         monkeypatch.setenv("LOCAL_MODEL", "qwen-x")
-        assert mod.DEFAULT_ENGINE == "local"
+        assert mod.default_engine() == "local"
         offered = mod.engines()
         assert offered == {"local": offered["local"]}
         assert offered["local"]["harness"] == "pi"

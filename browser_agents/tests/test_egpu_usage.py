@@ -38,7 +38,7 @@ class EgpuUsage(unittest.TestCase):
             os.close(fd)
 
     def test_moteur_claude_sans_egpu(self):
-        autre = launcher.DEFAULT_ENGINE
+        autre = "agy-carbon"
         with launcher.egpu_usage(autre):
             self.assertEqual(launcher._egpu().usages(), [])
 

@@ -286,7 +286,7 @@ def decision_endpoint():
         return url, os.environ["CLOUDFLARE_API_TOKEN"], model, True
     if os.environ.get("DECISION_PROVIDER") == "openrouter":
         base = os.environ.get("DECISION_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
-        model = os.environ.get("TYPESAFE_MODEL", "deepseek/deepseek-v4.1-flash")
+        model = os.environ.get("TYPESAFE_MODEL", "")
         return base + "/chat/completions", None, model, "openrouter"
     return "https://api.typesafe.ai/v1/systemone", os.environ["TYPESAFE_API_KEY"], "jev-latest", False
 
@@ -428,7 +428,9 @@ def openrouter_answers(questions, operations, targets, state, goal, url, recent)
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY is missing; no action executed.")
-    model = os.environ.get("TYPESAFE_MODEL", "deepseek/deepseek-v4.1-flash")
+    model = os.environ.get("TYPESAFE_MODEL", "")
+    if not model:
+        raise RuntimeError("No decision model (TYPESAFE_MODEL); no action executed.")
     offered = {}
     for operation in operations:
         entry = {"description": operations[operation]}

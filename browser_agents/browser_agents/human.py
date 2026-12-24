@@ -62,8 +62,8 @@ def _give_back(tid: int) -> None:
 def resume_pilot(con, t, why: str, source: str, note: str = "") -> str:
     """The task's harness takes it up again (its engine, else the instance's default). Returns the line said back
     to the human (no commit)."""
-    from .launcher import DEFAULT_ENGINE, engine_entry, local_key
-    engine = local_key(t["launch_engine"]) if engine_entry(t["launch_engine"]) else DEFAULT_ENGINE
+    from .launcher import engine_entry, resume_engine, local_key
+    engine = local_key(t["launch_engine"]) if engine_entry(t["launch_engine"]) else resume_engine()
     entry = engine_entry(engine)
     if not entry:
         return ""

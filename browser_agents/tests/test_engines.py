@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from browser_agents import brain, engines, launcher, migrate_engines, verbs
+from browser_agents.translate import available as translation_available   # before conftest turns it off
 
 
 @pytest.fixture
@@ -85,11 +86,59 @@ def test_install_writes_once_and_uninstall_removes_only_its_own(config, monkeypa
     assert not unit.exists() and not path.exists()
 
 
-def test_migration_keeps_the_former_models_once(config, monkeypatch):
+def test_nothing_configured_says_what_to_set(config, monkeypatch):
+    from browser_agents import decision, media, orchestrator, service, translate
+    for name in ("ORCHESTRATOR_HARNESS", "ORCHESTRATOR_MODEL", "TRANSLATE_MODELS", "TRANSLATE_MODEL", "DECISION_PROVIDER",
+                 "TEXT_MODEL", "TEXT_MODEL_BASE_URL", "LOCAL_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TEXT_MODEL_API_KEY", "k")
+    with pytest.raises(decision.NotConfigured, match=r"\[use\] click"):
+        decision.env("")
+    assert "TEXT_MODEL_API_KEY" not in decision.env("jev")   # the library's own model is never reached
+    with pytest.raises(media.MediaError, match=r"\[use\] image"):
+        media.image_engine("")
+    assert translate.models() == [] and "[use] translate" in translation_available()
+    assert engines.resolved("run") == "" and launcher.default_engine() == ""
+    with pytest.raises(ValueError, match=r"\[use\] run"):
+        launcher.engine_args("")
+    assert all(engines.USES[name][1] in engines.missing(name) for name in engines.USES)
+
+
+def test_one_engine_table_serves_every_use_and_use_overrides_it(config, monkeypatch):
+    from browser_agents import decision, translate
+    for name in ("TRANSLATE_MODELS", "TRANSLATE_MODEL", "DECISION_PROVIDER", "TEXT_MODEL", "TEXT_MODEL_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    config('[engine]\ntype = "openai"\nbase_url = "http://127.0.0.1:9/v1"\nmodel = "m"\n')
+    env = decision.env("")
+    assert (env["TYPESAFE_MODEL"], env["DECISION_OPENROUTER_BASE_URL"], env["TEXT_MODEL"]) == ("m", "http://127.0.0.1:9/v1", "m")
+    assert translate.models() == ["default@engine"]
+    config('[use]\ntranslate = "x@local"\nclick = "openrouter/a/b"\nimage = "a/img"\n')
+    assert translate.models() == ["x@local"] and decision.env("")["TYPESAFE_MODEL"] == "a/b"
+
+
+def _instance(monkeypatch, names):
+    """An instance's settings by name only (dummy values), as the migration sees them."""
+    for name in ("BRAIN_MODELS", "ORCHESTRATOR_HARNESS", "ORCHESTRATOR_MODEL", "TRANSLATE_MODELS", "TRANSLATE_MODEL",
+                 "DECISION_PROVIDER", "TEXT_MODEL", "TEXT_MODEL_BASE_URL", "TEXT_MODEL_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in names:
+        monkeypatch.setenv(name, "dummy")
+
+
+def test_migration_writes_what_the_code_asked_before(config, monkeypatch):
+    _instance(monkeypatch, ["TEXT_MODEL_API_KEY"])   # an instance with keys only
     assert migrate_engines.main() == 0
     assert [s.label for s in brain.parse_specs()] == ["deepseek-v4.1-flash@together", "gpt-oss-120b@cerebras"]
+    assert engines.use("click") == "jev" and engines.openai_for("type")["model"] == "deepseek-chat"
+    assert engines.resolved("image") == "openai/gpt-image-2.6-sunburst" and engines.resolved("run") == "sonnet"
     before = engines.config_path().read_text()
     assert migrate_engines.main() == 0 and engines.config_path().read_text() == before
+
+
+def test_migration_leaves_what_the_settings_already_answer(config, monkeypatch):
+    _instance(monkeypatch, ["BRAIN_MODELS", "ORCHESTRATOR_MODEL", "TEXT_MODEL", "TEXT_MODEL_BASE_URL", "TEXT_MODEL_API_KEY"])
+    assert migrate_engines.main() == 0
+    assert not {"autopilot", "read", "type"} & set(engines.load()["use"])
 
 
 def test_migration_never_edits_a_file_the_owner_wrote(config):

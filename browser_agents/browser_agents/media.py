@@ -19,10 +19,9 @@ from pathlib import Path
 from .final_words import FINAL, WORDS_JS, _DRAFT_STEP, control_words, is_final   # noqa: F401  (re-exported: FINAL, is_final)
 from .runtime import CODE, relay_dir
 
-# the user's default when he names no model (2026-10-09): GPT Image « sunburst », quality low, through OpenRouter's
-# images endpoint (as brand's generer.py); 2.6 since 2026-11-18 (same per-token price as 2.5, read on OpenRouter).
-# Chat-style image models (google/gemini-*) go through chat/completions.
-IMAGE_MODEL = "openai/gpt-image-2.6-sunburst"
+# No model is built in: --model, else [use] image (engines.py). GPT Image models use the images endpoint (with
+# `quality`), chat-style image models (google/gemini-*) go through chat/completions.
+API_BASE = "https://openrouter.ai/api/v1"   # where a bare model id is asked; an [engines.NAME] brings its own base_url
 QUALITY = "low"
 QUALITIES = ("low", "medium", "high")
 ASPECTS = ("1:1", "4:5", "16:9", "9:16", "3:2", "2:3")
@@ -85,15 +84,28 @@ def _ref_url(p: Path) -> str:
     return f"data:{mime};base64,{base64.b64encode(read_nofollow(p)).decode()}"
 
 
-def generate_image(key: str, prompt: str, model: str = IMAGE_MODEL, aspect: str = "1:1",
-                   refs: list[Path] | None = None, quality: str = QUALITY) -> tuple[bytes, str, float | None]:
+def image_engine(wanted: str = "") -> tuple[str, str, str]:
+    """(model, base URL or '', key or '') for an image: `wanted` (--model), else [use] image. A name that is an
+    [engines.NAME] of type openai brings its model, address and key; anything else is a model id asked at API_BASE."""
+    from . import engines
+    wanted = wanted or engines.use("image")
+    if not wanted:
+        raise MediaError("image generation is " + engines.missing("image"))
+    own = engines.entries().get(wanted)
+    if not own or own["type"] != "openai":
+        return wanted, "", ""
+    return own["model"], own["base_url"].rstrip("/"), os.environ.get(own.get("api_key_env") or "", "")
+
+
+def generate_image(key: str, prompt: str, model: str, aspect: str = "1:1",
+                   refs: list[Path] | None = None, quality: str = QUALITY, base: str = API_BASE) -> tuple[bytes, str, float | None]:
     """(image bytes, extension, cost in $ as OpenRouter bills it). One image, one call; refs: reference images.
     GPT Image models use OpenRouter's images endpoint (with `quality`), the others chat/completions."""
     if "gpt-image" in model:
         body = {"model": model, "prompt": prompt, "quality": quality, "aspect_ratio": aspect, "n": 1}
         if refs:
             body["input_references"] = [{"type": "image_url", "image_url": {"url": _ref_url(p)}} for p in refs]
-        r = _post(key, "https://openrouter.ai/api/v1/images", body)
+        r = _post(key, f"{base}/images", body)
         data = r.get("data") or []
         cost = (r.get("usage") or {}).get("cost")
         if not data or not data[0].get("b64_json"):
@@ -103,7 +115,7 @@ def generate_image(key: str, prompt: str, model: str = IMAGE_MODEL, aspect: str 
     content = [{"type": "text", "text": prompt}]
     for p in refs or []:
         content.append({"type": "image_url", "image_url": {"url": _ref_url(p)}})
-    r = _post(key, "https://openrouter.ai/api/v1/chat/completions",
+    r = _post(key, f"{base}/chat/completions",
               {"model": model, "modalities": ["image", "text"], "image_config": {"aspect_ratio": aspect},
                "messages": [{"role": "user", "content": content}], "usage": {"include": True}})
     choice = (r.get("choices") or [{}])[0]

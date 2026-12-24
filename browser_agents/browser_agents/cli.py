@@ -723,14 +723,22 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         (["--continue-target", continue_target] if continue_target else []) + ["--", url, goal]
     run_started, since = time.monotonic(), time.time()
     row = con.execute("select decision_engine from tasks where id=?", (tid,)).fetchone()
-    child_env = decision.env((row and row["decision_engine"]) or decision.DEFAULT)
-    stdout, stderr = _run_child(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                env=child_env).communicate()
+    try:
+        child_env = decision.env((row and row["decision_engine"]) or "")
+    except decision.NotConfigured as exc:
+        child_env, stdout, stderr = None, json.dumps({"status": "error", "needs": None, "url": None, "actions": [],
+                                                      "text": "", "error": str(exc)}), ""
+    if child_env is not None:
+        stdout, stderr = _run_child(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                    env=child_env).communicate()
     last = (stdout.strip().splitlines() or [""])[-1]
     try:
         out = json.loads(last)
     except json.JSONDecodeError:
         out = {"status": "error", "needs": None, "url": None, "actions": [], "text": "", "error": stderr[-300:]}
+    if "TYPE_TEXT needs TEXT_MODEL_API_KEY" in (out.get("error") or ""):
+        from . import engines
+        out["error"] = "the model that types text is " + engines.missing("type")
     out["ms"], out["prep_ms"] = round((time.monotonic() - run_started) * 1000), prep_ms
     # one JSON event per step: the back-office draws it as a timeline entry (actions, verdict, screenshot, cost, time)
     db.add_event(con, tid, "jev", json.dumps({
@@ -1156,9 +1164,14 @@ def cmd_image(a) -> None:
     con = db.connect()
     if get_task(con, a.id)["shared"]:   # the true reason first, before any key or worker
         sys.exit(f"task {a.id} {SHARED_NO_FILES}")
-    key = brain.api_key()
+    try:
+        model, base, key = media.image_engine(a.model)
+    except media.MediaError as exc:
+        sys.exit(str(exc))
+    key = key or brain.api_key()
     if not key:
         sys.exit("OPENROUTER_API_KEY not found (environment, .env or ~/.bashrc)")
+    a.model = model
     t, ident = _task_worker(con, a.id)
     data_dir = db.db_path().parent
     try:
@@ -1169,7 +1182,7 @@ def cmd_image(a) -> None:
         sys.exit(str(exc))
     started = time.monotonic()
     try:
-        img, ext, cost = media.generate_image(key, a.prompt, a.model, a.aspect, refs, a.quality)
+        img, ext, cost = media.generate_image(key, a.prompt, a.model, a.aspect, refs, a.quality, **({"base": base} if base else {}))
     except media.MediaError as exc:
         db.add_event(con, a.id, "note", f"Image: failed ({exc})"[:300])
         con.commit()
@@ -2362,8 +2375,7 @@ def main() -> None:
     px.add_argument("--max-chars", type=int, default=20000, help="cap of the returned output (its end is kept)")
     pi = sub.add_parser("image", help="generate one image through OpenRouter (key kept on this machine): task files and /files")
     pi.add_argument("id", type=int); pi.add_argument("prompt")
-    pi.add_argument("--model", default="openai/gpt-image-2.6-sunburst", help="default GPT Image 2.6 sunburst; "
-                    "google/gemini-3.1-flash-image also works")
+    pi.add_argument("--model", default="", help="an image model id, or the NAME of an [engines.NAME]; default: [use] image")
     pi.add_argument("--quality", default="low", choices=["low", "medium", "high"], help="GPT Image models only")
     pi.add_argument("--aspect", default="1:1",
                     choices=["1:1", "4:5", "16:9", "9:16", "3:2", "2:3"])
