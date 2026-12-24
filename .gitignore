@@ -21,3 +21,5 @@ docs/jev-administrator-audit-*.md
 docs/refused-sites.md
 docs/signup-plan.md
 docs/changelog.html
+# an instance config of its own (engines, docs/engines.md)
+/config.toml

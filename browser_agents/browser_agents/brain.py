@@ -4,8 +4,11 @@ It never touches a browser and never decides what is allowed: autopilot.py valid
 (sites, mode, budgets) and runs it through the same guarded executors as `admin jev` / `admin read`. Not Claude: the
 user's OpenRouter key (OPENROUTER_API_KEY), so page text goes to OpenRouter and the pinned provider (docs/policy.md).
 
-Models: BRAIN_MODELS="model@provider:reasoning,..." (reasoning: off | low | none), tried in order. The default was
-picked by the exam (`admin brain exam`): DeepSeek v4.1 Flash on Together, gpt-oss-120b on Cerebras as the fallback.
+Models: BRAIN_MODELS="model@provider:reasoning,..." (reasoning: off | low | none), tried in order. There is no default:
+unset, config.toml says (engines.default_models). Compare candidates with `admin brain exam`.
+
+Your own engine: « NAME@engine » is the [engines.NAME] table of config.toml (any OpenAI-compatible endpoint or any
+command line program; docs/engines.md). Every other provider goes through OpenRouter.
 
 Local model: the provider "local" (e.g. BRAIN_MODELS="qwen3.6-35b-a3b@local:off") talks to an OpenAI-compatible server
 (LM Studio, llama-server) at BRAIN_LOCAL_URL (default http://127.0.0.1:1234/v1). No key, nothing leaves the machine.
@@ -19,9 +22,12 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_MODELS = "deepseek/deepseek-v4.1-flash@together:off,openai/gpt-oss-120b@cerebras:low"
 API = "https://openrouter.ai/api/v1/chat/completions"
 LOCAL = "local"
+ENGINE = "engine"   # « NAME@engine »: the owner's own, engines.py
+OWN = (LOCAL, ENGINE)   # providers that need no OpenRouter key
+NO_ENGINE = ('no engine configured: set [engine] in config.toml (docs/engines.md) or BRAIN_MODELS '
+             '("model@provider" through OpenRouter, "model@local" for a local server)')
 
 SYSTEM = """You are the autopilot of ONE online task, run on a browser worker. Each turn you choose the next step and
 reply with ONE JSON object, nothing else:
@@ -89,7 +95,13 @@ def parse_specs(text: str | None = None, provider_optional: bool = False, defaul
     requests and translations (`provider_optional`) accept a model alone. On a local-only instance (LAUNCH_ENGINES=local)
     a payant spec is refused outright."""
     specs = []
-    for item in (text or _env(name) or default or DEFAULT_MODELS).split(","):
+    wanted = text or _env(name) or default
+    if not wanted:
+        from .engines import default_models
+        wanted = default_models()
+    if not wanted:
+        raise ValueError(f"{name}: {NO_ENGINE}")
+    for item in wanted.split(","):
         item = item.strip()
         if not item:
             continue
@@ -158,9 +170,37 @@ def local_chat_model_for(name: str) -> str:
     return name
 
 
+def _own_engine(spec: Spec) -> dict:
+    from .engines import config_path, entries
+    entry = entries().get(spec.model)
+    if not entry:
+        raise BrainError(f"{spec.label}: no usable [engines.{spec.model}] in {config_path()}")
+    return entry
+
+
 def complete(spec: Spec, messages: list[dict], key: str, timeout: float = 45, max_tokens: int = 3000) -> tuple[str, dict]:
+    own = _own_engine(spec) if spec.provider == ENGINE else None
+    if own and own["type"] == "command":
+        from .launcher import ask_command
+        started = time.monotonic()
+        try:
+            text = ask_command(own["command"], "\n\n".join(m["content"] for m in messages), timeout)
+        except RuntimeError as exc:
+            raise BrainError(f"{spec.label}: {exc}") from None
+        return text, {"model": spec.label, "ms": round((time.monotonic() - started) * 1000), "cost": 0,
+                      "in_tok": None, "out_tok": None, "finish": "stop"}
     body = {"model": spec.model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
-    if spec.provider == LOCAL:   # LM Studio rejects response_format json_object; parse_json copes with the text
+    headers = {"Content-Type": "application/json", "X-Title": "browser-agents autopilot",
+               "Authorization": f"Bearer {key}"}
+    if own:   # any OpenAI-compatible endpoint, with its own key (or none)
+        body["model"], url = own["model"], own["base_url"].rstrip("/") + "/chat/completions"
+        del headers["Authorization"]
+        variable = own.get("api_key_env")
+        if variable:
+            if not _env(variable):
+                raise BrainError(f"{spec.label}: the variable {variable} is not set")
+            headers["Authorization"] = f"Bearer {_env(variable)}"
+    elif spec.provider == LOCAL:   # LM Studio rejects response_format json_object; parse_json copes with the text
         if spec.reasoning in ("off", "none"):
             # LM Studio reads reasoning_effort and ignores chat_template_kwargs; llama-server does the opposite
             body["reasoning_effort"] = "none"
@@ -178,9 +218,7 @@ def complete(spec: Spec, messages: list[dict], key: str, timeout: float = 45, ma
         elif spec.reasoning == "low":
             body["reasoning"] = {"effort": "low"}
         url = API
-    req = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization": f"Bearer {key}",
-                                                                   "Content-Type": "application/json",
-                                                                   "X-Title": "browser-agents autopilot"})
+    req = urllib.request.Request(url, json.dumps(body).encode(), headers)
     started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -213,7 +251,7 @@ def complete_any(specs: list[Spec], messages: list[dict], key: str | None, timeo
     from .runtime import local_only
     errors = []
     for i, spec in enumerate(specs):
-        if spec.provider != LOCAL and (not key or local_only()):
+        if spec.provider not in OWN and (not key or local_only()):
             errors.append(f"{spec.label}: " + ("local-only instance" if local_only() else "no OpenRouter key"))
             continue
         last = i == len(specs) - 1
@@ -241,7 +279,7 @@ class Brain:
     def __init__(self, specs: list[Spec] | None = None, key: str | None = None, completer=complete):
         self.specs = specs or parse_specs()
         self.key = key if key is not None else api_key()
-        if not self.key and all(s.provider == LOCAL for s in self.specs):
+        if not self.key and all(s.provider in OWN for s in self.specs):
             self.key = "local"   # a local server needs none
         self.completer = completer
         self.cost = 0.0

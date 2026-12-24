@@ -194,12 +194,52 @@ def engines() -> dict:
     loc = local_engine()
     if loc:
         out[LOCAL] = loc
+    for key, e in own_engines().items():
+        out.setdefault(key, e)   # a built-in entry keeps its name
     allowed = os.environ.get("LAUNCH_ENGINES")
     if allowed:
         keep = {e.strip() for e in allowed.split(",") if e.strip()}
         out = {k: e for k, e in out.items()
                if k in keep or e.get("harness", "claude") in keep or (e.get("local") and "local" in keep)}
     return out
+
+
+def own_engines() -> dict:
+    """The owner's command line agents from config.toml (engines.py), as « Run with » entries. This project has no guard
+    for an arbitrary program (bash_guard works with the harnesses it knows), so an entry is offered only when its table
+    says `unguarded = true`: the program's own sandbox is what protects this machine from the pages it reads."""
+    from .engines import entries
+    try:
+        tables = entries()
+    except ValueError:
+        return {}   # `admin doctor` says why
+    return {key: {"label": f"{e.get('label') or key} (your own sandbox)", "harness": "command", "command": e["command"]}
+            for key, e in tables.items() if e["type"] == "command" and e.get("unguarded") is True}
+
+
+def ask_command(argv: list[str], text: str, timeout: float) -> str:
+    """One answer from the owner's command (the autopilot's « NAME@engine »): the text on stdin or as "{prompt}", in an
+    empty folder, its whole process group ended with it. The program must have no tool: the text holds untrusted page
+    content. Raises RuntimeError with the reason."""
+    import tempfile
+    inline = "{prompt}" in argv
+    cmd = [text if a == "{prompt}" else a for a in argv]
+    with tempfile.TemporaryDirectory(prefix="ba-engine-") as empty:
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                    cwd=empty, env={**os.environ, "BROWSER_AGENTS_AGENT": "1"}, start_new_session=True)
+        except OSError as exc:
+            raise RuntimeError(f"{argv[0]} not found: {exc}") from None
+        try:
+            out, err = proc.communicate("" if inline else text, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            raise RuntimeError(f"{argv[0]} did not answer within {timeout:g} s") from None
+        _killpg(proc.pid, signal.SIGKILL)
+    if proc.returncode:
+        raise RuntimeError(f"{argv[0]} exited {proc.returncode}: {(err or out).strip()[-300:]}")
+    return out.strip()
 
 
 def harness(key: str) -> str:
@@ -644,6 +684,8 @@ def engine_args(key: str) -> tuple[list[str], dict]:
     e = engine_entry(key)
     if not e:
         raise ValueError(f"unknown engine: {key!r}")
+    if e.get("harness") == "command":
+        return [], {}
     if e.get("harness") == "opencode":
         if e.get("opencode"):
             # the `opencode` provider runs on the stored Console login: no key to check here,
@@ -1038,6 +1080,8 @@ def command(tid: int, engine: str = DEFAULT_ENGINE, identity: str = "") -> list[
       The local-llm provider (ensure_pi_provider) points pi at llama-swap. The profile's skills are passed too
       (pi discovers `.pi/skills`, never `.claude/skills`)."""
     h = harness(engine)
+    if h == "command":   # the owner's program, as written: _run gives it the skill and the task
+        return list(engine_entry(engine)["command"])
     if h == "agy":
         box = inbox(tid)
         deny = [*(f"command(bin/admin {c})" for c in AGENT_DENIED),
@@ -1313,6 +1357,13 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         stdin_payload = json.dumps({"event": "user", "message": {"content": full_prompt}}, ensure_ascii=False) + "\n"
         proc = subprocess.Popen(base, cwd=HOME, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                                 env=env, start_new_session=True)
+    elif h == "command":
+        skill_txt = SKILL.read_text(encoding="utf-8") if SKILL.is_file() else ""
+        full_prompt = f"{skill_txt}\n\n---\n\n{prompt}" if skill_txt else prompt
+        stdin_payload = None if "{prompt}" in base else full_prompt
+        proc = subprocess.Popen([full_prompt if a == "{prompt}" else a for a in base], cwd=HOME, text=True, env=env,
+                                stdin=subprocess.PIPE if stdin_payload else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                start_new_session=True)
     else:
         # opencode and pi take the prompt as message args (no stdin, no session resume yet: fresh each run)
         guard_marker(tid).unlink(missing_ok=True)

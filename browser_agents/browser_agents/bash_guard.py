@@ -16,7 +16,7 @@ PREFIX = "bin/admin"
 # what a launched run never runs (any harness): start a harness again (around the cap and the claim), touch the services,
 # plan tasks of its own or widen what it may reach. launcher.DENIED (Claude Code) and cli.agent_gate (every harness) read it
 AGENT_DENIED = ("claude", "daemon", "serve", "build", "profile", "reconcile", "task add", "task followup", "ask", "schedule",
-                "cooldown", "egress", "brain", "skill")
+                "cooldown", "egress", "brain", "skill", "install", "uninstall")
 OUTSIDE = set("|;&<>()`$\n\r")   # what the host shell acts on outside quotes
 GLOB = set("*[")                  # expanded into the HOST's file names (a `?` too, except in a URL)
 IN_DOUBLE = set("`$")            # still expanded inside double quotes

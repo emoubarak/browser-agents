@@ -4,8 +4,10 @@ Each check prints OK / WARN / FAIL with what to do, in English: the back-office 
 (reconciler.doctor_summary). It changes nothing and never prints a secret. Exit code 1 if anything FAILs.
 """
 import base64
+import contextlib
 import json
 import os
+import pwd
 import re
 import shutil
 import socket
@@ -78,13 +80,31 @@ def check_secrets() -> None:
     pw = os.environ.get("VNC_PASSWORD")
     rec("OK", "Neko login: " + ("password required" if pw else 'default login "jev" (ports on loopback only)'))
     # the autopilot (admin run): config only, never a live call (doctor runs every 5 min inside the reconciler)
-    from .brain import api_key, parse_specs
+    from .brain import NO_ENGINE, OWN, api_key, parse_specs
+    specs = []
     try:
-        rec("OK", "autopilot models: " + ", ".join(s.label for s in parse_specs()))
+        specs = parse_specs()
+        rec("OK", "autopilot models: " + ", ".join(s.label for s in specs))
     except ValueError as exc:
-        rec("FAIL", f"BRAIN_MODELS: {exc}", "format model@provider[:off|low],…; unset the variable for the default")
-    rec("OK" if api_key() else "WARN", "OPENROUTER_API_KEY available (admin run)",
-        "export OPENROUTER_API_KEY=… in ~/.bashrc or in .env: without it `admin run` is unavailable (admin jev/read still work)")
+        level = "WARN" if NO_ENGINE in str(exc) else "FAIL"
+        rec(level, f"autopilot engine: {exc}", "docs/engines.md; `admin jev`, `admin read` and « Run with » work without it")
+    if any(s.provider not in OWN for s in specs):
+        rec("OK" if api_key() else "WARN", "OPENROUTER_API_KEY available (admin run)",
+            "export OPENROUTER_API_KEY=… in ~/.bashrc or in .env: without it `admin run` is unavailable (admin jev/read still work)")
+    check_engines()
+
+
+def check_engines() -> None:
+    from . import engines
+    try:
+        cfg = engines.load()
+    except ValueError as exc:
+        return rec("FAIL", str(exc), "fix the file (docs/engines.md)")
+    tables = {**(cfg.get("engines") or {}), **({"engine": cfg["engine"]} if cfg.get("engine") else {})}
+    for name, e in tables.items():
+        why = engines.problem(e) if isinstance(e, dict) else "not a table"
+        if why:
+            rec("FAIL", f"engine {name}: {why}", str(engines.config_path()))
 
 
 # Data folders the engine wrote under a former name (#105): a process started before a rename (a long `admin run`) recreates
@@ -674,9 +694,32 @@ def check_sms_pipe() -> None:
                   f"phones {[p for p in phones]} — a code sent by SMS reaches the mailbox")
 
 
-def main() -> int:
-    for step in (check_instance, check_secrets, check_host, check_backoffice, check_public_base, check_exposure, check_profiles, check_worker_chrome,
-                 check_timezone, check_human_hand, check_proxy_data, check_mail_pipe, check_exec_works, check_podman_store, check_leaks):
+def foreign_home() -> bool:
+    """$HOME is not the account's home (a test sandbox): a podman run from there uses another storage with the same run
+    folder, which unmounts the running workers (docs/engineering-notes.md)."""
+    return os.path.realpath(os.path.expanduser("~")) != os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def main(as_json: bool = False) -> int:
+    RESULTS.clear()
+    if not as_json:
+        return _run_checks()
+    with contextlib.redirect_stdout(sys.stderr):
+        code = _run_checks()
+    names = {"OK": "ok", "WARN": "warning", "FAIL": "failure"}
+    print(json.dumps([{"status": names[level], "name": what, "detail": hint if level != "OK" else ""}
+                      for level, what, hint in RESULTS]))
+    return code
+
+
+def _run_checks() -> int:
+    steps = (check_instance, check_secrets, check_host, check_backoffice, check_public_base, check_exposure, check_profiles,
+             check_worker_chrome, check_timezone, check_human_hand, check_proxy_data, check_mail_pipe, check_exec_works,
+             check_podman_store, check_leaks)
+    if foreign_home():
+        steps = (check_instance, check_secrets)
+        rec("WARN", "container checks skipped: HOME is not this account's", "run `admin doctor` with your own HOME")
+    for step in steps:
         print(f"\n== {step.__name__[6:]}")
         try:
             step()

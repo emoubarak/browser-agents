@@ -256,14 +256,8 @@ def cmd_reconcile(a) -> None:
     print("reconciled" + (f"; cleaned up: {json.dumps(found)}" if found else "; nothing left behind"))
 
 
-def cmd_daemon(a) -> None:
-    unit_dir = Path.home() / ".config/systemd/user"
-    unit = unit_dir / RECONCILER_UNIT
-    if a.action == "run":
-        reconciler.run_forever()
-    elif a.action == "install":
-        unit_dir.mkdir(parents=True, exist_ok=True)
-        unit.write_text(f"""[Unit]
+def reconciler_unit() -> str:
+    return f"""[Unit]
 Description={INSTANCE} reconciler (starts/stops profile workers from the state DB; engine: browser-agents)
 After=network-online.target
 
@@ -279,7 +273,17 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 [Install]
 WantedBy=default.target
-""")
+"""
+
+
+def cmd_daemon(a) -> None:
+    unit_dir = Path.home() / ".config/systemd/user"
+    unit = unit_dir / RECONCILER_UNIT
+    if a.action == "run":
+        reconciler.run_forever()
+    elif a.action == "install":
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        unit.write_text(reconciler_unit())
         subprocess.run(["systemctl", "--user", "daemon-reload"])
         subprocess.run(["systemctl", "--user", "restart", RECONCILER_UNIT])   # a rewritten unit takes effect now
         sys.exit(subprocess.call(["systemctl", "--user", "enable", "--now", RECONCILER_UNIT]))
@@ -2098,7 +2102,27 @@ def cmd_claude(a) -> None:
 
 def cmd_doctor(a) -> None:
     from . import doctor
-    sys.exit(doctor.main())
+    sys.exit(doctor.main(as_json=a.json))
+
+
+def cmd_install(a) -> None:
+    from . import verbs
+    sys.exit(verbs.install(reconciler_unit(), a.enable))
+
+
+def cmd_uninstall(a) -> None:
+    from . import verbs
+    sys.exit(verbs.uninstall(reconciler_unit(), a.purge))
+
+
+def cmd_config(a) -> None:
+    from . import verbs
+    sys.exit(verbs.config(a.path))
+
+
+def cmd_status(a) -> None:
+    from . import verbs
+    sys.exit(verbs.status(a.json))
 
 
 def cmd_serve(a) -> None:
@@ -2544,7 +2568,16 @@ def main() -> None:
     psk.add_argument("--name", default="browser-agents", help="the command's name in ~/.local/bin (one per instance)")
     sub.add_parser("serve", help="start the back-office")
     sub.add_parser("build", help="rebuild the worker image")
-    sub.add_parser("doctor", help="audit the whole system (secrets, services, workers, network)")
+    pdoc = sub.add_parser("doctor", help="audit the whole system (secrets, services, workers, network)")
+    pdoc.add_argument("--json", action="store_true", help="[{status, name, detail}] on stdout")
+    pin = sub.add_parser("install", help="write config.toml (never over yours) and the reconciler's systemd user unit")
+    pin.add_argument("--enable", action="store_true", help="also enable and start the unit")
+    pun = sub.add_parser("uninstall", help="disable and remove the unit `install` wrote; keeps profiles, tasks and secrets")
+    pun.add_argument("--purge", action="store_true", help="also delete config.toml")
+    pcf = sub.add_parser("config", help="show the configuration in force (no secret values)")
+    pcf.add_argument("--path", action="store_true", help="print config.toml's path only")
+    pst = sub.add_parser("status", help="config file and the reconciler's unit")
+    pst.add_argument("--json", action="store_true")
     sub.add_parser("reconcile", help="make containers match the profiles once, and clean up what gone workers left")
     pd = sub.add_parser("daemon", help="the reconciler as a service"); pd.add_argument("action", choices=["run", "install", "uninstall", "status"])
     a = p.parse_args()
@@ -2553,7 +2586,8 @@ def main() -> None:
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
      "egress": cmd_egress, "claude": cmd_claude, "schedule": cmd_schedule, "ask": cmd_ask,
-     "account": cmd_account, "mail": cmd_mail, "phone": cmd_phone}[a.cmd](a)
+     "account": cmd_account, "mail": cmd_mail, "phone": cmd_phone, "install": cmd_install, "uninstall": cmd_uninstall,
+     "config": cmd_config, "status": cmd_status}[a.cmd](a)
 
 
 if __name__ == "__main__":

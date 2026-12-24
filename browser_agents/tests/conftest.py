@@ -67,6 +67,7 @@ def isolated_shared(tmp_path, monkeypatch):
     # every engine commit on one before adopting it, tools/private-instance/update-engine)
     from browser_agents import runtime
     monkeypatch.setattr(runtime, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setenv("BROWSER_AGENTS_CONFIG", str(tmp_path / "no-config.toml"))
     # nor this machine's RTX arbiter (bin/egpu, launcher.egpu_usage): its state folder is EGPU_RUN, and a test that
     # launches the « local » engine with a fake harness must not fail because a real LoRA run holds the GPU on the
     # host (browser-agents#81). Every test gets its own, empty folder: local_dispo() answers as if nothing were reserved.
