@@ -28,7 +28,7 @@ CATALOG = [
     ("BRAIN_MODELS", "ai", "Autopilot models", False,
      "model@provider[:off|low] or NAME@engine, in the order they are tried. Empty: what config.toml says (docs/engines.md)."),
     ("TEXT_MODEL_API_KEY", "ai", "Key of the model that types the text", True, "Usually the same OpenRouter key."),
-    ("TEXT_MODEL", "ai", "Model that types the text", False, "E.g. a cheap vision model on OpenRouter."),
+    ("TEXT_MODEL", "ai", "Model that types the text", False, "E.g. a cheap vision model. Empty: what config.toml says (docs/engines.md); none is built in."),
     ("TEXT_MODEL_BASE_URL", "ai", "Address of this model", False, "E.g. https://openrouter.ai/api/v1."),
     ("TEXT_MODEL_REASONING", "ai", "Reasoning level of this model", False, "none, low, medium or high."),
     ("TELEGRAM_BOT_TOKEN", "phone", "Telegram bot token", True, "Given by @BotFather (/newbot)."),
@@ -50,7 +50,7 @@ CATALOG = [
     ("ORCHESTRATOR_MODEL", "orch", "Model that reads typed requests", False,
      "Direct call: an OpenRouter model[@provider][:off|low], or a local one (local-model@local:off); several separated by "
      "commas are tried in order. Claude Code: haiku or sonnet; opencode: openrouter/… or opencode/…; pi: a local model. "
-     "Empty: the default choice."),
+     "Empty: what config.toml says (docs/engines.md); no model is built in."),
     ("LOCAL_MODEL_URL", "local", "Local model server (llama-swap)", False, "E.g. http://localhost:8089. Empty: no local model."),
     ("LOCAL_MODEL", "local", "Default local model", False, "Its name in llama-swap."),
     ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe) or OpenRouter."),

@@ -31,9 +31,6 @@ The command receives the text of the pages read, which is untrusted: give it no 
 A fallback list: `models = "fast@engine,deepseek/deepseek-v4.1-flash@together:off"` before the first table, with
 `[engines.fast]` below. `admin brain exam` scores a candidate before you rely on it (it costs what the model costs).
 
-An instance made before this setting existed keeps its former models with
-`uv run --project browser_agents python -m browser_agents.migrate_engines`.
-
 ## Run with
 
 The built-in entries (Claude Code, opencode, pi on a local model, Antigravity) stay as they are; each is picked by
@@ -52,8 +49,35 @@ It receives the skill and the task on stdin (or as `"{prompt}"`), in the instanc
 shell and files are only as safe as its own sandbox, and it reads untrusted pages. `unguarded = true` says you know;
 without it the entry is not offered. `LAUNCH_ENGINES` filters it like the others.
 
-## Other model calls
+## Every other use
 
-These keep their own settings and built-in choices for now: reading a task written in one sentence
-(`ORCHESTRATOR_HARNESS`, `ORCHESTRATOR_MODEL`), the take-over translator (`TRANSLATE_MODELS`), the click decision and
-text typing of jev (`DECISION_PROVIDER`, `TEXT_MODEL*`) and image generation (`admin image --model`).
+No model is built in. Each use reads its environment setting, else its key under `[use]`, else what is said below.
+`admin doctor` lists what each one would ask; `admin config` shows the same without any secret.
+
+| Use | Environment setting (wins) | `[use]` key | Without both |
+|---|---|---|---|
+| Autopilot | `BRAIN_MODELS` | `autopilot` | `models`, else `[engine]` |
+| Reading a task written in one sentence | `ORCHESTRATOR_MODEL` | `read` | the autopilot's (direct call); `LOCAL_MODEL` (pi) |
+| Take-over translation | `TRANSLATE_MODELS` (`TRANSLATE_MODEL` replaces the first remote one) | `translate` | the autopilot's |
+| jev: which control to click | `DECISION_PROVIDER`, or the task's own choice | `click`: `"jev"` or `"openrouter/<model>"` | an `[engine]` of type `openai` |
+| jev: the text to type | `TEXT_MODEL`, `TEXT_MODEL_BASE_URL`, `TEXT_MODEL_API_KEY` | `type`: an `[engines.NAME]` of type `openai` | an `[engine]` of type `openai` |
+| Images (`admin image`) | `--model` | `image`: a model id, or an `[engines.NAME]` | nothing: it says so |
+| Default **Run with** | the one picked | `run` (`resume`: a task that names none) | you pick |
+
+```toml
+[use]
+click = "jev"
+image = "<image model id>"
+run = "<a Run with key>"
+```
+
+jev's two models and images need an HTTP endpoint: a command line engine cannot serve them.
+
+## Coming from an older install
+
+```bash
+uv run --project browser_agents python -m browser_agents.migrate_engines   # BROWSER_AGENTS_HOME for another instance
+```
+
+It writes to `config.toml` what the code asked before for every use your settings do not already answer. A file you
+edited is left alone and the block to add is printed.

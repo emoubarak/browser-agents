@@ -81,7 +81,7 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 
 ## Install
 
-Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. Model keys: `TYPESAFE_API_KEY` for the model that picks each click (TypeSafe's Jev Decisions, the default; `--decision openrouter/<model>` uses OpenRouter instead), and and for the autopilot (`admin run`) the engine you name: any OpenAI-compatible endpoint or command line program ([`docs/engines.md`](docs/engines.md)). There is no default model. `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
+Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is built in: you name an engine (any OpenAI-compatible endpoint or command line program), for everything or per use ([`docs/engines.md`](docs/engines.md)). jev's default choice in the back-office, TypeSafe's Jev, needs `TYPESAFE_API_KEY`. `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
 
 ```bash
 git clone https://github.com/emoubarak/browser-agents.git

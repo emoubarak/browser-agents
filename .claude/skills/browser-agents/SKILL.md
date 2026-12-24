@@ -160,8 +160,9 @@ from the back-office always uses `bin/admin`.
    - `bin/admin drag N "<item>" "<target>" [--after] [--css] [--dry-run]`: move an item of a list by drag and drop (`"#1"` = the top).
      **Many lists save on drop**: drop only for an order the user asked for, otherwise `--dry-run`. Details, LinkedIn skills:
      `bin/admin guide fields`.
-   - an image: `bin/admin image N "<prompt>" [--aspect 1:1|4:5|16:9|9:16] [--name post.png]`. Default model, unless
-     the user names another: `openai/gpt-image-2.6-sunburst`, quality low (about 0.006 $, 16 s, measured on 2.5; same per-token price for 2.6, 18/11/2026); `--quality medium`
+   - an image: `bin/admin image N "<prompt>" [--aspect 1:1|4:5|16:9|9:16] [--name post.png]`. The model is the user's `[use] image`
+     (config.toml), or `--model` when they name one; unset, the command says so: never pick one for them. Low quality by
+     default; `--quality medium`
      or `--model google/gemini-3.1-flash-image` (0.067 $) only when asked. It prints the file name and the cost, then `bin/admin upload N post.png [--click "<button label>"]`
      (`--click` when the page has no file input until a button such as « Ajouter un média » / « Media » is clicked).
    - `bin/admin click N "<label>"` for a step of the site's own flow in that page (« Next » / « Suivant » after its
