@@ -75,6 +75,8 @@ jev's two models and images need an HTTP endpoint: a command line engine cannot 
 
 ## Coming from an older install
 
+The reconciler does this by itself, once, the first time it starts on this version. By hand:
+
 ```bash
 uv run --project browser_agents python -m browser_agents.migrate_engines   # BROWSER_AGENTS_HOME for another instance
 ```

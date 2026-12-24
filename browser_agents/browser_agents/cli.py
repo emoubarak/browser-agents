@@ -280,6 +280,8 @@ def cmd_daemon(a) -> None:
     unit_dir = Path.home() / ".config/systemd/user"
     unit = unit_dir / RECONCILER_UNIT
     if a.action == "run":
+        from . import migrate_engines
+        migrate_engines.at_start()
         reconciler.run_forever()
     elif a.action == "install":
         unit_dir.mkdir(parents=True, exist_ok=True)

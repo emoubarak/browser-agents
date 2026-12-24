@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from browser_agents import brain, engines, launcher, migrate_engines, verbs
+from browser_agents import brain, db, engines, launcher, migrate_engines, verbs
 from browser_agents.translate import available as translation_available   # before conftest turns it off
 
 
@@ -127,23 +127,50 @@ def _instance(monkeypatch, names):
 
 def test_migration_writes_what_the_code_asked_before(config, monkeypatch):
     _instance(monkeypatch, ["TEXT_MODEL_API_KEY"])   # an instance with keys only
-    assert migrate_engines.main() == 0
+    assert migrate_engines.main([]) == 0
     assert [s.label for s in brain.parse_specs()] == ["deepseek-v4.1-flash@together", "gpt-oss-120b@cerebras"]
     assert engines.use("click") == "jev" and engines.openai_for("type")["model"] == "deepseek-chat"
     assert engines.resolved("image") == "openai/gpt-image-2.6-sunburst" and engines.resolved("run") == "sonnet"
     before = engines.config_path().read_text()
-    assert migrate_engines.main() == 0 and engines.config_path().read_text() == before
+    assert migrate_engines.main([]) == 0 and engines.config_path().read_text() == before
 
 
 def test_migration_leaves_what_the_settings_already_answer(config, monkeypatch):
     _instance(monkeypatch, ["BRAIN_MODELS", "ORCHESTRATOR_MODEL", "TEXT_MODEL", "TEXT_MODEL_BASE_URL", "TEXT_MODEL_API_KEY"])
-    assert migrate_engines.main() == 0
+    assert migrate_engines.main([]) == 0
     assert not {"autopilot", "read", "type"} & set(engines.load()["use"])
 
 
 def test_migration_never_edits_a_file_the_owner_wrote(config):
     config("# mine\n")
-    assert migrate_engines.main() == 1 and engines.config_path().read_text() == "# mine\n"
+    assert migrate_engines.main([]) == 1 and engines.config_path().read_text() == "# mine\n"
+
+
+def test_an_older_instance_is_migrated_once_when_the_reconciler_starts(config, monkeypatch, tmp_path):
+    monkeypatch.setenv("BROWSER_AGENTS_DB", str(tmp_path / "state.db"))
+    _instance(monkeypatch, [])
+    con = db.connect()
+    con.execute("delete from meta where key=?", (db.ENGINES_CHOSEN,))   # a database made by an older version
+    con.commit()
+    migrate_engines.at_start()
+    assert engines.resolved("image") == "openai/gpt-image-2.6-sunburst"
+    engines.config_path().unlink()   # the owner's later choice stays
+    migrate_engines.at_start()
+    assert not engines.config_path().exists()
+
+
+def test_a_new_instance_gets_no_model(config, monkeypatch, tmp_path):
+    monkeypatch.setenv("BROWSER_AGENTS_DB", str(tmp_path / "state.db"))
+    _instance(monkeypatch, [])
+    db.connect().close()
+    migrate_engines.at_start()
+    assert not engines.config_path().exists()
+
+
+def test_migration_help_writes_nothing(config):
+    with pytest.raises(SystemExit):
+        migrate_engines.main(["--help"])
+    assert not engines.config_path().exists()
 
 
 def test_doctor_under_a_foreign_home_runs_no_container_engine(monkeypatch, tmp_path, capsys):

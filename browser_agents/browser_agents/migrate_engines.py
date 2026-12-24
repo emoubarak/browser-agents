@@ -5,11 +5,12 @@
 For each use that no setting of the instance already answers, writes to its config.toml what the code asked before
 2026-12-24. Variables set in .env or the shell keep winning and are left alone. A config.toml you edited is not
 touched: the block to add is printed instead. A local-only instance only gets local values."""
+import argparse
 import json
 import os
 import sys
 
-from . import engines, verbs
+from . import db, engines, verbs
 from .runtime import load_env, local_only
 
 # what the code asked before, when nothing was set: the only place these names are written down as a choice
@@ -60,7 +61,25 @@ def block(use: dict, tables: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-def main() -> int:
+def at_start() -> None:
+    """Called when the reconciler starts: an instance made before 2026-12-24 is migrated once, by itself, so that an
+    engine update never leaves it without a model. A new instance is marked at creation and gets no model."""
+    con = db.connect()
+    try:
+        if db.ENGINES_CHOSEN in db.get_meta(con):
+            return
+        print("engines: instance made by an older version, keeping the models it used", flush=True)
+        main([])
+        db.set_meta(con, db.ENGINES_CHOSEN, True)
+    except (OSError, ValueError) as exc:   # unreadable or read-only config: say it, try again at the next start
+        print(f"engines: not migrated ({exc}); see docs/engines.md", flush=True)
+    finally:
+        con.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    argparse.ArgumentParser(prog="python -m browser_agents.migrate_engines", description=__doc__,
+                            formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     load_env()
     path = engines.config_path()
     text = path.read_text(encoding="utf-8") if path.is_file() else None

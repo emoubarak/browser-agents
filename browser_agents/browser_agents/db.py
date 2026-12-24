@@ -169,6 +169,9 @@ MIGRATIONS = {
 }
 
 
+ENGINES_CHOSEN = "engines_chosen"   # meta key: this instance never relied, or no longer relies, on built-in models
+
+
 def migrate(con) -> None:
     for table, cols in MIGRATIONS.items():
         have = {r[1] for r in con.execute(f"pragma table_info({table})")}
@@ -282,9 +285,12 @@ def connect(readonly: bool = False) -> sqlite3.Connection:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
+        new = not path.exists()
         con = sqlite3.connect(path, timeout=10)
         con.execute("pragma journal_mode=wal")
         con.executescript(SCHEMA)
+        if new:   # nothing to keep from a version with built-in models (migrate_engines.at_start)
+            set_meta(con, ENGINES_CHOSEN, True)
         migrate(con)
         _move_cooldowns(con)
     con.row_factory = sqlite3.Row
