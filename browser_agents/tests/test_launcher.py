@@ -1239,3 +1239,22 @@ def test_the_limit_message_alone_with_no_error_is_not_a_limit(prof, tmp_path, mo
     assert "finished" in prof.execute("select message from events where kind='launch' order by id desc").fetchone()[0]
     # one_shot too: a success is an answer
     assert launcher.one_shot("claude", "haiku", "s", "p")[0].startswith("You've hit")
+
+
+def test_your_own_command_runs_a_task(prof, tmp_path, monkeypatch):
+    """« Run with » an [engines.NAME] of config.toml: the skill and the task on stdin, stdout is the answer."""
+    fake = tmp_path / "agent"
+    fake.write_text('#!/bin/sh\ncat > "$(dirname "$0")/prompt.txt"\necho "seen by my agent"\n')
+    fake.chmod(0o755)
+    config = tmp_path / "config.toml"
+    config.write_text(f'[engines.mine]\ntype = "command"\ncommand = ["{fake}"]\nunguarded = true\n')
+    monkeypatch.setenv("BROWSER_AGENTS_CONFIG", str(config))
+    monkeypatch.setattr(launcher, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr("browser_agents.cli.notify", lambda *a: None)
+    tid = service.add_task(prof, "p", "Read the prices")
+    service.request_launch(prof, tid, "mine")
+    assert launcher.run(tid) == 0
+    prompt = (tmp_path / "prompt.txt").read_text()
+    assert "Read the prices" in prompt and "browser-agents" in prompt
+    last = prof.execute("select message from events where kind='launch' order by id desc").fetchone()[0]
+    assert "seen by my agent" in last

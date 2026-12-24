@@ -713,7 +713,7 @@ def engines(con, tid: int) -> tuple[str, list]:
     return text, kb
 
 
-HARNESS_FR = {"agy": "Antigravity", "claude": "Claude Code", "opencode": "opencode", "pi": "pi, local"}
+HARNESS_FR = {"agy": "Antigravity", "claude": "Claude Code", "opencode": "opencode", "pi": "pi, local", "command": "your command"}
 CATALOG = {"or": ("openrouter_models", "OpenRouter"), "oc": ("opencode_models", "Opencode")}
 PICKS = 10   # catalog matches shown per search
 
