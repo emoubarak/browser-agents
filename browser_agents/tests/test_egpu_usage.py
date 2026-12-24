@@ -27,7 +27,8 @@ class EgpuUsage(unittest.TestCase):
 
     def test_refuse_pendant_une_reservation(self):
         m = launcher._egpu()
-        id_, fd, b = m.ouvrir_bail("gpu", "face swap", 60, None, True)
+        ouvrir = getattr(m, "open_lease", None) or m.ouvrir_bail   # egpu en anglais depuis le 24/12/2026, ancien nom en repli
+        id_, fd, b = ouvrir("gpu", "face swap", 60, None, True)
         try:
             with self.assertRaises(RuntimeError) as c:
                 with launcher.egpu_usage(self.local):
