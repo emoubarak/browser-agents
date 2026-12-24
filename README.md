@@ -150,7 +150,7 @@ browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use
 - Owns the logged-in browser profiles, their workers, online tasks, the human take-over and the back-office.
 - Does not include a coding agent or a model, press a final button on its own, or send mail.
 - Needs podman or Docker. Runs without Tailscale, Telegram or ntfy; then you follow tasks on this machine only, without phone notifications.
-- Works with [egpu](https://github.com/emoubarak/local-inference) if present, to wait for a busy GPU before a local-model run. Without it, runs start right away.
+- Works with [egpu](https://github.com/emoubarak/local-inference) if present, for local-model runs: while the GPU is reserved, a run started by hand is refused and a scheduled run waits up to 20 minutes. Without it, runs start right away.
 
 ## Data sources
 
@@ -162,6 +162,7 @@ Links checked 2026-12-24.
 - Autopilot, translator and images: OpenRouter or your own endpoint; the autopilot also runs on a local model.
 - Notifications: official [Telegram Bot API](https://core.telegram.org/bots/api) and [ntfy](https://docs.ntfy.sh/publish/).
 - Mail and forwarded SMS codes (`SIGNUP=1`): your mailbox over IMAP, read only; SMS come from your phone through a relay.
+- Residential proxy (`PROXY_*`, off until set): pages read without an account go out through your provider.
 - Public IP of this machine: [api.ipify.org](https://www.ipify.org/).
 
 ## Docs
