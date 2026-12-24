@@ -1139,25 +1139,31 @@ def egpu_usage(engine: str, planifie: bool = False, dire=None):
     """A « Modèle local » run tells egpu it uses the local model, for its whole length: a reservation of the RTX (face
     swap, video edit) waits for it to end instead of emptying the card between two of pi's turns (browser-agents#48).
     During a reservation, a run started by hand is refused with egpu's reason instead of failing on its first request;
-    a scheduled run (started by tick) waits for the card back with egpu.attendre_dispo (bounded, EGPU_ATTENTE s), saying
+    a scheduled run (started by tick) waits for the card back with egpu.wait_available (bounded, EGPU_ATTENTE s), saying
     so through dire (#119)."""
     m = _egpu() if (engine_entry(engine) or {}).get("local") else None
     if not m:
         yield
         return
-    ok, raison = m.local_dispo()
-    if not ok and planifie and hasattr(m, "attendre_dispo"):
-        ok, raison = m.attendre_dispo(EGPU_ATTENTE, dire)
+    # egpu speaks English since 2026-12-24 (available, wait_available, rundir, mark_busy); an older egpu only has the
+    # French names, an instance's [compat.python] gives both: the English name first, the French one as a fallback.
+    def f(nouveau, ancien):
+        return getattr(m, nouveau, None) or getattr(m, ancien, None)
+    attendre = f("wait_available", "attendre_dispo")
+    occupe = f("mark_busy", "marquer_occupe")
+    ok, raison = f("available", "local_dispo")()
+    if not ok and planifie and attendre:
+        ok, raison = attendre(EGPU_ATTENTE, dire)
     if not ok:
         raise RuntimeError(f"local model unavailable: {raison} (egpu etat on box)")
-    fd = os.open(os.path.join(m.dossier(), "usage.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(os.path.join(f("rundir", "dossier")(), "usage.lock"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_SH)
-        m.marquer_occupe()
+        occupe()
         yield
     finally:
         try:
-            m.marquer_occupe()
+            occupe()
         except OSError:
             pass
         os.close(fd)
