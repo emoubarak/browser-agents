@@ -160,8 +160,8 @@ browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use
 ## Scope
 
 It owns the persistent browser profiles, the task queue and its back-office, the hand-over to a human, and the reads and
-clicks on those browsers. It does not pick a model or an agent for you, promise that no model ever presses a final button (see [Built-in guardrails](#built-in-guardrails)), solve your
-logins, create accounts unless you turn that on, or publish its ports beyond `127.0.0.1`.
+clicks on those browsers. It does not pick a model or an agent for you, solve your
+logins, create accounts unless you turn that on, or publish its ports beyond `127.0.0.1`. The final button is left to you, within the limits in [Built-in guardrails](#built-in-guardrails).
 
 ## Data sources
 
