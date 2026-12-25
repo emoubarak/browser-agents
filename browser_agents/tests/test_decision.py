@@ -120,3 +120,10 @@ def test_telegram_names_the_default(config):
     config(ENGINE)
     assert telegram._decision_label("") == "Default: my-model ([engine])"
     assert telegram._decision_label("jev") == "Jev (TypeSafe)"
+
+
+def test_doctor_names_the_openrouter_click_that_beats_the_environment(monkeypatch):
+    from browser_agents import engines
+    monkeypatch.setenv("DECISION_PROVIDER", "openrouter")
+    monkeypatch.setattr(engines, "use", lambda name: "openrouter/vendor/model" if name == "click" else "")
+    assert engines.resolved("click") == "openrouter/vendor/model"

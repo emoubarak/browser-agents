@@ -98,7 +98,8 @@ def openai_for(name: str) -> dict:
 def resolved(name: str) -> str:
     """What a use would ask now, for `doctor` and `config`: a spec or key, never a secret; '' when nothing."""
     env = USES[name][0]
-    if env and os.environ.get(env):
+    wins = name == "click" and use(name).startswith("openrouter/")   # decision.env: it beats DECISION_PROVIDER
+    if env and os.environ.get(env) and not wins:
         return f"{env} (environment or .env)"
     if use(name):
         return use(name)
