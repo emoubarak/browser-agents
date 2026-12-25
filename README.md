@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="browser-agents: your AI, with its own browser" width="100%">
+  <img src="docs/assets/hero.png" alt="Your AI, with its own browser: a task waiting for a login, with Done and Take over buttons" width="480">
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 - **Sign in once.** Each profile keeps its logins from one task to the next.
 - **Take over from your phone.** A login, captcha, 2FA code or blocked page pauses the task and notifies you.
-- **You keep the last click.** The agent stops before Post, Send, Buy or Delete.
+- **You keep the last click.** The agent is told to stop before Post, Send, Buy or Delete ([limits](#built-in-guardrails)).
 
 <p align="center">
 <a href="#install">Install</a> · <a href="#use">Any agent</a> · <a href="#how-it-works">How it works</a> · <a href="#the-back-office">Back-office</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
@@ -24,7 +24,7 @@
 
 ## Install
 
-Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is built in: you name an engine (any OpenAI-compatible endpoint or command line program), for everything or per use ([`docs/engines.md`](docs/engines.md)). jev's default choice in the back-office, TypeSafe's Jev, needs `TYPESAFE_API_KEY`. `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
+Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is built in: you name an engine (any OpenAI-compatible endpoint or command line program), for everything or per use ([`docs/engines.md`](docs/engines.md)). One OpenAI-compatible endpoint under `[engine]` serves both the autopilot and its clicks; `admin read` needs none. Optional: a local model server (llama-swap), and the agent of your choice.
 
 ```bash
 git clone https://github.com/emoubarak/browser-agents.git
@@ -34,6 +34,13 @@ bin/admin install --enable      # once: config.toml and the reconciler, a system
 bin/admin profile add work      # or create it in the back-office; prints the browser's link
 # open that link (http://127.0.0.1:6301/...) and sign in to the profile's accounts by hand: once, the profile keeps them
 bin/admin serve                 # back-office on http://127.0.0.1:8090
+# before the first `run`, name a model in the file this prints (keys go in .env):
+bin/admin config --path
+#   [engine]
+#   type = "openai"
+#   base_url = "http://127.0.0.1:8080/v1"   # your endpoint
+#   model = "my-model"
+#   api_key_env = "MY_API_KEY"              # only if it needs a key
 bin/admin task add work "Read the 12 newest listings on example.com" --sites example.com
 bin/admin run 1 --sites example.com   # autopilot: the model picks the clicks; stops on a human step
 ```
@@ -42,9 +49,10 @@ Expose the back-office, the phone page and the Neko/WebRTC ports to your phone w
 
 ## Demo
 
-![browser-agents demo: create a task, sign in from your phone when asked, get the result](docs/assets/demo.gif)
-
-<sub>Animated illustration with sample data.</sub>
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Create a task, sign in from your phone when asked, get the result" width="480">
+  <br><sub>Animated illustration with sample data.</sub>
+</p>
 
 ## Use
 
@@ -75,8 +83,8 @@ Inside this folder no install is needed: every harness above reads `.claude/skil
 Most automation loses the session, or gets stuck the moment a site asks for a human. browser-agents is built around **one identity, one persistent browser** and treats **the human as part of the loop**:
 
 - **Real profiles, real logins.** Each profile is a folder in `profiles/<name>/` with its own cookies, history and screen. Sign in once by hand; every task runs in a throwaway copy and writes renewed sessions back.
-- **Human take-over that actually works on a phone.** A login, captcha, 2FA code, blocked page, final click or result to approve pauses the task. Telegram, ntfy or the back-office notifies you; the take-over page gives you the task's tab, a **Done** / **Skip** / **Hand back to the AI** button and a live view of the browser.
-- **It never presses the final button alone.** Post, Send, Buy, Delete: the agent stops at the draft and you click. A result left to check waits for you: **Approve the result**, or **Hand back to the AI**.
+- **Human take-over from a phone.** A login, captcha, 2FA code, blocked page, final click or result to approve pauses the task. Telegram, ntfy or the back-office notifies you; the take-over page gives you the task's tab, a **Done** / **Skip** / **Hand back to the AI** button and a live view of the browser.
+- **The final button is yours.** Post, Send, Buy, Delete: the agent is told to stop at the draft, and `admin click` refuses those words. This rests on a [word list](browser_agents/browser_agents/final_words.py) (English and French): a button worded otherwise, or a bare icon, can slip through. A result left to check waits for you: **Approve the result**, or **Hand back to the AI**.
 - **Your agent, your models.** Any coding agent that runs shell commands drives it through one skill: Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi. The back-office's **Run with** starts Claude Code, opencode, pi (local model) or Antigravity on a task for you, and the built-in autopilot (`admin run`) needs no agent at all. Page reads need no model either: `admin read` collects text and links with the same guard rails.
 - **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
 - **Built for research at scale.** Reading marketplaces, directories or price lists happens in blank browsers on residential exit IPs, in parallel, while your logged-in profiles stay on your own connection. See [Research at scale](#research-at-scale-residential-proxy--parallel-reads).
@@ -107,7 +115,10 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 
 ## The back-office
 
-![browser-agents back-office: two tasks waiting for you, one running](docs/assets/backoffice.png)
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/backoffice-phone.png">
+  <img src="docs/assets/backoffice.png" alt="The back-office: tasks waiting for you first" width="100%">
+</picture>
 
 `bin/admin serve` opens it on `http://127.0.0.1:8090`: what needs you first, then every task with its timeline, **Full result** and **Task details**, schedules, profiles and settings. On a phone it installs as a web app.
 
@@ -141,7 +152,7 @@ browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use
 ## Built-in guardrails
 
 - One identity, one persistent profile. Tasks run on throwaway copies; cookies go back only from a hand-off you did, add or extend only, never delete.
-- A final click stays with you. A launched run stops at `a_valider`; `admin click` refuses Post / Send / Buy / Delete unless you type the flag at the terminal.
+- A final click stays with you. A launched run stops at `a_valider`; `admin click` refuses Post / Send / Buy / Delete unless you type the flag at the terminal. The guard reads words ([`final_words.py`](browser_agents/browser_agents/final_words.py); word patterns for the autopilot's goals), so it is not a sandbox: an unusual label, another language or an unlabelled icon can get through.
 - Cookie banners are refused, never accepted.
 - Site refusals pause that site instead of hammering it; a blocked page becomes a human step.
 - `admin doctor` audits secrets permissions, services, workers, ports, disk and leaks.
