@@ -7,15 +7,14 @@
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3a9bff">
   <img alt="Chromium + Neko" src="https://img.shields.io/badge/browser-Chromium%20%2B%20Neko-7c5cff">
   <a href="https://github.com/emoubarak/browser-agents/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/emoubarak/browser-agents/actions/workflows/tests.yml/badge.svg"></a>
-  <a href="#use-it-from-any-agent"><img alt="Works with Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20CLI%20%C2%B7%20Antigravity%20%C2%B7%20opencode%20%C2%B7%20pi-30d158"></a>
+  <a href="#use"><img alt="Works with Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20CLI%20%C2%B7%20Antigravity%20%C2%B7%20opencode%20%C2%B7%20pi-30d158"></a>
 </p>
 
-<h3 align="center">Give your AI its own browser. Keep your hands on the wheel.</h3>
+**Your AI works on your logged-in sites, and hands you the page when a human is needed.**
 
-<p align="center">
-Persistent, logged-in Chrome profiles driven from your terminal or back-office.<br>
-When a task hits a login, a captcha or a final "Buy" button, it stops and hands the page to your phone.
-</p>
+- **Sign in once.** Each profile keeps its logins from one task to the next.
+- **Take over from your phone.** A login, captcha, 2FA code or blocked page pauses the task and notifies you.
+- **You keep the last click.** The agent stops before Post, Send, Buy or Delete.
 
 <p align="center">
 <a href="#install">Install</a> · <a href="#use">Any agent</a> · <a href="#how-it-works">How it works</a> · <a href="#the-back-office">Back-office</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
@@ -23,11 +22,53 @@ When a task hits a login, a captcha or a final "Buy" button, it stops and hands 
 
 ---
 
+## Install
+
+Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is built in: you name an engine (any OpenAI-compatible endpoint or command line program), for everything or per use ([`docs/engines.md`](docs/engines.md)). jev's default choice in the back-office, TypeSafe's Jev, needs `TYPESAFE_API_KEY`. `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
+
+```bash
+git clone https://github.com/emoubarak/browser-agents.git
+cd browser-agents
+cp .env.example .env            # fill secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, keys...
+bin/admin install --enable      # once: config.toml and the reconciler, a systemd user service
+bin/admin profile add work      # or create it in the back-office; prints the browser's link
+# open that link (http://127.0.0.1:6301/...) and sign in to the profile's accounts by hand: once, the profile keeps them
+bin/admin serve                 # back-office on http://127.0.0.1:8090
+bin/admin task add work "Read the 12 newest listings on example.com" --sites example.com
+bin/admin run 1 --sites example.com   # autopilot: the model picks the clicks; stops on a human step
+```
+
+Expose the back-office, the phone page and the Neko/WebRTC ports to your phone with `tailscale serve` (or a reverse proxy), never on a public interface: anyone who reaches a worker controls its logged-in browser. `docs/deploy.md` has the port ranges, Tailscale tips, several-instances setup and backups.
+
 ## The 20-second demo
 
 ![browser-agents demo: create a task, hand over a login on your phone, get the result](docs/assets/demo.gif)
 
 Type a task, watch the agent work, sign in on your phone when it asks, collect the result. The browser keeps its logins for the next time.
+
+## Use
+
+It works from any agent that runs shell commands, and by hand: `bin/admin --help` lists every verb. `install`, `uninstall`,
+`doctor [--json]`, `config [--path]`, `status [--json]` and `serve` cover the setup.
+
+The skill in `.claude/skills/browser-agents/` teaches an agent the loop: start the autopilot, check its result, hand a login to you, finish the task. It follows the open [Agent Skills](https://agentskills.io) format, so one copy serves every harness.
+
+```bash
+bin/admin skill install    # once: the skill for every agent of this user, and a `browser-agents` command for any folder
+```
+
+It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and writes `~/.local/bin/browser-agents`, which runs this checkout's `bin/admin`. `bin/admin skill status` shows what is there; `uninstall` removes only what it wrote. Then, in any project, ask your agent "do task 1" or "read the 12 newest listings on example.com with browser-agents".
+
+| Agent | Finds the skill in | **Run with** in the back-office |
+|---|---|---|
+| Claude Code | `~/.claude/skills/`, `.claude/skills/` | yes (sandboxed: `bin/admin` only) |
+| opencode | `~/.claude/skills/`, `~/.agents/skills/` | yes, OpenRouter or opencode models |
+| pi | `~/.agents/skills/` | yes, on your local model |
+| Antigravity | `~/.agents/skills/`, `.agents/skills/` | yes |
+| Codex | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
+| Gemini CLI | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
+
+Inside this folder no install is needed: every harness above reads `.claude/skills/` or `.agents/skills/` here. Another agent without skills support can read [`SKILL.md`](.claude/skills/browser-agents/SKILL.md) as its instructions: everything goes through `bin/admin`.
 
 ## Why another browser agent?
 
@@ -35,7 +76,7 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 
 - **Real profiles, real logins.** Each profile is a folder in `profiles/<name>/` with its own cookies, history and screen. Sign in once by hand; every task runs in a throwaway copy and writes renewed sessions back.
 - **Human take-over that actually works on a phone.** A login, captcha, 2FA code, blocked page, final click or result to approve pauses the task. Telegram, ntfy or the back-office notifies you; the take-over page gives you the task's tab, a **Done** / **Skip** / **Hand back to the AI** button and a live view of the browser.
-- **It never presses the final button alone.** Post, Send, Buy, Delete: the agent stops at the draft and you click. Approve a result when it is wrong.
+- **It never presses the final button alone.** Post, Send, Buy, Delete: the agent stops at the draft and you click. A result left to check waits for you: **Approve the result**, or **Hand back to the AI**.
 - **Your agent, your models.** Any coding agent that runs shell commands drives it through one skill: Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi. The back-office's **Run with** starts Claude Code, opencode, pi (local model) or Antigravity on a task for you, and the built-in autopilot (`admin run`) needs no agent at all. Page reads need no model either: `admin read` collects text and links with the same guard rails.
 - **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
 - **Built for research at scale.** Reading marketplaces, directories or price lists happens in blank browsers on residential exit IPs, in parallel, while your logged-in profiles stay on your own connection. See [Research at scale](#research-at-scale-residential-proxy--parallel-reads).
@@ -78,48 +119,6 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 <sub>Illustration of the Tasks tab with sample data.</sub>
 
 `bin/admin serve` opens on `http://127.0.0.1:8090`: **Profiles** (`#profiles`), **Tasks** (`#tasks`) and **Settings** (`#settings`). It shows what needs you first (with **Take over**, **Log back in**, **Lift pause**), every task's timeline, **Full result**, **Task details**, schedules, account health per profile, and the state of the machine. A sleeping profile wakes through `/wake/<name>`. On a phone it installs as a web app.
-
-## Install
-
-Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is built in: you name an engine (any OpenAI-compatible endpoint or command line program), for everything or per use ([`docs/engines.md`](docs/engines.md)). jev's default choice in the back-office, TypeSafe's Jev, needs `TYPESAFE_API_KEY`. `admin read` needs no key. Optional: a local model server (llama-swap), and the agent of your choice.
-
-```bash
-git clone https://github.com/emoubarak/browser-agents.git
-cd browser-agents
-cp .env.example .env            # fill secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, keys...
-bin/admin install --enable      # once: config.toml and the reconciler, a systemd user service
-bin/admin profile add work      # or create it in the back-office; prints the browser's link
-# open that link (http://127.0.0.1:6301/...) and sign in to the profile's accounts by hand: once, the profile keeps them
-bin/admin serve                 # back-office on http://127.0.0.1:8090
-bin/admin task add work "Read the 12 newest listings on example.com" --sites example.com
-bin/admin run 1 --sites example.com   # autopilot: the model picks the clicks; stops on a human step
-```
-
-Expose the back-office, the phone page and the Neko/WebRTC ports to your phone with `tailscale serve` (or a reverse proxy), never on a public interface: anyone who reaches a worker controls its logged-in browser. `docs/deploy.md` has the port ranges, Tailscale tips, several-instances setup and backups.
-
-## Use
-
-It works from any agent that runs shell commands, and by hand: `bin/admin --help` lists every verb. `install`, `uninstall`,
-`doctor [--json]`, `config [--path]`, `status [--json]` and `serve` cover the setup.
-
-The skill in `.claude/skills/browser-agents/` teaches an agent the loop: start the autopilot, check its result, hand a login to you, finish the task. It follows the open [Agent Skills](https://agentskills.io) format, so one copy serves every harness.
-
-```bash
-bin/admin skill install    # once: the skill for every agent of this user, and a `browser-agents` command for any folder
-```
-
-It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and writes `~/.local/bin/browser-agents`, which runs this checkout's `bin/admin`. `bin/admin skill status` shows what is there; `uninstall` removes only what it wrote. Then, in any project, ask your agent "do task 1" or "read the 12 newest listings on example.com with browser-agents".
-
-| Agent | Finds the skill in | **Run with** in the back-office |
-|---|---|---|
-| Claude Code | `~/.claude/skills/`, `.claude/skills/` | yes (sandboxed: `bin/admin` only) |
-| opencode | `~/.claude/skills/`, `~/.agents/skills/` | yes, OpenRouter or opencode models |
-| pi | `~/.agents/skills/` | yes, on your local model |
-| Antigravity | `~/.agents/skills/`, `.agents/skills/` | yes |
-| Codex | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
-| Gemini CLI | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
-
-Inside this folder no install is needed: every harness above reads `.claude/skills/` or `.agents/skills/` here. Another agent without skills support can read [`SKILL.md`](.claude/skills/browser-agents/SKILL.md) as its instructions: everything goes through `bin/admin`.
 
 ## Configuration
 
