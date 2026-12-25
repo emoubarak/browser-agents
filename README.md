@@ -133,7 +133,7 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 ## Optional modules (off by default)
 
 - **Stealth mode (`STEALTH=1`)**: human-like gestures and pacing, a screen and core count per profile, the exit IP's time zone, phone browser emulation in the take-over page and IP rotation on refused pages. Off by default: plain input, one screen, this PC's time zone.
-- **Account creation helpers (`SIGNUP=1`)**: mailbox code reading and alias addresses for `admin account new`. Off by default; the final "Create account" click always stays with a human.
+- **Account creation helpers (`SIGNUP=1`)**: mailbox code reading and alias addresses for `admin account new`. Off by default; the final "Create account" click is left to you.
 - **Residential proxy (`PROXY_*`)**: pages read without an account can leave through your proxy. A task with an account stays on your own connection unless you ask otherwise.
 
 Turn them on only where automated access is allowed. Read [`docs/policy.md`](docs/policy.md) before automating a site.
@@ -160,7 +160,7 @@ browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use
 ## Scope
 
 It owns the persistent browser profiles, the task queue and its back-office, the hand-over to a human, and the reads and
-clicks on those browsers. It does not pick a model or an agent for you, press a final button on its own, solve your
+clicks on those browsers. It does not pick a model or an agent for you, promise that no model ever presses a final button (see [Built-in guardrails](#built-in-guardrails)), solve your
 logins, create accounts unless you turn that on, or publish its ports beyond `127.0.0.1`.
 
 ## Data sources
