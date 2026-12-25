@@ -42,20 +42,16 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
   `termine`, 20 min; **thorough**: every result page, each item's detail, measured values, parallel reads on the proxy
   (`launcher.DEPTH`, what task 215 needed), 60 min. `CLAUDE_MAX_MINUTES` stays the machine-wide ceiling above all three.
   In a sentence (`admin ask`) the model picks it from the words (« à fond », « toutes les pages » / « vite », « juste »).
-- **« Who picks the clicks »**: the model that picks each jev click, per task (new-task form, or next to « Run »): Jev at TypeSafe
-  (default) or Clef-Flash, Cloudflare's open decision model, served locally by llama-swap on the iGPU
-  (`DECISION_LOCAL_URL` in `.env`, e.g. `http://100.64.0.10:8089/v1`; offered only when set). With Clef-Flash the
-  text typed into fields comes from the local Qwen too, on the other GPU. Both the Qwen and Clef-Flash exist on each
-  GPU; llama-swap holds one of the two layouts (Qwen RTX + Clef iGPU, or Qwen iGPU + Clef RTX), so a Qwen and a local
-  decision model on one GPU are refused. « WebJev iGPU (local) »: Lexmount's browser-trained decision model
-  (a WebJev GGUF model), served by llama-swap on the 780M behind its adapter; slower (~7 s a decision)
-  but it completed every demo task where Clef-Flash failed half of them. « Run with » offers one local entry, key `local`
+- **« Who picks the clicks »**: the model that picks each jev click, per task (new-task form, or next to « Run »):
+  « Default: … » (what `docs/engines.md` resolves to, named in the select), Jev at TypeSafe, or any OpenRouter chat model
+  (`--decision openrouter/<model>`).
+  « Run with » offers one local entry, key `local`
   (« Local model · <the model llama-swap has loaded> »): whatever the user loads in Services answers, under the widest
   llama-swap selector that covers it (`qwen3.8` for Strata or the 27B), so a run never unloads it; with nothing loaded,
   `LOCAL_MODEL` (`qwen3.8`, « Settings ») loads. `launcher.local_chat_model()` is the only place that picks that name:
-  launches, follow-ups, the orchestrator under pi, the autopilot's local brain on that llama-swap, the text typed
-  next to Clef-Flash iGPU and pi's `local-llm` provider all go through it. Older keys (`local-rtx`, `local-igpu`, `qwen3.8-flash-next`...) mean `local`; one local
-  session at a time. Any OpenRouter chat model can decide too (`--decision openrouter/<model>`). Every provider gets the
+  launches, follow-ups, the orchestrator under pi, the autopilot's local brain on that llama-swap and pi's `local-llm`
+  provider all go through it. Older keys (`local-rtx`, `local-igpu`, `qwen3.8-flash-next`...) mean `local`; one local
+  session at a time. Every click provider gets the
   same history and rules (`bin/upstream_check.py`: `recent_actions`, the last 10 actions with whether each changed the page,
   and `rules_of`, the rules of the questions `choose` builds), so a model is less likely to replay a click or reopen a
   window it has just used (#71). An OpenRouter decision runs with the model's thinking off (`DECISION_REASONING=model`,

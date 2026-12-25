@@ -705,12 +705,9 @@ def engines(con, tid: int) -> tuple[str, list]:
     verb = "Run" if t["status"] == "en_attente" else "Verify" if t["status"] == "a_verifier" else "Resume"
     _, kb = engine_picker(con, _ctx["st"], ["t", tid])
     text = f"<b>Task #{tid}</b>\n{verb} with which model?"
-    from .runtime import local_only
-    if len(_decisions()) > 1 or not local_only():
-        cur = t["decision_engine"] or "jev"
-        label = _decisions().get(cur, {}).get("label", cur.removeprefix("openrouter/"))
-        text += f"\nClicks picked by: <b>{_esc(label)}</b>"
-        kb.insert(-1, [_btn(f"🖱 Who picks the clicks: {label}"[:60], "kP", tid)])
+    label = _decision_label(t["decision_engine"])
+    text += f"\nClicks picked by: <b>{_esc(label)}</b>"
+    kb.insert(-1, [_btn(f"🖱 Who picks the clicks: {label}"[:60], "kP", tid)])
     return text, kb
 
 
@@ -825,13 +822,14 @@ def model_search(con, st: dict, cat: str, q: str, offset: int = 0) -> tuple[str,
 
 
 def decision_picker(con, st: dict, ctx: list) -> tuple[str, list]:
-    """« Who picks the clicks », as the page offers it: Jev and the local models serving, plus any OpenRouter model."""
+    """« Who picks the clicks », as the page offers it: the default, Jev, plus any OpenRouter model."""
     st["pick_ctx"] = ctx
-    cur = ((st.get("draft") or {}).get("decision") if ctx[0] == "d" else _task_row(con, int(ctx[1]))["decision_engine"]) or "jev"
+    cur = ((st.get("draft") or {}).get("decision") if ctx[0] == "d" else _task_row(con, int(ctx[1]))["decision_engine"]) or ""
     decs = _decisions()
     kb = [[_btn(f"{'✓ ' if k == cur else ''}{v['label']}", "kk", k)] for k, v in decs.items()]
-    if cur not in decs:
+    if cur and cur not in decs:
         kb.insert(0, [_btn(f"✓ {cur.removeprefix('openrouter/')}"[:60], "kk", "=")])
+    kb.insert(0, [_btn(f"{'' if cur else '✓ '}{_decision_label('')}"[:60], "kk", "-")])
     from .runtime import local_only
     if not local_only():
         kb.append([_btn("🔎 Other OpenRouter model…", "es", "dec")])
@@ -845,9 +843,8 @@ def _apply_decision(con, st: dict, key: str) -> tuple[str, list, str]:
         raise Refused("This choice is no longer open")
     if key == "=":
         return (*decision_picker(con, st, ctx), "")
-    key = "" if key == "jev" else key
-    service.set_decision_check(key)
-    label = _decisions().get(key or "jev", {}).get("label", key.removeprefix("openrouter/"))
+    key = service.set_decision_check("" if key == "-" else key)
+    label = _decision_label(key)
     if ctx[0] == "d":
         if "draft" not in st:
             raise Refused("This form is no longer open")
@@ -865,6 +862,14 @@ def _ask_followup(con, st: dict, tid: int) -> tuple[str, list]:
     from .launcher import resume_engine
     text += f"\nWith: <b>{_esc(_eng_label(eng or resume_engine()))}</b>"
     return text, [[_btn("⚙️ Change model", "fE", tid)]] + kb
+
+
+def _decision_label(key: str) -> str:
+    """A task's choice in words; the default says what it will ask."""
+    if not key:
+        from .decision import default_label
+        return f"Default: {default_label()}"
+    return _decisions().get(key, {}).get("label", key.removeprefix("openrouter/"))
 
 
 def _decisions() -> dict:
@@ -934,8 +939,7 @@ def draft(con, st: dict) -> tuple[str, list]:
     launch = d.get("launch") if d.get("launch") and (d["launch"] in eng or service.engine_lookup(con, d["launch"])) else ""
     egress = d.get("egress") or ("proxy" if d.get("proxy") else "auto")
     level = d.get("depth") or "normal"
-    decs = _decisions()
-    dec = d.get("decision") or "jev"
+    dec_label = _decision_label(d.get("decision") or "")
     lines = ["<b>New task</b>", f"Profile: <b>{_esc(who)}</b>",
              "What to do: " + (f"{_esc(d['goal'][:600])}{'…' if len(d['goal']) > 600 else ''}" if d.get("goal") else "<i>to write</i>"),
              f"Allowed sites: {_esc(', '.join(d.get('sites') or [])) or 'no limit'}",
@@ -943,20 +947,18 @@ def draft(con, st: dict) -> tuple[str, list]:
              f"When: <b>{_esc(_when_fr(d))}</b>",
              f"Internet exit: {EGRESS_FR[egress]}",
              f"Level: {DEPTH_FR[level]}"]
-    if len(decs) > 1 or d.get("decision"):
-        lines.append(f"Clicks picked by: {_esc(decs.get(dec, {}).get('label', dec))}")
+    lines.append(f"Clicks picked by: {_esc(dec_label)}")
     chk = lambda on: "☑️" if on else "☐"
     planned = bool(d.get("cron") or d.get("run_at"))
     go = ("🗓 Schedule" if planned else f"▶️ Add and run ({_short(launch)})" if launch else "➕ Add task, don't run")
     from .runtime import local_only
     short_egress = {"auto": "automatic", "home": "my connection", "proxy": "masked IP (proxy)"}[egress]
-    dec_label = decs.get(dec, {}).get("label", dec.removeprefix("openrouter/"))
     return "\n".join(lines), _rows([_btn("👤 Profile", "dP"), _btn("✏️ Goal", "dg"), _btn("🌐 Sites", "dS")],
                                    [_btn(f"⚙️ Model: {_eng_label(launch) if launch else NO_RUN.split(' (')[0]}"[:60], "dE")],
                                    [_btn(f"🕑 When: {_when_fr(d)}"[:60], "dW")],
                                    [_btn(f"🔀 Internet exit: {short_egress}", "dx"),
                                     _btn(f"🎚 Level: {DEPTH_NAME[level]}", "dd")],
-                                   [_btn(f"🖱 Clicks: {dec_label}"[:60], "dK")] if len(decs) > 1 or not local_only() else None,
+                                   [_btn(f"🖱 Clicks: {dec_label}"[:60], "dK")],
                                    [None if eph else _btn(f"{chk(d.get('shared'))} In the profile's own browser", "ds"),
                                     _btn(f"{chk(d.get('quiet'))} Test, no notification", "dq")],
                                    [_btn(go, "dok")],

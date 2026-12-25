@@ -355,7 +355,7 @@ class NewTask(BaseModel):
     quiet: bool = False    # never notify the phone about it (a test)
     proxy: bool = False    # old spelling of egress="proxy"
     egress: str = "auto"   # which way it leaves (egress.CHOICES): auto | home (this machine's IP) | proxy (residential)
-    decision: str = ""     # the decision model of its jev steps (decision.DECISIONS), '' = Jev
+    decision: str = ""     # the decision model of its jev steps (decision.DECISIONS), '' = the configured default
     depth: str = ""        # how far a launched run goes (depth.CHOICES), '' = normal
     created_by: str = ""   # who creates it (provenance.py): the page says `backoffice`, a script says who it is; '' = an API client that did not (`api`)
 
@@ -606,11 +606,17 @@ def models_opencode():
 
 @app.get("/api/decisions")
 def decisions():
-    """The « Décision » choices (decision.available()), in the order the select shows them; the first is the default.
+    """The « Who picks the clicks » choices (decision.available()), in the order the select shows them.
+    `default`: what the '' choice asks, as the host published it ('' before it did).
     `openrouter`: whether an `openrouter/...` catalog model may decide too (never on a local-only instance)."""
     from .decision import available
     from .runtime import local_only
-    return {"decisions": [{"key": k, "label": d["label"]} for k, d in available().items()],
+    c = db.connect()
+    try:
+        default = (db.get_meta(c).get("decision_default") or {}).get("value") or ""
+    finally:
+        c.close()
+    return {"decisions": [{"key": k, "label": d["label"]} for k, d in available().items()], "default": default,
             "openrouter": not local_only()}
 
 

@@ -97,7 +97,7 @@ create table if not exists tasks (
   launch text not null default '',            -- a run asked from the back-office (launcher.py): '' | demandee | en_cours | finie | erreur
   launch_at real,                             -- when `launch` last changed
   launch_engine text not null default '',     -- which model it runs with: sonnet | haiku | sonnet-moi | haiku-moi (« mon Claude », Anthropic only) | deepseek | luna (favorites, opencode) | openrouter/… | opencode/… (catalog picks, opencode) | local… (pi)
-  decision_engine text not null default '',   -- which decision model its jev steps ask (decision.DECISIONS): '' = jev | openrouter/...
+  decision_engine text not null default '',   -- which decision model its jev steps ask (decision.DECISIONS): '' = configured default | jev | openrouter/...
   quiet integer not null default 0,           -- 1 = never notify the phone (tests: the user's tasks must not drown)
   depth text not null default 'normal',       -- how far a launched run goes: rapide | normal | fond (depth.py)
   output text not null default '',            -- JSON: typed data handed back (outputs.py); `result` is its Markdown text

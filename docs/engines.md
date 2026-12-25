@@ -59,7 +59,7 @@ No model is built in. Each use reads its environment setting, else its key under
 | Autopilot | `BRAIN_MODELS` | `autopilot` | `models`, else `[engine]` |
 | Reading a task written in one sentence | `ORCHESTRATOR_MODEL` | `read` | the autopilot's (direct call); `LOCAL_MODEL` (pi) |
 | Take-over translation | `TRANSLATE_MODELS` (`TRANSLATE_MODEL` replaces the first remote one) | `translate` | the autopilot's |
-| jev: which control to click | `DECISION_PROVIDER`, or the task's own choice | `click`: `"jev"` or `"openrouter/<model>"` | an `[engine]` of type `openai` |
+| jev: which control to click | `DECISION_PROVIDER` | `click`: `"jev"`, `"openrouter/<model>"` or an `[engines.NAME]` of type `openai` | an `[engine]` of type `openai` |
 | jev: the text to type | `TEXT_MODEL`, `TEXT_MODEL_BASE_URL`, `TEXT_MODEL_API_KEY` | `type`: an `[engines.NAME]` of type `openai` | an `[engine]` of type `openai` |
 | Images (`admin image`) | `--model` | `image`: a model id, or an `[engines.NAME]` | nothing: it says so |
 | Default **Run with** | the one picked | `run` (`resume`: a task that names none) | you pick |
@@ -70,6 +70,10 @@ click = "jev"
 image = "<image model id>"
 run = "<a Run with key>"
 ```
+
+A task may name its own model for the clicks (« Who picks the clicks », `--decision`): `jev` is TypeSafe's Jev whatever
+is configured, `openrouter/<model>` that model. Left on « Default », it follows the row above, and the select says what
+that is. An OpenRouter `click` under `[use]` wins over `DECISION_PROVIDER`.
 
 jev's two models and images need an HTTP endpoint: a command line engine cannot serve them.
 

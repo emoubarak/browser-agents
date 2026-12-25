@@ -404,9 +404,8 @@ const CRON_PRESETS=[["0 9 * * *","Every day at 9:00"],["0 9 * * 1-5","Monday to 
 export const newTaskForm=(p,names=[])=>{const saved=store.get("launch-engine","")||DEF,main=mainOf(saved);
   const isPick=main===OR_CHOOSE||main===OC_CHOOSE,prov=main===OC_CHOOSE?"oc":"or";
   const omodel=saved&&isDyn(saved)?saved:store.get(prov==="oc"?"launch-omodel-oc":"launch-omodel-or","");
-  const savedDec=store.get("decision","jev")||"jev",decMain=decMainOf(savedDec),isDecPick=decMain===DEC_CHOOSE;
+  const savedDec=store.get("decision-pick","")||"",decMain=decMainOf(savedDec),isDecPick=decMain===DEC_CHOOSE;
   const decModel=isOR(savedDec)?savedDec:store.get("decision-omodel","");
-  const showDec=DECISIONS.length>1||HAS_DEC_OR;
   return`<form class="new task ${p?"inprof":""}" id="newtask" ${p?`data-keep="newtask"`:""}>
   <label class="f wide goalf"><span>What to do <span class="opt">or say it all in one sentence, then "Understand my sentence"</span></span><textarea name="goal" rows="2" placeholder="e.g. Every Monday at 9:00 on work, with Sonnet: list the new items on example.com" required></textarea></label>
   <div class="askplan wide" hidden aria-live="polite"></div>
@@ -421,10 +420,10 @@ export const newTaskForm=(p,names=[])=>{const saved=store.get("launch-engine",""
   <div class="cronf wide" hidden><label class="f"><span>Repeat</span><select name="preset" title="Pick a preset, then adjust the expression if needed">${CRON_PRESETS.map(([c,l])=>`<option value="${esc(c)}">${esc(l)}</option>`).join("")}<option value="">Custom…</option></select></label>
     <label class="f"><span>Expression <a href="https://crontab.guru/" target="_blank" rel="noopener" class="opt">help</a></span><input type="text" name="cron" value="${esc(CRON_PRESETS[0][0])}" maxlength="60" spellcheck="false" placeholder="minute hour day month weekday" title="5 fields: minute hour day-of-month month day-of-week. E.g. 0 9 * * 1-5 = Monday to Friday at 9:00"></label></div>
   <details class="opts wide" ${store.get("task-opts","")==="1"?"open":""}><summary>Options</summary><div class="optg">
-    ${showDec?`<label class="f"><span>Who picks the clicks</span><select name="decision" title="${decisionTitle}">${decisionOptions(savedDec)}</select></label>`:""}
+    <label class="f"><span>Who picks the clicks</span><select name="decision" title="${decisionTitle}">${decisionOptions(savedDec)}</select></label>
     <label class="f"><span>Internet exit</span><select name="egress" title="${egressTitle}">${EGRESS.map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></label>
     <label class="f sitesf"><span>Allowed sites <span class="opt">optional</span></span><input type="text" name="sites" placeholder="empty: free search · e.g. example.com" maxlength="200" title="Filled in: the task only visits these sites, its terminal included, even when run with a model. Empty: free search, on any site" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
-    ${showDec?`<label class="f decmodelf" ${isDecPick?"":"hidden"}><span>Model that picks the clicks</span>${pickerHtml("dec","or",decModel)}</label>`:""}
+    ${HAS_DEC_OR?`<label class="f decmodelf" ${isDecPick?"":"hidden"}><span>Model that picks the clicks</span>${pickerHtml("dec","or",decModel)}</label>`:""}
     <div class="chks"><label class="chk" title="The task runs in the profile's own browser instead of a copy: you can watch what it does live, but only one task at a time on this profile"><input type="checkbox" name="shared"> In the profile's own browser</label>
     <label class="chk" title="No phone notification for this task; it is hidden by &quot;Hide tests&quot;"><input type="checkbox" name="quiet"> Test, no notification</label>
     ${mineBox('name="mine"')}</div></div></details>
@@ -500,7 +499,7 @@ function bindTaskForm(f,refresh,created){
     else if(it.run_at){f.when.value="at";f.at.value=localInput(it.run_at)}else f.when.value="now";
     when();
     f.depth.value=it.depth||"normal";f.egress.value=it.egress||"auto";f.sites.value=(it.sites||[]).join(", ");f.shared.checked=!!it.shared;f.quiet.checked=!!it.quiet;
-    if(f.decision){const D=it.decision||"jev";if([...f.decision.options].some(o=>o.value===D))f.decision.value=D;
+    if(f.decision){const D=it.decision||"";if([...f.decision.options].some(o=>o.value===D))f.decision.value=D;
       else if(isOR(D)){f.decision.value=DEC_CHOOSE;syncDec();const b=f.querySelector(".decmodelf span.opick");if(b)fillPicker(b,D)}syncDec()}
     if(opts&&(it.egress!=="auto"||(it.sites||[]).length||it.shared||it.quiet||it.decision))opts.open=true};
   const drawAsk=a=>{plan.hidden=false;const bar=(...b)=>`<div class="abar">${b.join("")}</div>`;
@@ -563,7 +562,7 @@ function bindTaskForm(f,refresh,created){
         toast(`Schedule #${r.id} added`,"ok");location.hash="#tasks";refresh();document.dispatchEvent(new Event("schedules"));return}
       const{id}=await api("POST","/api/tasks",body);
       rememberEngine(picked||f.launch.value);if(picked&&isDyn(picked))store.set(picked.startsWith("opencode/")?"launch-omodel-oc":"launch-omodel-or",picked);
-      if(f.decision){store.set("decision",decPicked||f.decision.value);if(isOR(decPicked))store.set("decision-omodel",decPicked)}   /* « lancer avec », « décision » et le profil : retenus pour la prochaine tâche */
+      if(f.decision){store.set("decision-pick",decPicked||(f.decision.value===DEC_CHOOSE?"":f.decision.value));if(isOR(decPicked))store.set("decision-omodel",decPicked)}   /* « lancer avec », « décision » et le profil : retenus pour la prochaine tâche */
       if(identity.tagName==="SELECT")store.set("task-profile",identity.value);
       ui.typing=false;f.goal.value="";f.goal.style.height="";f.sites.value="";f.shared.checked=false;f.mine.checked=false;f.egress.value="auto";
       toast(`Task #${id} added`,"ok");
@@ -787,7 +786,7 @@ const pinLabel=k=>{const m=OR_MODELS.find(m=>m.id===k)||OC_MODELS.find(m=>m.id==
 const pinnedMainOpts=ns=>pinsGet(ns).map(k=>[k,`📌 ${pinLabel(k)}`]);
 const mainOf=k=>{k=legacyLocal(k);if(isDyn(k)&&(pinsGet("or").includes(k)||pinsGet("oc").includes(k)))return k;
   return isOR(k)?OR_CHOOSE:isOC(k)?OC_CHOOSE:(k||DEF)};
-const decMainOf=k=>{if(isOR(k)&&pinsGet("dec").includes(k))return k;return isOR(k)?DEC_CHOOSE:(k||"jev")};
+const decMainOf=k=>{if(isOR(k)&&pinsGet("dec").includes(k))return k;return isOR(k)?DEC_CHOOSE:(k||"")};
 /* « Choisir un modèle… » d'abord : sans modèle retenu, rien n'est choisi en douce (le premier du catalogue) */
 const modelPh=cur=>`<option value="" ${cur?"":"selected"}>Choose a model…</option>`;
 const orModelOptions=(cur,ns="or")=>{const pins=pinsGet(ns).filter(isOR);
@@ -857,23 +856,24 @@ const pickerHtml=(ns,prov,cur,keep,ph)=>`<span class="opick" data-ns="${ns}" dat
   <select class="eng omodel" ${keep?`data-keep="${keep}m" `:""}aria-label="Model">${prov==="oc"?ocModelOptions(cur,ns):orModelOptions(cur,ns)}</select>
   <button class="btn mini ghost ombtn" type="button" title="Keep at the top of the list and in the first menu">📌 Pin</button>
   <span class="omcount note"></span></span>`;
-/* Le modèle qui choisit chaque clic de jev (tasks.decision_engine ; "" = Jev) : Jev, plus tout modèle OpenRouter au choix
+/* Le modèle qui choisit chaque clic de jev (tasks.decision_engine ; "" = le défaut de la configuration) : le défaut, Jev, plus tout modèle OpenRouter au choix
    (même picker que « Lancer avec ») */
-export let DECISIONS=[["jev","Jev (TypeSafe)"]],HAS_DEC_OR=true;
+export let DECISIONS=[["jev","Jev (TypeSafe)"]],HAS_DEC_OR=true,DEC_DEFAULT="Default";
 const decisionsP=get("/api/decisions").then(ds=>{const list=Array.isArray(ds)?ds:ds.decisions||[];
-  DECISIONS=list.map(d=>[d.key,d.label]);HAS_DEC_OR=Array.isArray(ds)?true:ds.openrouter!==false}).catch(()=>{});
+  DECISIONS=list.map(d=>[d.key,d.label]);HAS_DEC_OR=Array.isArray(ds)?true:ds.openrouter!==false;
+  if(ds.default)DEC_DEFAULT="Default: "+ds.default}).catch(()=>{});
 /* les choix de l'instance sont lus : un formulaire dessiné avant (sans « Décision ») se redessine */
 export const ready=Promise.all([enginesP,decisionsP,orP,ocP]);
-export const choicesKey=()=>ENGINES.map(e=>e[0]).join()+"|"+DECISIONS.map(d=>d[0]).join()+"|"+OR_MODELS.map(m=>m.id).join()+"|"+OC_MODELS.map(m=>m.id).join()
+export const choicesKey=()=>ENGINES.map(e=>e[0]).join()+"|"+DECISIONS.map(d=>d[0]).join()+"|"+DEC_DEFAULT+"|"+OR_MODELS.map(m=>m.id).join()+"|"+OC_MODELS.map(m=>m.id).join()
   +"|"+["or","oc","dec"].map(ns=>pinsGet(ns).join(",")).join("|")+"|"+(HAS_OPENCODE?"oc":"")+(HAS_DEC_OR?"dor":"");
-const DECISION_ALIASES={"clef-flash":"jev","clef-flash-igpu":"jev","clef-flash-rtx":"jev","webjev-igpu":"jev"};   /* modèles locaux retirés le 23/12/2026 */
+const DECISION_ALIASES={"clef-flash":"","clef-flash-igpu":"","clef-flash-rtx":"","webjev-igpu":""};   /* modèles locaux retirés le 23/12/2026 */
 export const DEC_CHOOSE="__dec_or__";
-export const decisionOptions=cur=>{const main=decMainOf(DECISION_ALIASES[cur]||cur);
-  return[...DECISIONS,...(HAS_DEC_OR?[[DEC_CHOOSE,"Other OpenRouter model…"]]:[]),...pinnedMainOpts("dec")]
+export const decisionOptions=cur=>{const main=decMainOf(DECISION_ALIASES[cur]??cur);
+  return[["",DEC_DEFAULT],...DECISIONS,...(HAS_DEC_OR?[[DEC_CHOOSE,"Other OpenRouter model…"]]:[]),...pinnedMainOpts("dec")]
   .map(([k,l])=>`<option value="${k}" ${k===main?"selected":""}>${esc(l)}</option>`).join("")};
 /* Le modèle de décision réellement envoyé : le modèle choisi quand un provider est sélectionné, sinon le choix. */
-export const resolveDecision=(main,omodel)=>main===DEC_CHOOSE?(omodel||""):(main||"jev");
-const decisionTitle="The model that picks each click in the browser (jev): Jev at TypeSafe, or a model on OpenRouter";
+export const resolveDecision=(main,omodel)=>main===DEC_CHOOSE?(omodel||""):(main||"");
+const decisionTitle="The model that picks each click in the browser (jev): the one your configuration says, Jev at TypeSafe, or a model on OpenRouter";
 const CHOOSE_OPTS=[[OR_CHOOSE,"Other OpenRouter model…"],[OC_CHOOSE,"Other Opencode model…"]];
 export const engineOptions=(cur,none)=>{const main=mainOf(cur),cats=HAS_OPENCODE?CHOOSE_OPTS:[];
   const pins=[...pinnedMainOpts("or"),...pinnedMainOpts("oc")];
@@ -1041,10 +1041,10 @@ export class TaskList{
       :t.vnc_url?`<a class="btn ${t.needs_human?"pri":""}" href="${esc(t.vnc_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${t.needs_human?"Open the browser":"Watch live"}</a>`:"";
     const launchPanel=t=>{if(!canLaunch(t))return"";const cur=t.launch_engine&&t.launch_engine!==eng?t.launch_engine:eng,cmain=mainOf(cur),ccur=isDyn(cur)?cur:"";
       const cprov=cmain===OC_CHOOSE?"oc":"or",cns=cprov;
-      const dcur=t.decision_engine||"",dmain=decMainOf(dcur),dmodel=isOR(dcur)?dcur:"",showDec=DECISIONS.length>1||HAS_DEC_OR;
+      const dcur=t.decision_engine||"",dmain=decMainOf(dcur),dmodel=isOR(dcur)?dcur:"";
       return`<div class="launch" onclick="event.stopPropagation()">
         <div class="lrow"><span class="lbl">Run with</span><select class="eng" data-eng="${t.id}" data-keep="eng${t.id}" aria-label="Run with">${engineOptions(cur)}</select>${pickerHtml(cns,cprov,ccur,`o${t.id}`)}${MINE[cmain]?mineBox(`data-mine="${t.id}" data-keep="mine${t.id}"`):""}</div>
-        ${showDec?`<div class="lrow"><span class="lbl">Who picks the clicks</span><select class="eng" data-dec="${t.id}" data-keep="dec${t.id}" aria-label="Who picks the clicks" title="${decisionTitle}">${decisionOptions(t.decision_engine)}</select>${pickerHtml("dec","or",dmodel,`d${t.id}`)}</div>`:""}
+        <div class="lrow"><span class="lbl">Who picks the clicks</span><select class="eng" data-dec="${t.id}" data-keep="dec${t.id}" aria-label="Who picks the clicks" title="${decisionTitle}">${decisionOptions(t.decision_engine)}</select>${pickerHtml("dec","or",dmodel,`d${t.id}`)}</div>
         <div class="lrow"><span class="lbl">Level</span><select class="eng" data-depth="${t.id}" data-keep="depth${t.id}" aria-label="Level" title="${depthTitle}">${depthOptions(t.depth)}</select></div>
         <button class="btn pri" data-launch="${t.id}" title="The PC starts a run on this task with the chosen model">${launchLabel(t)}</button></div>`};
     const ended=t=>["termine","echec","annulee"].includes(t.status);
@@ -1165,7 +1165,7 @@ export class TaskList{
             if(isOR(dec))store.set("decision-omodel",dec)}
           const depSel=quick?null:r.querySelector(`[data-depth="${id}"]`);
           await api("POST",`/api/tasks/${id}/launch`,{engine,...(decSel?{decision:dec}:{}),...(depSel?{depth:depSel.value}:{})});rememberEngine(engine);
-          const now=this.all.find(x=>x.id===+id);if(now){now.launch="demandee";now.launch_engine=engine;now.launch_at=Date.now()/1000;if(decSel)now.decision_engine=dec==="jev"?"":dec;if(depSel)now.depth=depSel.value}this.render()}
+          const now=this.all.find(x=>x.id===+id);if(now){now.launch="demandee";now.launch_engine=engine;now.launch_at=Date.now()/1000;if(decSel)now.decision_engine=dec;if(depSel)now.depth=depSel.value}this.render()}
         catch(x){say(x.message);b.disabled=false}});
       bindFollow(r,(id,engine,back)=>{const now=this.all.find(x=>x.id===id);if(now){if(now.launch!=="en_cours"){now.launch="demandee";now.launch_at=Date.now()/1000}now.launch_engine=engine;now.followup="…";
         if(back){now.status="en_cours";now.needs_human=false;now.human=null;now.updated_at=Date.now()/1000}}this.render()});

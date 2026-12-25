@@ -2323,7 +2323,8 @@ def main() -> None:
                    "routine:<id>, unit:<name>... Left out: BROWSER_AGENTS_CREATED_BY, else the systemd service this runs in, "
                    "else the Claude session, else terminal")
     x.add_argument("--decision", default="", help="decision model of its jev steps (decision.DECISIONS): jev "
-                   "(default, TypeSafe) or openrouter/<model> (any OpenRouter chat model, OPENROUTER_API_KEY)")
+                   "(TypeSafe) or openrouter/<model> (any OpenRouter chat model, OPENROUTER_API_KEY); left out: what "
+                   "the configuration says (docs/engines.md)")
     x.add_argument("--egress", choices=egress.CHOICES, default="auto",
                    help="which way it leaves: auto (default: a residential proxy for reads that need no login, see "
                         "egress.py), home (this machine's IP, a copy of the profile), proxy (a blank browser on its own IP)")

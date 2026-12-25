@@ -717,11 +717,15 @@ def test_orphan_task_and_decision_before_launch(bot, tmpdb, monkeypatch):
     text, _ = bot.tap(f"#{tid}")
     assert "Nobody is driving" in text and any(l.startswith("▶️ Resume") for l in bot.labels())
     text, _ = bot.tap("Other model")
-    assert "Clicks picked by: <b>Jev (TypeSafe)</b>" in text
+    assert "Clicks picked by: <b>Default: Jev (TypeSafe)</b>" in text
     bot.tap("Who picks the clicks")
     assert "Other OpenRouter model" in " ".join(bot.labels())
+    stored = lambda: tmpdb.execute("select decision_engine from tasks where id=?", (tid,)).fetchone()[0]
     bot.tap("Jev (TypeSafe)")
-    assert tmpdb.execute("select decision_engine from tasks where id=?", (tid,)).fetchone()[0] == ""
+    assert stored() == "jev"
+    bot.tap("Who picks the clicks")
+    bot.tap("Default: ")
+    assert stored() == ""
 
 
 def test_new_task_can_be_planned_and_managed(bot, tmpdb):

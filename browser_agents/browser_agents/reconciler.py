@@ -29,7 +29,7 @@ def _served_ports() -> set[str] | None:
             _served = (time.time(), None)
     return _served[1]
 
-from . import db, launcher, orphans
+from . import db, decision, launcher, orphans
 from .runtime import (BACKOFFICE_PORT, CODE, DATA, DAEMON_PREFIX, DRIVERS, HOME, PROFILES_DIR, WORKSPACES, engine, exit_tz_state, load_env, refresh_exit_tz, relay_dir,
                       prune_replaced, workspace, main_skills, sync_skills)
 
@@ -676,6 +676,10 @@ def workspaces(con) -> None:
     if offered is not None and (db.get_meta(con).get("engines") or {}).get("value") != offered:
         db.set_meta(con, "engines", offered)
     publish_harness_catalogs(con)
+    # nor config.toml: the host says what the default « Who picks the clicks » asks
+    asked = decision.default_label()
+    if (db.get_meta(con).get("decision_default") or {}).get("value") != asked:
+        db.set_meta(con, "decision_default", asked)
     for name, wanted in con.execute("select name, skills from identities where parent is null and name != ?", (EPHEMERAL,)).fetchall():
         workspace(name)
         try:

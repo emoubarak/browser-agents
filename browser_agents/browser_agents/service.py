@@ -739,7 +739,7 @@ def delete_schedule(con, sid: int) -> None:
 
 
 def set_decision_check(decision: str) -> str:
-    """'' (the default, Jev), a key this instance offers (decision.available()), or an `openrouter/...`
+    """'' (the default: what the configuration says), a key this instance offers (decision.available()), or an `openrouter/...`
     catalog pick (never on a local-only instance); Refused otherwise."""
     from . import decision as dec
     from .runtime import local_only
@@ -749,8 +749,7 @@ def set_decision_check(decision: str) -> str:
             raise Refused(f"the model that picks the clicks is unknown or not available on this instance: {decision!r}")
         if local_only():
             raise Refused(f"the model that picks the clicks ({decision!r}): this instance is local-only (never OpenRouter)")
-    from .engines import use
-    return "" if decision == (use("click") or dec.DEFAULT) else decision
+    return decision
 
 
 def set_decision(con, task_id: int, decision: str) -> None:
