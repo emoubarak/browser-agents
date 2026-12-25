@@ -4,8 +4,6 @@ Reading the web at scale has two failure modes: getting your own IP (and the acc
 being slow because one browser loads one page at a time. browser-agents separates the two, and this page explains
 the mechanism.
 
-![Residential proxy and parallel reads: one task fans out over many residential exit IPs in blank browser contexts](assets/proxy.png)
-
 ## The short version
 
 - **A task that reads public pages leaves through a residential proxy, in a blank browser.** Nothing of your

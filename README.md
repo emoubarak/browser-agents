@@ -40,11 +40,11 @@ bin/admin run 1 --sites example.com   # autopilot: the model picks the clicks; s
 
 Expose the back-office, the phone page and the Neko/WebRTC ports to your phone with `tailscale serve` (or a reverse proxy), never on a public interface: anyone who reaches a worker controls its logged-in browser. `docs/deploy.md` has the port ranges, Tailscale tips, several-instances setup and backups.
 
-## The 20-second demo
+## Demo
 
-![browser-agents demo: create a task, hand over a login on your phone, get the result](docs/assets/demo.gif)
+![browser-agents demo: create a task, sign in from your phone when asked, get the result](docs/assets/demo.gif)
 
-Type a task, watch the agent work, sign in on your phone when it asks, collect the result. The browser keeps its logins for the next time.
+<sub>Animated illustration with sample data.</sub>
 
 ## Use
 
@@ -84,26 +84,18 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 
 ## How it works
 
-![browser-agents architecture: your agent drives bin/admin, the reconciler starts workers, a human step pauses the loop](docs/assets/flow.png)
-
-1. **Your agent or the back-office** asks for a task: goal, profile, level, optional sites.
-2. **`bin/admin`** records it in SQLite. The reconciler on your PC starts a worker for it: a Chromium streamed by Neko over WebRTC, reachable by CDP.
-3. **`jev` / `admin read`** drive the page: a model picks each click, or plain reads skip the model. Jev is [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) by Browser Use, pinned in `bin/browser-attach`.
-4. **A human step stops the loop.** You finish the page from your phone or PC; **Done** resumes the same task from where it stopped, **Skip** leaves that site out, **Hand back to the AI** adds an instruction.
-5. **The result comes back** in the task: text, typed output, files, screenshots, cost.
-
+1. You or your agent add a task: a goal, a profile, optional sites.
+2. A reconciler on your PC starts a browser for it (Chromium, streamed by Neko, driven over CDP).
+3. A model picks each click ([jev-ultrafast](https://github.com/browser-use/jev-ultrafast), pinned in `bin/browser-attach`); plain page reads use no model.
+4. A login, captcha or final click pauses the task until you act, from your phone or PC.
+5. The result lands in the task: text, files, screenshots, cost.
 
 ## Research at scale: residential proxy + parallel reads
 
-![Residential proxy and parallel reads: one task fans out over residential exit IPs in blank browser contexts](docs/assets/proxy.png)
-
-Reading 50 marketplace pages from one IP is how accounts get flagged and how a run takes ten minutes. browser-agents splits the read across many residential exits:
-
-- **One task, many exit IPs.** On the proxy, a read spreads pages over separate browser contexts (50 by default, one per residential IP): 50 pages on 50 distinct IPs in 16 seconds, measured on `books.toscrape.com`. Contexts are tabs in one Chrome, not extra containers.
-- **Blank browsers, no identity.** Proxied reads carry none of your cookies. A task about your account stays at home in a copy of the logged-in profile; a site you have an account on is scouted first, and a page that asks to log in switches the task home by itself.
-- **Learned per exit, page by page.** Refused on this PC's IP: read on the proxy. Refused on residential IPs: read at home. Refused by both: stop, no retry loop. A monthly budget (`PROXY_BUDGET_GB`) caps the bill.
-- **Pacing shared machine-wide.** Refused sites pause, reads keep a human pace, and the opt-in stealth mode (`STEALTH=1`, off by default) retries a refused page on up to 3 new residential IPs.
-- **No model needed to read.** `admin read` collects text, links, card text, page data and images, archived to disk (`--out`), ready for your own analysis.
+- **50 pages, 50 IPs, 16 seconds**, measured on `books.toscrape.com`: each page in its own browser context.
+- **No identity on the proxy.** Those reads carry none of your cookies; anything about your accounts stays on your own connection.
+- **Refusals are remembered.** A site refused on one side is read from the other; refused by both, it stops. `PROXY_BUDGET_GB` caps the monthly bill.
+- **No model needed.** `admin read` collects text, links, page data and images (`--out` archives them).
 
 ### Recommended residential proxy
 
@@ -115,10 +107,9 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 
 ## The back-office
 
-![browser-agents back-office: profiles, tasks needing you, running tasks, results](docs/assets/backoffice.png)
-<sub>Illustration of the Tasks tab with sample data.</sub>
+![browser-agents back-office: two tasks waiting for you, one running](docs/assets/backoffice.png)
 
-`bin/admin serve` opens on `http://127.0.0.1:8090`: **Profiles** (`#profiles`), **Tasks** (`#tasks`) and **Settings** (`#settings`). It shows what needs you first (with **Take over**, **Log back in**, **Lift pause**), every task's timeline, **Full result**, **Task details**, schedules, account health per profile, and the state of the machine. A sleeping profile wakes through `/wake/<name>`. On a phone it installs as a web app.
+`bin/admin serve` opens it on `http://127.0.0.1:8090`: what needs you first, then every task with its timeline, **Full result** and **Task details**, schedules, profiles and settings. On a phone it installs as a web app.
 
 ## Configuration
 
