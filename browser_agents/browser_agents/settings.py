@@ -53,7 +53,7 @@ CATALOG = [
      "Empty: what config.toml says (docs/engines.md); no model is built in."),
     ("LOCAL_MODEL_URL", "local", "Local model server (llama-swap)", False, "E.g. http://localhost:8089. Empty: no local model."),
     ("LOCAL_MODEL", "local", "Default local model", False, "Its name in llama-swap."),
-    ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe) or OpenRouter."),
+    ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe), OpenRouter or your engine (config.toml)."),
     ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. A residential proxy lets public reads run on many IPs in parallel; recommended provider link above, setup in docs/proxy.md."),
     ("PROXY_USER", "proxy", "Proxy username", True, "From your proxy provider's dashboard."),
     ("PROXY_PASS", "proxy", "Proxy password", True,
@@ -103,7 +103,7 @@ GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "
           "orch": "One-sentence tasks (optional)", "proxy": "Proxy (optional)", "stealth": "Stealth (optional)",
           "mail": "Account creation (optional)"}
 GROUP_HELP = {
-    "ai": "At least one model provider drives tasks: Jev (TypeSafe) picks the clicks, OpenRouter runs the autopilot and the other models.",
+    "ai": "At least one model provider drives tasks: Jev (TypeSafe) or the model you name picks the clicks, OpenRouter runs the autopilot and the other models.",
     "phone": "Optional. Get a notification on Telegram or ntfy when a task needs you (login, captcha, final click).",
     "links": "Addresses your phone opens: links in notifications and the live browser view.",
     "launch": "How many runs and how long they may last when started from the back-office.",
