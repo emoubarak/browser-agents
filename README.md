@@ -7,7 +7,7 @@
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3a9bff">
   <img alt="Chromium + Neko" src="https://img.shields.io/badge/browser-Chromium%20%2B%20Neko-7c5cff">
   <a href="https://github.com/emoubarak/browser-agents/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/emoubarak/browser-agents/actions/workflows/tests.yml/badge.svg"></a>
-  <a href="#use"><img alt="Works with Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi" src="https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Gemini%20CLI%20%C2%B7%20Antigravity%20%C2%B7%20opencode%20%C2%B7%20pi-30d158"></a>
+  <a href="#use"><img alt="Works with any CLI coding agent or OpenAI-compatible API" src="https://img.shields.io/badge/agents-any%20CLI%20%C2%B7%20OpenAI%20API-30d158"></a>
 </p>
 
 **Your AI works on your logged-in sites, and hands you the page when a human is needed.**
@@ -85,7 +85,7 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 - **Real profiles, real logins.** Each profile is a folder in `profiles/<name>/` with its own cookies, history and screen. Sign in once by hand; every task runs in a throwaway copy and writes renewed sessions back.
 - **Human take-over from a phone.** A login, captcha, 2FA code, blocked page, final click or result to approve pauses the task. Telegram, ntfy or the back-office notifies you; the take-over page gives you the task's tab, a **Done** / **Skip** / **Hand back to the AI** button and a live view of the browser.
 - **The final button is yours.** Post, Send, Buy, Delete: the agent is told to stop at the draft, and `admin click` refuses those words. This rests on a [word list](browser_agents/browser_agents/final_words.py) (English and French): a button worded otherwise, or a bare icon, can slip through. A result left to check waits for you: **Approve the result**, or **Hand back to the AI**.
-- **Your agent, your models.** Any coding agent that runs shell commands drives it through one skill: Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi. The back-office's **Run with** starts Claude Code, opencode, pi (local model) or Antigravity on a task for you, and the built-in autopilot (`admin run`) needs no agent at all. Page reads need no model either: `admin read` collects text and links with the same guard rails.
+- **Your agent, your models.** Any coding agent that runs shell commands drives it through one open skill (OpenCode, Antigravity, Codex, Gemini CLI, Pi, Claude Code, or any custom CLI). The built-in autopilot (`admin run`) needs no external agent at all, and plain page reads (`admin read`) need no model either.
 - **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
 - **Built for research at scale.** Reading marketplaces, directories or price lists happens in blank browsers on residential exit IPs, in parallel, while your logged-in profiles stay on your own connection. See [Research at scale](#research-at-scale-residential-proxy--parallel-reads).
 - **Runs on your PC.** Everything is rootless podman (or Docker) on `127.0.0.1`; optional Tailscale for your phone. No hosted service to run your browsers; the models are your choice, hosted or local (see Requirements).
