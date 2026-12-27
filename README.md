@@ -185,7 +185,7 @@ Each is optional. Without it, the rest works.
 - Claude Code, opencode, pi, Antigravity, or your own agent: **Run with**. Without one, use the autopilot or drive `bin/admin` yourself.
 - A local model server (llama-swap or any OpenAI-compatible one), if present: the autopilot, translation and pi run on your machine.
 - `egpu` (a GPU arbiter), if present: a local run waits for the card. Without it, it starts at once.
-- `limite-claude` (a usage-limit reader), if present: a run stopped by a subscription limit restarts after the reset. Without it, it ends in error.
+- `limite-claude` (a usage-limit reader), if present: a run stopped by a subscription limit restarts after the reset, at most 5 times since the last instruction; then the task ends in `echec` and its browser copy is released. Without it, it ends in error.
 - Tailscale, if present: the take-over page on your phone.
 
 ## Tests
