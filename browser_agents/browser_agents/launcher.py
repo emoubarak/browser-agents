@@ -1445,21 +1445,28 @@ def _run(t, followup: str = "", sid: str = "") -> int:
            + (f" · resume in the terminal: cd {HOME} && {resume_cmd}" if sid else "")   # session_of reads it back
            + (f"\n{text[:1500]}" if text and not lim else ""))
     con = db.connect()
+    capped = False
     try:
         status = con.execute("select status from tasks where id=?", (tid,)).fetchone()["status"]
         if lim and status in ("en_attente", "en_cours"):
-            _wait_for_limit(con, tid, lim)   # ONE write from en_cours to demandee: tick never sees a `finie` in between
+            # ONE write from en_cours to demandee: tick never sees a `finie` in between
+            if not _wait_for_limit(con, tid, lim):
+                capped = True   # bound reached: an ordinary failure, its copy released and the phone told
+                con.execute("update tasks set launch='erreur', launch_at=? where id=?", (time.time(), tid))
         else:
             con.execute("update tasks set launch=?, launch_at=? where id=?", ("finie" if ok or stopped else "erreur", time.time(), tid))
         db.add_event(con, tid, "launch", msg)
         con.commit()
+        if capped:
+            from .cli import set_status
+            set_status(con, tid, "echec", f"Gave up after {LIMIT_RELAUNCHES} automatic usage-limit relaunches: {why}")
         relaunched = not stopped and not lim and status in ("en_attente", "en_cours") \
             and _relaunch_after_outage(con, tid, time.time() - secs, ok)
     finally:
         con.close()
-    if lim:   # no phone message: the task starts again by itself after the reset, the event above says when
+    if lim:   # no phone message for a wait: the task starts again by itself after the reset, the event above says when
         print(msg, flush=True)
-        return 0
+        return 1 if capped else 0
     if relaunched:   # nobody to tell: it goes on by itself once the connection is back
         print(msg, flush=True)
         return 0 if ok else 1
@@ -1508,6 +1515,7 @@ def _relaunch_after_outage(con, tid: int, started: float, ok: bool = False) -> b
     return True
 
 
+LIMIT_RELAUNCHES = 5   # since the user's last instruction: a usage limit that keeps coming back ends in echec
 LIMIT_NOTE = ("(automatic message) Claude's usage limit stopped your previous run. It has reset: resume the task "
               "where it left off (`bin/admin task show {tid}` shows what was done).")
 
@@ -1531,15 +1539,24 @@ def drop_limit_relaunch(con, tid: int) -> None:
         con.execute("update tasks set launch='', followup='' where id=?", (tid,))
 
 
-def _wait_for_limit(con, tid: int, lim: dict) -> None:
+def _wait_for_limit(con, tid: int, lim: dict) -> bool:
     """A run Claude's usage limit stopped, its task unfinished: asked again as a follow-up (Claude resumes its session)
     with `launch_at` = the reset time. tick() starts no `demandee` task before its launch_at, so it waits without
     looping on failures; the user's own « Run » or follow-up sets launch_at to now and starts it at once
-    (service.request_launch / request_followup, db.waiting_until). Never earlier than the reset: no floor of our own."""
+    (service.request_launch / request_followup, db.waiting_until). Never earlier than the reset: no floor of our own.
+    At most LIMIT_RELAUNCHES automatic waits since the user's last instruction: False when the bound is reached (the
+    caller ends the task in `echec`, releasing its copy)."""
+    last = con.execute("select coalesce(max(id), 0) from events where task_id=? and kind='consigne'", (tid,)).fetchone()[0]
+    n = con.execute("select count(*) from events where task_id=? and kind='launch' and id>? and "
+                    "(message like 'Claude usage limit (%' or message like 'Antigravity usage limit (%')",
+                    (tid, last)).fetchone()[0]
+    if n >= LIMIT_RELAUNCHES:
+        return False
     note = LIMIT_NOTE.format(tid=tid)
     con.execute("update tasks set launch='demandee', launch_at=?, "
                 "followup=case when instr(followup, ?) then followup else trim(followup || char(10) || ?, char(10)) end "
                 "where id=? and launch='en_cours'", (max(lim["reprise"], time.time()), note, note, tid))
+    return True
 
 
 # ---- one answer, no tool: the orchestrator's read of a task said in plain words (orchestrator.py) -------------------
