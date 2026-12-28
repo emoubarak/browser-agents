@@ -405,4 +405,88 @@ def test_engine_config_edge_cases_from_verifier(tmp_path, monkeypatch):
     assert 'hidden_engines = ["haiku", "luna"] # my note' in cfg_file.read_text(encoding="utf-8")
 
 
+def test_task_enrichment_failed_launch_and_immediate_retry(tmpdb, monkeypatch):
+    import json, time
+    from browsie import app, db, service
+
+    service.create_profile(tmpdb, "shop")
+    tid = service.add_task(tmpdb, "shop", "Check prices", quiet=True)
+    now = time.time()
+    # Task failed mid-follow-up (status=en_cours, launch=erreur): immediately retryable without waiting 120s
+    tmpdb.execute(
+        "update tasks set status='en_cours', launch='erreur', launch_engine='muse', updated_at=? where id=?",
+        (now, tid),
+    )
+    db.add_event(
+        tmpdb, tid, "read",
+        json.dumps({"pages": [{"url": "https://www.leboncoin.fr/ad/1"}, {"url": "https://www.leboncoin.fr/ad/2"}], "ms": 3400}),
+    )
+    db.add_event(
+        tmpdb, tid, "launch",
+        "Muse: error (code 1) in 4 s\nError: OpenCode Go 5 hour usage limit reached.",
+    )
+    tmpdb.commit()
+
+    row = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    assert db.can_resume(row, now) is True
+
+    # Terminal/unlaunched en_cours task still respects RESUME_AFTER
+    tid2 = service.add_task(tmpdb, "shop", "Terminal task", quiet=True)
+    tmpdb.execute("update tasks set status='en_cours', launch='', updated_at=? where id=?", (now, tid2))
+    tmpdb.commit()
+    assert db.can_resume(tmpdb.execute("select * from tasks where id=?", (tid2,)).fetchone(), now) is False
+
+    # API enrichment surfaces launch_error, last_step, can_resume, and status=failed filter
+    monkeypatch.setattr(app, "con", lambda: db.connect())
+    enriched = app.get_task(tid)
+    assert enriched["can_resume"] is True
+    assert "OpenCode Go 5 hour usage limit reached" in enriched["launch_error"]
+    assert enriched["last_step"] is not None
+
+    failed_ids = [t["id"] for t in app.tasks(status="failed")]
+    assert tid in failed_ids
+
+    # Finished task with pending follow-up stays visible under status=active
+    tid3 = service.add_task(tmpdb, "shop", "Done then reopened", quiet=True)
+    tmpdb.execute("update tasks set status='termine', launch='demandee', followup='more info' where id=?", (tid3,))
+    tmpdb.commit()
+    active_ids = [t["id"] for t in app.tasks(status="active")]
+    assert tid3 in active_ids
+
+
+def test_launcher_captures_stderr_on_nonzero_exit(tmpdb, monkeypatch):
+    from browsie import db, launcher, service
+
+    class P:
+        pid, returncode = 424242, 1
+
+        def __init__(self, cmd, env, **kw):
+            assert kw.get("stderr") == launcher.subprocess.PIPE
+
+        def communicate(self, prompt=None, timeout=None):
+            return "", "\x1b[31m> build\nError: OpenCode Go 5 hour usage limit reached.\x1b[0m\n"
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", P)
+    monkeypatch.setattr(launcher, "wait_for_guard", lambda *a, **k: None)
+    monkeypatch.setattr(launcher, "opencode_guard_env", lambda *a, **k: {})
+    monkeypatch.setattr(launcher, "opencode_skills_env", lambda *a, **k: {})
+    monkeypatch.setattr(launcher, "engine_args", lambda e: (["-m", "opencode-go/muse"], {}))
+    monkeypatch.setattr(launcher, "command", lambda tid, e, ident: ["opencode", "run"])
+    monkeypatch.setattr(launcher, "harness", lambda e: "opencode")
+    monkeypatch.setattr(launcher, "engine_entry", lambda e: {"label": "Muse Ember 1.1", "harness": "opencode"})
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: None)
+
+    service.create_profile(tmpdb, "shop")
+    tid = service.add_task(tmpdb, "shop", "Check prices", quiet=True)
+    tmpdb.execute("update tasks set launch_engine='muse' where id=?", (tid,))
+    tmpdb.commit()
+    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    launcher._run(t)
+
+    ev = tmpdb.execute("select message from events where task_id=? and kind='launch' order by id desc limit 1", (tid,)).fetchone()
+    assert ev is not None
+    assert "OpenCode Go 5 hour usage limit reached" in ev["message"]
+
+
+
 

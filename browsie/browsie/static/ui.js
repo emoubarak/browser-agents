@@ -261,7 +261,7 @@ async function apiCall(method, url, body = undefined) {
 function ago(ts) {
   if (!ts) return "never";
   const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 45) return "just now";
+  if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
@@ -270,7 +270,10 @@ function ago(ts) {
 function dur(s) {
   s = Math.max(0, Math.round(s || 0));
   if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 3600) {
+    const m = Math.floor(s / 60), rem = s % 60;
+    return rem ? `${m}m ${String(rem).padStart(2, "0")}s` : `${m}m`;
+  }
   return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
 }
 
@@ -302,9 +305,7 @@ function allReservedBuiltInKeys() {
 
 function compactEngineLabel(raw) {
   let s = cleanLabel(raw || "").trim();
-  if (s.length > 42) {
-    s = s.replace(/\s*\([^)]{14,}\)\s*/g, " ").replace(/:\s+[^:]{12,}$/, "").replace(/\s{2,}/g, " ").trim();
-  }
+  s = s.replace(/\s*\([^)]{10,}\)\s*/g, " ").replace(/:\s+[^:]{10,}$/, "").replace(/\s{2,}/g, " ").trim();
   return s;
 }
 
@@ -318,15 +319,15 @@ function effectiveComposerEngine() {
   return base;
 }
 
-function shortEngineLabel(keyOrLabel) {
+function shortEngineLabel(keyOrLabel, maxLen = 30) {
   if (!keyOrLabel) return "Queue for CLI";
   const found = state.engines.find((e) => e.key === keyOrLabel);
-  if (found) {
-    const cleaned = compactEngineLabel(found.label).split("(")[0].trim();
-    return cleaned.length > 28 ? cleaned.slice(0, 27) + "..." : cleaned;
-  }
-  const raw = String(keyOrLabel).replace(/^(openrouter|opencode-go|opencode)\//, "");
-  return raw.length > 28 ? raw.slice(0, 27) + "..." : raw;
+  let cleaned = found
+    ? compactEngineLabel(found.label).split("(")[0].trim()
+    : compactEngineLabel(String(keyOrLabel).replace(/^(openrouter|opencode-go|opencode)\//, "")).split("(")[0].trim();
+  cleaned = cleaned.replace(/\s+30B\s+uncensored$/i, "").trim();
+  if (cleaned.length > maxLen) return cleaned.slice(0, maxLen - 1).trimEnd();
+  return cleaned;
 }
 
 function plainPreview(md, max = 160) {
@@ -435,18 +436,66 @@ function isTaskWaiting(t) {
   return Boolean(t.needs_human || t.status === "a_verifier");
 }
 
+function effectiveTaskState(t) {
+  if (!t) return { key: "idle", label: "Idle", tone: "mut", mood: "idle", active: false, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false };
+  const tl = TASK_LABELS[t.status] || { label: t.status || "Idle", tone: "mut" };
+  const isDone = t.status === "termine" || t.status === "echec" || t.status === "annulee";
+  const hasFollowup = Boolean(t.followup && String(t.followup).trim());
+
+  // 1. Launch queued or follow-up waiting to start
+  if (t.launch === "demandee" || (hasFollowup && t.launch !== "erreur")) {
+    if (t.launch_waiting_until) {
+      return { key: "paused_limit", label: `Paused until ${t.launch_waiting_until}`, tone: "warn", mood: "needs", active: true, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
+    }
+    return { key: "starting", label: "Starting...", tone: "run", mood: "working", active: true, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
+  }
+  // 2. Actively running on host (even while status is still en_attente before first browser call!)
+  if (t.launch === "en_cours" && !(t.status === "termine" && !hasFollowup)) {
+    return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
+  }
+  // 3. Waiting on human (login, captcha, 2FA, Ready to send, Result to check, Site blocked)
+  if (isTaskWaiting(t)) {
+    return { key: t.status, label: tl.label, tone: tl.tone, mood: t.status === "bloque" ? "error" : "needs", active: true, queued: false, running: false, failed: false, waiting: true, paused: false, ended: false };
+  }
+  // 4. Launch failed (crashed or refused) while task is not closed
+  if (t.launch === "erreur" && !isDone) {
+    return { key: "launch_error", label: "Run failed", tone: "bad", mood: "error", active: false, queued: false, running: false, failed: true, waiting: false, paused: false, ended: false };
+  }
+  // 5. Ended cleanly / failed / cancelled
+  if (isDone) {
+    return { key: t.status, label: tl.label, tone: tl.tone, mood: "idle", active: false, queued: false, running: false, failed: t.status === "echec", waiting: false, paused: false, ended: true };
+  }
+  // 6. Task still en_cours after harness exited (or terminal task stalled > 2 min)
+  if (t.status === "en_cours") {
+    if (t.launch === "finie" || t.can_resume) {
+      return { key: "paused", label: "Paused", tone: "warn", mood: "idle", active: false, queued: false, running: false, failed: false, waiting: false, paused: true, ended: false };
+    }
+    return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
+  }
+  // 7. Queued for CLI (en_attente, never launched)
+  return { key: "waiting_cli", label: "Waiting", tone: "mut", mood: "idle", active: false, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
+}
+
 function needsTasks(profileName = null) {
-  return state.activeTasks.filter((t) => isTaskWaiting(t) && (!profileName || t.identity === profileName));
+  return state.activeTasks.filter((t) => {
+    if (profileName && t.identity !== profileName) return false;
+    const eff = effectiveTaskState(t);
+    return eff.waiting || eff.failed;
+  });
 }
 
 function runningTasks(profileName = null) {
-  return state.activeTasks.filter((t) => (t.status === "en_cours" || t.status === "en_attente") && (!profileName || t.identity === profileName));
+  return state.activeTasks.filter((t) => {
+    if (profileName && t.identity !== profileName) return false;
+    const eff = effectiveTaskState(t);
+    return !eff.waiting && !eff.failed && !eff.ended;
+  });
 }
 
 function isProfileErrored(profileName) {
   const p = state.profiles.find((x) => x.name === profileName);
   if (!p) return false;
-  return p.observed === "error" || state.activeTasks.some((t) => t.identity === profileName && t.status === "bloque");
+  return p.observed === "error" || state.activeTasks.some((t) => t.identity === profileName && (t.status === "bloque" || effectiveTaskState(t).failed));
 }
 
 function profileMood(profileName) {
@@ -455,8 +504,8 @@ function profileMood(profileName) {
   if (!p) return "idle";
   if (isProfileErrored(profileName)) return "error";
   if (needsTasks(profileName).length > 0) return "needs";
-  const activeRun = state.activeTasks.some((t) => t.identity === profileName && t.status === "en_cours");
-  if (activeRun || p.observed === "running" || p.active_tasks > 0) return "working";
+  const activeRun = state.activeTasks.some((t) => t.identity === profileName && (effectiveTaskState(t).running || effectiveTaskState(t).queued));
+  if (activeRun || p.observed === "running") return "working";
   if (p.observed === "sleeping" || p.observed === "stopped" || p.desired === "sleeping") return "asleep";
   return "idle";
 }
@@ -875,7 +924,15 @@ function connectStream() {
   open();
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
-    const liveActive = state.activeTasks.some((t) => t.status === "en_cours") || state.threadTask?.status === "en_cours";
+    const now = Date.now() / 1000;
+    $$("[data-live-elapsed]", $("#stage")).forEach((el) => {
+      const start = Number(el.dataset.liveElapsed || 0);
+      if (start > 0) el.textContent = dur(Math.max(0, now - start));
+    });
+  }, 1000);
+  setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    const liveActive = state.activeTasks.some((t) => effectiveTaskState(t).running) || effectiveTaskState(state.threadTask).running;
     if (liveActive && (state.screen === "inbox" || state.screen === "thread")) {
       refreshLiveShotsInPlace();
     }
@@ -1144,18 +1201,20 @@ function renderSidebarAgents() {
     if (!collapsed) {
       for (const p of items) {
         const n = needsTasks(p.name).length;
+        const failedRun = state.activeTasks.some((t) => t.identity === p.name && effectiveTaskState(t).failed);
+        const liveRunN = state.activeTasks.filter((t) => t.identity === p.name && (effectiveTaskState(t).running || (effectiveTaskState(t).queued && effectiveTaskState(t).key !== "waiting_cli"))).length;
         const err = isProfileErrored(p.name);
         const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
         const isActiveRow = activeAgent === p.name;
         const sites = (p.account_status || []).slice(0, 2).map((a) => a.site.replace(/\.(com|fr|org|ai|so|app|net|io)$/, "")).join(", ");
         const sub = err
-          ? (p.message || "Error")
+          ? (p.message || (failedRun ? "Run failed" : "Blocked"))
           : n > 0
             ? `${n} waiting on you`
-            : p.active_tasks > 0
-              ? `${p.active_tasks} running`
+            : liveRunN > 0
+              ? `${liveRunN} running`
               : sites || (p.notes ? p.notes.slice(0, 32) : pl.label);
-        const dotTone = err ? "bad" : p.active_tasks > 0 ? "run" : pl.tone;
+        const dotTone = err ? "bad" : liveRunN > 0 ? "run" : pl.tone;
         html += `
           <button type="button" class="comp-row${isActiveRow ? " active" : ""}" data-open-agent="${esc(p.name)}">
             ${renderOrb(getProfileOrb(p.name), 32, profileMood(p.name), p.name)}
@@ -1244,6 +1303,11 @@ function renderOutput(taskId, o) {
     const items = o.items || [];
     const cols = o.columns || (items[0] ? Object.keys(items[0]).filter((k) => k !== "url" && k !== "image") : []);
     const hasUrl = items.some((r) => r.url);
+    const linkCol = hasUrl
+      ? (cols.find((c) => /^(title|listing|name|item|model|product|annonce|sujet)$/i.test(c))
+         || cols.find((c) => items.some((r) => typeof r[c] === "string" && r[c].length > 6))
+         || cols[0])
+      : null;
     body = items.length ? `
       <div class="section-bar">
         <span class="section-meta">${items.length} rows</span>
@@ -1255,7 +1319,13 @@ function renderOutput(taskId, o) {
           <tbody>
             ${items.slice(0, 50).map((r) => `
               <tr>
-                ${cols.map((c) => `<td>${esc(fmtOutVal(r[c]))}</td>`).join("")}
+                ${cols.map((c) => {
+                  const val = esc(fmtOutVal(r[c]));
+                  if (c === linkCol && r.url && val) {
+                    return `<td><a href="${esc(r.url)}" target="_blank" rel="noopener">${val}</a></td>`;
+                  }
+                  return `<td>${val}</td>`;
+                }).join("")}
                 ${hasUrl ? `<td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : ""}</td>` : ""}
               </tr>
             `).join("")}
@@ -1296,15 +1366,13 @@ function renderOutput(taskId, o) {
 
 // ---------- SHARED LIST COMPONENTS (NO INLINE ACCORDIONS: EVERY CLICK OPENS A THREAD) ----------
 function renderInboxCard(t) {
-  const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
-  const isActive = t.status === "en_cours" || isTaskWaiting(t);
-  const mood = t.status === "bloque" ? "error" : isTaskWaiting(t) ? "needs" : t.status === "en_cours" ? "working" : "idle";
+  const eff = effectiveTaskState(t);
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
+  const liveStart = eff.running || eff.queued ? (t.launch_at || t.updated_at || t.created_at) : 0;
 
   const metaParts = [ago(t.updated_at || t.created_at), `#${t.id}`];
-  if (t.duration_s) metaParts.push(dur(t.duration_s));
   if (t.cost_usd > 0) metaParts.push(usd(t.cost_usd));
 
   const finishLabel = t.status === "a_verifier"
@@ -1313,54 +1381,64 @@ function renderInboxCard(t) {
       ? `I clicked "${t.final_click}"`
       : "Mark finished";
 
-  const canLaunch = t.status === "en_attente" && t.launch !== "demandee" && t.launch !== "en_cours";
+  const canLaunch = !eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused);
+  const cleanDetail = t.detail && t.detail !== "resumed: new instruction" ? t.detail : "";
+  const liveLine = eff.running
+    ? (t.last_step?.text || (t.launch_engine ? `Running with ${shortEngineLabel(t.launch_engine)}` : "Working..."))
+    : eff.queued
+      ? (t.launch_waiting_until ? `Waiting until ${t.launch_waiting_until}` : `Starting${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}...`)
+      : cleanDetail;
 
   return `
     <article class="hcard" data-task-id="${t.id}">
       <div class="hc-top">
         <div class="hc-who">
-          ${renderOrb(getProfileOrb(t.identity), 34, mood, `${t.identity}-${t.id}`)}
+          ${renderOrb(getProfileOrb(t.identity), 34, eff.mood, `${t.identity}-${t.id}`)}
           <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
-          <span class="state-chip ${tl.tone}"><span class="live-dot ${tl.tone}"></span>${esc(tl.label)}</span>
-          ${t.launch === "erreur" ? `<span class="state-chip bad">Launch failed</span>` : ""}
+          <span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>
+          ${eff.running && t.launch_engine ? `<span class="state-chip mut">${esc(shortEngineLabel(t.launch_engine, 22))}</span>` : ""}
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
-        <div class="hc-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
+        <div class="hc-meta">
+          ${liveStart ? `<span data-live-elapsed="${Math.floor(liveStart)}">${esc(dur(Math.max(0, Date.now() / 1000 - liveStart)))}</span>` : ""}
+          ${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}
+        </div>
       </div>
 
       <button type="button" class="hc-open-body" data-open-thread="${t.id}">
         <span class="hc-goal">${esc(t.goal)}</span>
-        ${t.detail ? `<span class="hc-detail">${esc(t.detail)}</span>` : ""}
-        ${t.result ? `<span class="hc-detail">${esc(plainPreview(t.result, 180))}</span>` : ""}
+        ${eff.failed && t.launch_error ? `<span class="hc-detail" style="color:var(--bad)">${esc(t.launch_error)}</span>` : ""}
+        ${!eff.failed && liveLine ? `<span class="hc-detail">${esc(liveLine)}</span>` : ""}
+        ${!eff.running && !eff.queued && !eff.failed && t.result ? `<span class="hc-detail">${esc(plainPreview(t.result, 180))}</span>` : ""}
       </button>
 
-      ${shotUrl ? `
+      ${shotUrl && (eff.running || eff.waiting) ? `
         <figure class="shot-frame">
           <div class="shot-bar">
-            <span class="shot-url">${isActive ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
-            ${isActive
+            <span class="shot-url">${eff.running || eff.waiting ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
+            ${eff.running || eff.waiting
               ? `<a class="shot-cta" href="${esc(liveHref)}" target="_blank" rel="noopener">Open live browser</a>`
               : `<a class="shot-cta" href="${esc(shotBase)}" target="_blank" rel="noopener">View full capture</a>`
             }
           </div>
-          <a href="${esc(isActive ? liveHref : shotBase)}" target="_blank" rel="noopener">
-            <img loading="lazy" src="${esc(shotUrl)}" ${t.status === "en_cours" ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
+          <a href="${esc(eff.running || eff.waiting ? liveHref : shotBase)}" target="_blank" rel="noopener">
+            <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
           </a>
         </figure>
       ` : ""}
 
       <div class="hc-foot">
         <div class="hc-acts">
-          ${t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
-          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${t.launch === "erreur" ? "Retry" : "Run now"}</button>` : ""}
-          ${(t.status === "a_verifier" || t.status === "a_valider")
+          ${eff.waiting && t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
+          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.paused ? "Resume" : "Run now"}</button>` : ""}
+          ${eff.waiting && (t.status === "a_verifier" || t.status === "a_valider")
             ? `<button type="button" class="btn ${t.status === "a_verifier" ? "pri" : "subtle"} sm" data-task-act="finish" data-id="${t.id}">${esc(finishLabel)}</button>`
-            : t.needs_human
+            : eff.waiting && t.needs_human
               ? `<button type="button" class="btn subtle sm" data-task-act="done" data-id="${t.id}">Mark done</button>`
               : ""
           }
-          ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
-          ${!t.needs_human && t.status === "en_cours" ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
+          ${eff.waiting && t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
+          ${!eff.ended && !eff.waiting ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
         </div>
         <button type="button" class="btn ghost sm" data-open-thread="${t.id}">
           Open thread ${icon("chevron-right", "sm")}
@@ -1375,17 +1453,22 @@ function renderThreadRowList(list, showAgent = true) {
   return `
     <div class="hist-list">
       ${list.map((t) => {
-        const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
-        const preview = t.detail || (t.result ? plainPreview(t.result, 110) : "");
+        const eff = effectiveTaskState(t);
+        const cleanDetail = t.detail && t.detail !== "resumed: new instruction" ? t.detail : "";
+        const preview = eff.failed && t.launch_error
+          ? t.launch_error
+          : (eff.running && t.last_step?.text)
+            ? t.last_step.text
+            : (cleanDetail || (t.result ? plainPreview(t.result, 110) : ""));
         return `
           <div class="hist-item">
             <button type="button" class="hist-row" data-open-thread="${t.id}">
-              <span class="live-dot ${tl.tone}" title="${esc(tl.label)}"></span>
+              <span class="live-dot ${eff.tone}" title="${esc(eff.label)}"></span>
               <div class="hist-main">
                 <div class="hist-goal">${esc(t.goal)}</div>
                 <div class="hist-sub">
                   ${showAgent ? `<span>${esc(pname(t.identity))}</span>` : ""}
-                  <span>${esc(tl.label)}</span>
+                  <span>${esc(eff.label)}</span>
                   <span>${esc(ago(t.updated_at || t.created_at))}</span>
                   <span>#${t.id}</span>
                   ${t.cost_usd > 0 ? `<span>${esc(usd(t.cost_usd))}</span>` : ""}
@@ -1626,6 +1709,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                     </div>
                   </div>
                 `}
+                <div class="opts-foot"><button type="button" class="btn subtle sm" data-close-pickers>Done</button></div>
               </div>
             </div>
 
@@ -1643,14 +1727,17 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
 }
 
 function renderThreadReplyComposer(t) {
-  const waiting = isTaskWaiting(t);
-  const running = t.launch === "en_cours";
+  const eff = effectiveTaskState(t);
+  const waiting = eff.waiting;
+  const running = t.launch === "en_cours" && eff.running;
   const effectiveEngine = running ? (t.launch_engine || state.composer.engine) : state.composer.engine;
   const placeholder = waiting
     ? "Hand back to the AI with an instruction..."
     : running
       ? "Queue a follow-up instruction for after this turn..."
-      : "Reply to continue this task...";
+      : eff.failed
+        ? "Pick another engine below and click Retry, or type a new instruction..."
+        : "Reply to continue this task...";
 
   return `
     <div class="composer-wrap" data-composer-host>
@@ -1774,14 +1861,81 @@ function renderNewThreadScreen() {
 }
 
 // ---------- SCREEN 3: THREAD VIEW (CHRONOLOGICAL TOP -> BOTTOM CONVERSATION) ----------
+function parseConsigne(raw) {
+  const s = String(raw || "");
+  const head = s.match(/^(?:From|De)\s+([^(:]+)/);
+  if (!head) return { text: s, source: "", engine: "" };
+  const source = head[1].trim();
+  let i = head[0].length;
+  let engine = "";
+  if (s[i] === "(") {
+    let depth = 0;
+    const start = i + 1;
+    while (i < s.length) {
+      if (s[i] === "(") depth += 1;
+      else if (s[i] === ")") {
+        depth -= 1;
+        if (depth === 0) { engine = s.slice(start, i); i += 1; break; }
+      }
+      i += 1;
+    }
+  }
+  if (s[i] === ":") {
+    return { text: s.slice(i + 1).trim(), source, engine: shortEngineLabel(engine, 34) };
+  }
+  return { text: s, source: "", engine: "" };
+}
+
+function cleanResultText(raw) {
+  return String(raw || "")
+    .replace(/^\[(?:list|table|value|verdict|record|files|action)\]\s*/i, "")
+    .replace(/^\d+\s+file\(s\)\s+attached\s*·\s*/i, "")
+    .replace(/^\((?:proposed by the pilot|proposé par le pilote)\)\s*/i, "")
+    .trim();
+}
+
+function extractLaunchError(events, fallback = "") {
+  if (fallback) return fallback;
+  for (let i = (events || []).length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind !== "launch") continue;
+    const raw = String(e.message || "").trim();
+    const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 1) return lines.slice(1, 3).join(" · ").slice(0, 280);
+    if (lines.length) return lines[0].replace(/\s*·\s*resume in the terminal:.*$/, "").slice(0, 240);
+  }
+  return "";
+}
+
 function formatStepEvent(e, taskId) {
   const ts = e.ts ? new Date(e.ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
   let msg = e.message || "";
   let shot = "";
   if (e.kind === "status") {
     const [tok, ...rest] = String(msg).trim().split(/\s+/);
-    if (TASK_LABELS[tok]) msg = rest.length ? `${TASK_LABELS[tok].label}: ${rest.join(" ")}` : TASK_LABELS[tok].label;
-  } else if (e.kind === "jev" || e.kind === "read" || e.kind === "run") {
+    const tail = rest.join(" ");
+    if (TASK_LABELS[tok]) msg = tail && tail !== "resumed: new instruction" ? `${TASK_LABELS[tok].label}: ${tail}` : TASK_LABELS[tok].label;
+  } else if (e.kind === "read") {
+    try {
+      const j = JSON.parse(msg);
+      if (j && typeof j === "object") {
+        if (j.shot) shot = `/api/shots/${taskId}/${encodeURIComponent(j.shot)}`;
+        const pages = Array.isArray(j.pages) ? j.pages : [];
+        if (pages.length) {
+          const hosts = [];
+          for (const p of pages) {
+            const u = String(p?.url || "");
+            const hm = u.match(/^https?:\/\/(?:www\.)?([^/]+)/);
+            if (hm && !hosts.includes(hm[1])) hosts.push(hm[1]);
+          }
+          const sec = j.ms ? ` (${(j.ms / 1000).toFixed(1)}s)` : "";
+          msg = `Read ${pages.length} ${pages.length === 1 ? "page" : "pages"}${hosts.length ? ` on ${hosts.slice(0, 2).join(", ")}` : ""}${sec}`;
+        } else {
+          msg = j.url || j.error || "Read page";
+        }
+      }
+    } catch { /* raw text */ }
+  } else if (e.kind === "jev" || e.kind === "run") {
     try {
       const j = JSON.parse(msg);
       if (j && typeof j === "object") {
@@ -1789,30 +1943,58 @@ function formatStepEvent(e, taskId) {
         msg = j.goal || j.url || j.reason || j.status || msg;
       }
     } catch { /* raw text */ }
+  } else if (e.kind === "launch") {
+    const lines = String(msg).split("\n").map((l) => l.trim()).filter(Boolean);
+    let head = (lines[0] || "").replace(/\s*·\s*resume in the terminal:.*$/, "");
+    head = head.replace(/\s*\([^()]{18,}\)/g, "").replace(/:\s+coding,[^:)]+/g, "");
+    const started = head.match(/^Started on the PC \(([^,)]+),\s*(.+)\)(.*)$/);
+    if (started) head = `Started (${started[1].trim()}, ${shortEngineLabel(started[2].trim(), 24)})${started[3]}`;
+    if (/error \(code \d+\)/i.test(head) && lines[1]) msg = `${head}: ${lines[1]}`;
+    else msg = head;
+  } else if (e.kind === "note") {
+    if (String(msg).startsWith("Terminal:")) msg = "Ran command in task terminal";
+    else msg = String(msg).split("\n")[0];
   }
-  return { ts, msg: String(msg).slice(0, 260), shot };
+  return { ts, msg: String(msg).slice(0, 220), shot };
 }
 
 function buildThreadTurns(t, events) {
-  const turns = [{ userText: t.goal, userTs: t.created_at, isInitial: true, steps: [], results: [] }];
+  const turns = [{ userText: t.goal, userTs: t.created_at, engineLabel: "", isInitial: true, steps: [], results: [], hasShot: false }];
   let cur = turns[0];
   for (const e of events || []) {
     if (e.kind === "consigne") {
-      cur = { userText: e.message || "", userTs: e.ts || 0, isInitial: false, steps: [], results: [] };
+      const parsed = parseConsigne(e.message || "");
+      cur = { userText: parsed.text, userTs: e.ts || 0, engineLabel: parsed.engine, isInitial: false, steps: [], results: [], hasShot: false };
       turns.push(cur);
     } else if (e.kind === "result") {
-      if (e.message) cur.results.push({ text: e.message, ts: e.ts || 0 });
+      const cleaned = cleanResultText(e.message || "");
+      if (cleaned) cur.results.push({ text: cleaned, ts: e.ts || 0 });
     } else if (e.kind !== "session" && e.kind !== "sync") {
       cur.steps.push(e);
+      if ((e.kind === "jev" || e.kind === "read") && String(e.message || "").includes('"shot"')) cur.hasShot = true;
     }
   }
-  // Ensure latest task.result is always shown on the last turn even if events didn't emit a result row
-  const last = turns[turns.length - 1];
-  if (t.result && !last.results.some((r) => r.text.trim() === String(t.result).trim())) {
-    last.results.push({ text: t.result, ts: t.updated_at || 0 });
+  const cleanFinal = cleanResultText(t.result || "");
+  if (cleanFinal) {
+    // Only inject t.result if NO turn produced a result yet, OR replace truncated last result event with full t.result
+    let lastResIdx = -1;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      if (turns[i].results.length) { lastResIdx = i; break; }
+    }
+    if (lastResIdx === -1) {
+      turns[0].results.push({ text: cleanFinal, ts: t.updated_at || 0 });
+    } else {
+      const target = turns[lastResIdx];
+      const latest = target.results[target.results.length - 1];
+      if (latest.text !== cleanFinal) {
+        const prefix = latest.text.slice(0, 80);
+        if (prefix && cleanFinal.startsWith(prefix)) latest.text = cleanFinal;
+        else if (turns.length === 1) target.results.push({ text: cleanFinal, ts: t.updated_at || 0 });
+      }
+    }
   }
   if (state.optimisticFollowup && state.optimisticFollowup.taskId === t.id) {
-    turns.push({ userText: state.optimisticFollowup.text, userTs: state.optimisticFollowup.ts, isInitial: false, steps: [], results: [], pending: true });
+    turns.push({ userText: state.optimisticFollowup.text, userTs: state.optimisticFollowup.ts, engineLabel: "", isInitial: false, steps: [], results: [], hasShot: false, pending: true });
   }
   return turns;
 }
@@ -1833,16 +2015,20 @@ function renderThreadScreen() {
     `;
   }
 
-  const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
-  const waiting = isTaskWaiting(t);
-  const isEnded = t.status === "termine" || t.status === "echec" || t.status === "annulee";
-  const isActive = t.status === "en_cours" || waiting;
-  const mood = t.status === "bloque" ? "error" : waiting ? "needs" : t.status === "en_cours" ? "working" : "idle";
+  const eff = effectiveTaskState(t);
+  const waiting = eff.waiting;
+  const isEnded = eff.ended;
+  const isActive = eff.running || eff.queued || waiting;
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
-  const canLaunch = t.status === "en_attente" && t.launch !== "demandee" && t.launch !== "en_cours";
+  const canLaunch = !eff.running && !eff.queued && !isEnded && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused);
   const turns = buildThreadTurns(t, state.threadEvents);
+  let lastResultTurnIdx = -1;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].results.length) { lastResultTurnIdx = i; break; }
+  }
+  const outputTurnIdx = lastResultTurnIdx >= 0 ? lastResultTurnIdx : turns.length - 1;
 
   const fUrl = (f) => `/api/files/${t.id}/${encodeURIComponent(f)}`;
   const usedFiles = new Set([state.threadOutput?.file, ...((state.threadOutput?.items || []).map((i) => i.file))].filter(Boolean));
@@ -1855,7 +2041,7 @@ function renderThreadScreen() {
       : "Mark finished";
 
   const headMeta = [`#${t.id}`];
-  if (t.duration_s) headMeta.push(dur(t.duration_s));
+  if (isEnded && t.duration_s) headMeta.push(dur(t.duration_s));
   if (t.cost_usd > 0) headMeta.push(usd(t.cost_usd));
   if (t.created_by) headMeta.push(byLabel(t.created_by));
 
@@ -1865,29 +2051,40 @@ function renderThreadScreen() {
   if (t.decision_engine) initOpts.push(`Clicks: ${shortDecisionLabel(t.decision_engine)}`);
   if (t.quiet) initOpts.push("Quiet");
 
+  const lastTurn = turns[turns.length - 1];
+  const lastTurnStepRows = lastTurn ? lastTurn.steps.map((e) => formatStepEvent(e, t.id)) : [];
+  const runStart = Math.max(t.launch_at || 0, lastTurn?.userTs || 0) || t.updated_at || t.created_at;
+  const errReason = eff.failed ? extractLaunchError(state.threadEvents, t.launch_error) : "";
+  const liveStepLine = lastTurnStepRows.length
+    ? lastTurnStepRows[lastTurnStepRows.length - 1].msg
+    : (lastTurn && !lastTurn.isInitial ? "Queued for next turn on host..." : (t.last_step?.text || ""));
+  const workingTitle = eff.queued
+    ? (t.launch_waiting_until ? `Paused until ${t.launch_waiting_until}` : `Starting${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}...`)
+    : `Running${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}`;
+
   return `
     <header class="view-head flat">
       <div class="vh-row">
         <div class="vh-left">
           <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
-          ${renderOrb(getProfileOrb(t.identity), 34, mood, `th-${t.identity}-${t.id}`)}
+          ${renderOrb(getProfileOrb(t.identity), 34, eff.mood, `th-${t.identity}-${t.id}`)}
           <div style="min-width:0">
             <div class="hc-who">
               <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
-              <span class="state-chip ${tl.tone}"><span class="live-dot ${tl.tone}"></span>${esc(tl.label)}</span>
+              <span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>
               ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
             </div>
             <div class="vh-sub">${esc(headMeta.join(", "))}</div>
           </div>
         </div>
         <div class="vh-right">
-          ${t.needs_human
+          ${waiting && t.needs_human
             ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>`
-            : isActive
+            : (eff.running || waiting)
               ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Live browser</a>`
               : ""
           }
-          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${t.launch === "erreur" ? "Retry" : "Run now"}</button>` : ""}
+          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.paused ? "Resume" : "Run now"}</button>` : ""}
           ${!isEnded ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
           ${isEnded ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
@@ -1900,10 +2097,13 @@ function renderThreadScreen() {
       <div class="thread-inner">
         ${turns.map((turn, idx) => {
           const isLast = idx === turns.length - 1;
+          const isOutTurn = idx === outputTurnIdx;
           const stepRows = turn.steps.map((e) => formatStepEvent(e, t.id));
           const lastStepMsg = stepRows.length ? stepRows[stepRows.length - 1].msg : "";
-          const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || (isLast && (shotUrl || state.threadOutput || extraFiles.length || t.detail));
-          const showShotHere = isLast && shotUrl && (isActive || !turn.results.length);
+          const showShotHere = isLast && shotUrl && (turn.hasShot || turn.isInitial) && (eff.running || waiting || (!turn.results.length && !eff.failed));
+          const cleanDetail = isLast && !turn.results.length && t.detail && t.detail !== "resumed: new instruction" && !waiting && !eff.failed && !eff.running && !eff.queued ? t.detail : "";
+          const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || showShotHere || (isOutTurn && (state.threadOutput || extraFiles.length)) || Boolean(cleanDetail);
+          const agentEngine = turn.engineLabel || (isLast && t.launch_engine ? shortEngineLabel(t.launch_engine) : "");
 
           return `
             <div class="turn-user">
@@ -1917,9 +2117,9 @@ function renderThreadScreen() {
             ${showAgentBlock ? `
               <div class="turn-agent">
                 <div class="turn-agent-head">
-                  ${renderOrb(getProfileOrb(t.identity), 26, isLast ? mood : "idle", `ta-${t.id}-${idx}`)}
+                  ${renderOrb(getProfileOrb(t.identity), 26, isLast ? eff.mood : "idle", `ta-${t.id}-${idx}`)}
                   <span class="turn-agent-name">${esc(pname(t.identity))}</span>
-                  ${isLast && t.launch_engine ? `<span class="turn-agent-meta">${esc(shortEngineLabel(t.launch_engine))}</span>` : ""}
+                  ${agentEngine ? `<span class="turn-agent-meta">${esc(agentEngine)}</span>` : ""}
                   ${turn.results.length && turn.results[turn.results.length - 1].ts ? `<span class="turn-agent-meta">${esc(ago(turn.results[turn.results.length - 1].ts))}</span>` : ""}
                 </div>
                 <div class="turn-agent-body">
@@ -1948,14 +2148,14 @@ function renderThreadScreen() {
                   ${showShotHere ? `
                     <figure class="shot-frame">
                       <div class="shot-bar">
-                        <span class="shot-url">${isActive ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
-                        ${isActive
+                        <span class="shot-url">${eff.running || waiting ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
+                        ${eff.running || waiting
                           ? `<a class="shot-cta" href="${esc(liveHref)}" target="_blank" rel="noopener">Open live browser</a>`
                           : `<a class="shot-cta" href="${esc(shotBase)}" target="_blank" rel="noopener">View full capture</a>`
                         }
                       </div>
-                      <a href="${esc(isActive ? liveHref : shotBase)}" target="_blank" rel="noopener">
-                        <img loading="lazy" src="${esc(shotUrl)}" ${t.status === "en_cours" ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
+                      <a href="${esc(eff.running || waiting ? liveHref : shotBase)}" target="_blank" rel="noopener">
+                        <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
                       </a>
                     </figure>
                   ` : ""}
@@ -1967,9 +2167,9 @@ function renderThreadScreen() {
                     </details>
                   ` : ""}
                   ${turn.results.length ? renderMarkdown(turn.results[turn.results.length - 1].text) : ""}
-                  ${isLast && !turn.results.length && t.detail && !waiting ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
-                  ${isLast && state.threadOutput ? renderOutput(t.id, state.threadOutput) : ""}
-                  ${isLast && extraFiles.length ? `
+                  ${cleanDetail ? `<div class="hc-detail">${esc(cleanDetail)}</div>` : ""}
+                  ${isOutTurn && state.threadOutput ? renderOutput(t.id, state.threadOutput) : ""}
+                  ${isOutTurn && extraFiles.length ? `
                     <div class="out-files">
                       ${extraFiles.map((f) => `<a class="out-file" href="${esc(fUrl(f))}" target="_blank" rel="noopener" ${IMG_RX.test(f) ? "" : "download"}><div class="out-file-left">${icon("file", "sm")}<span class="out-file-name">${esc(f)}</span></div>${icon("download", "sm")}</a>`).join("")}
                     </div>
@@ -1983,8 +2183,8 @@ function renderThreadScreen() {
         ${waiting ? `
           <div class="takeover-card">
             <div class="takeover-head">
-              <span class="live-dot ${tl.tone}"></span>
-              <span>${esc(tl.label)}</span>
+              <span class="live-dot ${eff.tone}"></span>
+              <span>${esc(eff.label)}</span>
             </div>
             ${t.detail ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
             <div class="hc-acts">
@@ -1997,16 +2197,62 @@ function renderThreadScreen() {
             </div>
             <div class="takeover-note">Or write an instruction below to hand this task back to the AI.</div>
           </div>
-        ` : t.launch === "erreur" && t.status === "en_attente" ? `
-          <div class="takeover-card">
-            <div class="takeover-head"><span class="live-dot bad"></span><span>Last run failed to start</span></div>
-            <div class="hc-detail">Check the steps above, pick another engine below, or click Retry to launch again.</div>
-            <div class="hc-acts"><button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button></div>
+        ` : eff.failed && !isEnded ? `
+          <div class="takeover-card error-card">
+            <div class="takeover-head">
+              <span class="live-dot bad"></span>
+              <span>Run failed${t.launch_engine ? ` · ${esc(shortEngineLabel(t.launch_engine))}` : ""}</span>
+            </div>
+            ${errReason ? `<div class="error-reason">${esc(errReason)}</div>` : `<div class="hc-detail">The run exited with an error. Check the steps above for details.</div>`}
+            <div class="hc-acts">
+              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry with ${esc(shortEngineLabel(effectiveComposerEngine() || t.launch_engine, 22))}</button>
+              <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
+            </div>
+            <div class="takeover-note">Pick a different engine in the bar below before clicking Retry, or send a new instruction.</div>
           </div>
-        ` : (t.status === "en_cours" || t.launch === "demandee") ? `
+        ` : eff.running || (eff.queued && eff.key !== "waiting_cli") ? `
           <div class="working-row">
             ${renderOrb(getProfileOrb(t.identity), 24, "working", `wk-${t.id}`)}
-            <span class="working-row-txt">${t.launch === "demandee" ? "Queued to start on host..." : `Running${t.launch_engine ? ` with ${esc(shortEngineLabel(t.launch_engine))}` : ""}...`}${t.detail ? ` (${esc(t.detail)})` : ""}</span>
+            <div class="working-row-main">
+              <span class="working-row-txt">${esc(workingTitle)}</span>
+              ${liveStepLine ? `<span class="working-row-sub">${esc(liveStepLine)}</span>` : ""}
+            </div>
+            <span class="working-row-time" data-live-elapsed="${Math.floor(runStart)}">${esc(dur(Math.max(0, Date.now() / 1000 - runStart)))}</span>
+          </div>
+        ` : eff.paused ? `
+          <div class="takeover-card">
+            <div class="takeover-head"><span class="live-dot warn"></span><span>Run paused</span></div>
+            <div class="hc-detail">No agent is currently running on this task. Resume it with an engine or reply below.</div>
+            <div class="hc-acts">
+              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Resume</button>
+              <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
+            </div>
+          </div>
+        ` : eff.key === "waiting_cli" ? `
+          <div class="done-row">
+            <span class="live-dot mut"></span>
+            <strong>Queued for terminal</strong>
+            <span>Run it from your CLI, or click Run now above.</span>
+          </div>
+        ` : t.status === "termine" ? `
+          <div class="done-row">
+            <span class="live-dot ok"></span>
+            <strong>Done</strong>
+            ${t.duration_s ? `<span>in ${esc(dur(t.duration_s))}</span>` : ""}
+            ${t.launch_engine ? `<span>· ${esc(shortEngineLabel(t.launch_engine))}</span>` : ""}
+            ${t.cost_usd > 0 ? `<span>· ${esc(usd(t.cost_usd))}</span>` : ""}
+          </div>
+        ` : t.status === "echec" ? `
+          <div class="done-row">
+            <span class="live-dot bad"></span>
+            <strong>Failed</strong>
+            ${t.detail ? `<span>· ${esc(t.detail)}</span>` : ""}
+          </div>
+        ` : t.status === "annulee" ? `
+          <div class="done-row">
+            <span class="live-dot mut"></span>
+            <strong>Cancelled</strong>
+            ${t.detail ? `<span>· ${esc(t.detail)}</span>` : ""}
           </div>
         ` : ""}
       </div>
@@ -3531,11 +3777,14 @@ function bindStageEvents() {
       } catch (err) { b.disabled = false; toast(err.message); }
     });
   });
+  stage.querySelectorAll("[data-close-pickers]").forEach((b) => b.addEventListener("click", () => closeAllPickers()));
+
   stage.querySelectorAll("[data-task-launch]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.taskLaunch);
-      const eng = state.composer.engine || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
-      try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: eng }); toast(`Launch requested for #${id}`); await reloadCurrentTasks(); }
+      const task = state.threadTask?.id === id ? state.threadTask : state.activeTasks.find((x) => x.id === id);
+      const eng = effectiveComposerEngine() || task?.launch_engine || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
+      try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: eng }); toast(`Started #${id} with ${shortEngineLabel(eng, 24)}`); await reloadCurrentTasks(); }
       catch (err) { toast(err.message); }
     });
   });

@@ -47,11 +47,13 @@ def waiting_text(at: float) -> str:
 
 
 def can_resume(t, now: float | None = None) -> bool:
-    """An `en_cours` task nobody drives any more: no Claude asked or running on it, and nothing written on it for
-    RESUME_AFTER seconds (add_event bumps updated_at: every step, read, decision and note counts). The one rule for « Reprendre » on such a
-    task (service.request_launch, the back-office, Telegram)."""
+    """An `en_cours` task nobody drives any more: no Claude asked or running on it, and either its last harness run
+    already exited (`erreur` / `finie`) or nothing was written on it for RESUME_AFTER seconds (add_event bumps
+    updated_at: every step, read, decision and note counts). The one rule for « Reprendre » / Retry on such a task."""
     if t["status"] != "en_cours" or t["launch"] in ("demandee", "en_cours"):
         return False
+    if t["launch"] in ("erreur", "finie"):
+        return True
     return (now if now is not None else time.time()) - (t["updated_at"] or 0) >= RESUME_AFTER
 
 

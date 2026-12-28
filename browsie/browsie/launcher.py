@@ -1663,27 +1663,27 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     stdin_payload = None
     if h == "claude":
         stdin_payload = prompt
-        proc = subprocess.Popen(base, cwd=HOME, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                                env=env, start_new_session=True)
+        proc = subprocess.Popen(base, cwd=HOME, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, env=env, start_new_session=True)
     elif h == "agy":
         env["AGY_BRIDGE"] = "0"
         skill_txt = SKILL.read_text(encoding="utf-8") if SKILL.is_file() else ""
         full_prompt = f"{skill_txt}\n\n---\n\n{prompt}" if skill_txt else prompt
         stdin_payload = json.dumps({"event": "user", "message": {"content": full_prompt}}, ensure_ascii=False) + "\n"
-        proc = subprocess.Popen(base, cwd=HOME, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                                env=env, start_new_session=True)
+        proc = subprocess.Popen(base, cwd=HOME, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, env=env, start_new_session=True)
     elif h == "command":
         skill_txt = SKILL.read_text(encoding="utf-8") if SKILL.is_file() else ""
         full_prompt = f"{skill_txt}\n\n---\n\n{prompt}" if skill_txt else prompt
         stdin_payload = None if "{prompt}" in base else full_prompt
         proc = subprocess.Popen([full_prompt if a == "{prompt}" else a for a in base], cwd=HOME, text=True, env=env,
                                 stdin=subprocess.PIPE if stdin_payload else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                start_new_session=True)
+                                stderr=subprocess.PIPE, start_new_session=True)
     else:
         # opencode and pi take the prompt as message args (no stdin, no session resume yet: fresh each run)
         guard_marker(tid).unlink(missing_ok=True)
         proc = subprocess.Popen(base + [prompt], cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                text=True, env=env, start_new_session=True)
+                                stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
         wait_for_guard(proc, tid)
     stopped = []
 
@@ -1693,18 +1693,22 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     previous = signal.signal(signal.SIGTERM, stop)
     try:
         try:
-            out, _ = proc.communicate(stdin_payload, timeout=minutes * 60)
+            out, err = proc.communicate(stdin_payload, timeout=minutes * 60)
             timed_out = False
         except subprocess.TimeoutExpired:
             _killpg(proc.pid, signal.SIGTERM)   # the harness and the commands it started
             try:
-                out, _ = proc.communicate(timeout=30)
+                out, err = proc.communicate(timeout=30)
             except subprocess.TimeoutExpired:   # deaf to SIGTERM: it must not hold a parallel slot forever
                 _killpg(proc.pid, signal.SIGKILL)
-                out, _ = proc.communicate()
+                out, err = proc.communicate()
             timed_out = True
     finally:
         signal.signal(signal.SIGTERM, previous)   # the caller's handler back (a test process would keep ours)
+    if err:
+        sys.stderr.write(err)
+        sys.stderr.flush()
+    err_clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", err or "").strip()
     secs = round(time.monotonic() - t0)
     if h == "claude":
         try:
@@ -1723,7 +1727,15 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         # opencode / pi run in text mode: stdout is the answer, the return code says what happened
         text, res, sid = (out or "").strip(), {}, ""
         ok = proc.returncode == 0 and not timed_out
-    lim = usage_limit(out, proc.returncode) if h in ("claude", "agy") and not (stopped or timed_out) else None
+    if not ok and err_clean:
+        # opencode / pi / CLI tools often print quota or auth errors to stderr (leaving stdout empty)
+        err_lines = [ln.strip() for ln in err_clean.splitlines() if ln.strip() and not ln.strip().startswith(">")]
+        err_summary = "\n".join(err_lines[-6:]) if err_lines else err_clean[-600:]
+        if not text:
+            text = err_summary
+        elif err_summary not in text:
+            text = f"{text}\n{err_summary}"
+    lim = usage_limit((out or "") + ("\n" + err_clean if err_clean else ""), proc.returncode) if h in ("claude", "agy") and not (stopped or timed_out) else None
     if lim:   # the subscription's limit is not an error of the run: the task waits for the reset (_wait_for_limit)
         ok = True
     if stopped:

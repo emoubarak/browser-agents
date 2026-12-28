@@ -109,6 +109,58 @@ def refused(fn, *a, **kw):
 RESUME = re.compile(r"(?:cd \S+ && )?(?:claude --resume|agy --conversation) [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
+def _launch_error_text(msg: str) -> str:
+    """Extract a clean human-readable failure reason from a `launch` event message."""
+    raw = (msg or "").strip()
+    if not raw:
+        return ""
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if len(lines) > 1:
+        detail = " · ".join(lines[1:3])
+        return detail[:280]
+    first = re.sub(r"\s*·\s*resume in the terminal:.*$", "", lines[0]).strip()
+    return first[:240]
+
+
+def _step_preview(kind: str, msg: str) -> str:
+    """Concise 1-line human preview of a task step for Inbox / live status bars."""
+    raw = (msg or "").strip()
+    if not raw:
+        return ""
+    if kind == "read":
+        v = jev_event(raw)
+        pages = v.get("pages") if isinstance(v.get("pages"), list) else []
+        if pages:
+            hosts = []
+            for p in pages:
+                u = (p.get("url") or "") if isinstance(p, dict) else ""
+                m = re.match(r"https?://(?:www\.)?([^/]+)", u)
+                if m and m.group(1) not in hosts:
+                    hosts.append(m.group(1))
+            n = len(pages)
+            host_txt = f" on {', '.join(hosts[:2])}" if hosts else ""
+            return f"Read {n} {'page' if n == 1 else 'pages'}{host_txt}"
+        return "Read page"
+    if kind == "jev":
+        v = jev_event(raw)
+        g = (v.get("goal") or v.get("url") or "").strip()
+        return (f"Browser step: {g}" if g else "Browser step")[:160]
+    if kind == "run":
+        v = jev_event(raw)
+        r = (v.get("reason") or v.get("status") or "").strip()
+        return (f"Autopilot: {r}" if r else "Autopilot step")[:160]
+    if kind == "note":
+        if raw.startswith("Terminal:"):
+            return "Ran command in task terminal"
+        if raw.startswith("Internet exit"):
+            return raw.split("\n", 1)[0][:140]
+        return raw.split("\n", 1)[0][:160]
+    if kind == "launch":
+        first = re.sub(r"\s*·\s*resume in the terminal:.*$", "", raw.splitlines()[0]).strip()
+        return first[:160]
+    return ""
+
+
 def _enrich_tasks(c, rows) -> list[dict]:
     idents = {i["name"]: i for i in c.execute("select * from identities")}
     out = []
@@ -129,6 +181,11 @@ def _enrich_tasks(c, rows) -> list[dict]:
         t["model_calls"] = 0
         t["last_shot"] = None
         t["session"] = None
+        t["can_resume"] = db.can_resume(t, now)
+        wait_at = db.waiting_until(t, now)
+        t["launch_waiting_until"] = db.waiting_text(wait_at) if wait_at else None
+        t["launch_error"] = ""
+        t["last_step"] = None
         t["duration_s"] = round(max(0.0, (t["updated_at"] if t["status"] in db.DONE else now) - t["created_at"]))
         t["cost_usd"] = 0.0
         out.append(t)
@@ -144,11 +201,19 @@ def _enrich_tasks(c, rows) -> list[dict]:
                     t["model_calls"] += v.get("calls", 0)
                 if isinstance(v.get("shot"), str) and SHOT.match(v["shot"]):
                     t["last_shot"] = v["shot"]
+                txt = _step_preview(e["kind"], e["message"])
+                if txt:
+                    t["last_step"] = {"kind": e["kind"], "text": txt, "ts": e["ts"]}
             elif e["kind"] == "status":
                 if e["message"].split(" ", 1)[0] in db.DONE and t["status"] in db.DONE:
                     t["duration_s"] = round(max(0.0, e["ts"] - t["created_at"]))
             else:
                 t["cost_usd"] = round(t["cost_usd"] + event_cost(e["kind"], e["message"]), 4)
+                if e["kind"] == "launch" and t["launch"] == "erreur":
+                    t["launch_error"] = _launch_error_text(e["message"])
+                txt = _step_preview(e["kind"], e["message"])
+                if txt:
+                    t["last_step"] = {"kind": e["kind"], "text": txt, "ts": e["ts"]}
         for r in c.execute(f"select task_id, count(*) n from events where kind='result' and message not like '(proposé par le pilote)%' "
                            f"and message not like '(proposed by the pilot)%' and task_id in ({marks}) group by task_id", list(by_id)):
             by_id[r["task_id"]]["results_n"] = r["n"]
@@ -192,7 +257,7 @@ def tasks(
             if status:
                 st = status.strip().lower()
                 if st == "active":
-                    where.append(f"status in ({','.join('?' * len(db.ACTIVE))})")
+                    where.append(f"(status in ({','.join('?' * len(db.ACTIVE))}) or launch in ('demandee', 'en_cours') or followup != '')")
                     params.extend(db.ACTIVE)
                 elif st == "needs":
                     need_set = (*db.NEEDS_HUMAN, "a_verifier")
@@ -202,7 +267,7 @@ def tasks(
                     where.append(f"status in ({','.join('?' * len(db.DONE))})")
                     params.extend(db.DONE)
                 elif st == "failed":
-                    where.append("status in ('echec', 'bloque')")
+                    where.append("(status in ('echec', 'bloque') or (launch = 'erreur' and status not in ('termine', 'annulee')))")
                 else:
                     where.append("status = ?")
                     params.append(st)
@@ -252,7 +317,8 @@ def marks(c) -> dict[str, str]:
         "profiles": h(c.execute("select name, desired, observed, message, rename_to, notes, sites, accounts, watch, parent, avatar_at, tags, appearance "
                                 "from identities order by name")),
         "tasks": h(c.execute("select (select count(*) from tasks), (select max(updated_at) from tasks), "
-                             "(select max(launch_at) from tasks), (select max(id) from events)")),
+                             "(select max(launch_at) from tasks), (select count(*) from tasks where followup != ''), "
+                             "(select max(id) from events)")),
         "schedules": h(c.execute("select id, enabled, next_run, last_run, message, cron, run_at, goal, engine from schedules")),
         "meta": h(c.execute("select key, value from meta where key in ('config', 'decision_default', 'engines', 'harnesses') order by key")),
     }
