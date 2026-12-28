@@ -49,7 +49,7 @@ ACTION_DAILY = int(os.environ.get("ACTION_DAILY_MAX", "60"))
 # A click on a shop's cart does not need a cursor path; a click on X's composer does. WATCHED_SITES in .env adds more.
 WATCHED = {"x.com", "twitter.com", "instagram.com", "facebook.com", "tiktok.com", "reddit.com", "linkedin.com"}
 
-# site_of and has_site, copied from browser_agents/service.py (keep the three copies identical)
+# site_of and has_site, copied from browsie/service.py (keep the three copies identical)
 PUBLIC_SLD = {"co", "com", "net", "org", "gov", "gouv", "ac", "edu", "ne", "or", "asso", "nom", "ltd", "plc", "sch", "mil"}
 _SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):(?!\d)", re.I)
 
@@ -246,7 +246,7 @@ def scroll_window(cdp, session):
 
 
 def _con():
-    db = Path(os.environ.get("BROWSER_AGENTS_SHARED_DB") or Path.home() / ".local" / "share" / "browser-agents" / "shared.db")
+    db = Path(os.environ.get("BROWSIE_SHARED_DB") or Path.home() / ".local" / "share" / "browsie" / "shared.db")
     db.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db, timeout=30, isolation_level=None)
     con.execute("create table if not exists site_visits (domain text primary key, last_at real not null)")

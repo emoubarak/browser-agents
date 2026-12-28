@@ -6,9 +6,9 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/browser-agents" "$tmp/home"
-git -C "$ROOT" ls-files -z | (cd "$ROOT" && tar --null -T - -cf -) | tar -x -C "$tmp/browser-agents"
-cd "$tmp/browser-agents"
+mkdir "$tmp/browsie" "$tmp/home"
+git -C "$ROOT" ls-files -z | (cd "$ROOT" && tar --null -T - -cf -) | tar -x -C "$tmp/browsie"
+cd "$tmp/browsie"
 UV=$(command -v uv)
 # In their own PID namespace: a test that signals a fake pid (os.killpg(1) = kill(-1)) killed the whole user session
 # three times on 2026-11-17. No namespace, no run (fail closed).
@@ -18,7 +18,7 @@ unshare -rpf --mount-proc true 2>/dev/null || { echo "test-fresh: unshare -rpf -
 log="$tmp/pytest.log"
 ( set +e
   unshare -rpf --mount-proc env -i PATH="/usr/bin:/bin:$(dirname "$UV")" HOME="$tmp/home" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" \
-    "$UV" run -q --project browser_agents pytest -q "$@" 2>&1
+    "$UV" run -q --project browsie pytest -q "$@" 2>&1
   echo $? > "$tmp/rc"
 ) | tee "$log"
 rc=$(cat "$tmp/rc" 2>/dev/null || echo 1)   # no rc file: the suite was killed, treat it as a failure

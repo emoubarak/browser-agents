@@ -1,5 +1,5 @@
 """The command as a user gets it: bin/admin and the common verbs, in a throwaway HOME (needs uv). The engine's own tests
-are in browser_agents/tests."""
+are in browsie/tests."""
 import json
 import os
 import subprocess
@@ -20,8 +20,8 @@ class Command(unittest.TestCase):
                 fake.parent.mkdir(exist_ok=True)
                 fake.write_text("#!/bin/sh\nexit 0\n")
                 fake.chmod(0o755)
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "BROWSER_AGENTS_"))}
-            env.update(HOME=str(home), BROWSER_AGENTS_HOME=str(home / "instance"), PATH=f"{home / 'fake'}:{env['PATH']}")
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "BROWSIE_"))}
+            env.update(HOME=str(home), BROWSIE_HOME=str(home / "instance"), PATH=f"{home / 'fake'}:{env['PATH']}")
 
             def run(*args):
                 return subprocess.run([str(ADMIN), *args], capture_output=True, text=True, env=env, timeout=300)

@@ -1,12 +1,12 @@
 {
-  "browser-agents-guard": {
+  "browsie-guard": {
     "PreToolUse": [
       {
         "matcher": ".*",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I ../browser_agents/browser_agents/guard/agy.py",
+            "command": "python3 -I ../browsie/browsie/guard/agy.py",
             "timeout": 20
           }
         ]

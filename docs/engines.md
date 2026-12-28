@@ -2,8 +2,8 @@
 
 Nothing calls a model until you name one. Two places do: `BRAIN_MODELS` (the `.env`, or Settings in the back-office)
 and `config.toml`. `admin install` writes a commented `config.toml`; `admin config --path` says where it is
-(`BROWSER_AGENTS_CONFIG`; else `<BROWSER_AGENTS_HOME>/config.toml` for another instance; else
-`~/.config/browser-agents/config.toml`, or a `config.toml` at the root of this checkout when it has one).
+(`BROWSIE_CONFIG`; else `<BROWSIE_HOME>/config.toml` for another instance; else
+`~/.config/browsie/config.toml`, or a `config.toml` at the root of this checkout when it has one).
 
 ## The autopilot (`admin run`)
 
@@ -82,7 +82,7 @@ jev's two models and images need an HTTP endpoint: a command line engine cannot 
 The reconciler does this by itself, once, the first time it starts on this version. By hand:
 
 ```bash
-uv run --project browser_agents python -m browser_agents.migrate_engines   # BROWSER_AGENTS_HOME for another instance
+uv run --project browsie python -m browsie.migrate_engines   # BROWSIE_HOME for another instance
 ```
 
 It writes to `config.toml` what the code asked before for every use your settings do not already answer. A file you

@@ -1,6 +1,6 @@
 # Security policy
 
-browser-agents drives real logged-in browsers: please report vulnerabilities responsibly.
+browsie drives real logged-in browsers: please report vulnerabilities responsibly.
 
 - Do not open a public issue for a vulnerability.
 - Use GitHub's private vulnerability reporting on this repository (“Security” → “Report a vulnerability”), or open

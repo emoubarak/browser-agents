@@ -1,10 +1,10 @@
-"""What browser-agents adds to the official jev-ultrafast (browser-use/jev-ultrafast, pinned in bin/browser-attach).
+"""What browsie adds to the official jev-ultrafast (browser-use/jev-ultrafast, pinned in bin/browser-attach).
 
 Until 2026-10-17 these lived in a previous fork: jev-attach then
 only ran from uv's cache. the user's rule: the official package, our additions here, applied at run time by `apply()`
 (bin/browser-attach calls it once its daemon is up, before jev's Agent runs). jev-ultrafast is MIT-licensed (Browser Use).
 
-- Decision providers (« Décision » in the back-office, browser_agents/decision.py): DECISION_PROVIDER=openrouter asks any
+- Decision providers (« Décision » in the back-office, browsie/decision.py): DECISION_PROVIDER=openrouter asks any
   OpenRouter chat model (TYPESAFE_MODEL) for the operation/target choice as JSON; =local sends the System One request
   to a llama-server at DECISION_LOCAL_URL; =cloudflare to Cloudflare Clef. DECISION_TIMEOUT (default 25 s) for slow
   local models. Unset: TypeSafe Jev, as upstream. Every provider is told the same of the step: the last 10 actions
@@ -28,7 +28,7 @@ only ran from uv's cache. the user's rule: the official package, our additions h
   posts table is 1280 px wide, so at 1120 its last action icon sat outside the window, the observer (which offers only what is
   on screen) never listed it and jev answered BLOCKED (task 1434, 2026-11-29); and its Studio sidebar hides the menu's labels
   below 1366 px (`Sidebar_Sidebar_HideWhenScreenLessThan1366`), so a task opened on a profile URL saw only icons and answered
-  BLOCKED (#9). Every tiktok.com page is therefore laid out at 1366 x 780. BROWSER_AGENTS_VIEWPORT=WxH sets a size for all.
+  BLOCKED (#9). Every tiktok.com page is therefore laid out at 1366 x 780. BROWSIE_VIEWPORT=WxH sets a size for all.
 - After a click, a page that is still exactly the one clicked on is looked at again for up to CLICK_SETTLE_S
   (#131): jev looks 50 ms after its input, YouTube's account menu shows its items ~0.4 s after the click, and the model,
   told the click had changed nothing, clicked the avatar again, which closed the menu (4 clicks, a loop, every time).
@@ -186,7 +186,7 @@ WIDE_SITES = ((re.compile(r"^https?://([^/]+\.)?tiktok\.com(?:[/?#]|$)"), (1366,
 
 def viewport_for(url, environ=None):
     """(width, height) the tab opened on `url` is laid out at, or None to leave upstream's 1120 x 780."""
-    env = (environ if environ is not None else os.environ).get("BROWSER_AGENTS_VIEWPORT", "")
+    env = (environ if environ is not None else os.environ).get("BROWSIE_VIEWPORT", "")
     m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", env.strip().lower())
     if m:
         return int(m.group(1)), int(m.group(2))

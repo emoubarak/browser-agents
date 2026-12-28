@@ -1,10 +1,10 @@
-"""The bound on automatic usage-limit relaunches (browser-agents#2): the service suite runs from `browser_agents/`,
+"""The bound on automatic usage-limit relaunches (browsie#2): the service suite runs from `browsie/`,
 the root offline suite delegates to it so it covers the behaviour too."""
 import subprocess
 import sys
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parents[1] / "browser_agents"
+PROJECT = Path(__file__).resolve().parents[1] / "browsie"
 
 
 def test_usage_limit_relaunches_are_bounded():

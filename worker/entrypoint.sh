@@ -51,7 +51,7 @@ SH
 # WebRTC may not reveal the host's address. Without PROXY_PORT the worker leaves through this machine's IP as before.
 if [ -n "${PROXY_PORT:-}" ]; then
   [ -n "${PROXY_HOST:-}" ] && [ -n "${PROXY_USER:-}" ] && [ -n "${PROXY_PASS:-}" ] || { echo "PROXY_PORT set but PROXY_HOST/USER/PASS missing" >&2; exit 1; }
-  cp /usr/local/share/browser-agents/proxy-relay.conf /etc/neko/supervisord/proxy-relay.conf
+  cp /usr/local/share/browsie/proxy-relay.conf /etc/neko/supervisord/proxy-relay.conf
   cat > /etc/opt/chrome/policies/managed/proxy.json <<'JSON'
 {"ProxySettings": {"ProxyMode": "fixed_servers", "ProxyServer": "127.0.0.1:3128"},
  "WebRtcIPHandling": "disable_non_proxied_udp",
@@ -66,7 +66,7 @@ JSON
 else
   rm -f /etc/neko/supervisord/proxy-relay.conf /etc/opt/chrome/policies/managed/proxy.json
   # a task's terminal (admin exec) leaves through the relay in direct mode: public addresses only (proxy-relay.py)
-  [ -n "${RELAY_SOCK:-}" ] && cp /usr/local/share/browser-agents/proxy-relay.conf /etc/neko/supervisord/proxy-relay.conf
+  [ -n "${RELAY_SOCK:-}" ] && cp /usr/local/share/browsie/proxy-relay.conf /etc/neko/supervisord/proxy-relay.conf
   # a lateral touch swipe must not send the tab back in history (Chrome's "back" gesture): on the take-over page it would
   # lose the login page (#107); nothing else disables features here, so this is the only flag
   export CHROME_EXTRA="--disable-features=OverscrollHistoryNavigation"

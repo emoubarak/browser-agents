@@ -32,14 +32,14 @@ COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY gl-flags /usr/local/bin/gl-flags
 # Residential proxy (profiles added with --proxy): the relay and its supervisord program, enabled by entrypoint.sh.
 COPY proxy-relay.py /usr/local/bin/proxy-relay.py
-COPY proxy-relay.conf /usr/local/share/browser-agents/proxy-relay.conf
+COPY proxy-relay.conf /usr/local/share/browsie/proxy-relay.conf
 # runtime.py refuses to start a proxied profile on an image without this label (it would go direct)
 LABEL jev.proxy=1
 # Managed policies replace Neko's (which force guest-ish limits): no sign-in/sync/password popups over the page.
 COPY policies/jev.json /etc/opt/chrome/policies/managed/policies.json
 # COPY keeps the checkout's modes: a clone made under umask 077 (the private instance's) gave 600 files, unreadable by
 # `neko`: the relay never started (Chrome: ERR_PROXY_CONNECTION_FAILED) and Chrome ignored its policies. Readable by all.
-RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/gl-flags && chmod 0644 /usr/local/bin/proxy-relay.py /usr/local/share/browser-agents/proxy-relay.conf \
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/gl-flags && chmod 0644 /usr/local/bin/proxy-relay.py /usr/local/share/browsie/proxy-relay.conf \
       /etc/neko/supervisord/google-chrome.conf /etc/neko/supervisord/cdp-forward.conf /etc/opt/chrome/policies/managed/policies.json
 
 # Neko declares a virtual touchscreen (10 touch points) to X: a Linux desktop should report none. Drop it

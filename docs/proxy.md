@@ -1,7 +1,7 @@
 # Residential proxy and parallel reads
 
 Reading the web at scale has two failure modes: getting your own IP (and the accounts behind it) flagged, and
-being slow because one browser loads one page at a time. browser-agents separates the two, and this page explains
+being slow because one browser loads one page at a time. browsie separates the two, and this page explains
 the mechanism.
 
 ## The short version
@@ -9,7 +9,7 @@ the mechanism.
 - **A task that reads public pages leaves through a residential proxy, in a blank browser.** Nothing of your
   profile is in it: no cookies, no logged-in session, no account. Each task gets its own exit IP and its own pace.
 - **Pages are read in parallel over separate browser contexts,** one per exit IP: one browser process, up to
-  `BROWSER_AGENTS_LANES` contexts (50 by default), each on its own relay slot and therefore its own residential IP.
+  `BROWSIE_LANES` contexts (50 by default), each on its own relay slot and therefore its own residential IP.
   A read of 200 pages can use up to 50 IPs at once. Measured on `books.toscrape.com`: 50 pages on 50 distinct IPs
   in 16 seconds. Contexts cost tabs, not containers.
 - **Your account stays on your own connection.** A task about your profile's account (its listings, messages,
@@ -43,7 +43,7 @@ pages at once from rotating residential IPs, archives the raw pages and links (`
 
 ## Configure it
 
-Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-setup) (affiliate link, see below). You need three values in `.env` (or the back-office's **Settings**, section
+Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-setup) (affiliate link, see below). You need three values in `.env` (or the back-office's **Settings**, section
 "Proxy (optional)"):
 
 ```bash
@@ -59,9 +59,9 @@ by site. `admin doctor` checks the configuration and the budget.
 
 ### Recommended provider (affiliate link)
 
-We use and recommend [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-docs) for residential proxies: $1/GB pay as you go,
+We use and recommend [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-docs) for residential proxies: $1/GB pay as you go,
 no subscription, 90M+ IPs in 195 countries, sticky sessions and a gateway that works with the configuration above.
-[Create your DataImpulse account](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-docs) and copy `PROXY_USER` / `PROXY_PASS` from its
+[Create your DataImpulse account](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-docs) and copy `PROXY_USER` / `PROXY_PASS` from its
 dashboard into `.env`. **This is an affiliate link**: if you sign up through it, the project earns a commission at no
 extra cost to you. Any HTTP proxy provider works; the mechanism is provider-agnostic.
 
@@ -87,7 +87,7 @@ bin/admin read 42 <url> --no-rotate
 
 ```bash
 # lanes: max parallel contexts per read (default 50)
-BROWSER_AGENTS_LANES=12
+BROWSIE_LANES=12
 
 # stealth mode: human-like gestures, per-profile screen/time zone, default rotations, phone emulation
 STEALTH=1

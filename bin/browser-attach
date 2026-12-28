@@ -55,7 +55,7 @@ import humanize
 TEXT_HINTS = {
     "captcha": r"\bcaptcha\b|verify you are (a )?human|are you a robot|checking your browser|prove your humanity|"
                r"drag to verify|faites glisser pour verif",
-    # X's own refusal words (2026-12-01, browser-agents#X): a rate-limited or frozen account is a refusal we must
+    # X's own refusal words (2026-12-01, browsie#X): a rate-limited or frozen account is a refusal we must
     # not keep clicking through. "Something went wrong" alone is not one: a shop's transient error is not a ban.
     "blocked": r"acc[èe]s temporairement restreint|access (to this page )?(has been )?denied|you have been blocked|unusual traffic|trafic exceptionnel|trafic inhabituel|pardon our interruption|"
                r"rate limit(?: exceeded)?|too many requests|your account is (?:suspended|frozen|locked|restricted)",
@@ -505,10 +505,10 @@ def detect_needs(text, dom=None):
     return None
 
 
-# The instance this run belongs to (bin/admin sets BROWSER_AGENTS_HOME; without it, the engine's own repo).
-HOME_DIR = Path(os.environ.get("BROWSER_AGENTS_HOME") or Path(__file__).resolve().parents[1])
+# The instance this run belongs to (bin/admin sets BROWSIE_HOME; without it, the engine's own repo).
+HOME_DIR = Path(os.environ.get("BROWSIE_HOME") or Path(__file__).resolve().parents[1])
 TABS_DIR = HOME_DIR / "data" / "tabs"
-DAEMON_PREFIX = os.environ.get("BROWSER_AGENTS_DAEMON_PREFIX") or "browser-agents-"
+DAEMON_PREFIX = os.environ.get("BROWSIE_DAEMON_PREFIX") or "browsie-"
 BLANK = ("about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 CHALLENGE_WAIT = float(os.environ.get("CHALLENGE_WAIT_S", 20))   # how long a self-clearing anti-bot check may take
 # A page with no text is not a page read (#117: Google Maps on the proxy, up to 90 % of 196 pages came back `text: ""`,
@@ -716,8 +716,8 @@ def start_daemon(a):
 
 def daemon_files(filenames, prefix):
     """{worker name: [file names]} of THIS instance's browser-harness daemons among `filenames`. Prefixes never
-    overlap: the engine's own instance uses "browser-agents-", another instance "browser_agents_<instance>_" (no "-" after
-    "browser_agents"), so one instance's sweep never sees another's daemons."""
+    overlap: the engine's own instance uses "browsie-", another instance "browsie_<instance>_" (no "-" after
+    "browsie"), so one instance's sweep never sees another's daemons."""
     found = {}
     rx = re.compile(r"bu-" + re.escape(prefix) + r"([a-z0-9][a-z0-9-]*)\.(pid|sock|port|log)$")
     for name in filenames:
@@ -1252,7 +1252,7 @@ PUBLIC_SLD = {"co", "com", "net", "org", "gov", "gouv", "ac", "edu", "ne", "or",
 
 
 def site_of(url):
-    """The site's registrable name, as browser_agents/service.py:site_of (keep both identical): amazon.co.uk, leboncoin.fr."""
+    """The site's registrable name, as browsie/service.py:site_of (keep both identical): amazon.co.uk, leboncoin.fr."""
     labels = (urlparse(url if "//" in url else "//" + url).hostname or "").lower().split(".")
     if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in PUBLIC_SLD:
         return ".".join(labels[-3:])
@@ -1266,7 +1266,7 @@ def has_site(url):
     """Whether this address belongs to a site: an http(s) page with a host, or a bare `host/path`. A data:, about:,
     file:, blob:, chrome: or javascript: page belongs to none: what is read there (a refusal, a login wall) says nothing
     about a site, so no machine-wide fact (a pause, a learned login) may be recorded under the name `site_of` makes up
-    for it (`data`, `about:blank` -> `about`, #75). As browser_agents/service.py:has_site (keep both identical)."""
+    for it (`data`, `about:blank` -> `about`, #75). As browsie/service.py:has_site (keep both identical)."""
     u = (url or "").strip()
     scheme = _SCHEME.match(u)
     if scheme and scheme.group(1).lower() not in ("http", "https"):
@@ -1275,7 +1275,7 @@ def has_site(url):
 
 
 # per-site pacing is machine-wide: every instance of the engine leaves through the same IP
-DB_PATH = Path(os.environ.get("BROWSER_AGENTS_SHARED_DB") or Path.home() / ".local" / "share" / "browser-agents" / "shared.db")
+DB_PATH = Path(os.environ.get("BROWSIE_SHARED_DB") or Path.home() / ".local" / "share" / "browsie" / "shared.db")
 # A worker of a proxied profile leaves through its own residential IP instead: its pages are paced on their own key
 # (« leboncoin.fr|px:19305 »), so N proxied workers read a site N times faster, each at a person's pace, without
 # touching the pace of this machine's IP. Set in main() from the instance's state DB. Cooldowns stay per site.
@@ -1283,14 +1283,14 @@ EGRESS = ""
 
 
 def proxy_port(cdp_port):
-    """As browser_agents/runtime.py:proxy_port (keep both identical)."""
+    """As browsie/runtime.py:proxy_port (keep both identical)."""
     return 10000 + cdp_port % 10000
 
 
 def egress_of(name, cdp_url):
     """'' for a worker on this machine's IP, else 'px:<provider port>' (the identities row says how it leaves)."""
     import sqlite3
-    path = Path(os.environ.get("BROWSER_AGENTS_DB") or HOME_DIR / "data" / "state.db")
+    path = Path(os.environ.get("BROWSIE_DB") or HOME_DIR / "data" / "state.db")
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
         try:
@@ -1307,7 +1307,7 @@ def egress_of(name, cdp_url):
 def home_ip():
     """This machine's public IP as the reconciler last saw it (meta), else asked now: what a proxied worker must hide."""
     import sqlite3
-    path = Path(os.environ.get("BROWSER_AGENTS_DB") or HOME_DIR / "data" / "state.db")
+    path = Path(os.environ.get("BROWSIE_DB") or HOME_DIR / "data" / "state.db")
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
         try:
@@ -1481,7 +1481,7 @@ def _visits():
 
 
 def note_exit(url, side, ok=False, refused=False):
-    """What this site answered on this way out (browser_agents/egress.py chooses the exit from it, and docs/policy.md
+    """What this site answered on this way out (browsie/egress.py chooses the exit from it, and docs/policy.md
     is the human version of the same knowledge): a page with text on this exit is a yes, a captcha, a block page or an
     Akamai « Access Denied » a no. An empty page, a timeout or a network error teaches nothing about the site's taste
     for this IP, so nothing is written then."""
@@ -1546,7 +1546,7 @@ def keep_page(task, url, final_url, title, text, links):
     if not task:
         return
     import gzip
-    path = Path(os.environ.get("BROWSER_AGENTS_DB") or HOME_DIR / "data" / "state.db").parent / "pages" / f"{task}.jsonl.gz"
+    path = Path(os.environ.get("BROWSIE_DB") or HOME_DIR / "data" / "state.db").parent / "pages" / f"{task}.jsonl.gz"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         rec = {"at": time.time(), "url": url, "final_url": final_url, "title": title or "", "text": text or "",
@@ -1646,15 +1646,15 @@ _FINAL_WORDS = None
 
 
 def final_words():
-    """The user's final-click rule, shared with `admin click` (browser_agents/final_words.py: the one list and the one rule).
+    """The user's final-click rule, shared with `admin click` (browsie/final_words.py: the one list and the one rule).
     Loaded by name from this checkout's package, never through media.py (which pulls in the runtime and its environment);
     the file is stdlib only, so this script still needs nothing but jev-ultrafast."""
     global _FINAL_WORDS
     if _FINAL_WORDS is None:
-        pkg = str(Path(__file__).resolve().parent.parent / "browser_agents")
+        pkg = str(Path(__file__).resolve().parent.parent / "browsie")
         sys.path.insert(0, pkg)   # first: this checkout's file, not another copy of the package; taken out right after
         try:
-            from browser_agents import final_words as fw
+            from browsie import final_words as fw
         finally:
             sys.path.remove(pkg)
         _FINAL_WORDS = fw

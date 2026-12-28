@@ -10,8 +10,8 @@ cd "$HERE"
 ENGINE=engine
 # Phone alert (Telegram / ntfy from the instance's .env, same notify() as the rest of the engine); never fails the run.
 alert() {
-  BROWSER_AGENTS_HOME="$HERE" uv run -q --project "$ENGINE/browser_agents" python -c \
-    'import sys; from browser_agents import runtime, cli; runtime.load_env(); cli.notify(sys.argv[1], sys.argv[2])' "$1" "$2" || true
+  BROWSIE_HOME="$HERE" uv run -q --project "$ENGINE/browsie" python -c \
+    'import sys; from browsie import runtime, cli; runtime.load_env(); cli.notify(sys.argv[1], sys.argv[2])' "$1" "$2" || true
 }
 before=$(git -C "$ENGINE" rev-parse HEAD)
 # GitHub unreachable (deploy key, network): fail visibly (unit failed on the services page). Exiting 0 here hid a
@@ -25,8 +25,8 @@ grep -qx "$remote" data/engine-refused 2>/dev/null && exit 0
 git -C "$ENGINE" fetch -q origin main
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/browser-agents"
-git -C "$ENGINE" archive "$remote" | tar -x -C "$tmp/browser-agents"
+mkdir "$tmp/browsie"
+git -C "$ENGINE" archive "$remote" | tar -x -C "$tmp/browsie"
 # The engine's tests run in their own PID namespace: a test that signals a fake pid (os.killpg(1) = kill(-1))
 # killed the whole user session three times on 2026-11-17. No namespace, no adoption (fail closed).
 if ! unshare -rpf --mount-proc true 2>/dev/null; then
@@ -35,8 +35,8 @@ if ! unshare -rpf --mount-proc true 2>/dev/null; then
 fi
 # The whole suite runs (no -x), then its failed tests are replayed once (--lf): a timing test can miss on a loaded
 # machine (load 37 on 2026-12-05 refused 69051fa and 40d748e that way); a real failure fails twice.
-run_tests() { (cd "$tmp/browser-agents" && unshare -rpf --mount-proc env -u BROWSER_AGENTS_HOME -u BROWSER_AGENTS_DB \
-               uv run -q --project browser_agents pytest -q "$@" >> "$tmp/tests.log" 2>&1); }
+run_tests() { (cd "$tmp/browsie" && unshare -rpf --mount-proc env -u BROWSIE_HOME -u BROWSIE_DB \
+               uv run -q --project browsie pytest -q "$@" >> "$tmp/tests.log" 2>&1); }
 if ! run_tests && ! { echo "-- replay of the failed tests --" >> "$tmp/tests.log"; run_tests --lf; }; then
   echo "$remote" >> data/engine-refused
   alert "Engine update refused" "$(basename "$HERE"): engine $(echo "$remote" | cut -c1-7) fails its tests and is not adopted ($(wc -l < data/engine-refused) refused so far)."

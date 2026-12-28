@@ -16,7 +16,7 @@ throwaway containers in an isolated storage: exec passes, a second storage start
 the next one fails. `podman unshare podman mount NAME` restores it without a restart.
 
 **Fix.** `admin doctor` names the containers whose mount is lost, with that command, and the containers of the
-instance running in another storage, with the command that removes them (`browser_agents/doctor.py`).
+instance running in another storage, with the command that removes them (`browsie/doctor.py`).
 `docs/deploy.md` describes the trap. **Test:** `tests/test_doctor.py`.
 
 ## Parallel reads that counted blank pages as read

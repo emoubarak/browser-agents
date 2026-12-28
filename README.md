@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Your AI, with its own browser: a task waiting for a login, with Done and Take over buttons" width="480">
+  <img src="docs/assets/hero.png" alt="Browsie - Your AI, with its own browser: a task waiting for a login, with Take over and Mark done buttons" width="600">
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9bff"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3a9bff">
   <img alt="Chromium + Neko" src="https://img.shields.io/badge/browser-Chromium%20%2B%20Neko-7c5cff">
-  <a href="https://github.com/emoubarak/browser-agents/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/emoubarak/browser-agents/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://github.com/emoubarak/browsie/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/emoubarak/browsie/actions/workflows/tests.yml/badge.svg"></a>
   <a href="#use"><img alt="Works with any CLI coding agent or OpenAI-compatible API" src="https://img.shields.io/badge/agents-any%20CLI%20%C2%B7%20OpenAI%20API-30d158"></a>
 </p>
 
@@ -27,8 +27,8 @@
 Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is built in: you name an engine (any OpenAI-compatible endpoint or command line program), for everything or per use ([`docs/engines.md`](docs/engines.md)). One OpenAI-compatible endpoint under `[engine]` serves both the autopilot and its clicks; `admin read` needs none. Optional: a local model server (llama-swap), and the agent of your choice.
 
 ```bash
-git clone https://github.com/emoubarak/browser-agents.git
-cd browser-agents
+git clone https://github.com/emoubarak/browsie.git
+cd browsie
 cp .env.example .env            # fill secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, keys...
 bin/admin install --enable      # once: config.toml and the reconciler, a systemd user service
 bin/admin profile add work      # or create it in the back-office; prints the browser's link
@@ -59,13 +59,13 @@ Expose the back-office, the phone page and the Neko/WebRTC ports to your phone w
 It works from any agent that runs shell commands, and by hand: `bin/admin --help` lists every verb. `install`, `uninstall`,
 `doctor [--json]`, `config [--path]`, `status [--json]` and `serve` cover the setup.
 
-The skill in `.claude/skills/browser-agents/` teaches an agent the loop: start the autopilot, check its result, hand a login to you, finish the task. It follows the open [Agent Skills](https://agentskills.io) format, so one copy serves every harness.
+The skill in `.claude/skills/browsie/` teaches an agent the loop: start the autopilot, check its result, hand a login to you, finish the task. It follows the open [Agent Skills](https://agentskills.io) format, so one copy serves every harness.
 
 ```bash
-bin/admin skill install    # once: the skill for every agent of this user, and a `browser-agents` command for any folder
+bin/admin skill install    # once: the skill for every agent of this user, and a `browsie` command for any folder
 ```
 
-It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and writes `~/.local/bin/browser-agents`, which runs this checkout's `bin/admin`. `bin/admin skill status` shows what is there; `uninstall` removes only what it wrote. Then, in any project, ask your agent "do task 1" or "read the 12 newest listings on example.com with browser-agents".
+It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and writes `~/.local/bin/browsie`, which runs this checkout's `bin/admin`. `bin/admin skill status` shows what is there; `uninstall` removes only what it wrote. Then, in any project, ask your agent "do task 1" or "read the 12 newest listings on example.com with browsie".
 
 | Agent | Finds the skill in | **Run with** in the back-office |
 |---|---|---|
@@ -76,15 +76,15 @@ It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and writes `
 | Codex | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
 | Gemini CLI | `~/.agents/skills/`, `.agents/skills/` | no: drive it from the terminal |
 
-Inside this folder no install is needed: every harness above reads `.claude/skills/` or `.agents/skills/` here. Another agent without skills support can read [`SKILL.md`](.claude/skills/browser-agents/SKILL.md) as its instructions: everything goes through `bin/admin`.
+Inside this folder no install is needed: every harness above reads `.claude/skills/` or `.agents/skills/` here. Another agent without skills support can read [`SKILL.md`](.claude/skills/browsie/SKILL.md) as its instructions: everything goes through `bin/admin`.
 
 ## Why another browser agent?
 
-Most automation loses the session, or gets stuck the moment a site asks for a human. browser-agents is built around **one identity, one persistent browser** and treats **the human as part of the loop**:
+Most automation loses the session, or gets stuck the moment a site asks for a human. Browsie is built around **one identity, one persistent browser** and treats **the human as part of the loop**:
 
 - **Real profiles, real logins.** Each profile is a folder in `profiles/<name>/` with its own cookies, history and screen. Sign in once by hand; every task runs in a throwaway copy and writes renewed sessions back.
 - **Human take-over from a phone.** A login, captcha, 2FA code, blocked page, final click or result to approve pauses the task. Telegram, ntfy or the back-office notifies you; the take-over page gives you the task's tab, a **Done** / **Skip** / **Hand back to the AI** button and a live view of the browser.
-- **The final button is yours.** Post, Send, Buy, Delete: the agent is told to stop at the draft, and `admin click` refuses those words. This rests on a [word list](browser_agents/browser_agents/final_words.py) (English and French): a button worded otherwise, or a bare icon, can slip through. A result left to check waits for you: **Approve the result**, or **Hand back to the AI**.
+- **The final button is yours.** Post, Send, Buy, Delete: the agent is told to stop at the draft, and `admin click` refuses those words. This rests on a [word list](browsie/browsie/final_words.py) (English and French): a button worded otherwise, or a bare icon, can slip through. A result left to check waits for you: **Approve the result**, or **Hand back to the AI**.
 - **Your agent, your models.** Any coding agent that runs shell commands drives it through one open skill (OpenCode, Antigravity, Codex, Gemini CLI, Pi, Claude Code, or any custom CLI). The built-in autopilot (`admin run`) needs no external agent at all, and plain page reads (`admin read`) need no model either.
 - **You can see everything.** A local back-office shows every task, each step, its screenshot, duration and cost. Never a black box.
 - **Built for research at scale.** Reading marketplaces, directories or price lists happens in blank browsers on residential exit IPs, in parallel, while your logged-in profiles stay on your own connection. See [Research at scale](#research-at-scale-residential-proxy--parallel-reads).
@@ -107,9 +107,9 @@ Most automation loses the session, or gets stuck the moment a site asks for a hu
 
 ### Recommended residential proxy
 
-Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and recommend **[DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents)**: $1/GB pay-as-you-go, no subscription, 90M+ IPs in 195 countries, sticky sessions, and a gateway that works with the configuration above.
+Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and recommend **[DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie)**: $1/GB pay-as-you-go, no subscription, 90M+ IPs in 195 countries, sticky sessions, and a gateway that works with the configuration above.
 
-**[Get your DataImpulse proxy](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browser-agents-get)** · setup steps in [`docs/proxy.md`](docs/proxy.md)
+**[Get your DataImpulse proxy](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-get)** · setup steps in [`docs/proxy.md`](docs/proxy.md)
 
 *Affiliate link: signing up through it supports the project at no extra cost to you. Any proxy provider works.*
 
@@ -126,7 +126,7 @@ Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and reco
 
 - `.env` at the instance's root (`chmod 600`, gitignored): secrets and settings, commented in `.env.example`.
 - `config.toml`: your engines ([`docs/engines.md`](docs/engines.md)).
-- `instance.env`, `BROWSER_AGENTS_HOME`: a second instance of the same engine ([`docs/deploy.md`](docs/deploy.md)).
+- `instance.env`, `BROWSIE_HOME`: a second instance of the same engine ([`docs/deploy.md`](docs/deploy.md)).
 
 `bin/admin config` shows what is in force, without any secret value.
 
@@ -145,14 +145,14 @@ Turn them on only where automated access is allowed. Read [`docs/policy.md`](doc
 | [Browser Use](https://github.com/browser-use/browser-use) | an open-source browser agent (the model writes Python over CDP), a CLI with a skill for coding agents, and a hosted cloud with stealth browsers and profiles | you want one agent to do a task in a browser, locally or in their cloud |
 | [Stagehand](https://github.com/browserbase/stagehand) | a TypeScript SDK (`act`, `observe`, `extract`) with sessions kept in a user data folder, and Browserbase's cloud | you write the automation in your own code |
 | [Playwright MCP](https://github.com/microsoft/playwright-mcp) | Playwright's accessibility tree exposed to an agent over MCP (or its CLI and skills) | an agent needs a browser inside a chat or a test |
-| **browser-agents** | a self-hosted layer around persistent profiles: a task queue and back-office, the live page handed to your phone for a login, captcha or final click, per-site pacing, parallel reads on residential IPs | tasks come back every day on your own accounts, and a person stays in the loop |
+| **browsie** | a self-hosted layer around persistent profiles: a task queue and back-office, the live page handed to your phone for a login, captcha or final click, per-site pacing, parallel reads on residential IPs | tasks come back every day on your own accounts, and a person stays in the loop |
 
-browser-agents uses Browser Use's [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) for its clicks.
+browsie uses Browser Use's [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) for its clicks.
 
 ## Built-in guardrails
 
 - One identity, one persistent profile. Tasks run on throwaway copies; cookies go back only from a hand-off you did, add or extend only, never delete.
-- A final click stays with you. A launched run stops at `a_valider`; `admin click` refuses Post / Send / Buy / Delete unless you type the flag at the terminal. The guard reads words ([`final_words.py`](browser_agents/browser_agents/final_words.py); word patterns for the autopilot's goals), so it is not a sandbox: an unusual label, another language or an unlabelled icon can get through.
+- A final click stays with you. A launched run stops at `a_valider`; `admin click` refuses Post / Send / Buy / Delete unless you type the flag at the terminal. The guard reads words ([`final_words.py`](browsie/browsie/final_words.py); word patterns for the autopilot's goals), so it is not a sandbox: an unusual label, another language or an unlabelled icon can get through.
 - Cookie banners are refused, never accepted.
 - Site refusals pause that site instead of hammering it; a blocked page becomes a human step.
 - `admin doctor` audits secrets permissions, services, workers, ports, disk and leaks.
@@ -191,7 +191,7 @@ Each is optional. Without it, the rest works.
 ## Tests
 
 ```bash
-cd browser_agents && uv run pytest -q
+cd browsie && uv run pytest -q
 ```
 
 Offline: no browser, no network, no container.

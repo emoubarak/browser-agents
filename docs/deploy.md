@@ -35,7 +35,7 @@ them.
 ## Another PC or a cloud VM
 
 1. Install `uv` and podman (+ podman-compose) or Docker (+ compose).
-2. Clone, copy `.env.example` to `.env` and fill it (or set `BROWSER_AGENTS_ENV=/path`).
+2. Clone, copy `.env.example` to `.env` and fill it (or set `BROWSIE_ENV=/path`).
 3. `admin profile add <name>`; start its browser and sign in by hand. To move a profile, use
    `admin profile export NAME --file NAME.tar.gz` then `admin profile import` on the other machine (prefer signing in
    again from the new network: a profile keeps its own IP).
@@ -47,18 +47,18 @@ Another project can run its own instance of this engine (own back-office, profil
 copying the code:
 ```
 my-project/
-  vendor/browser-agents   git submodule: the engine
-  bin/admin                  BROWSER_AGENTS_HOME="<my-project>" exec vendor/browser-agents/bin/admin "$@"
+  vendor/browsie   git submodule: the engine
+  bin/admin                  BROWSIE_HOME="<my-project>" exec vendor/browsie/bin/admin "$@"
   instance.env               committed, non-secret: BACKOFFICE_PORT=8190  CDP_BASE=9401  NOVNC_BASE=6401
-                             RECONCILER_UNIT=myproject-reconciler.service   (BROWSER_AGENTS_INSTANCE defaults to the folder name)
+                             RECONCILER_UNIT=myproject-reconciler.service   (BROWSIE_INSTANCE defaults to the folder name)
   .env                       secrets (gitignored): BACKOFFICE_PASSWORD, ...
   data/  profiles/  compose.workers.yaml   created at run time (gitignored)
 ```
 Then `bin/admin daemon install`, `bin/admin serve`, `bin/admin profile add <name>`. Give each instance its own
 100-port ranges (9301/6301 for the engine's own instance, 9401/6401, 9501/6501, ...): the media port is the Neko port
-+ 1000. Site pauses and per-site pacing are shared by every instance (`~/.local/share/browser-agents/shared.db`),
++ 1000. Site pauses and per-site pacing are shared by every instance (`~/.local/share/browsie/shared.db`),
 because they all leave through this machine's IP; so are the exit IP's time zone and the Chrome versions `admin
-doctor` compares. Update an instance's engine with `git submodule update --remote vendor/browser-agents`, then
+doctor` compares. Update an instance's engine with `git submodule update --remote vendor/browsie`, then
 restart its reconciler and `bin/admin serve`.
 
 ## A local-model-only instance

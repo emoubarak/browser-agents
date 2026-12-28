@@ -5,23 +5,23 @@
 # `tailscale serve` (or a reverse proxy), never as raw LAN ports.
 services:
   backoffice:
-    build: ${BROWSER_AGENTS_CODE:?run it through bin/admin}/browser_agents
-    image: ${BACKOFFICE_IMAGE:-browser-agents-backoffice}
+    build: ${BROWSIE_CODE:?run it through bin/admin}/browsie
+    image: ${BACKOFFICE_IMAGE:-browsie-backoffice}
     ports: ["127.0.0.1:${BACKOFFICE_PORT:-8090}:8090"]
     # data/: this instance's state; docs/: the engine's; shared: site pauses seen by every instance (one IP)
-    volumes: ["${BROWSER_AGENTS_HOME:?run it through bin/admin}/data:/data:Z", "${BROWSER_AGENTS_CODE}/docs:/docs:ro,z",
-              "${BROWSER_AGENTS_SHARED:?run it through bin/admin}:/shared:z"]
+    volumes: ["${BROWSIE_HOME:?run it through bin/admin}/data:/data:Z", "${BROWSIE_CODE}/docs:/docs:ro,z",
+              "${BROWSIE_SHARED:?run it through bin/admin}:/shared:z"]
     environment:
-      BROWSER_AGENTS_DB: /data/state.db
-      BROWSER_AGENTS_INSTANCE: ${BROWSER_AGENTS_INSTANCE:-browser-agents}   # the tab's title and icon (app.BRANDS)
+      BROWSIE_DB: /data/state.db
+      BROWSIE_INSTANCE: ${BROWSIE_INSTANCE:-browsie}   # the tab's title and icon (app.BRANDS)
       # this instance's port ranges (instance.env): a profile created here gets ports of the right range
       CDP_BASE: ${CDP_BASE:-9301}
       NOVNC_BASE: ${NOVNC_BASE:-6301}
       LAUNCH_ENGINES: ${LAUNCH_ENGINES:-}   # the « Lancer avec » engines this instance offers (empty: all)
       # 1 when PROXY_* are in .env: a task asked on the proxy is accepted here (the credentials never enter this container)
       PROXY_CONFIGURED: ${PROXY_HOST:+1}
-      BROWSER_AGENTS_SHARED_DB: /shared/shared.db
-      BROWSER_AGENTS_DOCS: /docs/index.html
+      BROWSIE_SHARED_DB: /shared/shared.db
+      BROWSIE_DOCS: /docs/index.html
       PUBLIC_BASE: ${PUBLIC_BASE:-http://127.0.0.1}
       HUB_ORIGIN: ${HUB_ORIGIN:-}   # optional dashboard embedding this page in an iframe (receives {hub:"theme"})
       BACKOFFICE_PASSWORD: ${BACKOFFICE_PASSWORD:-}   # required unless BACKOFFICE_AUTH=off (app.py refuses with 503)

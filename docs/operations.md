@@ -1,4 +1,4 @@
-# browser-agents
+# browsie
 
 An AI you drive from the terminal that pilots [jev](https://github.com/browser-use/jev-ultrafast)
 in **dedicated, persistent browsers** to do online tasks for you. When a task needs a login,
@@ -16,7 +16,7 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
   manages **profiles** (create, start, stop, rename, delete, open the browser). Add a task on a profile there and pick in
   « run with » which model drives it: **Claude Sonnet 5.5**, **Claude Haiku 5.5** (low effort) or **Qwen 3.6 local**
   (or click « Run · Sonnet » on a waiting task's row: the remembered model; its arrow picks another). The back-office only records the wish; the reconciler on
-  the PC starts `admin claude N`, which runs the task on that task with the `browser-agents` skill (one harness per
+  the PC starts `admin claude N`, which runs the task on that task with the `browsie` skill (one harness per
   model family: **Claude Code** for Anthropic, **opencode** for OpenRouter/Opencode, **pi** for local; every run only drives
   `bin/admin`; at most `CLAUDE_MAX_PARALLEL` runs, default 3, one at a time on the local model, never two on one site
   through this machine's IP: the sites come from `--sites` or from the domains written in the goal, and a task that names
@@ -32,7 +32,7 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
   `data/claude/<id>.log`; its end line carries `coût 0.123 $` when Claude reports the run's cost. « Don't run »: the task waits (`en_attente`) for the terminal. « Test, no notification »
   (`admin task add --quiet`, API `quiet`): the phone never hears about that task, for tests. The back-office is
   password protected (`BACKOFFICE_PASSWORD`, user: anything). After one good sign-in, a device stays signed in for 180
-  days (HttpOnly cookie `browser_agents_remember_<port>`, an HMAC of the password: changing it signs every device out), since
+  days (HttpOnly cookie `browsie_remember_<port>`, an HMAC of the password: changing it signs every device out), since
   Chrome forgets Basic credentials whenever Android closes the installed app on the phone. `BACKOFFICE_AUTH=off` in `.env`
   removes the password (no prompt, no cookie) for an instance reached only over a private network: this machine's
   instances since 01/12/2026, the tailnet being the owner's devices only; writes still need the `X-Requested-With` header.
@@ -100,7 +100,7 @@ reopened; a running Claude gets it when its turn ends, even a turn that ends in 
 never in a loop). **A task `en_cours` with nobody on it** (Claude died, the timer cut it, a reboot) can be resumed:
 « Resume » is accepted once nothing has written on the task for 120 s and no Claude is asked or running
 (`db.can_resume`, the one rule for the back-office, Telegram and `admin task followup`).
-**Human actions, the same from every place** (`browser_agents/human.py`; the back-office row, the take-over page, Telegram):
+**Human actions, the same from every place** (`browsie/human.py`; the back-office row, the take-over page, Telegram):
 « Done » on a login, captcha, 2FA or blocked page (a blocked site's pause is lifted), « Skip » (the task goes on
 without that site, blocked pages included; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (« I clicked “Submit” »
 with the site's own label from `a_valider --click`, else « Done »: never « posted » on a form, a listing or a cart),
@@ -115,10 +115,10 @@ copy released, phone told), with a result saying what you did when the task had 
 by itself.
 **Stop a running task, delete an ended one** (opened task row in the back-office, or Telegram): only `tasks.wish = stop|delete` is written; the
 reconciler (`launcher.wishes()`) kills the task's `admin claude|read|jev|run N`, ends it `annulee` (its browser copy
-goes); a delete (refused while the task runs) removes its rows, screenshots, files, kept pages and Claude log. A thread of the reconciler reads the bot (`browser_agents/telegram.py`: one
+goes); a delete (refused while the task runs) removes its rows, screenshots, files, kept pages and Claude log. A thread of the reconciler reads the bot (`browsie/telegram.py`: one
 reader per bot on the machine, long polling, only `TELEGRAM_CHAT_ID`) and, like the back-office, writes only wishes.
 « Take over » (Telegram, the back-office, the notification of any task waiting for you: login, captcha, 2FA,
-final click to validate, blocked site) opens the **take-over page** (`browser_agents/remote.py`), one link that adapts to
+final click to validate, blocked site) opens the **take-over page** (`browsie/remote.py`), one link that adapts to
 what opens it. **The page** (redesigned 2026-11-21, the user on task 874: « trop d'info et de texte, ça fait vieux logiciel »): a thin bar
 with the site and the state in one word (« taobao.com · Login »), the tab under it, one main button (« Done », at the thumb on a
 touch screen, in the bar with a mouse, the same place in every view: on the phone it used to jump to the bar in « PC version ») and a ⋯ menu for the rest: « Show original » / « Translate into French » (with the page's language),
@@ -132,7 +132,7 @@ the mouse clicks there (a double click counts 2), drags, hovers, the wheel scrol
 (Ctrl+V pastes the PC's clipboard as text, Ctrl+C copies the page's selection out, Ctrl+A/Z/Y/X are Chrome's editing commands). Neko
 (the worker's whole desktop) stays one menu row away, for what the capture does not cover (a file chooser, a JavaScript dialog).
 On a **phone** (touch screen or narrow window): only the task's tab, given the phone's screen, and the phone's **browser** when the
-page in the tab is built for a phone (`browser_agents/phone.py`, issue #80): an Android Chrome of the worker's own major version,
+page in the tab is built for a phone (`browsie/phone.py`, issue #80): an Android Chrome of the worker's own major version,
 User-Agent (`Linux; Android 10; K`, the reduced form a real Android Chrome sends), the matching Client Hints (`Sec-CH-UA-Mobile: ?1`,
 platform Android, model Pixel 8 Pro, form factor Mobile, the browser's own brand list), `navigator.platform`, touch emulation
 (`maxTouchPoints` 5, pointer coarse), 8 cores, and a portrait screen orientation. **A page built for a desktop is shown whole**
@@ -195,7 +195,7 @@ alone, PC version, reconciler restarted (measured on Chrome 158: a connection cu
 **What the site can still see** (measured 2026-11-21 on the worker, nothing falsified): the WebGL renderer is the worker's AMD
 GPU and `deviceMemory` is the PC's. Values of the real Pixel (architecture and bitness empty, platform string) are estimated, its
 screen was off when they were to be read. A page that is **not in French or English** is translated into French in the tab itself
-(`browser_agents/translate.py` + `translate.js`): the visible text nodes, `placeholder`, `aria-label` and the value of nameless buttons
+(`browsie/translate.py` + `translate.js`): the visible text nodes, `placeholder`, `aria-label` and the value of nameless buttons
 are replaced in place, in an isolated world the site cannot see (made with `Page.createIsolatedWorld`: `Runtime.enable`, a known
 way to see a driven tab, is never sent; `Page.enable` is, without it the browser does not put the script in the pages the tab loads later:
 a link tapped or a login's redirect during the take-over), by the local model first (`TRANSLATE_MODELS`, default `local-model@local:off,deepseek/deepseek-v4.1-flash,qwen/qwen3.7-flash`: a local
@@ -280,7 +280,7 @@ On a phone (the back-office installed as an app): every control is at least 44 p
 
 Type it all at once, on Telegram (any text outside a question) or in the task form (« Understand my sentence »): « chaque
 lundi à 8 h 30 sur pro, avec Sonnet, relève les 10 derniers posts de r/selfhosted ». The PC reads it
-(`browser_agents/orchestrator.py`, a thread of the reconciler) with the harness and model set in « Settings » (“Tasks typed as one sentence (page and Telegram)”: `ORCHESTRATOR_HARNESS` = `api` (default: one OpenRouter call to DeepSeek V4.1 Flash on Together, about
+(`browsie/orchestrator.py`, a thread of the reconciler) with the harness and model set in « Settings » (“Tasks typed as one sentence (page and Telegram)”: `ORCHESTRATOR_HARNESS` = `api` (default: one OpenRouter call to DeepSeek V4.1 Flash on Together, about
 1 s and $0.0002), `claude` (Claude Code, Haiku by default, about 4 s, your subscription), `opencode` (3 to 16 s) or `pi`
 (local, 12 to 22 s; the only one on a local-only instance); `ORCHESTRATOR_MODEL`), one JSON answer and no tool. The code
 then checks every field with the form's rules (profile, engine or a model named in words found in the OpenRouter catalog,
@@ -455,7 +455,7 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
 - **Timezone = the exit IP's** (#53): a browser whose timezone does not match its IP is a classic proxy tell (this machine's line is in
   La Réunion, UTC+4; every worker said `Europe/Paris`). A worker or task copy that leaves from this machine takes the zone of
   its IP, looked up once by the reconciler (ipinfo.io, then ipwho.is) and kept in `exit-tz.json` of the shared folder
-  (`BROWSER_AGENTS_SHARED`, default `~/.local/share/browser-agents`: one IP for every instance); `WORKER_TZ` in `.env` (Settings, « Stealth (optional) »)
+  (`BROWSIE_SHARED`, default `~/.local/share/browsie`: one IP for every instance); `WORKER_TZ` in `.env` (Settings, « Stealth (optional) »)
   sets it by hand. Off by default with stealth off: a browser keeps this PC's time zone. A browser on the proxy gets `Europe/Paris` (French residential IP), `PROXY_TZ` to change it. The zone is
   given when the container is created; if the IP later moves to another zone, `admin doctor` says so, with the command, and
   nothing changes by itself. A running browser keeps its zone until it is recreated (`recherche` kept Europe/Paris for days), and
@@ -481,7 +481,7 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   (`~/.local/share/containers`, so the user name), readable by a command run inside, never sent unless a command sends
   it. Still leaving from this machine: the driving model's calls (Claude or the local model), jev and OpenRouter, to
   those providers only.
-- **Preparing a post or a message for the human's click** (the browser-agents skill, rule 4): `admin jev N URL "goal" --keep`
+- **Preparing a post or a message for the human's click** (the browsie skill, rule 4): `admin jev N URL "goal" --keep`
   leaves the step's page open in front (a step's page closes at its end otherwise; `admin jev N - "goal"` goes on in that
   kept page with no navigation, an error if none is kept); `admin type N "text"` types the
   exact text into its field over CDP (no model: jev clicks in a loop on a rich editor); `admin image N "prompt"`
@@ -505,11 +505,11 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   released (elsewhere: the item goes back, exit 1), then the order is read back. Lists that follow the pointer (dnd-kit,
   react-beautiful-dnd, SortableJS) and native HTML5 ones (`Input.setInterceptDrags`). Many lists save on drop, with no « Save »
   (LinkedIn's skills): `--dry-run` does the gesture and puts the item back. Tests on `tests/pages/sortable.html`.
-  `admin guide [topic]` prints a side sheet of the skill (`.claude/skills/browser-agents/references/`: site recipes, rare
+  `admin guide [topic]` prints a side sheet of the skill (`.claude/skills/browsie/references/`: site recipes, rare
   commands), the only way a launched run can read one.
   `admin skill [install|uninstall|status] [--name NAME]` makes the skill reachable from any folder and any harness: a link in
   `~/.claude/skills/` (Claude Code) and in `~/.agents/skills/` (Codex, Gemini CLI, Antigravity, opencode and pi read it),
-  plus `~/.local/bin/browser-agents`, a two-line script that runs this instance's `bin/admin`. It never replaces a link
+  plus `~/.local/bin/browsie`, a two-line script that runs this instance's `bin/admin`. It never replaces a link
   or file it did not write; `uninstall` removes only its own. Refused in a launched run.
   `admin captcha N`
   detects the captcha on the kept page (`{"kind": "slider"|"image"|"text"|"none"}`) and, for a slider, drags it by hand: a non-slider
@@ -553,7 +553,7 @@ Commands started together on a task that has no worker yet (`admin read N a & ad
 decision and the copy of the profile (`service.preparing`, `data/locks/task-N.lock`, #55): the first one writes the way
 out and makes the copy, the next finds them, and the usual « already driven » refusal says which of them drives.
 
-With `PROXY_*` set, every task picks its way out at its first read or step (`browser_agents/egress.py`, a fixed rule, no
+With `PROXY_*` set, every task picks its way out at its first read or step (`browsie/egress.py`, a fixed rule, no
 model), and says it in its timeline (« Internet exit: … »):
 - **this machine's IP, on a copy of the profile** when the task runs `--shared`, prepares an action (`admin run --mode
   act`, `admin jev --keep`), has a goal about the profile's own account or an action in its name on a site the profile
@@ -591,7 +591,7 @@ model), and says it in its timeline (« Internet exit: … »):
   that account (« mes annonces ») reads it logged out.
 - my-project stays on its IP until its own `.env` gets `PROXY_*`.
 - **Parallel reads**: an `admin read` of several pages on a worker that leaves through the proxy gets one residential
-  IP per page, up to `BROWSER_AGENTS_LANES` (50) at once (`browser_agents/lanes.py`, `bin/browser-attach --contexts`). Each IP is a
+  IP per page, up to `BROWSIE_LANES` (50) at once (`browsie/lanes.py`, `bin/browser-attach --contexts`). Each IP is a
   browser context of the worker's one Chrome (fresh, incognito-like: a tab, not a container), on its own slot of the
   relay (`127.0.0.1:3200+k`), so its own sticky port, leased machine-wide in `shared.db` (`proxy_ports`: never two
   contexts on one IP), and its own pace. Every context's IP is checked before its first page: never this machine's,
@@ -697,7 +697,7 @@ code says what happened: 0 proposed, 3 a human must act, 2 handed back to Claude
 is no built-in one. `admin brain check` says whether they answer;
 `admin brain exam` scores them on the production prompt, in 10 cases, and costs a few cents.
 Page text goes to OpenRouter and the pinned provider (`docs/policy.md`). Offline tests:
-`uv run --project browser_agents pytest`.
+`uv run --project browsie pytest`.
 Before a push, `tools/test-fresh` runs them as an instance does before adopting a commit (fresh copy, no `.env`, empty
 HOME); `git config core.hooksPath .githooks` makes every push do it (a failing commit would block every instance's
 updates: agents privés refused all of them on 2026-10-09 for a test that leaned on this machine's `.env`).
@@ -748,10 +748,10 @@ without asking). The account helpers are opt-in (SIGNUP=1).
 ## Several instances, one engine
 
 This repo is the engine and its own instance. Another project runs its own instance (own back-office, profiles,
-workers, reconciler) without copying the code: `vendor/browser-agents` as a git submodule, a `bin/admin` wrapper
-that sets `BROWSER_AGENTS_HOME` to the project, and an `instance.env` with its ports and unit name (`docs/deploy.md`;
+workers, reconciler) without copying the code: `vendor/browsie` as a git submodule, a `bin/admin` wrapper
+that sets `BROWSIE_HOME` to the project, and an `instance.env` with its ports and unit name (`docs/deploy.md`;
 `my-project` is the reference). Site pauses and per-site pacing are shared by every instance on the machine
-(`~/.local/share/browser-agents/shared.db`): they all leave through one IP.
+(`~/.local/share/browsie/shared.db`): they all leave through one IP.
 
 ## Make it portable
 
@@ -765,12 +765,12 @@ publish them with `tailscale serve` or a reverse proxy, never raw. See `docs/dep
 | Path | What |
 |---|---|
 | `worker/` | Containerfile: Neko (Chromium streamed over WebRTC) + CDP forward |
-| `browser_agents/` | `depth` (a task's level), `db` (state), `orchestrator` (a task in one sentence: read, checked, created on « Create »), `service` (operations), `human` (what a human does on a waiting task, from every place), `runtime` (driver: how a worker runs), `reconciler` (desired -> actual), `launcher` (« Run with »: one harness per family on a task — Claude Code for Anthropic, opencode for OpenRouter/Opencode, pi for local), `egress` (which way a task leaves), `cli`, `app` (back-office), `autopilot` + `brain` + `brain_exam` (`admin run`) |
-| `browser_agents/browser_agents/static/` | the back-office page's shared module and styles (`ui.js`, `ui.css`), its fonts (`vendor/fonts/`) |
-| `browser_agents/tests/` | offline tests (`uv run --project browser_agents pytest`) |
+| `browsie/` | `depth` (a task's level), `db` (state), `orchestrator` (a task in one sentence: read, checked, created on « Create »), `service` (operations), `human` (what a human does on a waiting task, from every place), `runtime` (driver: how a worker runs), `reconciler` (desired -> actual), `launcher` (« Run with »: one harness per family on a task — Claude Code for Anthropic, opencode for OpenRouter/Opencode, pi for local), `egress` (which way a task leaves), `cli`, `app` (back-office), `autopilot` + `brain` + `brain_exam` (`admin run`) |
+| `browsie/browsie/static/` | the back-office page's shared module and styles (`ui.js`, `ui.css`), its fonts (`vendor/fonts/`) |
+| `browsie/tests/` | offline tests (`uv run --project browsie pytest`) |
 | `bin/browser-attach` | runs a jev goal on a running worker, or reads pages without a model (`--read`); attach only, never launches or kills it |
 | `bin/admin` | CLI wrapper |
-| `.claude/skills/browser-agents/` | teaches an agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi) the workflow and its rules; `.agents/skills` links to it; `admin skill install` makes it global |
+| `.claude/skills/browsie/` | teaches an agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi) the workflow and its rules; `.agents/skills` links to it; `admin skill install` makes it global |
 | `docs/` | `policy.md` (Anthropic terms), `deploy.md` (this PC, other PCs, cloud) |
 
 ## Known limits

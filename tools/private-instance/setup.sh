@@ -1,12 +1,12 @@
 #!/bin/bash
-# The private instance: a browser-agents instance whose tasks Claude never sees. It runs as its own Linux user
+# The private instance: a browsie instance whose tasks Claude never sees. It runs as its own Linux user
 # (private-agents, home 700), only offers the local Qwen engine (LAUNCH_ENGINES=local), and its loopback ports refuse
 # every other user. Run it ONCE, yourself, in a terminal of your own (not through Claude: the sudo password and
 # root would then be in Claude's hands):
 #
 #   sudo tools/private-instance/setup.sh <deploy-key>
 #
-# <deploy-key>: a read-only deploy key of the browser-agents repository (not needed while it is public), so the
+# <deploy-key>: a read-only deploy key of the browsie repository (not needed while it is public), so the
 # instance can pull the engine. Idempotent: run it again after an interruption. Prints no secret.
 # See docs/deploy.md, "The private instance".
 set -euo pipefail
@@ -23,7 +23,7 @@ say() { printf '\n== %s\n' "$*"; }
 setting() { grep -m1 "^$1=" "$SRC/.env" | cut -d= -f2- || true; }
 
 say "user $U"
-id "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash -c "browser-agents, instance privee" "$U"
+id "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash -c "browsie, instance privee" "$U"
 chmod 700 "/home/$U"
 UID_P=$(id -u "$U")
 grep -q "^$U:" /etc/subuid || usermod --add-subuids 600000-665535 --add-subgids 600000-665535 "$U"
@@ -56,17 +56,17 @@ as 'command -v podman-compose >/dev/null || uv tool install -q podman-compose'
 as 'mkdir -p ~/.config/containers && printf "[containers]\nlog_driver = \"k8s-file\"\n[engine]\nevents_logger = \"file\"\n" > ~/.config/containers/containers.conf'
 
 say "engine and instance ($INST)"
-as "mkdir -p $INST/bin $INST/data/logs && { [ -d $INST/engine ] || git clone -q https://github.com/emoubarak/browser-agents.git $INST/engine; }"
+as "mkdir -p $INST/bin $INST/data/logs && { [ -d $INST/engine ] || git clone -q https://github.com/emoubarak/browsie.git $INST/engine; }"
 cat > "$INST/bin/admin" <<'EOF'
 #!/bin/sh
-# the private instance of the browser-agents engine (engine/: a read-only clone, kept up to date by its timer)
+# the private instance of the browsie engine (engine/: a read-only clone, kept up to date by its timer)
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-BROWSER_AGENTS_HOME="$HERE" exec "$HERE/engine/bin/admin" "$@"
+BROWSIE_HOME="$HERE" exec "$HERE/engine/bin/admin" "$@"
 EOF
 LM_URL=$(setting LOCAL_MODEL_URL); LM=$(setting LOCAL_MODEL)
 cat > "$INST/instance.env" <<EOF
 # The private instance (tools/private-instance/setup.sh): Claude never sees its tasks. Only the local model runs them.
-BROWSER_AGENTS_INSTANCE=private-agents
+BROWSIE_INSTANCE=private-agents
 BACKOFFICE_PORT=$BACKOFFICE_PORT
 CDP_BASE=$CDP_BASE
 NOVNC_BASE=$NOVNC_BASE
@@ -105,7 +105,7 @@ for unit in private-agents-reconciler.service private-agents-engine.service; do
 done
 cat > "/home/$U/.config/systemd/user/private-agents-engine.service" <<EOF
 [Unit]
-Description=agents privés: follow the browser-agents engine (test, then adopt each new commit of main)
+Description=agents privés: follow the browsie engine (test, then adopt each new commit of main)
 
 [Service]
 Type=oneshot

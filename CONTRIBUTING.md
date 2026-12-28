@@ -8,11 +8,11 @@ Requirements: Python 3.12, [`uv`](https://docs.astral.sh/uv/), and podman or Doc
 containers (the test suite needs neither: it runs offline).
 
 ```bash
-cd browser_agents
+cd browsie
 uv run pytest -q          # offline suite: no browser, no network, no container, no real .env
 ```
 
-The CLI is `bin/admin` (it runs `uv run --project browser_agents admin "$@"`). Copy `.env.example` to `.env` for a
+The CLI is `bin/admin` (it runs `uv run --project browsie admin "$@"`). Copy `.env.example` to `.env` for a
 real instance; tests never read it.
 
 ## Guidelines
