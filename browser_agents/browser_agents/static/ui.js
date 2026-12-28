@@ -1,1442 +1,3300 @@
-/* The page's shared module (page.html): the API, the labels, and the views (profile card, task list with its filters
-   and timeline, health, paused sites, notifications, theme); the page only lays them out. */
-export const $=s=>document.querySelector(s);
-/* addresses: English names (#tasks, #tasks/12, #profiles, #settings); the old French ones (#taches, #profils, #reglages) are
-   kept in bookmarks, installed-app shortcuts and old notifications: normHash(location.hash) gives the English form of either */
-export const normHash=h=>String(h||"").replace(/^#taches(?=$|\/)/,"#tasks").replace(/^#profils$/,"#profiles").replace(/^#reglages$/,"#settings");
-/* une tâche sans profil (service.EPHEMERAL) : affichée « Éphémère » */
-export const pname=n=>n==="ephemere"?"Ephemeral":n;
-export const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-/* ago(t): the BARE value ("5 min", "2 h", "3 d", "just now", "never"); callers write `${ago(t)} ago` for the first three.
-   agoText(t): the whole phrase ("5 min ago", "just now", "never"), for a caller that has no wording of its own */
-export const ago=t=>{if(!t)return"never";const s=Math.max(0,Date.now()/1000-t);return s<60?"just now":s<3600?Math.floor(s/60)+" min":s<86400?Math.floor(s/3600)+" h":Math.floor(s/86400)+" d"};
-export const agoText=t=>{const a=ago(t);return a==="never"||a==="just now"?a:a+" ago"};
-/* "1 task" / "3 tasks" (the number comes with the word); an irregular plural as 3rd argument: plural(2,"copy","copies") */
-export const plural=(n,one,many)=>`${n} ${n===1?one:many||one+"s"}`;
-export const left=s=>{const m=Math.max(1,Math.ceil(s/60));return m<60?m+" min":Math.floor(m/60)+" h "+String(m%60).padStart(2,"0")};
-export const secs=ms=>ms?` · ${(ms/1000).toLocaleString("en-GB",{maximumFractionDigits:1})} s`:"";
-/* une durée en secondes, lisible : « 48 s », « 12 min », « 2 h 05 », « 3 d 4 h » */
-export const dur=s=>{s=Math.max(0,Math.round(s||0));return s<60?`${s} s`:s<3600?`${Math.floor(s/60)} min`:s<86400?`${Math.floor(s/3600)} h ${String(Math.round(s%3600/60)).padStart(2,"0")}`:`${Math.floor(s/86400)} d ${Math.round(s%86400/3600)} h`};
-/* un coût en dollars (les modèles facturent en $) : « $0.07 », « $1.25 » */
-export const usd=v=>v>0?`$${v.toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:v<0.1?3:2})}`:"";
-/* « à valider » et « à vérifier » se confondaient (un novice a cliqué l'un pour l'autre) : chaque libellé dit l'objet */
-export const TASK={en_attente:"waiting",en_cours:"running",login:"login needed",captcha:"captcha","2fa":"2FA code",a_valider:"to review",a_verifier:"result to check",bloque:"site blocked",termine:"done",echec:"failed",annulee:"cancelled"};
-export const PROF={pending:"waiting",starting:"starting…",running:"running",stopped:"stopped",sleeping:"asleep",error:"error"};
-const ACC_TAG={ok:"",lost:" · logged out?",unchecked:"",extra:" · detected"};
-const ACC_TIP={ok:"Account on the list, and this site's session is present in the profile",
-  lost:"Account on the list, but this site's session cookie is missing: the account is probably logged out (“Log back in” opens a task you can take over from your phone)",
-  unchecked:"Account on the list. This site is not one that can be checked automatically: its session is not verified",
-  extra:"Session seen in this profile's browser, but the account is not on the list: “Add” puts it there (the bell becomes available)"};
-/* mêmes listes que db.py : ACTIVE = la tâche tient encore son navigateur, NEEDS_HUMAN = un humain doit agir */
+// Canonical status & provenance contracts (synced with db.py and provenance.py)
 export const ACTIVE=["en_cours","login","captcha","2fa","a_valider","a_verifier","bloque"];
 export const NEEDS_HUMAN=["login","captcha","2fa","a_valider","bloque"];
-export const store={get:(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-/* une action faite (mutSeq + 1) : les pages rechargent tout de suite (kick), et une lecture partie avant elle est refaite
-   (get) : sinon elle arrivait après l'affichage optimiste et le remplaçait par l'état d'avant le clic */
-let mutSeq=0;const RUNS=new Set();
-const kick=()=>RUNS.forEach(r=>r());
-export const api=async(method,url,body)=>{
-  const r=await fetch(url,{method,headers:{"X-Requested-With":"browser_agents",...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});
-  if(!r.ok){let m=r.statusText;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
-  const out=await r.json();if(method!=="GET"){mutSeq++;setTimeout(kick)}return out};
-export const get=async url=>{for(let i=0;;i++){const seq=mutSeq,r=await fetch(url);if(!r.ok)throw new Error(r.statusText);
-  const out=await r.json();if(seq===mutSeq||i>=2)return out}};
-/* le toast : l'erreur d'une action s'affiche en bas de l'écran, là où on regarde, quel que soit le défilement (jamais
-   seulement en haut de page) ; un clic le ferme, il part seul après quelques secondes */
-let toastEl=null,toastTimer=null;
-export function toast(m,kind="bad"){if(!m){if(toastEl)toastEl.hidden=true;return}
-  if(!toastEl){toastEl=document.createElement("div");toastEl.setAttribute("role","status");toastEl.onclick=()=>{toastEl.hidden=true};document.body.append(toastEl)}
-  toastEl.className=`toast ${kind}`;toastEl.textContent=m;toastEl.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastEl.hidden=true},kind==="bad"?9000:5000)}
-export const say=m=>{if(m)toast(m)};
-/* une question avec des boutons qui disent ce qu'ils font (jamais confirm()) : ask(titre, texte, [{v, l, cls}]) rend la
-   valeur du bouton choisi, null pour Annuler, Échap ou un clic à côté */
-export function ask(title,text,buttons){return new Promise(res=>{const d=document.createElement("dialog");d.className="askmodal";
-  d.innerHTML=`<form method="dialog"><h3>${esc(title)}</h3>${text?`<p>${esc(text)}</p>`:""}<div class="foot">${buttons.map(b=>`<button class="btn ${b.cls||""}" value="${esc(b.v)}" ${b.v==="cancel"?"formnovalidate":""}>${esc(b.l)}</button>`).join("")}</div></form>`;
-  document.body.append(d);d.addEventListener("close",()=>{const v=d.returnValue;d.remove();res(v&&v!=="cancel"?v:null)});
-  d.addEventListener("click",e=>{if(e.target===d)d.close("cancel")});d.showModal();const c=d.querySelector('button[value="cancel"]');if(c)c.focus()})}
-export const confirmAsk=(title,text,ok="Confirm",cls="pri")=>ask(title,text,[{v:"cancel",l:"Cancel"},{v:"ok",l:ok,cls}]).then(v=>v==="ok");
-/* l'état du PC vu par health() : l'âge du dernier battement du réconciliateur ; au-delà de PC_SILENT_S, un vœu (Claude
-   demandé, arrêt, clôture) ne partira pas et la liste le dit */
-export const PC_SILENT_S=15;
-export const pulse={age:null,seen:false};
-export const pcDown=()=>pulse.seen&&(pulse.age===null||pulse.age>PC_SILENT_S);
-/* « Masquer les essais » : les tâches créées sans notification (quiet) sont des tests ; cachées par défaut, retenu */
-export const hideQuiet=()=>store.get("f-quiet","1")==="1";
-/* « À traiter » : une étape humaine (needs_human, db.NEEDS_HUMAN) ou un résultat à vérifier, que seul un humain
-   valide (un novice ne le trouvait pas sous « Les autres ») */
-export const toTreat=t=>!!t.needs_human||t.status==="a_verifier";
-/* « Masquer les essais » ne cache que les essais FINIS : une tâche sans notification qui tourne ou qui attend un humain
-   (les relevés des sessions Claude sont créés ainsi) reste listée et comptée, sinon « Needs you » mentait */
-export const hiddenTest=t=>!!t.quiet&&["termine","echec","annulee"].includes(t.status);
-/* un objectif qui commence par une adresse : les mots d'abord, l'adresse après (la ligne coupée montrait l'adresse seule) */
-const URLRX=/^(https?:\/\/\S+)\s+([\s\S]+)$/;
-export const goalParts=g=>{const m=URLRX.exec(g||"");return m?{text:m[2].trim(),url:m[1]}:{text:g||"",url:""}};
-const goalHtml=g=>{const x=goalParts(g);return x.url?`${esc(x.text)} <span class="gurl">${esc(x.url.replace(/^https?:\/\/(www\.)?/,""))}</span>`:esc(g)};
-
-/* ---- mise à jour en direct : le serveur prévient (/api/stream), la page ne redessine que ce qui a changé ---- */
-/* live(load) : load() tout de suite, puis à chaque changement annoncé par le serveur, et toutes les 15 s pour ce que la
-   base ne dit pas (âge du réconciliateur, « il y a 3 min »). Sans flux (coupé, onglet caché : un navigateur ne garde
-   que ~6 connexions par site, pages ouvertes comprises), toutes les 4 s comme avant. Renvoie refresh() : un seul
-   chargement à la fois, plus un dernier si on en redemande pendant (il voit alors l'état d'après le clic). */
-export function live(load,{slow=15000,fast=4000}={}){
-  let es=null,timer=null,busy=null,queued=null;
-  function run(){
-    if(!busy){busy=Promise.resolve().then(load).catch(e=>console.warn(e)).finally(()=>{busy=null});return busy}
-    if(!queued)queued=busy.then(()=>{queued=null;return run()});return queued}
-  const every=ms=>{clearInterval(timer);timer=setInterval(run,ms)};
-  function open(){if(es||!("EventSource"in window))return;es=new EventSource("/api/stream");
-    es.onopen=()=>{every(slow);run()};   /* une reconnexion a pu manquer des changements */
-    es.addEventListener("profiles",run);es.addEventListener("tasks",run);es.addEventListener("schedules",run);
-    es.onerror=()=>{every(fast);   /* EventSource se reconnecte seul ; en attendant, l'ancien rythme */
-      if(es&&es.readyState===EventSource.CLOSED){es=null;setTimeout(()=>{if(!document.hidden)open()},5000)}}}   /* une réponse en erreur (502 pendant un redémarrage) le ferme pour de bon */
-  function close(){if(es){es.close();es=null}every(fast)}
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)close();else{open();run()}});
-  /* un élément laissé tel quel pendant une saisie (patch) se met à jour dès qu'on quitte le champ ; pas quand le
-     focus passe à un autre élément de la même ligne (du texte au bouton « Envoyer », au clavier) */
-  document.addEventListener("focusout",e=>{if(!(e.target.matches&&e.target.matches("input,select,textarea")))return;
-    const k=e.target.closest("[data-key]");if(k&&e.relatedTarget&&k.contains(e.relatedTarget))return;setTimeout(run)});
-  RUNS.add(run);every(fast);if(!document.hidden)open();run();
-  return run}
-/* le bouton sous le doigt ou la souris : patch ne remplace pas son élément avant le relâchement (remplacé entre l'appui
-   et le relâchement, le navigateur ne déclenche aucun clic : « Envoyer » demandait deux clics), puis on redessine */
-let pressed=null,deferred=false;
-document.addEventListener("pointerdown",e=>{pressed=e.target},true);
-const release=()=>setTimeout(()=>{pressed=null;if(deferred){deferred=false;kick()}});   /* après le clic */
-document.addEventListener("pointerup",release,true);document.addEventListener("pointercancel",release,true);
-/* patch(box, items, bind) : les enfants de box deviennent items ([{key, html}]) sans tout redessiner. Un élément au
-   même HTML est gardé tel quel (image, dépliage, saisie) ; un autre est remplacé puis bind(nouveau) ; l'ordre suit
-   items. Un élément où le curseur est dans un champ attend la fin de la saisie. Les [data-keep] (un formulaire
-   entamé, une chronologie déjà chargée) passent de l'ancien au nouveau tels quels ; bind() voit l'élément en place. */
-export function patch(box,items,bind){
-  const old=new Map([...box.children].map(n=>[n.dataset.key,n]));let prev=null;const fresh=[];
-  for(const it of items){let n=old.get(it.key);old.delete(it.key);
-    const a=document.activeElement,typing=n&&a&&n.contains(a)&&a.matches("input,select,textarea");
-    const held=n&&pressed&&n.contains(pressed);if(held&&n._html!==it.html)deferred=true;
-    if(!n||(n._html!==it.html&&!typing&&!held)){
-      const t=document.createElement("template");t.innerHTML=it.html.trim();const m=t.content.firstElementChild;
-      m.dataset.key=it.key;m._html=it.html;
-      if(n){for(const k of m.querySelectorAll("[data-keep]")){const o=n.querySelector(`[data-keep="${CSS.escape(k.dataset.keep)}"]`);if(o)k.replaceWith(o)}
-        /* [data-keepval] : la valeur choisie à la main (modèle, case) passe à l'élément neuf, ses écouteurs restent ceux du
-           neuf ; pas touchée, l'élément neuf suit le serveur (un lancement avec un autre modèle, depuis Telegram) */
-        for(const k of m.querySelectorAll("[data-keepval]")){const o=n.querySelector(`[data-keepval="${CSS.escape(k.dataset.keepval)}"]`);if(!o||!o.dataset.touched)continue;
-          k.dataset.touched=1;if(k.type==="checkbox")k.checked=o.checked;else if([...(k.options||[])].some(x=>x.value===o.value))k.value=o.value}
-        n.replaceWith(m)}
-      n=m;fresh.push(m)}
-    const at=prev?prev.nextElementSibling:box.firstElementChild;if(at!==n)box.insertBefore(n,at);prev=n}
-  for(const n of old.values())n.remove();
-  if(bind)fresh.forEach(bind)}
-
-/* ---- profils ---- */
-export const ui={typing:false,accOpen:new Set()};   /* un formulaire est en cours de saisie : ne pas le redessiner */
-const exporting={};
-async function exportProfile(n,refresh){
-  if(!confirm(`The exported file contains the active logins of the profile “${n}”: anyone who has it can sign in to your accounts. Keep it private. Continue?`))return;
-  exporting[n]="Preparing…";refresh();
-  try{const {token}=await api("POST",`/api/profiles/${encodeURIComponent(n)}/export`);
-    for(let i=0;i<240;i++){await new Promise(r=>setTimeout(r,1500));const s=await api("GET",`/api/exports/${token}`);
-      if(s.status==="ready"){location.href=`/api/exports/${token}/file`;break}
-      if(s.status==="error")throw new Error(s.message||"export failed");
-      if(i===239)throw new Error("export took too long")}}
-  catch(x){say(x.message)}finally{setTimeout(()=>{delete exporting[n];refresh()},2500)}}
-export const newProfileForm=()=>`<form class="new" id="newform"><input type="text" name="name" placeholder="Profile name (e.g. work)" maxlength="32" required autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go">
-    <input type="text" name="notes" placeholder="Note (optional)" maxlength="200"><button class="btn pri">Create profile</button></form>`;
-/* La dernière capture d'écran des tâches de ce profil (ses copies comprises) : ce que son navigateur montrait en dernier */
-export function lastShot(name,tasks){
-  for(const t of tasks||[])if(t.identity===name&&t.last_shot)return t;   /* /api/tasks est trié du plus récent au plus ancien */
-  return null}
-const IC={copy:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',open:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
-  play:'<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
-  stop:'<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
-  edit:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></svg>',
-  dl:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
-  trash:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
-  bell:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></svg>',
-  redo:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0 2.5 6"/><path d="M20 4v7h-7"/></svg>',
-  plus:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  img:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>'};
-/* Une commande à taper dans un terminal du PC (reprendre une session Claude, ouvrir l'espace Claude d'un profil) :
-   la commande entière, « Copier » à côté. Sans presse-papiers (page en http) : un clic sélectionne le texte */
-const cmdLine=(label,cmd,tip)=>`<div class="cmd" onclick="event.stopPropagation()"><span class="lbl">${label}</span><code title="${esc(tip)}"><span>${esc(cmd)}</span></code><button class="btn mini ghost" type="button" data-copy="${esc(cmd)}">Copy</button></div>`;
-/* en capture : la ligne .cmd arrête la propagation (un clic dessus ne replie pas la tâche), le document ne l'aurait jamais vu */
-document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("button[data-copy]");if(!b)return;
-  const code=b.parentElement.querySelector("code"),sel=()=>{if(!code)return;const r=document.createRange();r.selectNodeContents(code);const s=getSelection();s.removeAllRanges();s.addRange(r)};
-  let ok=false;
-  try{await navigator.clipboard.writeText(b.dataset.copy);ok=true}
-  catch(_){   /* page en http : l'ancienne copie, sur un champ temporaire (dans la modale ouverte : le reste de la page y est inerte) */
-    const ta=document.createElement("textarea");ta.value=b.dataset.copy;ta.setAttribute("readonly","");ta.style.cssText="position:fixed;top:0;left:0;opacity:0";
-    (b.closest("dialog")||document.body).append(ta);ta.select();try{ok=document.execCommand("copy")}catch(_){}ta.remove();b.focus()}
-  if(!ok)sel();const was=b.innerHTML;b.textContent=ok?"Copied":"Ctrl+C";
-  setTimeout(()=>{b.innerHTML=was},1600)},true);
-/* tasks (facultatif) : la dernière liste de /api/tasks, pour la fenêtre du navigateur */
-/* La photo d'un profil : la sienne (/api/profiles/N/avatar?v=, une nouvelle photo est une nouvelle adresse) ou ses
-   initiales sur une teinte tirée de son nom (deux profils se distinguent d'un coup d'œil). edit : un bouton qui
-   change la photo (clic, ou une image glissée dessus) */
-const hue=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))%360;return h};
-export const avatarUrl=p=>p.avatar_at?`/api/profiles/${encodeURIComponent(p.name)}/avatar?v=${p.avatar_at}`:"";
-export const avatar=(p,edit=false,cls="")=>{const n=esc(p.name),u=avatarUrl(p),
-    ini=esc(p.name.replace(/[^a-z0-9]/gi,"").slice(0,2)||"?"),
-    /* une photo qui ne charge pas (supprimée entre deux rendus) laisse place aux initiales, jamais une image cassée */
-    inner=u?`<img alt="" src="${esc(u)}" loading="lazy" decoding="async" data-ini="${ini}" onerror="const b=document.createElement('b');b.textContent=this.dataset.ini;this.parentElement.classList.add('ini');this.replaceWith(b)">`:`<b aria-hidden="true">${ini}</b>`;
-  return edit?`<button type="button" class="pav ${u?"":"ini"} ${cls}" style="--h:${hue(p.name)}" data-a="avatar" data-n="${n}" aria-label="${u?"Change the photo of":"Add a photo to"} ${n}" title="${u?"Change photo":"Add a photo"} (click, or drag an image here)">${inner}</button>`
-    :`<span class="pav ${u?"":"ini"} ${cls}" style="--h:${hue(p.name)}" aria-hidden="true">${inner}</span>`};
-const AV=256;   /* px : le carré envoyé (WebP, 10 à 40 Ko) ; net sur un écran x3 à la plus grande taille affichée */
-/* le fichier choisi devient un carré : une photo presque carrée est recadrée au centre, un logo allongé tient entier
-   sur fond transparent (recadré, « the logo » perdrait ses lettres). SVG et GIF passent aussi : redessinés ici */
-async function avatarData(file){
-  if(!file||!/^image\//.test(file.type))throw new Error("This file is not an image: choose a PNG, JPEG, WebP, GIF or SVG");
-  const url=URL.createObjectURL(file);
-  try{const img=new Image();img.src=url;
-    try{await img.decode()}catch(_){throw new Error("This image can't be opened: try another file (PNG or JPEG)")}
-    const w=img.naturalWidth||AV,h=img.naturalHeight||AV,c=document.createElement("canvas");c.width=c.height=AV;const g=c.getContext("2d");
-    g.imageSmoothingQuality="high";
-    if(Math.max(w,h)/Math.min(w,h)<=1.25){const s=Math.min(w,h);g.drawImage(img,(w-s)/2,(h-s)/2,s,s,0,0,AV,AV)}
-    else{const k=AV*.84/Math.max(w,h),dw=w*k,dh=h*k;g.drawImage(img,(AV-dw)/2,(AV-dh)/2,dw,dh)}
-    let b=await new Promise(r=>c.toBlob(r,"image/webp",.9));
-    if(!b||b.type!=="image/webp")b=await new Promise(r=>c.toBlob(r,"image/png"));   /* Safari n'écrit pas le WebP */
-    return await new Promise((ok,ko)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=()=>ko(new Error("Unreadable image"));fr.readAsDataURL(b)})}
-  finally{URL.revokeObjectURL(url)}}
-async function putAvatar(name,file,refresh,btn){
-  if(btn)btn.classList.add("busy");
-  try{const data=file?await avatarData(file):null;
-    await api("PUT",`/api/profiles/${encodeURIComponent(name)}/avatar`,{data});
-    toast(file?`Photo of “${name}” saved`:`Photo of “${name}” removed: its initials replace it`,"ok");refresh()}
-  catch(x){toast(x.message)}finally{if(btn)btn.classList.remove("busy")}}
-function pickAvatar(name,refresh,btn){
-  const i=document.createElement("input");i.type="file";i.accept="image/*";i.hidden=true;
-  i.onchange=()=>{const f=i.files&&i.files[0];i.remove();if(f)putAvatar(name,f,refresh,btn)};
-  (btn&&btn.closest("dialog")||document.body).append(i);i.click()}
-/* une image lâchée à côté de la photo : rien (le navigateur ouvrirait le fichier à la place du back-office) */
-addEventListener("dragover",e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files"))e.preventDefault()});
-addEventListener("drop",e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes("Files"))e.preventDefault()});
-/* Les morceaux d'un profil, partagés par la carte et la ligne (vue liste) */
-const MAXACC=3;   /* au-delà, « +N » : un clic déplie la liste entière (rien n'est caché pour de bon) */
-const PROFS=new Map();   /* nom -> {p,tasks} : la modale « Modifier » relit le dernier état vu par la liste */
-const profBits=(p,tasks)=>{PROFS.set(p.name,{p,tasks});const shot=lastShot(p.name,tasks),live=p.observed==="running",n=esc(p.name),
-  asleep=p.desired==="sleeping",   /* en veille (personne ne s'en sert) : « Ouvrir » le rallume via /wake and attend qu'il réponde */
-  wakeBtn=label=>`<a class="btn pri" href="/wake/${encodeURIComponent(p.name)}" target="_blank" rel="noopener" title="Asleep to free up memory: it wakes up when you open it, in a few seconds">${IC.open}${label}</a>`;
-  const waiting=(tasks||[]).filter(t=>t.identity===p.name&&t.needs_human).length;   /* une tâche de ce profil attend un humain */
-  const accs=p.account_status||[],open=ui.accOpen.has(p.name),shown=open?accs:accs.slice(0,MAXACC);
-  return{shot,live,n,waiting,av:avatar(p,true),tags:tagChips(p.tags,"",ui.tagFilter),   /* la page Profiles filtre au clic (ui.tagFilter) */
-    tagEdit:`<button class="btn mini ghost tagbtn" type="button" data-a="edit" data-n="${n}" title="${(p.tags||[]).length?"Change its tags":"File this profile under a category (Content, Agency…)"}">${(p.tags||[]).length?"+":"+ Tag"}</button>`,
-    win:`<div class="win ${live?"live":""}">
-    ${shot?`<img loading="lazy" alt="Last screen of the browser of ${n}" src="/api/shots/${shot.id}/${encodeURIComponent(shot.last_shot)}" data-mono="${esc(p.name.slice(0,2))}" onerror="const d=document.createElement('div'),b=document.createElement('b');d.className='mono';b.textContent=this.dataset.mono;d.append(b);this.replaceWith(d)">`
-      :`<div class="mono"><b>${esc(p.name.slice(0,2))}</b><small>${live?"browser open":asleep?"asleep":"browser closed"}</small></div>`}</div>`,
-    pill:`<span class="pill ${esc(p.observed)}">${esc(PROF[p.observed]||p.observed)}${p.desired!=="running"&&p.observed==="running"?(asleep?" → asleep":" → stopped"):""}</span>`,
-    wait:waiting?`<span class="pill a_valider">${plural(waiting,"task")} waiting for you</span>`:"",
-    lost:(p.account_status||[]).filter(a=>a.state==="lost").length,
-    main:`${live&&!asleep?`<a class="btn pri" href="${esc(p.vnc_url)}" target="_blank" rel="noopener">${IC.open}Open</a>`
-        :asleep?wakeBtn("Open"):p.desired==="running"?`<button class="btn pri" disabled>Starting…</button>`:`<button class="btn pri" data-a="start" data-n="${n}">${IC.play}Start</button>`}
-      <button class="btn" data-a="edit" data-n="${n}" title="Edit the profile: accounts, name, skills, stop, export, delete">${IC.edit}Edit</button>`,
-    meta:`<span><b>${p.tasks}</b> task${p.tasks===1?"":"s"}${p.active_tasks?` · <b>${p.active_tasks}</b> running`:""}</span><span>last active ${agoText(p.last_activity)}</span>`,
-    acts:`${live&&!asleep?`<a class="btn pri" href="${esc(p.vnc_url)}" target="_blank" rel="noopener">${IC.open}Open browser</a>`
-        :asleep?wakeBtn("Open browser"):p.desired==="running"?`<button class="btn pri" disabled>Starting…</button>`:`<button class="btn pri" data-a="start" data-n="${n}">${IC.play}Start</button>`}
-      <button class="btn" data-a="newtask" data-n="${n}" title="Ask it to do something online">${IC.plus}New task</button>`,
-    ico:`<span class="ico">
-      ${p.desired==="running"||asleep?`<button class="btn ghost icon" data-a="stop" data-n="${n}" aria-label="Stop" title="Stop the browser (its logins are kept). Renaming and exporting are done on a stopped profile">${IC.stop}</button>`:""}
-      ${p.observed==="stopped"&&p.desired==="stopped"||p.rename_to||exporting[p.name]?`<button class="btn ghost icon" data-a="rename" data-n="${n}" ${p.rename_to?"disabled":""}
-        aria-label="Rename" title="${p.rename_to?"Renaming in progress…":"Rename the profile"}">${IC.edit}</button>
-      <button class="btn ghost icon" data-a="export" data-n="${n}" ${exporting[p.name]?"disabled":""}
-        aria-label="Export" title="Export: download the profile (logins included)">${exporting[p.name]?`<span>${exporting[p.name]}</span>`:IC.dl}</button>`:""}
-      <button class="btn ghost icon del" data-a="delete" data-n="${n}" aria-label="Delete" title="Delete the profile">${IC.trash}</button></span>`,
-    sites:`<span class="hint">Accounts</span>${shown.map(a=>`<span class="site ${a.state}" title="${esc(ACC_TIP[a.state])}">${a.state==="ok"?"✓ ":""}${esc(a.site)}${ACC_TAG[a.state]}${a.state==="unchecked"?""
-        :a.state==="extra"?`<button class="btn mini pri" data-a="declare" data-n="${n}" data-s="${esc(a.site)}" data-v="${esc((p.accounts||[]).join(","))}" title="Add this account to the list: it is tracked, and the bell can warn you if it logs out">Add</button>`
-        :`<button class="bell ${a.watch?"on":""}" data-a="watch" data-n="${n}" data-s="${esc(a.site)}" aria-pressed="${!!a.watch}" aria-label="${a.watch?"Alert on":"No alert"}"
-          title="${a.watch?`Alert on: if ${esc(a.site)} logs out, a Telegram message lets you log back in from your phone. Click to turn it off`:`No alert. Click to get a Telegram message if ${esc(a.site)} logs out`}">${IC.bell}</button>`}${a.state==="lost"||a.state==="ok"||a.state==="unchecked"?`<button class="btn mini ${a.state==="lost"?"":"ghost"} rec" data-a="reconnect" data-n="${n}" data-s="${esc(a.site)}" ${live||asleep?"":"disabled"}
-          title="${live||asleep?`Open a “Log back in to ${esc(a.site)}” task: you sign in from your phone (Take over) or the PC, and the task closes by itself once the session is back`:"Start the profile's browser first"}">${a.state==="lost"?"Log back in":IC.redo}</button>`:""}</span>`).join("")||'<span class="hint">no known account</span>'}
-      ${accs.length>MAXACC?`<button class="btn mini ghost" data-a="moreacc" data-n="${n}" title="${open?"Collapse":"Show all accounts: "+esc(accs.slice(MAXACC).map(a=>a.site).join(", "))}">${open?"less":"+"+(accs.length-MAXACC)}</button>`:""}
-      <button class="btn mini ghost" data-a="accounts" data-n="${n}" data-v="${esc((p.accounts||[]).join(", "))}" title="The list of sites where this profile has an account">Edit</button>`,
-    form:"",
-    /* le bruit de développeur (l'espace Claude, les skills) reste, replié : « Avancé » (son état survit au redessin) */
-    adv:`<details class="adv" data-adv="${n}" ${advOpen.has(p.name)?"open":""}><summary>Advanced</summary>${p.workspace?cmdLine("Claude workspace",`cd ${p.workspace} && claude`,"To type in a terminal on the PC: Claude opens in this profile's workspace, to install skills (.claude/skills) or MCP servers (.mcp.json). Tasks started with “My Claude” load them"):""}<div class="cmd"><span class="lbl">Skills</span><span class="skn">${(p.skills||[]).length?`${p.skills.length} shared from your Claude`:"none shared"}</span>
-      <button class="btn mini ghost" type="button" data-a="skills" data-n="${n}" data-v="${esc(JSON.stringify(p.skills||[]))}" title="Choose which skills of your main Claude this profile's Claude can use (My Claude)">Choose</button></div></details>`}};
-/* Les catégories d'un profil (identities.tags) : une pastille par tag, sa teinte tirée de son nom (la même partout).
-   rm : le nom du profil, chaque pastille porte un × qui retire le tag ; filter : un clic montre ce tag seul (page Profiles) */
-/* teinte d'un tag : une de 8 bien séparées, dans l'ordre alphabétique des tags connus (deux catégories ne se ressemblent jamais) */
-const TAGH=[212,145,28,280,350,48,185,320];
-const tagHue=t=>{const all=[...(ui.tags||[])].sort((a,b)=>a.localeCompare(b)),i=all.indexOf(t);return i<0?hue(t):TAGH[i%TAGH.length]};
-const tagChips=(tags,rm,filter)=>(tags||[]).map(t=>filter?`<button type="button" class="ptag" style="--h:${tagHue(t)}" data-ptag="${esc(t)}" title="Show only the profiles tagged ${esc(t)}">${esc(t)}</button>`
-  :`<span class="ptag" style="--h:${tagHue(t)}">${esc(t)}${rm?`<button type="button" data-a="untag" data-n="${esc(rm)}" data-t="${esc(t)}" aria-label="Remove the tag ${esc(t)}" title="Remove this tag">×</button>`:""}</span>`).join("");
-const advOpen=new Set();   /* les « Avancé » dépliés (profils par nom, tâches par « t<id> ») */
-/* tasks (facultatif) : la dernière liste de /api/tasks, pour la fenêtre du navigateur */
-export const profileCard=(p,tasks)=>{const x=profBits(p,tasks);
-  return`<div class="card pcard ${p.observed==="error"||x.waiting?"needs":""}" data-profile="${x.n}">
-  <div class="pbody"><div class="head">${x.av}<span class="grow" title="${x.n}">${x.n}</span>${x.pill}</div>
-    <div class="meta">${x.wait}${x.lost?`<span class="pill a_valider">${plural(x.lost,"account")} logged out</span>`:""}${x.meta}</div>
-    <div class="ptags">${x.tags}${x.tagEdit}</div>
-    ${p.notes?`<div class="note one" title="${esc(p.notes)}">${esc(p.notes)}</div>`:""}${p.message?`<div class="msg">${esc(p.message)}</div>`:""}
-    <div class="acts">${x.main}</div></div></div>`};
-/* La même chose en une ligne (vue liste) : nom, état, chiffres, deux boutons */
-export const profileRow=(p,tasks)=>{const x=profBits(p,tasks);
-  return`<div class="prow ${p.observed==="error"||x.waiting?"needs":""}" data-profile="${x.n}">
-  <div class="pline">${x.av}<div class="pid"><div class="head"><span class="grow" title="${x.n}">${x.n}</span>${x.tags}${x.pill}${x.wait}${x.lost?`<span class="pill a_valider">${plural(x.lost,"account")} logged out</span>`:""}</div>
-      <div class="meta">${x.meta}${p.notes?`<span class="one" title="${esc(p.notes)}">${esc(p.notes)}</span>`:""}${p.message?`<span class="msg">${esc(p.message)}</span>`:""}</div></div>
-    <div class="acts">${x.main}</div></div></div>`};
-/* La modale « Modifier » d'un profil : tout ce que la carte ne montre plus (comptes, nouvelle tâche, arrêt, renommer,
-   exporter, skills, suppression). Elle suit le dernier état de la liste (syncProfileModal) */
-let profModal=null;
-const profModalBody=(p,tasks)=>{const x=profBits(p,tasks),n=x.n,stopped=p.observed==="stopped"&&p.desired==="stopped";
-  return`${p.notes?`<p class="note">${esc(p.notes)}</p>`:""}${p.message?`<p class="msg">${esc(p.message)}</p>`:""}
-  <section><h4>Tags</h4><div class="ptags m">${tagChips(p.tags,p.name)||'<span class="hint">No tag yet: pick a category below, or type a new one.</span>'}</div>
-    <div class="macts tagadd">${(ui.tags||[]).filter(t=>!(p.tags||[]).some(h=>h.toLowerCase()===t.toLowerCase())).map(t=>`<button class="btn mini ghost" type="button" data-a="tag" data-n="${n}" data-t="${esc(t)}" title="File this profile under ${esc(t)} too">+ ${esc(t)}</button>`).join("")}
-      <span class="newtag"><input type="text" maxlength="24" placeholder="New tag (e.g. Content)" aria-label="New tag" autocomplete="off" enterkeyhint="done"><button class="btn mini" type="button" data-a="tagnew" data-n="${n}">Add</button></span></div></section>
-  <section><h4>Photo</h4><div class="pphoto">${avatar(p,true,"big")}<div><div class="macts">
-    <button class="btn" type="button" data-a="avatar" data-n="${n}">${IC.img}${p.avatar_at?"Change photo":"Add a photo"}</button>
-    ${p.avatar_at?`<button class="btn ghost bad" type="button" data-a="avatar-rm" data-n="${n}" title="The profile goes back to its initials">Remove</button>`:""}</div>
-    <p class="hint m"><span>Choose an image<span class="kbd">, drag it onto the photo or paste it here (Ctrl+V)</span>. It is cropped to a square.</span></p></div></div></section>
-  <section><h4>Browser</h4><div class="macts">${x.main.replace(/<button class="btn" data-a="edit"[^]*?<\/button>/,"")}
-    <button class="btn" data-a="newtask" data-n="${n}" title="Ask it to do something online">${IC.plus}New task</button>
-    ${p.desired==="running"||p.desired==="sleeping"?`<button class="btn" data-a="stop" data-n="${n}" title="${p.desired==="sleeping"?"Stop it for good: it no longer wakes up by itself (its logins are kept)":"Stop the browser (its logins are kept)"}">${IC.stop}Stop</button>`:""}</div>
-    <p class="hint m">${x.meta.replace(/<\/?b>/g,"")}</p></section>
-  <section><h4>Accounts</h4><div class="sites">${x.sites}</div></section>
-  <section><h4>Profile</h4><div class="macts">
-    <button class="btn" data-a="rename" data-n="${n}" ${stopped&&!p.rename_to?"":"disabled"} title="${stopped?"Rename the profile":"Stop the browser first: renaming and exporting are done on a stopped profile"}">${IC.edit}Rename</button>
-    <button class="btn" data-a="export" data-n="${n}" ${stopped&&!exporting[p.name]?"":"disabled"} title="Export: download the profile (logins included)">${IC.dl}${exporting[p.name]||"Export"}</button>
-    <button class="btn bad" data-a="delete" data-n="${n}" title="Delete the profile">${IC.trash}Delete</button></div>
-    ${stopped?"":`<p class="hint m">Renaming and exporting are done on a stopped profile: stop the browser first.</p>`}</section>
-  <section>${x.adv}</section>`};
-function profileModal(name,refresh,onTask){
-  if(profModal)return;
-  const d=document.createElement("dialog");d.className="pmodal";
-  d.innerHTML=`<div class="head"><h3>Edit <span class="n">${esc(name)}</span></h3><button class="btn ghost" type="button" data-close aria-label="Close">Close</button></div><div class="pmbody"></div>`;
-  document.body.append(d);profModal={name,d,refresh,onTask};
-  d.addEventListener("close",()=>{profModal=null;d.remove()});
-  d.addEventListener("click",e=>{if(e.target===d||e.target.closest("[data-close]"))d.close()});
-  d.addEventListener("paste",e=>{const f=[...(e.clipboardData&&e.clipboardData.files)||[]].find(f=>/^image\//.test(f.type));   /* une image copiée devient la photo */
-    if(!f||e.target.matches&&e.target.matches("input,textarea"))return;e.preventDefault();putAvatar(name,f,refresh,d.querySelector(".pav.big"))});
-  syncProfileModal();d.showModal()}
-/* appelée après chaque rendu de la liste : la modale ouverte se redessine (sauf pendant une saisie) ou se ferme si le profil a disparu */
-export function syncProfileModal(){
-  if(!profModal)return;const {name,d,refresh,onTask}=profModal,e=PROFS.get(name);
-  if(!e){d.close();return}
-  const body=d.querySelector(".pmbody"),a=document.activeElement;
-  const html=profModalBody(e.p,e.tasks);if(body._html===html||(a&&body.contains(a)&&a.matches("input,select,textarea")))return;
-  body.innerHTML=html;body._html=html;
-  bindProfiles(body,()=>refresh(),null,onTask)}
-/* La modale « Skills » d'un profil : ceux du Claude principal (vus par le PC hôte), cochés = prêtés à l'espace Claude du profil.
-   Le PC les relie dans les secondes qui suivent ; ses tâches « Mon Claude » les chargent */
-async function skillsModal(name,have,refresh){
-  const all=await api("GET","/api/skills"),sel=new Set(have);
-  const known=new Set(all.map(k=>k.name)),list=[...all,...have.filter(h=>!known.has(h)).map(h=>({name:h,description:"",gone:true}))];
-  /* runtime.main_skills() names the source: « à toi » (his own skills, shown without a tag), « compte claude.ai », « plugin X ».
-     Accepts the old French words and English ones, so the server can change its wording without breaking this */
-  const ownSrc=s=>/^(à toi|yours?|your own|own)$/i.test(s||""),srcName=s=>/^compte claude\.ai$/i.test(s)?"claude.ai account":s;
-  const d=document.createElement("dialog");d.className="skmodal";
-  d.innerHTML=`<form method="dialog"><h3>Skills of “${esc(name)}”</h3>
-    <p class="hint">${list.length?"Tick the skills of your main Claude that this profile's Claude can use. They follow the original: a change shows up here.":"No skills seen yet: the PC checks every few seconds (your skills, those of your claude.ai account and of your plugins)."}</p>
-    <input type="search" placeholder="Search a skill…" aria-label="Search a skill">
-    <div class="sklist">${list.map(k=>`<label class="skrow" data-q="${esc((k.name+" "+k.description+" "+srcName(k.source||"")).toLowerCase())}"><input type="checkbox" value="${esc(k.name)}" ${sel.has(k.name)?"checked":""}>
-      <span><b>${esc(k.name)}</b>${k.source&&!ownSrc(k.source)?` <i class="sksrc">${esc(srcName(k.source))}</i>`:""}${k.gone?` <em>not found in your main Claude</em>`:""}<small>${esc(k.description)}</small></span></label>`).join("")}</div>
-    <div class="foot"><span class="cnt"></span><span class="sp"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn pri" value="ok">Save</button></div></form>`;
-  document.body.append(d);
-  const cnt=d.querySelector(".cnt"),boxes=[...d.querySelectorAll(".sklist input")],upd=()=>{cnt.textContent=`${boxes.filter(b=>b.checked).length} selected`};
-  upd();d.addEventListener("change",upd);
-  d.querySelector("input[type=search]").oninput=e=>{const q=e.target.value.trim().toLowerCase();
-    d.querySelectorAll(".skrow").forEach(r=>r.hidden=!!q&&!r.dataset.q.includes(q))};
-  d.addEventListener("close",async()=>{
-    try{if(d.returnValue==="ok"){await api("PUT",`/api/profiles/${encodeURIComponent(name)}/skills`,{skills:boxes.filter(b=>b.checked).map(b=>b.value)});refresh()}}
-    catch(x){say(x.message)}finally{d.remove()}});
-  d.addEventListener("click",e=>{if(e.target===d)d.close("cancel")});   /* un clic sur le fond ferme sans enregistrer */
-  d.showModal()}
-/* branche le formulaire de création et les boutons des cartes ; refresh() redessine, created(nom) suit une création
-   de profil, onTask(id) suit une tâche ajoutée depuis la carte */
-export function bindProfiles(el,refresh,created,onTask){
-  const f=el.querySelector("#newform");
-  if(f){f.onsubmit=async e=>{e.preventDefault();
-      try{say("");const name=f.name.value;await api("POST","/api/profiles",{name,notes:f.notes.value});f.reset();ui.typing=false;created&&created(name);refresh()}catch(x){say(x.message)}};
-    f.addEventListener("input",()=>ui.typing=true);f.addEventListener("focusout",()=>ui.typing=false)}
-  el.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async()=>{
-    const n=b.dataset.n,a=b.dataset.a;
-    ui.typing=false;   /* un clic sur une carte (arrêter, renommer...) doit se voir tout de suite */
-    try{say("");
-      if(a==="edit"){profileModal(n,refresh,onTask);return}
-      if(a==="avatar"){pickAvatar(n,refresh,b);return}
-      if(a==="avatar-rm"){if(await confirmAsk(`Remove the photo of “${n}”?`,"The profile goes back to its initials. You can add a photo again whenever you like.","Remove","bad"))putAvatar(n,null,refresh);return}
-      if(a==="newtask"){if(profModal)profModal.d.close();newTaskModal({profile:n,refresh,created:onTask});return}   /* la modale, profil imposé */
-      if(a==="skills"){skillsModal(n,JSON.parse(b.dataset.v||"[]"),refresh);return}
-      if(a==="export"){exportProfile(n,refresh);return}
-      if(a==="rename"){const v=prompt(`New name for the profile “${n}” (lowercase letters, digits and hyphens):`,n);
-        if(v===null||!v.trim()||v.trim()===n)return;await api("POST",`/api/profiles/${encodeURIComponent(n)}/rename`,{to:v.trim()});refresh();return}
-      if(a==="watch"){await api("PUT",`/api/profiles/${encodeURIComponent(n)}/watch`,{site:b.dataset.s,on:b.getAttribute("aria-pressed")!=="true"});refresh();return}
-      if(a==="tag"||a==="untag"||a==="tagnew"){const have=(PROFS.get(n)||{p:{}}).p.tags||[];let next;
-        if(a==="untag")next=have.filter(t=>t!==b.dataset.t);
-        else{const i=a==="tagnew"&&b.parentElement.querySelector("input"),t=(a==="tag"?b.dataset.t:i.value).trim();if(!t){i&&i.focus();return}
-          next=[...have,t];if(i)i.value=""}
-        await api("PUT",`/api/profiles/${encodeURIComponent(n)}/tags`,{tags:next});if(document.activeElement)document.activeElement.blur();refresh();return}
-      if(a==="moreacc"){ui.accOpen.has(n)?ui.accOpen.delete(n):ui.accOpen.add(n);refresh();return}
-      if(a==="declare"){const have=(b.dataset.v||"").split(",").filter(Boolean);   /* un compte détecté devient déclaré, en un clic */
-        await api("PUT",`/api/profiles/${encodeURIComponent(n)}/accounts`,{accounts:[...have,b.dataset.s]});toast(`${b.dataset.s} added to the accounts of “${n}”`,"ok");refresh();return}
-      if(a==="reconnect"){b.disabled=true;   /* la même tâche que la cloche ouvre quand une connexion se perd */
-        const r=await api("POST",`/api/profiles/${encodeURIComponent(n)}/reconnect`,{site:b.dataset.s});
-        toast(r.existing?`Task #${r.id} “Log back in to ${r.site}” is already open: it is waiting for you`:`Task #${r.id} created: sign in to ${r.site} with “Take over”`,"ok");
-        if(onTask)onTask(r.id);else location.hash=`#tasks/${r.id}`;refresh();return}
-      if(a==="accounts"){const v=prompt(`Accounts of the profile “${n}” (sites separated by commas, e.g. fiverr.com, upwork.com):`,b.dataset.v||"");
-        if(v===null)return;await api("PUT",`/api/profiles/${encodeURIComponent(n)}/accounts`,{accounts:v.split(/[,\s]+/).filter(Boolean)});refresh();return}
-      if(a==="delete"){   /* une seule boîte ; Annuler annule vraiment */
-        const v=await ask(`Delete the profile “${n}”?`,"Its browser and its saved logins (cookies, accounts) are erased. To keep them, use “Export” first.",
-          [{v:"cancel",l:"Cancel"},{v:"purge",l:"Delete",cls:"bad"}]);
-        if(v!=="purge")return;
-        await api("DELETE",`/api/profiles/${encodeURIComponent(n)}?purge=true`);
-      }else await api("POST",`/api/profiles/${encodeURIComponent(n)}/${a}`);
-      refresh()}catch(x){say(x.message)}});
-  el.querySelectorAll(".newtag input").forEach(i=>i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();i.nextElementSibling.click()}});
-  el.querySelectorAll("details[data-adv]").forEach(d=>d.ontoggle=()=>{d.open?advOpen.add(d.dataset.adv):advOpen.delete(d.dataset.adv)});
-  /* une image glissée sur la photo d'un profil la remplace */
-  el.querySelectorAll("button.pav[data-a=avatar]").forEach(b=>{
-    b.ondragover=e=>{if([...e.dataTransfer.types].includes("Files")){e.preventDefault();b.classList.add("drop")}};
-    b.ondragleave=()=>b.classList.remove("drop");
-    b.ondrop=e=>{e.preventDefault();b.classList.remove("drop");const f=e.dataTransfer.files[0];if(f)putAvatar(b.dataset.n,f,refresh,b)}});
-}
-
-/* ---- tâches : en créer une (Claude la lance sur le PC, ou elle attend le terminal), filtres, lignes dépliables, chronologie ---- */
-/* Le même formulaire partout : en haut de la liste des tâches (profil au choix) ou depuis la fiche d'un profil
-   (profil imposé). created(t) suit une création ; ui.typing garde le rendu automatique loin du formulaire en cours. */
-/* names : les profils proposés quand le profil n'est pas imposé (une liste, pas un nom à retaper) */
-/* par où la tâche sort sur internet (tasks.egress, egress.CHOICES) et ce qu'elle a vraiment pris (tasks.egress_used) */
-export const EGRESS=[["auto","Automatic"],["home","My connection"],["proxy","Masked IP (proxy)"]];
-export const EGRESS_FR={auto:"automatic",home:"my connection (this PC's IP)",proxy:"masked IP (residential proxy)",attente:"waiting for the first address"};
-/* jusqu'où un run lancé va sur la tâche (tasks.depth, depth.CHOICES) : le temps maximal suit le niveau */
-export const DEPTHS=[["rapide","Quick"],["normal","Normal"],["fond","Thorough"]];
-export const DEPTH_FR={rapide:"quick",normal:"normal",fond:"thorough"};
-const depthTitle="How far the task goes. Quick: does what is asked and stops (10 min at most). Normal: reads what matters and checks before finishing (20 min). Thorough: every results page, the detail of each item, measured values rather than estimates (60 min)";
-const depthOptions=cur=>DEPTHS.map(([k,l])=>`<option value="${k}" ${k===(cur||"normal")?"selected":""}>${l}</option>`).join("");
-const egressTitle="Where the task's browser goes out to the internet. Automatic: my connection whenever an account is involved, otherwise a masked IP to read pages without an account. My connection: always this PC's IP. Masked IP: always the residential proxy, in a blank browser (never with an account)";
-const CRON_PRESETS=[["0 9 * * *","Every day at 9:00"],["0 9 * * 1-5","Monday to Friday at 9:00"],["0 9 * * 1","Every Monday at 9:00"],["0 9 1 * *","1st of every month at 9:00"],["0 * * * *","Every hour"],["*/30 * * * *","Every 30 minutes"]];
-export const newTaskForm=(p,names=[])=>{const saved=store.get("launch-engine","")||DEF,main=mainOf(saved);
-  const isPick=main===OR_CHOOSE||main===OC_CHOOSE,prov=main===OC_CHOOSE?"oc":"or";
-  const omodel=saved&&isDyn(saved)?saved:store.get(prov==="oc"?"launch-omodel-oc":"launch-omodel-or","");
-  const savedDec=store.get("decision-pick","")||"",decMain=decMainOf(savedDec),isDecPick=decMain===DEC_CHOOSE;
-  const decModel=isOR(savedDec)?savedDec:store.get("decision-omodel","");
-  return`<form class="new task ${p?"inprof":""}" id="newtask" ${p?`data-keep="newtask"`:""}>
-  <label class="f wide goalf"><span>What to do <span class="opt">or say it all in one sentence, then "Understand my sentence"</span></span><textarea name="goal" rows="2" placeholder="e.g. Every Monday at 9:00 on work, with Sonnet: list the new items on example.com" required></textarea></label>
-  <div class="askplan wide" hidden aria-live="polite"></div>
-  ${p?`<input type="hidden" name="identity" value="${esc(p)}">`:`<label class="f" title="The browser and signed-in accounts the task works with"><span>Profile</span><select name="identity" required>
-    <option value="">Choose…</option><option value="ephemere" ${store.get("task-profile","")==="ephemere"?"selected":""}>Ephemeral (no account, blank browser)</option>${names.map(n=>`<option value="${esc(n)}" ${n===store.get("task-profile","")?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`}
-  <label class="f engf"><span>Run with</span><select name="launch" title="The PC starts a run on the task with this model within seconds. &quot;Don't run&quot;: the task waits for the terminal">${engineOptions(saved,true)}</select></label>
-  <label class="f depthf"><span>Level</span><select name="depth" title="${depthTitle}">${depthOptions("normal")}</select></label>
-  <label class="f whenf"><span>When</span><select name="when" title="Now: the task is created right away. At a date, or repeating: the PC creates it by itself at the set time (this PC's time)">
-    <option value="now">Now</option><option value="at">At a date</option><option value="cron">Repeating</option></select></label>
-  <label class="f omodelf" ${isPick?"":"hidden"}><span>${prov==="oc"?"Opencode":"OpenRouter"} model that does the task</span>${pickerHtml(prov,prov,omodel)}</label>
-  <label class="f atf" hidden><span>Date and time</span><input type="datetime-local" name="at"></label>
-  <div class="cronf wide" hidden><label class="f"><span>Repeat</span><select name="preset" title="Pick a preset, then adjust the expression if needed">${CRON_PRESETS.map(([c,l])=>`<option value="${esc(c)}">${esc(l)}</option>`).join("")}<option value="">Custom…</option></select></label>
-    <label class="f"><span>Expression <a href="https://crontab.guru/" target="_blank" rel="noopener" class="opt">help</a></span><input type="text" name="cron" value="${esc(CRON_PRESETS[0][0])}" maxlength="60" spellcheck="false" placeholder="minute hour day month weekday" title="5 fields: minute hour day-of-month month day-of-week. E.g. 0 9 * * 1-5 = Monday to Friday at 9:00"></label></div>
-  <details class="opts wide" ${store.get("task-opts","")==="1"?"open":""}><summary>Options</summary><div class="optg">
-    <label class="f"><span>Who picks the clicks</span><select name="decision" title="${decisionTitle}">${decisionOptions(savedDec)}</select></label>
-    <label class="f"><span>Internet exit</span><select name="egress" title="${egressTitle}">${EGRESS.map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></label>
-    <label class="f sitesf"><span>Allowed sites <span class="opt">optional</span></span><input type="text" name="sites" placeholder="empty: free search · e.g. example.com" maxlength="200" title="Filled in: the task only visits these sites, its terminal included, even when run with a model. Empty: free search, on any site" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
-    ${HAS_DEC_OR?`<label class="f decmodelf" ${isDecPick?"":"hidden"}><span>Model that picks the clicks</span>${pickerHtml("dec","or",decModel)}</label>`:""}
-    <div class="chks"><label class="chk" title="The task runs in the profile's own browser instead of a copy: you can watch what it does live, but only one task at a time on this profile"><input type="checkbox" name="shared"> In the profile's own browser</label>
-    <label class="chk" title="No phone notification for this task; it is hidden by &quot;Hide tests&quot;"><input type="checkbox" name="quiet"> Test, no notification</label>
-    ${mineBox('name="mine"')}</div></div></details>
-  <div class="foot"><span class="hint">Ctrl+Enter adds the task</span><span class="sp"></span><button class="btn" type="button" data-ask title="The PC reads your sentence (profile, when, model, sites…) and shows what it understood before creating anything">Understand my sentence</button><button class="btn pri">Add task</button></div></form>`};
-/* ---- une tâche dite en une phrase (orchestrator.py) : le PC la lit avec le modèle des Réglages, la page montre ce
-   qu'il a compris ; rien n'est créé avant « Créer » ---- */
-const localInput=ts=>{const d=new Date(ts*1000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
-const askItem=(it,n)=>{const who=it.identity==="ephemere"?"Ephemeral (no profile)":it.identity;
-  const extra=[...(it.sites.length?["sites: "+it.sites.join(", ")]:[]),...(it.egress!=="auto"?["exit: "+EGRESS_FR[it.egress]]:[]),...(it.depth&&it.depth!=="normal"?["level: "+DEPTH_FR[it.depth]]:[]),
-    ...(it.shared?["profile's own browser"]:[]),...(it.quiet?["test, no notification"]:[]),...(it.decision?["clicks: "+decLabel(it.decision)]:[])];
-  return`<div class="aitem">${n?`<span class="anum">${n}</span>`:""}<div class="abody"><div class="ag">${it.goal?esc(it.goal):'<span class="miss">goal to write</span>'}</div>
-    <div class="am"><span class="${who?"":"miss"}">${who?esc(who):"profile to choose"}</span><span>${esc(it.when)}</span><span>${it.launch?esc(it.launch_label):"don't run"}</span>${extra.map(x=>`<span>${esc(x)}</span>`).join("")}</div>
-    ${it.notes.map(x=>`<div class="awarn">${esc(x)}</div>`).join("")}</div></div>`};
-/* « Nouvelle tâche » : toujours une modale (profil imposé depuis une carte, sinon la liste des profils) ; elle se ferme
-   sur Échap, sur « Fermer » ou sur le fond, et une fois la tâche ajoutée. Le brouillon n'est gardé que tant qu'elle est ouverte. */
-export function newTaskModal({profile="",names=[],refresh=()=>{},created}){
-  if(document.querySelector("dialog.ntmodal"))return;
-  const d=document.createElement("dialog");d.className="ntmodal";
-  d.innerHTML=`<div class="head"><h3>New task${profile?` <span class="n">${esc(profile)}</span>`:""}</h3><button class="btn ghost" type="button" data-close aria-label="Close">Close</button></div>
-    <div class="ntbody">${newTaskForm(profile,names)}</div>`;
-  document.body.append(d);
-  bindNewTask(d,refresh,id=>{d.close();created&&created(id)});
-  d.querySelector("[data-close]").onclick=()=>d.close();
-  d.addEventListener("click",e=>{if(e.target===d)d.close()});   /* un clic sur le fond ferme */
-  d.addEventListener("close",()=>{ui.typing=false;d.remove()});
-  d.showModal();
-  const g=d.querySelector("[name=goal]");if(g)g.focus()}
-export function bindNewTask(el,refresh,created){   /* created(id) : la tâche a été créée ; chaque formulaire de el (onglet, carte) */
-  el.querySelectorAll("form.new.task").forEach(f=>bindTaskForm(f,refresh,created))}
-function bindTaskForm(f,refresh,created){
-  if(f._bound)return;f._bound=true;   /* un formulaire gardé d'une carte redessinée (patch, data-keep) l'est déjà */
-  f.addEventListener("input",()=>ui.typing=true);f.addEventListener("focusin",()=>ui.typing=true);   /* le curseur dans le formulaire : le rafraîchissement automatique l'épargne */
-  f.addEventListener("focusout",()=>setTimeout(()=>{if(!f.contains(document.activeElement))ui.typing=false}));
-  /* l'objectif tient sur plusieurs lignes : la zone grandit avec le texte, Ctrl+Entrée (ou Cmd) envoie */
-  const grow=()=>{f.goal.style.height="auto";f.goal.style.height=Math.min(360,Math.max(44,f.goal.scrollHeight))+"px"};
-  f.goal.addEventListener("input",grow);
-  f.goal.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();f.requestSubmit()}});
-  const when=()=>{const w=f.when.value;f.querySelector(".atf").hidden=w!=="at";f.querySelector(".cronf").hidden=w!=="cron";
-    f.querySelector("button.pri").textContent=w==="now"?"Add task":"Schedule task";f.querySelector(".hint").hidden=w!=="now"};
-  f.when.onchange=when;f.preset.onchange=()=>{if(f.preset.value){f.cron.value=f.preset.value}else{f.cron.value="";f.cron.focus()}};
-  /* « Mon Claude » n'existe que pour les modèles Anthropic : la case suit le modèle choisi */
-  const syncMine=()=>{const l=f.mine&&f.mine.closest("label.chk");if(l)l.style.display=MINE[f.launch.value]?"":"none"};
-  /* provider OpenRouter / Opencode : le picker (recherche + modèles + pin) suit le provider choisi.
-     (Le label se cache ; le span.opick porte data-ns/data-prov et le select.) */
-  const syncModel=()=>{const v=f.launch.value,lbl=f.querySelector(".omodelf"),box=lbl&&lbl.querySelector("span.opick");
-    if(!lbl||!box){syncMine();return}
-    const isPick=v===OR_CHOOSE||v===OC_CHOOSE;lbl.hidden=!isPick;
-    if(isPick){const prov=v===OC_CHOOSE?"oc":"or";box.dataset.ns=prov;box.dataset.prov=prov;
-      lbl.querySelector(":scope > span").textContent=`${prov==="oc"?"Opencode":"OpenRouter"} model that does the task`;
-      const sel=box.querySelector("select.omodel");
-      fillPicker(box,sel&&sel.value||store.get(prov==="oc"?"launch-omodel-oc":"launch-omodel-or",""))}
-    syncMine()};
-  f.launch.addEventListener("change",syncModel);
-  /* « Décision » OpenRouter : même picker, espace « dec » */
-  const syncDec=()=>{const ds=f.decision,lbl=f.querySelector(".decmodelf"),box=lbl&&lbl.querySelector("span.opick");
-    if(!ds||!lbl||!box)return;
-    const isPick=ds.value===DEC_CHOOSE;lbl.hidden=!isPick;
-    if(isPick){const sel=box.querySelector("select.omodel");
-      fillPicker(box,sel&&sel.value||store.get("decision-omodel",""))}};
-  if(f.decision)f.decision.addEventListener("change",syncDec);
-  f.querySelectorAll("span.opick").forEach(b=>{bindPicker(b);syncPickerBox(b)});
-  syncModel();syncDec();
-  f.cron.addEventListener("input",()=>{f.preset.value=[...f.preset.options].some(o=>o.value===f.cron.value)?f.cron.value:""});
-  const opts=f.querySelector("details.opts");if(opts)opts.ontoggle=()=>store.set("task-opts",opts.open?"1":"");
-  /* « Comprendre la phrase » : la demande part au PC, la page suit sa lecture (1 à 15 s selon le harness des Réglages) */
-  const plan=f.querySelector(".askplan");let askId=0;
-  const fillFrom=it=>{f.goal.value=it.goal;grow();
-    const id=f.querySelector("[name=identity]");if(id&&id.tagName==="SELECT"&&[...id.options].some(o=>o.value===it.identity))id.value=it.identity;
-    const L=it.launch||"";
-    if(!L||[...f.launch.options].some(o=>o.value===L)){f.launch.value=L;syncModel()}
-    else if(isDyn(L)){f.launch.value=isOC(L)?OC_CHOOSE:OR_CHOOSE;syncModel();const b=f.querySelector(".omodelf span.opick");if(b)fillPicker(b,L)}
-    if(it.cron){f.when.value="cron";f.cron.value=it.cron;f.preset.value=[...f.preset.options].some(o=>o.value===it.cron)?it.cron:""}
-    else if(it.run_at){f.when.value="at";f.at.value=localInput(it.run_at)}else f.when.value="now";
-    when();
-    f.depth.value=it.depth||"normal";f.egress.value=it.egress||"auto";f.sites.value=(it.sites||[]).join(", ");f.shared.checked=!!it.shared;f.quiet.checked=!!it.quiet;
-    if(f.decision){const D=it.decision||"";if([...f.decision.options].some(o=>o.value===D))f.decision.value=D;
-      else if(isOR(D)){f.decision.value=DEC_CHOOSE;syncDec();const b=f.querySelector(".decmodelf span.opick");if(b)fillPicker(b,D)}syncDec()}
-    if(opts&&(it.egress!=="auto"||(it.sites||[]).length||it.shared||it.quiet||it.decision))opts.open=true};
-  const drawAsk=a=>{plan.hidden=false;const bar=(...b)=>`<div class="abar">${b.join("")}</div>`;
-    if(["demandee","en_cours"].includes(a.status)){plan.innerHTML=`<div class="aload"><span class="spin" aria-hidden="true"></span>The PC is reading your sentence…</div>`
-      +bar(`<button class="btn ghost" type="button" data-aa="cancel">Cancel</button>`);return}
-    if(a.status==="erreur"){plan.innerHTML=`<div class="ahead bad">Not understood: ${esc(a.message)}</div>`
-      +bar(`<button class="btn ghost" type="button" data-aa="close">Close</button>`,`<button class="btn" type="button" data-aa="retry">Retry</button>`);return}
-    if(a.status!=="prete"){plan.hidden=true;return}
-    const items=a.plan.items,one=items.length===1,ok=!items.some(it=>it.missing.length),p=a.plan;
-    const go=!one?`Create the ${items.length} tasks`:items[0].cron||items[0].run_at?"Schedule":items[0].launch?"Create and run":"Create without running";
-    plan.innerHTML=`<div class="ahead">I understood ${one?"this task":`${items.length} tasks`}<span class="note">read by ${esc(p.engine)} in ${((p.ms||0)/1000).toFixed(1)} s${typeof p.cost==="number"?` · $${p.cost.toFixed(4)}`:""}</span></div>`
-      +items.map((it,i)=>askItem(it,one?0:i+1)).join("")+(p.note?`<div class="anote">${esc(p.note)}</div>`:"")+(a.message?`<div class="awarn">${esc(a.message)}</div>`:"")
-      +`<div class="afix" hidden><input type="text" maxlength="1000" placeholder="What is wrong, e.g. &quot;on the pro profile&quot;, &quot;every day at 7:00 instead&quot;" aria-label="Correction"><button class="btn" type="button" data-aa="fix">Read again</button></div>`
-      +bar(`<button class="btn ghost" type="button" data-aa="close">Close</button>`,`<button class="btn" type="button" data-aa="correct">Correct</button>`,
-        one?`<button class="btn" type="button" data-aa="fill">${ok?"Adjust in the form":"Complete in the form"}</button>`:"",
-        ok?`<button class="btn pri" type="button" data-aa="create">${go}</button>`:"")};
-  const follow=async id=>{askId=id;const t0=Date.now();
-    while(askId===id&&Date.now()-t0<150000){const a=await get(`/api/asks/${id}`);if(askId!==id)return;drawAsk(a);
-      if(!["demandee","en_cours"].includes(a.status))return a;await new Promise(r=>setTimeout(r,600))}
-    if(askId===id){plan.innerHTML=`<div class="ahead bad">The PC is not answering: is the machine running? (see the "Machine" banner)</div>`}};
-  const send=async(text,parent)=>{const identity=f.querySelector('[name=identity]'),omSel=f.querySelector(".omodelf select.omodel");
-    const{id}=await api("POST","/api/asks",parent?{text,parent}:{text,identity:identity?identity.value:"",launch:resolveEngine(f.launch.value,omSel&&omSel.value)||"",quiet:f.quiet.checked,depth:f.depth.value!=="normal"?f.depth.value:""});
-    drawAsk({status:"demandee"});await follow(id)};
-  f.querySelector("[data-ask]").onclick=async()=>{const t=f.goal.value.trim();if(!t){f.goal.focus();return say("Write your sentence first")}
-    try{say("");await send(t)}catch(x){say(x.message)}};
-  plan.addEventListener("click",async e=>{const b=e.target.closest("[data-aa]");if(!b)return;const a=b.dataset.aa,id=askId;
-    try{
-      if(a==="cancel"||a==="close"){askId=0;plan.hidden=true;plan.innerHTML="";if(id)api("POST",`/api/asks/${id}/cancel`).catch(()=>{});return}
-      if(a==="retry"){await send(f.goal.value.trim());return}
-      if(a==="correct"){const x=plan.querySelector(".afix");x.hidden=false;x.querySelector("input").focus();return}
-      if(a==="fix"){const v=plan.querySelector(".afix input").value.trim();if(!v)return;await send(v,id);return}
-      const r=await get(`/api/asks/${id}`);
-      if(a==="fill"){fillFrom(r.plan.items[0]);askId=0;plan.hidden=true;plan.innerHTML="";api("POST",`/api/asks/${id}/cancel`).catch(()=>{});
-        toast("Form filled in: check it, then \"Add task\"","ok");return}
-      if(a==="create"){b.disabled=true;const c=await api("POST",`/api/asks/${id}/create`);askId=0;plan.hidden=true;
-        const it=r.plan.items[0];if(it.identity&&identity0())store.set("task-profile",it.identity);
-        ui.typing=false;f.goal.value="";f.goal.style.height="";toast(c.message,"ok");
-        const t=c.created.find(x=>x.kind==="task");document.dispatchEvent(new Event("schedules"));
-        if(t){created&&created(t.id)}else{const d=f.closest("dialog");if(d)d.close();location.hash="#tasks"}
-        refresh()}}catch(x){b.disabled=false;say(x.message)}});
-  plan.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches(".afix input")){e.preventDefault();plan.querySelector('[data-aa="fix"]').click()}});
-  const identity0=()=>{const i=f.querySelector('[name=identity]');return i&&i.tagName==="SELECT"};
-  f.onsubmit=async e=>{e.preventDefault();
-    try{say("");
-      const identity=f.querySelector('[name=identity]');   /* la liste des profils, ou le profil imposé (caché) */
-      const omSel=f.querySelector(".omodelf select.omodel"),decSel=f.querySelector(".decmodelf select.omodel");
-      const picked=resolveEngine(f.launch.value,omSel&&omSel.value);
-      if((f.launch.value===OR_CHOOSE||f.launch.value===OC_CHOOSE)&&!picked)throw new Error("Choose a model");
-      const decPicked=f.decision?resolveDecision(f.decision.value,decSel&&decSel.value):"";
-      if(f.decision&&f.decision.value===DEC_CHOOSE&&!decPicked)throw new Error("Choose a model to pick the clicks");
-      const body={created_by:"backoffice",identity:(identity?identity.value:"").trim(),goal:f.goal.value.trim(),shared:f.shared.checked,launch:withMine(picked,f.mine&&f.mine.checked),quiet:f.quiet.checked,egress:f.egress.value,depth:f.depth.value,decision:decPicked,
-        sites:(f.sites.value||"").split(/[,\s]+/).filter(Boolean)};
-      const w=f.when.value;
-      if(w!=="now"){   /* planifiée : le PC crée la tâche à l'heure dite (schedule.py) */
-        if(w==="at"){if(!f.at.value)throw new Error("Choose the date and time");body.run_at=new Date(f.at.value).getTime()/1000}
-        else body.cron=f.cron.value.trim();
-        const r=await api("POST","/api/schedules",body);
-        rememberEngine(picked||f.launch.value);if(picked)store.set(picked.startsWith("opencode/")?"launch-omodel-oc":"launch-omodel-or",picked);if(identity.tagName==="SELECT")store.set("task-profile",identity.value);
-        ui.typing=false;f.goal.value="";f.goal.style.height="";f.when.value="now";when();
-        toast(`Schedule #${r.id} added`,"ok");location.hash="#tasks";refresh();document.dispatchEvent(new Event("schedules"));return}
-      const{id}=await api("POST","/api/tasks",body);
-      rememberEngine(picked||f.launch.value);if(picked&&isDyn(picked))store.set(picked.startsWith("opencode/")?"launch-omodel-oc":"launch-omodel-or",picked);
-      if(f.decision){store.set("decision-pick",decPicked||(f.decision.value===DEC_CHOOSE?"":f.decision.value));if(isOR(decPicked))store.set("decision-omodel",decPicked)}   /* « lancer avec », « décision » et le profil : retenus pour la prochaine tâche */
-      if(identity.tagName==="SELECT")store.set("task-profile",identity.value);
-      ui.typing=false;f.goal.value="";f.goal.style.height="";f.sites.value="";f.shared.checked=false;f.mine.checked=false;f.egress.value="auto";
-      toast(`Task #${id} added`,"ok");
-      created&&created(id);refresh()}catch(x){say(x.message)}}}
-
-/* ---- tâches planifiées : la liste au-dessus des tâches (schedule.py) ---- */
-const when=t=>t?new Date(t*1000).toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).replace(/,/g,""):"";   /* « Sat 21 Nov 14:30 » */
-export function scheduleRow(s){
-  const eng=s.engine?engineLabel(s.engine):"waits for the terminal";
-  const nxt=s.enabled?(s.next_run?`next: <b>${when(s.next_run)}</b>`:"working it out…"):(s.cron?"paused":"finished");
-  return`<div class="sched ${s.enabled?"":"off"}" data-sid="${s.id}">
-    <div class="sg"><b class="clampg">${esc(s.goal)}</b><div class="sm">${esc(s.when)} · ${esc(pname(s.identity))} · ${esc(eng)}${s.depth&&s.depth!=="normal"?` · level ${DEPTH_FR[s.depth]}`:""}</div>
-      <div class="sm">${nxt}${s.last_task?` · last: <a href="#tasks/${s.last_task}">#${s.last_task}</a> ${agoText(s.last_run)}`:""}${s.runs?` · ${plural(s.runs,"run")}`:""}</div>
-      ${s.message?`<div class="sm warn">${esc(s.message)}</div>`:""}</div>
-    <div class="sa"><button class="btn" data-sa="run" title="Creates the task now, without changing the schedule">Run now</button>
-      ${s.enabled?`<button class="btn" data-sa="pause">Pause</button>`:`<button class="btn" data-sa="resume">${s.cron?"Resume":"Turn back on"}</button>`}
-      <button class="btn" data-sa="rm" title="Delete the schedule (tasks already created stay)">Delete</button></div></div>`}
-export function bindSchedules(el,refresh){
-  el.onclick=async e=>{const b=e.target.closest("[data-sa]");if(!b)return;const id=+b.closest("[data-sid]").dataset.sid,a=b.dataset.sa;
-    try{
-      if(a==="rm"){if(!await confirmAsk(`Delete schedule #${id}?`,"It will no longer create tasks. Tasks already created stay.","Delete","bad"))return;await api("DELETE",`/api/schedules/${id}`)}
-      else if(a==="run"){await api("POST",`/api/schedules/${id}/run`);toast("Task created in a few seconds","ok")}
-      else await api("PATCH",`/api/schedules/${id}`,{enabled:a==="resume"});
-      refresh()}catch(x){toast(x.message)}}}
-
-/* ---- ce qu'une tâche rend : un texte en Markdown (tasks.result) et des données typées (tasks.output, outputs.py) ---- */
-/* Markdown sûr : tout est échappé d'abord, seuls titres, listes, tableaux, citations, code, gras, italique et liens
-   http(s) deviennent du HTML. Un ancien résultat en texte brut s'affiche à l'identique. */
-const mdInline=s=>{const keep=[],put=h=>{keep.push(h);return`\u0000${keep.length-1}\u0000`};   /* code et liens mis de côté : le gras et l'italique n'y touchent pas */
-  s=s.replace(/`([^`]+)`/g,(_,c)=>put(`<code>${c}</code>`))
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,t,u)=>put(`<a href="${u}" target="_blank" rel="noopener">${t}</a>`))
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g,(_,b,u)=>b+put(`<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\/(www\.)?/,"").slice(0,60)}</a>`))
-    .replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/(^|[^\w*])\*([^*\s][^*]*)\*/g,"$1<i>$2</i>").replace(/(^|\W)_([^_\s][^_]*)_(?=\W|$)/g,"$1<i>$2</i>");
-  return s.replace(/\u0000(\d+)\u0000/g,(_,i)=>keep[i])};
-export function md(text){
-  const L=esc(String(text||"").replace(/\r/g,"")).split("\n"),out=[];let i=0;
-  const cells=l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
-  while(i<L.length){const l=L[i];
-    if(/^```/.test(l)){const b=[];i++;while(i<L.length&&!/^```/.test(L[i]))b.push(L[i++]);i++;out.push(`<pre><code>${b.join("\n")}</code></pre>`);continue}
-    if(/^#{1,4}\s/.test(l)){const n=l.match(/^#+/)[0].length;out.push(`<h${n+2}>${mdInline(l.replace(/^#+\s*/,""))}</h${n+2}>`);i++;continue}
-    if(/^\s*(---|\*\*\*)\s*$/.test(l)){out.push("<hr>");i++;continue}
-    if(/^\s*\|/.test(l)&&i+1<L.length&&/^\s*\|?\s*:?-{2,}/.test(L[i+1])){const h=cells(l);i+=2;const rows=[];
-      while(i<L.length&&/^\s*\|/.test(L[i]))rows.push(cells(L[i++]));
-      out.push(`<div class="tw"><table><thead><tr>${h.map(c=>`<th>${mdInline(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td class="${/^[-+]?[\d\s.,]+\s?[€$%]?$/.test(c)?"num":""}">${mdInline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);continue}
-    if(/^\s*([-*+]|\d+[.)])\s/.test(l)){const ol=/^\s*\d/.test(l),it=[];
-      while(i<L.length&&/^\s*([-*+]|\d+[.)])\s/.test(L[i])){let x=L[i++].replace(/^\s*([-*+]|\d+[.)])\s/,"");
-        while(i<L.length&&/^\s{2,}\S/.test(L[i])&&!/^\s*([-*+]|\d+[.)])\s/.test(L[i]))x+=" "+L[i++].trim();it.push(`<li>${mdInline(x)}</li>`)}
-      out.push(ol?`<ol>${it.join("")}</ol>`:`<ul>${it.join("")}</ul>`);continue}
-    if(/^&gt;\s?/.test(l)){const b=[];while(i<L.length&&/^&gt;\s?/.test(L[i]))b.push(L[i++].replace(/^&gt;\s?/,""));out.push(`<blockquote>${mdInline(b.join("<br>"))}</blockquote>`);continue}
-    if(!l.trim()){i++;continue}
-    const p=[];while(i<L.length&&L[i].trim()&&!/^(#{1,4}\s|```|\s*([-*+]|\d+[.)])\s|&gt;|\s*\|)/.test(L[i]))p.push(L[i++]);
-    if(!p.length)p.push(L[i++]);
-    out.push(`<p>${mdInline(p.join("<br>"))}</p>`)}
-  return out.join("")}
-/* un texte en Markdown sur une ligne, sans ses marques (la chronologie) */
-const flat=t=>String(t||"").replace(/^#+\s*/gm,"").replace(/^\s*\|?[-:| ]+\|?\s*$/gm,"").replace(/[*`]/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\s*\|\s*/g," · ").replace(/\s*\n+\s*/g," · ").replace(/^ · | · $/g,"");
-/* la première ligne utile d'un résultat, sans Markdown : l'aperçu dans la ligne de la tâche */
-export const mdLine=t=>{const ls=String(t||"").split("\n").filter(l=>l.trim()&&!/^\s*\|?[-:| ]+$/.test(l)&&!/^```/.test(l));
-  const l=ls.find(l=>!/^#/.test(l))||ls[0]||"";   /* la première phrase plutôt que le titre d'un rapport */
-  return l.replace(/^[#>\-*+\s|]+|[*`]/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\s*\|\s*/g," · ").trim()};
-/* un rapport : un texte en Markdown avec au moins un titre, un tableau ou une liste, sur plusieurs lignes */
-export const isReport=t=>!!t&&t.includes("\n")&&/^(#{1,4}\s|\s*\|.*\||\s*([-*+]|\d+[.)])\s)/m.test(t);
-export const OUT={value:"value",list:"list",record:"record",files:"files",action:"action",verdict:"verdict"};
-const IMG=/\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i;
-const fmt=(v,dec)=>v===null||v===undefined||v===""?"":typeof v==="number"?v.toLocaleString("en-GB",dec==null?{}:{minimumFractionDigits:dec,maximumFractionDigits:dec}):typeof v==="boolean"?(v?"yes":"no"):String(v);
-/* les décimales d'une colonne de nombres : autant que la valeur qui en a le plus (56.50 sous 47.82, pas 56.5) */
-const decimals=vals=>Math.min(4,Math.max(0,...vals.filter(v=>typeof v==="number").map(v=>(String(v).split(".")[1]||"").length)));
-const host=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return u}};
-const ext=(u,txt)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${txt??esc(host(u))}</a>`;
-const fileUrl=(id,f)=>`/api/files/${id}/${encodeURIComponent(f)}`;
-/* l'état d'affichage d'une liste (tri, recherche, tout afficher) survit au rafraîchissement automatique */
-const listState=new Map();
-const LIST_PAGE=50;
-function listView(id,o){const st=listState.get(id)||{sort:null,dir:1,q:"",all:false};listState.set(id,st);
-  if(!(o.items||[]).length)return`<div class="note">No rows: nothing found.</div>`;
-  const cols=o.columns||[],img=o.items.some(r=>r.image),link=o.items.some(r=>r.url);
-  let rows=o.items.map((r,n)=>({r,n}));
-  if(st.q)rows=rows.filter(({r})=>Object.values(r).join(" ").toLowerCase().includes(st.q));
-  if(st.sort){const k=st.sort;rows.sort((a,b)=>{const x=a.r[k],y=b.r[k];
-    if(x==null||x==="")return 1;if(y==null||y==="")return -1;
-    return(typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"en",{numeric:true}))*st.dir})}
-  const shown=st.all?rows:rows.slice(0,LIST_PAGE);
-  const num=k=>o.items.every(r=>r[k]==null||typeof r[k]==="number");
-  const dec=Object.fromEntries(cols.map(c=>[c,decimals(o.items.map(r=>r[c]))]));
-  return`<div class="o-list" data-list="${id}"><div class="o-bar">${o.items.length>8?`<input type="search" data-lq placeholder="Search the ${o.items.length} rows" value="${esc(st.q)}" aria-label="Search the list">`:""}
-    <span class="cnt">${rows.length===o.items.length?plural(o.items.length,"row"):`${rows.length} of ${o.items.length}`}</span>
-    <button class="btn mini" data-csv="${id}" title="All rows, for a spreadsheet">${IC.dl}CSV</button></div>
-    <div class="tw"><table><thead><tr>${img?"<th></th>":""}${cols.map(c=>`<th class="${num(c)?"num":""}"><button data-sort="${esc(c)}" title="Sort">${esc(c)}${st.sort===c?(st.dir>0?" ↑":" ↓"):""}</button></th>`).join("")}${link?"<th></th>":""}</tr></thead>
-    <tbody>${shown.map(({r})=>`<tr>${img?`<td class="im">${r.image?`<a href="${esc(r.image)}" target="_blank" rel="noopener"><img loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(r.image)}"></a>`:""}</td>`:""}${cols.map(c=>`<td class="${typeof r[c]==="number"?"num":""}">${esc(fmt(r[c],dec[c]))}</td>`).join("")}${link?`<td>${r.url?ext(r.url,"open"):""}</td>`:""}</tr>`).join("")}</tbody></table></div>
-    ${rows.length>shown.length?`<button class="btn mini ghost" data-lall>Show ${plural(rows.length-shown.length,"more row")}</button>`:""}</div>`}
-/* pour un tableur français : « ; » entre les champs, virgule décimale, et une cellule qui commencerait par = + - @
-   (texte venu d'un site) ne devient jamais une formule */
-function csv(o){const cols=[...(o.columns||[]),...(o.items.some(r=>r.url)?["url"]:[]),...(o.items.some(r=>r.image)?["image"]:[])];
-  const q=x=>{let v=x==null?"":typeof x==="number"?String(x).replace(".",","):String(x);if(typeof x!=="number"&&/^[=+\-@\t\r]/.test(v))v="'"+v;
-    return/[;"\n\r]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
-  return"﻿"+[cols.map(q).join(";"),...o.items.map(r=>cols.map(c=>q(r[c])).join(";"))].join("\r\n")}
-/* une vue par type ; les éléments communs (ce qui manque, les sources) en dessous */
-export function outputView(id,o){if(!o||!OUT[o.kind])return"";let body="";
-  if(o.kind==="value")body=`<div class="o-value"><b>${esc(fmt(o.value))}</b>${o.unit?`<span>${esc(o.unit)}</span>`:""}${o.label?`<small>${esc(o.label)}</small>`:""}${o.url?`<small>${ext(o.url)}</small>`:""}</div>`;
-  else if(o.kind==="list")body=listView(id,o);
-  else if(o.kind==="record")body=`<div class="o-record">${o.image?`<a href="${esc(o.image)}" target="_blank" rel="noopener"><img loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(o.image)}"></a>`:""}
-    <dl>${Object.entries(o.fields).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(fmt(v))}</dd>`).join("")}${o.url?`<dt>page</dt><dd>${ext(o.url,esc(o.url))}</dd>`:""}</dl></div>`;
-  else if(o.kind==="files"){const src=it=>it.file?fileUrl(id,it.file):it.url,isImg=it=>IMG.test(it.file||it.url);
-    const im=o.items.filter(isImg),docs=o.items.filter(it=>!isImg(it));
-    body=`${im.length?`<div class="o-gal">${im.map(it=>`<figure><a href="${esc(src(it))}" target="_blank" rel="noopener"><img loading="lazy" referrerpolicy="no-referrer" alt="${esc(it.name||"")}" src="${esc(src(it))}"></a>
-      <figcaption>${esc(it.name||it.note||"")}${it.source?` · ${ext(it.source)}`:""}</figcaption></figure>`).join("")}</div>`:""}
-      ${docs.length?`<ul class="o-docs">${docs.map(it=>`<li><a href="${esc(src(it))}" target="_blank" rel="noopener" ${it.file?"download":""}>${IC.dl}${esc(it.name||it.file||host(it.url))}</a>${it.note?` <span class="note">${esc(it.note)}</span>`:""}${it.source?` · ${ext(it.source)}`:""}</li>`).join("")}</ul>`:""}`}
-  else if(o.kind==="action")body=`<div class="o-action"><div><span class="pill termine">${esc(o.done)}</span>${o.ref?` <span class="note">ref. ${esc(o.ref)}</span>`:""}</div>
-    ${o.url?`<a class="btn pri" href="${esc(o.url)}" target="_blank" rel="noopener">${IC.open}Open page</a>`:""}
-    ${o.file?`<a href="${esc(fileUrl(id,o.file))}" target="_blank" rel="noopener"><img loading="lazy" alt="proof" src="${esc(fileUrl(id,o.file))}"></a>`:""}</div>`;
-  else if(o.kind==="verdict")body=`<div class="o-verdict"><b>${esc(o.answer)}</b>${o.confidence?` <span class="pill a_verifier">confidence ${esc(o.confidence)}</span>`:""}
-    ${(o.reasons||[]).length?`<ul>${o.reasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul>`:""}</div>`;
-  return`${body}${o.missing?`<div class="o-missing"><b>Not done</b> ${esc(o.missing)}</div>`:""}
-    ${(o.sources||[]).length?`<details class="o-src"><summary>${plural(o.sources.length,"source")} read</summary><ul>${o.sources.map(u=>`<li>${ext(u,esc(u))}</li>`).join("")}</ul></details>`:""}`}
-/* les fichiers de la tâche (admin image, --attach) que les données typées ne montrent pas déjà : une image s'ouvre
-   en grand ou se télécharge, un document se télécharge */
-function filesView(id,files,o,blocked){const used=new Set([o&&o.file,...((o&&o.items)||[]).map(it=>it.file)]);
-  const fs=(files||[]).filter(f=>!used.has(f)),bad=(blocked||[]).filter(f=>!used.has(f));
-  if(!fs.length&&!bad.length)return"";const im=fs.filter(f=>IMG.test(f)),docs=fs.filter(f=>!IMG.test(f));
-  return`<div class="o-files"><b>Task files</b>${bad.length?`<p class="note">${bad.map(esc).join(", ")} - this container cannot read them (the label of the file). On the machine: chcon --reference data/files data/files/<task>/<file></p>`:""}${im.length?`<div class="o-gal">${im.map(f=>`<figure><a href="${esc(fileUrl(id,f))}" target="_blank" rel="noopener"><img loading="lazy" alt="${esc(f)}" src="${esc(fileUrl(id,f))}"></a>
-    <figcaption><a href="${esc(fileUrl(id,f))}" download="${esc(f)}" title="Download">${IC.dl}${esc(f)}</a></figcaption></figure>`).join("")}</div>`:""}
-    ${docs.length?`<ul class="o-docs">${docs.map(f=>`<li><a href="${esc(fileUrl(id,f))}" download="${esc(f)}">${IC.dl}${esc(f)}</a></li>`).join("")}</ul>`:""}</div>`}
-/* une consigne de plus sur une tâche, quel que soit son statut : le PC relance Claude dans la session de la tâche
-   (service.request_followup) ; le texte en cours de saisie est gardé au redessin (data-keep), la note suit l'état */
-function followForm(t){const busy=t.launch==="en_cours",back=!!(t.needs_human&&t.human&&t.human.back);   /* une tâche qui attend : « Renvoyer à l'IA » (human.send_back, elle repasse en cours) */
-  const saved=t.launch_engine||store.get("launch-engine","")||DEF,main=mainOf(saved),cur=isDyn(saved)?saved:"";
-  const prov=main===OC_CHOOSE?"oc":"or",ns=prov;
-  return`<form class="follow" data-follow="${t.id}" ${back?'data-back="1"':""} onclick="event.stopPropagation()">
-    ${back?`<div class="olbl">Hand back to the AI</div>`:""}
-    <textarea name="text" data-keep="fu${t.id}" rows="2" maxlength="4000" placeholder="${esc(back?t.human.back_hint:"Add an instruction to this task")}" title="E.g. change the title, add an image: the run picks the task up with it" aria-label="${back?"Instruction for the AI":"New instruction"}"></textarea>
-    <div class="fu-bar"><select class="eng" name="engine" data-keepval="fe${t.id}" aria-label="Model">${engineOptions(saved)}</select>
-      ${pickerHtml(ns,prov,cur,`fo${t.id}`)}
-      ${MINE[mainOf(saved)]?mineBox(`name="mine" data-keepval="fm${t.id}"`,!!BASE[t.launch_engine]):""}<button class="btn pri" type="submit">${back?"Hand back to the AI":"Send"}</button>
-      <span class="note">${back?"the task goes back to running: the AI picks the page up where it left off":t.followup?"an instruction is already waiting, this one is added to it":busy?"a run is working on it: it will read this at the end of its turn":"resumes the task"+(["termine","echec","annulee"].includes(t.status)?", which will be reopened":"")}</span></div></form>`}
-export function bindFollow(r,onSent){r.querySelectorAll("form[data-follow]").forEach(f=>{if(f._bound)return;f._bound=true;
-  const syncMine=()=>{const l=f.mine&&f.mine.closest("label.chk");if(l)l.style.display=MINE[f.engine.value]?"":"none"};
-  const syncModel=()=>{const v=f.engine.value,box=f.querySelector(".fu-bar span.opick");
-    if(box){const isPick=v===OR_CHOOSE||v===OC_CHOOSE;box.hidden=!isPick;
-      if(isPick){const prov=v===OC_CHOOSE?"oc":"or";box.dataset.ns=prov;box.dataset.prov=prov;
-        const sel=box.querySelector("select.omodel");
-        fillPicker(box,sel&&sel.value||store.get(prov==="oc"?"launch-omodel-oc":"launch-omodel-or",""))}}
-    syncMine()};
-  if(f.engine)f.engine.onchange=()=>{f.engine.dataset.touched=1;syncModel()};
-  if(f.mine)f.mine.addEventListener("change",()=>{f.mine.dataset.touched=1});
-  f.querySelectorAll("span.opick").forEach(b=>{bindPicker(b);syncPickerBox(b)});syncModel();
-  f.onsubmit=async e=>{e.preventDefault();const id=+f.dataset.follow,b=f.querySelector("button[type=submit]"),ta=f.text,text=ta.value.trim();
-    if(!text||sending.has(id))return;sending.add(id);b.disabled=true;   /* ta : le champ, même si la ligne est redessinée pendant l'envoi (data-keep le déplace) ; sending : un formulaire redessiné pendant l'envoi a un bouton actif, un second clic ne renvoie pas la consigne */
-    try{say("");const omSel=f.querySelector(".fu-bar select.omodel");
-      const picked=resolveEngine(f.engine.value,omSel&&omSel.value);
-      if((f.engine.value===OR_CHOOSE||f.engine.value===OC_CHOOSE)&&!picked)throw new Error("Choose a model");
-      const engine=withMine(picked,f.mine&&f.mine.checked);
-      if(isDyn(engine))store.set(engine.startsWith("opencode/")?"launch-omodel-oc":"launch-omodel-or",engine);
-      rememberEngine(engine);
-      const back=!!f.dataset.back,r=await api("POST",`/api/tasks/${f.dataset.follow}/${back?"sendback":"followup"}`,{text,engine});ta.value="";
-      if(back)toast(r.message||"The AI is taking the task back","ok");onSent&&onSent(+f.dataset.follow,engine,back)}
-    catch(x){say(x.message)}finally{sending.delete(id);b.disabled=false}}})}
-const sending=new Set();
-/* le résultat d'une tâche dépliée : le texte tout de suite, les données typées une fois lues (cache par mise à jour) */
-const prevOpen=new Set();
-/* les résultats que la tâche a rendus avant le dernier : le plus récent d'abord (le texte entier est dans la chronologie) */
-async function previous(id,el){const es=(await get(`/api/tasks/${id}/events`)).filter(e=>e.kind==="result"&&!/^\((proposé par le pilote|proposed by the pilot)\)/.test(e.message)).slice(0,-1).reverse();
-  if(!el.isConnected)return;
-  el.innerHTML=es.map(e=>`<div class="out"><div class="olbl">${esc(new Date(e.ts*1000).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).replace(/,/g,""))}</div><div class="md">${md(e.message.replace(/^\[[^\]]+\] /,""))}</div></div>`).join("")||'<div class="note">none</div>'}
-const outCache=new Map(),srcOpen=new Set(),tlCount=new Map();let tlModal=null;
-export async function taskOutput(t,el){
-  const key=`${t.id}:${t.updated_at}`;let o=outCache.get(key);
-  if(o===undefined){try{o=await get(`/api/tasks/${t.id}/output`);outCache.set(key,o)}catch(e){o=null}}   /* un échec n'est pas gardé : réessayé au rafraîchissement */
-  if(!el.isConnected)return;el.innerHTML=outputView(t.id,o)+filesView(t.id,t.files,o,t.files_unreadable);
-  const src=el.querySelector(".o-src");if(src){src.open=srcOpen.has(t.id);src.ontoggle=()=>src.open?srcOpen.add(t.id):srcOpen.delete(t.id)}   /* reste ouvert au rafraîchissement */
-  el.querySelectorAll("[data-sort]").forEach(b=>b.onclick=()=>{const st=listState.get(t.id);const k=b.dataset.sort;
-    st.dir=st.sort===k?-st.dir:1;st.sort=k;taskOutput(t,el)});
-  const q=el.querySelector("[data-lq]");
-  if(q)q.oninput=()=>{listState.get(t.id).q=q.value.trim().toLowerCase();const pos=q.selectionStart;taskOutput(t,el).then(()=>{const n=el.querySelector("[data-lq]");if(n){n.focus();n.setSelectionRange(pos,pos)}})};
-  const all=el.querySelector("[data-lall]");if(all)all.onclick=()=>{listState.get(t.id).all=true;taskOutput(t,el)};
-  const c=el.querySelector("[data-csv]");if(c)c.onclick=()=>{const a=document.createElement("a");
-    a.href=URL.createObjectURL(new Blob([csv(o)],{type:"text/csv"}));a.download=`task-${t.id}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}
-
-/* ---- tâches : filtres, lignes dépliables, chronologie ---- */
-/* Claude Code lancé depuis ici (tasks.launch) avec un moteur (tasks.launch_engine, mêmes clés que launcher.ENGINES) :
-   demandé, puis pris par le PC, puis fini */
-/* the agent preselected: the one the host marks as default, else the first offered */
-let DEF="";
-export let ENGINES=[["sonnet","Claude Sonnet 5.5"],["haiku","Claude Haiku 5.5 (low effort)"],["local","Local model (the one that is loaded)"],["deepseek","DeepSeek V4.1 Flash (OpenRouter)"],["luna","GPT-6 Luna (OpenRouter)"]];
-/* la case « mon Claude » : le même modèle Anthropic avec tout son environnement (skills, MCP, clés du ~/.bashrc) au lieu du
-   run isolé (launcher.ENGINES, clés « <modèle>-moi », harness claude uniquement) ; elle se coche tâche par tâche, jamais retenue */
-let MINE={sonnet:"sonnet-moi",haiku:"haiku-moi"},BASE={"sonnet-moi":"sonnet","haiku-moi":"haiku"};
-const withMine=(engine,mine)=>mine&&MINE[engine]||engine,baseOf=k=>BASE[k]||k;
-const rememberEngine=v=>store.set("launch-engine",v||DEF);
-const mineTitle="Checked: Claude runs with your whole environment (your skills, your MCP servers, the keys in ~/.bashrc, your files), as in your terminal; a page it reads could influence it. Unchecked: the profile's isolated Claude (only bin/admin)";
-const mineBox=(attrs,on)=>`<label class="chk" title="${mineTitle}" onclick="event.stopPropagation()"><input type="checkbox" ${attrs} ${on?"checked":""}> My Claude (my tools and my keys)</label>`;
-const enginesP=get("/api/engines").then(es=>{DEF=(es.find(e=>e.default)||es[0]||{}).key||"";ENGINES=es.filter(e=>!e.full).map(e=>[e.key,e.label]);
-  HAS_OPENCODE=es.some(e=>e.harness==="opencode");
-  MINE={};BASE={};es.filter(e=>e.full).forEach(e=>{MINE[e.base]=e.key;BASE[e.key]=e.base})}).catch(()=>{});   /* ceux que l'instance propose */
-const ENGINE_SHORT={sonnet:"Sonnet",haiku:"Haiku",moi:"My Claude",local:"Local model",deepseek:"DeepSeek",luna:"GPT Luna"};
-/* Les catalogues opencode : un modèle par API (launcher.openrouter_models / opencode_models, publiés par le host).
-   [{id,label}] avec id = la clé moteur (« openrouter/<éditeur>/<modèle> », « opencode/<modèle> »). */
-export let OR_MODELS=[],OC_MODELS=[];
-const orP=get("/api/models/openrouter").then(ms=>{OR_MODELS=Array.isArray(ms)?ms:[]}).catch(()=>{});
-const ocP=get("/api/models/opencode").then(ms=>{OC_MODELS=Array.isArray(ms)?ms:[]}).catch(()=>{});
-/* « Autre modèle OpenRouter / Opencode… » : les deux providers du harness opencode. Le moteur envoyé
-   est la clé du modèle choisi (« openrouter/… » ou « opencode/… »), jamais le placeholder. */
-export const OR_CHOOSE="__openrouter__",OC_CHOOSE="__opencode__";
-let HAS_OPENCODE=true;   /* LAUNCH_ENGINES=local : pas de harness opencode, pas de pickers (mis à jour par /api/engines) */
-const isOR=k=>typeof k==="string"&&k.startsWith("openrouter/"),isOC=k=>typeof k==="string"&&k.startsWith("opencode/");
-const isDyn=k=>isOR(k)||isOC(k);
-/* une seule clé locale depuis le 19/11 : un ancien choix retenu (local-rtx, qwen3.8-flash-next…) = « local » */
-const legacyLocal=k=>typeof k==="string"&&/^(local-(rtx|igpu)|qwen[\w.\-]*)$/.test(k)?"local":k;
-const shortOf=k=>{const b=baseOf(legacyLocal(k));if(ENGINE_SHORT[b])return ENGINE_SHORT[b];
-  if(typeof k==="string"&&k.includes("/")){const m=k.split("/").pop();return m.length>26?m.slice(0,25)+"…":m}return"Claude"};
-export const engineLabel=k=>{k=legacyLocal(k);const f=ENGINES.find(e=>e[0]===k);if(f)return f[1];
-  if(isOR(k))return`OpenRouter · ${k.slice(11)}`;if(isOC(k))return`Opencode · ${k.slice(9)}`;return k||"Claude"};
-export const decLabel=k=>{const f=DECISIONS.find(d=>d[0]===k);if(f)return f[1];
-  if(isOR(k))return`OpenRouter · ${k.slice(11)}`;return k||DEC_DEFAULT};
-/* ---- picker provider → modèle : recherche + épinglés, pareil pour « Lancer avec » et « Décision » ---- */
-/* épinglés par espace (« or » = lancer/OpenRouter, « oc » = lancer/Opencode, « dec » = décision/OpenRouter),
-   retenus ; un épinglé reste en tête de sa liste ET devient un choix direct de la première sélection */
-const pinsGet=ns=>{try{const a=JSON.parse(store.get("pin-"+ns,"[]"));return Array.isArray(a)?a.filter(k=>typeof k==="string"):[]}catch(e){return[]}};
-const pinsSet=(ns,a)=>store.set("pin-"+ns,JSON.stringify(a));
-const togglePin=(ns,k)=>{let a=pinsGet(ns);a=a.includes(k)?a.filter(x=>x!==k):[...a,k];pinsSet(ns,a);return a.includes(k)};
-const pinLabel=k=>{const m=OR_MODELS.find(m=>m.id===k)||OC_MODELS.find(m=>m.id===k);return m?m.label:k.split("/").pop()};
-const pinnedMainOpts=ns=>pinsGet(ns).map(k=>[k,`📌 ${pinLabel(k)}`]);
-const mainOf=k=>{k=legacyLocal(k);if(isDyn(k)&&(pinsGet("or").includes(k)||pinsGet("oc").includes(k)))return k;
-  return isOR(k)?OR_CHOOSE:isOC(k)?OC_CHOOSE:(k||DEF)};
-const decMainOf=k=>{if(isOR(k)&&pinsGet("dec").includes(k))return k;return isOR(k)?DEC_CHOOSE:(k||"")};
-/* « Choisir un modèle… » d'abord : sans modèle retenu, rien n'est choisi en douce (le premier du catalogue) */
-const modelPh=cur=>`<option value="" ${cur?"":"selected"}>Choose a model…</option>`;
-const orModelOptions=(cur,ns="or")=>{const pins=pinsGet(ns).filter(isOR);
-  const g={};for(const m of OR_MODELS){if(pins.includes(m.id))continue;const pub=(m.id||"").split("/")[1]||"other";(g[pub]=g[pub]||[]).push(m)}
-  if(!OR_MODELS.length&&!pins.length)return`<option value="">No models (is the PC offline?)</option>`;
-  return modelPh(cur)+(pins.length?`<optgroup label="📌 Pinned">${pins.map(k=>`<option value="${esc(k)}" ${k===cur?"selected":""}>${esc(pinLabel(k))}</option>`).join("")}</optgroup>`:"")
-    +Object.keys(g).sort().map(p=>`<optgroup label="${esc(p)}">${g[p].map(m=>`<option value="${esc(m.id)}" ${m.id===cur?"selected":""}>${esc(m.label)}</option>`).join("")}</optgroup>`).join("")};
-const ocModelOptions=(cur,ns="oc")=>{const pins=pinsGet(ns).filter(isOC);
-  const g=pins.length?`<optgroup label="📌 Pinned">${pins.map(k=>`<option value="${esc(k)}" ${k===cur?"selected":""}>${esc(pinLabel(k))}</option>`).join("")}</optgroup>`:"";
-  const rest=OC_MODELS.filter(m=>!pins.includes(m.id)).map(m=>`<option value="${esc(m.id)}" ${m.id===cur?"selected":""}>${esc(m.label)}</option>`).join("");
-  return(g+rest)?modelPh(cur)+g+rest:`<option value="">No models (is the PC offline?)</option>`};
-/* un champ de recherche devant une liste de 400 modèles : ne montre que les options qui matchent (label ou id) */
-const applyModelFilter=(sel,q)=>{q=(q||"").trim().toLowerCase();let n=0;
-  for(const o of sel.options){const hit=!q||o.text.toLowerCase().includes(q)||o.value.toLowerCase().includes(q);o.hidden=!hit;if(hit)n++}
-  for(const g of sel.querySelectorAll("optgroup"))g.hidden=[...g.children].every(o=>o.hidden);
-  return n};
-/* Une box picker (data-ns/data-prov : l'espace du pin et le provider) : son select modèle, sa recherche,
-   son bouton pin, son compteur. Le select principal du même formulaire se retrouve depuis la box. */
-const mainSelOf=box=>{const scope=box.closest("form,.launch,.fu-bar")||box;
-  return scope.querySelector(box.dataset.ns==="dec"?"select[data-dec],select[name=decision]"
-    :"select[data-eng],select[name=launch],select[name=engine]")};
-const syncMainPins=main=>{const nss=main.matches("select[name=decision],select[data-dec]")?["dec"]:["or","oc"];
-  [...main.options].forEach(o=>{if(isDyn(o.value))o.remove()});
-  for(const ns of nss)for(const k of pinsGet(ns)){const o=document.createElement("option");
-    o.value=k;o.textContent=`📌 ${pinLabel(k)}`;main.append(o)}};
-const syncPinBtn=box=>{const b=box.querySelector("button.ombtn"),sel=box.querySelector("select.omodel");
-  if(!b||!sel)return;const on=!!sel.value&&pinsGet(box.dataset.ns).includes(sel.value);
-  b.textContent=on?"✓ Pinned":"📌 Pin";
-  b.title=on?"Remove from pinned":"Keep at the top of the list and in the first menu"};
-const syncMcount=box=>{const c=box.querySelector(".omcount"),sel=box.querySelector("select.omodel");
-  if(!c||!sel)return;const n=[...sel.options].filter(o=>o.value&&!o.hidden).length;
-  c.textContent=`${n} model${n===1?"":"s"}`};
-/* Remplit le select modèle (groupe épinglés + catalogue), garde la sélection, réapplique la recherche */
-const fillPicker=(box,cur)=>{const ns=box.dataset.ns,prov=box.dataset.prov,sel=box.querySelector("select.omodel");
-  if(!sel)return;
-  sel.innerHTML=prov==="oc"?ocModelOptions(cur,ns):orModelOptions(cur,ns);
-  if(cur&&[...sel.options].some(o=>o.value===cur))sel.value=cur;
-  const f=box.querySelector("input.omfilter");if(f)applyModelFilter(sel,f.value);
-  syncPinBtn(box);syncMcount(box)};
-/* L'état d'un picker déjà dessiné (recherche tapée gardée, bouton pin, compteur), sans le repeupler */
-const syncPickerBox=box=>{const sel=box.querySelector("select.omodel"),f=box.querySelector("input.omfilter");
-  if(sel&&f)applyModelFilter(sel,f.value);syncPinBtn(box);syncMcount(box)};
-const onFilterInput=inp=>{const box=inp.parentElement,sel=box.querySelector("select.omodel");
-  if(!sel)return;applyModelFilter(sel,inp.value);
-  const o=sel.selectedOptions[0];
-  if(inp.value.trim()&&(!o||!o.value||o.hidden)){const first=[...sel.options].find(x=>x.value&&!x.hidden);if(first){sel.value=first.value;onModelChange(sel)}}
-  syncMcount(box)};
-const onModelChange=sel=>{const box=sel.parentElement;syncPinBtn(box);const ns=box.dataset.ns;
-  if(sel.value)store.set(ns==="dec"?"decision-omodel":ns==="oc"?"launch-omodel-oc":"launch-omodel-or",sel.value)};
-const chooseOfNs=ns=>ns==="dec"?DEC_CHOOSE:ns==="oc"?OC_CHOOSE:OR_CHOOSE;
-const onPinClick=btn=>{const box=btn.parentElement,sel=box.querySelector("select.omodel");
-  const k=sel&&sel.value;if(!k)return;const ns=box.dataset.ns,on=togglePin(ns,k);
-  fillPicker(box,k);
-  const main=mainSelOf(box);
-  if(main){syncMainPins(main);
-    if(on)main.value=k;
-    else{main.value=chooseOfNs(ns);if([...sel.options].some(o=>o.value===k))sel.value=k}
-    main.dispatchEvent(new Event("change"))}
-  syncPinBtn(box);syncMcount(box)};
-const bindPicker=box=>{if(!box||box._bound)return;box._bound=true;
-  const f=box.querySelector("input.omfilter");if(f)f.oninput=()=>onFilterInput(f);
-  const s=box.querySelector("select.omodel");if(s)s.onchange=()=>onModelChange(s);
-  const b=box.querySelector("button.ombtn");if(b)b.onclick=e=>{e.stopPropagation();onPinClick(b)}};
-/* Le HTML d'un picker : recherche + select modèle + pin + compteur dans un span.opick
-   (data-ns/data-prov : l'espace du pin et le provider). keep : préfixe data-keep dans les lignes de tâches. */
-const pickerHtml=(ns,prov,cur,keep,ph)=>`<span class="opick" data-ns="${ns}" data-prov="${prov}"><input type="search" class="omfilter" ${keep?`data-keep="${keep}f" `:""}placeholder="${ph||"Search models…"}" aria-label="Search models" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-  <select class="eng omodel" ${keep?`data-keep="${keep}m" `:""}aria-label="Model">${prov==="oc"?ocModelOptions(cur,ns):orModelOptions(cur,ns)}</select>
-  <button class="btn mini ghost ombtn" type="button" title="Keep at the top of the list and in the first menu">📌 Pin</button>
-  <span class="omcount note"></span></span>`;
-/* Le modèle qui choisit chaque clic de jev (tasks.decision_engine ; "" = le défaut de la configuration) : le défaut, Jev, plus tout modèle OpenRouter au choix
-   (même picker que « Lancer avec ») */
-export let DECISIONS=[["jev","Jev (TypeSafe)"]],HAS_DEC_OR=true,DEC_DEFAULT="Default";
-const decisionsP=get("/api/decisions").then(ds=>{const list=Array.isArray(ds)?ds:ds.decisions||[];
-  DECISIONS=list.map(d=>[d.key,d.label]);HAS_DEC_OR=Array.isArray(ds)?true:ds.openrouter!==false;
-  if(ds.default)DEC_DEFAULT="Default: "+ds.default}).catch(()=>{});
-/* les choix de l'instance sont lus : un formulaire dessiné avant (sans « Décision ») se redessine */
-export const ready=Promise.all([enginesP,decisionsP,orP,ocP]);
-export const choicesKey=()=>ENGINES.map(e=>e[0]).join()+"|"+DECISIONS.map(d=>d[0]).join()+"|"+DEC_DEFAULT+"|"+OR_MODELS.map(m=>m.id).join()+"|"+OC_MODELS.map(m=>m.id).join()
-  +"|"+["or","oc","dec"].map(ns=>pinsGet(ns).join(",")).join("|")+"|"+(HAS_OPENCODE?"oc":"")+(HAS_DEC_OR?"dor":"");
-const DECISION_ALIASES={"clef-flash":"","clef-flash-igpu":"","clef-flash-rtx":"","webjev-igpu":""};   /* modèles locaux retirés le 23/12/2026 */
-export const DEC_CHOOSE="__dec_or__";
-export const decisionOptions=cur=>{const main=decMainOf(DECISION_ALIASES[cur]??cur);
-  return[["",DEC_DEFAULT],...DECISIONS,...(HAS_DEC_OR?[[DEC_CHOOSE,"Other OpenRouter model…"]]:[]),...pinnedMainOpts("dec")]
-  .map(([k,l])=>`<option value="${k}" ${k===main?"selected":""}>${esc(l)}</option>`).join("")};
-/* Le modèle de décision réellement envoyé : le modèle choisi quand un provider est sélectionné, sinon le choix. */
-export const resolveDecision=(main,omodel)=>main===DEC_CHOOSE?(omodel||""):(main||"");
-const decisionTitle="The model that picks each click in the browser (jev): the one your configuration says, Jev at TypeSafe, or a model on OpenRouter";
-const CHOOSE_OPTS=[[OR_CHOOSE,"Other OpenRouter model…"],[OC_CHOOSE,"Other Opencode model…"]];
-export const engineOptions=(cur,none)=>{const main=mainOf(cur),cats=HAS_OPENCODE?CHOOSE_OPTS:[];
-  const pins=[...pinnedMainOpts("or"),...pinnedMainOpts("oc")];
-  return (none?[["","Don't run (waits for the terminal)"],...ENGINES,...cats,...pins]:[...ENGINES,...cats,...pins])
-  .map(([k,l])=>`<option value="${k}" ${k===main?"selected":""}>${esc(l)}</option>`).join("")};
-/* Le moteur réellement envoyé : le modèle choisi du catalogue quand un provider est sélectionné, sinon le moteur. */
-export const resolveEngine=(main,omodel)=>main===OR_CHOOSE||main===OC_CHOOSE?(omodel||""):(main||DEF);
-/* qui a créé la tâche (provenance.py) : la clé stockée (`unit:ia-stats`, `schedule:3`, vide = inconnu) dite en mots ici seulement */
+const TASK={en_attente:"Waiting",en_cours:"Running",login:"Login needed",captcha:"Captcha","2fa":"2FA code",a_valider:"Ready to send",a_verifier:"Result to check",bloque:"Site blocked",termine:"Done",echec:"Failed",annulee:"Cancelled"};
+const ORDER=["login","captcha","2fa","a_valider","bloque","a_verifier","en_cours","en_attente","termine","echec","annulee"];
+const TASK_GROUPS={"@active":["en_cours","login","captcha","2fa","a_valider","a_verifier","bloque"]};
+const KIND={decision:"Decision",run:"Autopilot",read:"Page read",jev:"Click step",status:"Status",launch:"Run with",note:"Note"};
 const BY_FAMILY={backoffice:"Back-office",telegram:"Telegram",schedule:"Schedule",unit:"Timer or service",routine:"Routine",run:"Launched run",session:"Claude session",api:"API client",watch:"Login watch",terminal:"Terminal"};
-const BY_DETAIL=["unit","routine","schedule","run"];   /* les familles dont chaque valeur est une source à part (une routine, un minuteur) : listées une à une dans le filtre */
-export const byFamily=v=>(v||"").split(":")[0];
-export const byLabel=v=>{if(!v)return"Unknown";const f=byFamily(v),d=v.slice(f.length+1);
-  return d?`${BY_FAMILY[f]||f} · ${f==="schedule"||f==="run"?"#"+d:d}`:(BY_FAMILY[f]||f)};
-const byOptions=(all,cur)=>{const n={};all.forEach(t=>{const k=t.created_by||"";n[k]=(n[k]||0)+1;
-    if(k.includes(":")){const f=byFamily(k);n[f]=(n[f]||0)+1}});
-  const fams=[...Object.keys(BY_FAMILY),...Object.keys(n).filter(f=>f&&!f.includes(":")&&!BY_FAMILY[f])].filter(f=>n[f]),out=[["all","All sources"]];   /* une source que le code ne connaît pas (--by monscript) se choisit aussi */
-  fams.forEach(f=>{out.push([f,`${BY_FAMILY[f]||f} (${n[f]})`]);
-    if(BY_DETAIL.includes(f))Object.keys(n).filter(k=>byFamily(k)===f&&k.includes(":")).sort().forEach(k=>out.push([k,`\u00a0\u00a0${byLabel(k).split(" · ").slice(1).join(" · ")} (${n[k]})`]))});
-  if(n[""])out.push(["unknown",`Unknown (${n[""]})`]);
-  if(cur&&cur!=="all"&&!out.some(o=>o[0]===cur))out.push([cur,`${byLabel(cur==="unknown"?"":cur)} (0)`]);   /* le choix retenu dont plus aucune tâche ne vient reste visible */
-  return out};
-const LAUNCH={demandee:"requested",en_cours:"running",finie:"finished",erreur:"failed"};
-const launchPill=t=>{const k=t.launch_engine||"";return`${BASE[k]?"My Claude ":""}${isOR(k)?"OpenRouter "+shortOf(k):isOC(k)?"Opencode "+shortOf(k):ENGINE_SHORT[baseOf(k)]||"Claude"} ${LAUNCH[t.launch]}`};
-const LAUNCHC={demandee:"en_attente",en_cours:"en_cours",finie:"termine",erreur:"echec"};
-/* mêmes statuts que db.LAUNCHABLE : personne ne pilote la tâche. Une tâche « en cours » dont le Claude n'est ni demandé
-   ni en cours et qui n'a rien dit depuis STALE_S n'a plus de pilote (Claude mort, redémarrage) : « Reprendre » aussi,
-   la même règle que service.request_launch */
-const LAUNCHABLE=["en_attente","login","captcha","2fa","a_verifier"];
-export const STALE_S=120;
-const orphan=t=>t.status==="en_cours"&&!["demandee","en_cours"].includes(t.launch)&&Date.now()/1000-t.updated_at>STALE_S;
-const canLaunch=t=>(LAUNCHABLE.includes(t.status)||orphan(t))&&!["demandee","en_cours"].includes(t.launch);
-/* en attente : « Lancer » ; après une étape humaine ou pour vérifier un résultat : Claude reprend où elle en était */
-const launchLabel=t=>t.status==="en_attente"?"Run":t.status==="a_verifier"?"Have it checked":"Resume";
-const GROUPS={"@todo":["login","captcha","2fa","a_valider","a_verifier","bloque"],"@active":["en_cours","login","captcha","2fa","a_valider","a_verifier","bloque"],"@done":["termine","echec","annulee"]};
-const ORDER=["bloque","login","captcha","2fa","a_valider","a_verifier","en_cours","en_attente","echec","termine","annulee"];
-const SEGS=[["@todo","Needs you"],["@active","Open"],["@done","Finished"],["all","All"]];
-const EMPTY={"@todo":"Nothing to do: no task is waiting for you.","@active":"Nothing open.","@done":"No finished tasks."};
-const WISH={stop:"stopping…",delete:"deleting…",termine:"finishing…"};
-const PCDOWN="the PC isn't responding: nothing will start";
-function fill(sel,opts,cur){sel.innerHTML=opts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("");
-  sel.value=opts.some(o=>o[0]===cur)?cur:opts[0][0];return sel.value}
-/* La liste des tâches. opts.profile : seulement ce profil (pas de choix de profil, filtres non retenus) ;
-   opts.onRow(t) : appelé quand on déplie une tâche. render(all) redessine avec la dernière liste de /api/tasks. */
-const PER_PAGE=[10,20,50,100];
-/* les numéros de page à montrer : la première, la dernière, deux autour de la courante, « … » entre */
-const pageList=(cur,n)=>{const show=p=>p===1||p===n||Math.abs(p-cur)<=1||(Math.abs(p-cur)===2&&(p===2||p===n-1));   /* « … » jamais pour une seule page */
-  const out=[];for(let p=1;p<=n;p++){if(show(p))out.push(p);else if(out[out.length-1]!=="…")out.push("…")}return out};
-export class TaskList{
-  constructor(root,opts={}){
-    this.root=root;this.opts=opts;this.open=new Set();this.all=null;
-    this.page=1;const pp=+store.get("t-per",10);this.per=PER_PAGE.includes(pp)?pp:10;   /* pagination : 10 par page par défaut, retenu */
-    const own=!!opts.profile;   /* la liste d'un seul profil ne touche pas aux filtres retenus de la vue complète */
-    this.fProf=opts.profile||store.get("f-prof","all");this.fBy=own?"all":store.get("f-by","all");this.fStat=own?"all":store.get("f-seg","@active");this.fSort=own?"recent":store.get("f-sort","recent");this.fQ="";
-    root.innerHTML=`<div class="filters"><div class="seg"></div><input type="search" placeholder="Search tasks" title="Searches all tasks, whatever the tab: number, goal${opts.profile?"":", profile"} and detail" aria-label="Search tasks">
-      ${opts.profile?"":`<select class="f-prof" aria-label="Profile"></select>`}
-      <button class="btn ghost f-open" type="button" aria-expanded="false" title="Source, sort order, finished tests">Filters</button>
-      <span class="cnt"></span></div><div class="filters f-more" hidden>
-      <select class="f-by" aria-label="Source" title="Who created the task: the back-office, Telegram, a schedule, a routine or timer, a Claude session or a terminal"></select>
-      <select class="f-sort" aria-label="Sort"><option value="recent">Newest</option><option value="status">By status</option>${opts.profile?"":`<option value="profile">By profile</option>`}</select>
-      <label class="chk q" title="Finished tasks created without a phone notification (tests, background checks). One that is running or waits for you always shows"><input type="checkbox" class="f-quiet" ${hideQuiet()?"checked":""}> Hide tests<span class="f-nq"></span></label></div>
-      <div class="f-chips" hidden></div><div class="t-cool"></div><div class="t-list"></div><div class="t-pager"></div>`;
-    const q=s=>root.querySelector(s);this.q=q;
-    if(!opts.profile)q(".f-prof").onchange=e=>{this.fProf=e.target.value;store.set("f-prof",this.fProf);this.page=1;this.render()};
-    q(".f-by").onchange=e=>{this.fBy=e.target.value;if(!opts.profile)store.set("f-by",this.fBy);this.page=1;this.render()};
-    q(".f-open").onclick=()=>{const m=q(".f-more");m.hidden=!m.hidden;q(".f-open").setAttribute("aria-expanded",String(!m.hidden))};
-    q(".f-chips").onclick=e=>{const b=e.target.closest("button[data-clear]");if(!b)return;const k=b.dataset.clear,all=k==="all";
-      if(all||k==="prof"){if(!opts.profile){this.fProf="all";store.set("f-prof","all")}}
-      if(all||k==="by"){this.fBy="all";if(!opts.profile)store.set("f-by","all")}
-      if(all||k==="q"){this.fQ="";q("input[type=search]").value=""}
-      if(all||k==="tests")store.set("f-quiet","1");
-      this.page=1;this.render()};
-    q(".seg").onclick=e=>{const b=e.target.closest("button");if(!b)return;this.fStat=b.dataset.k;if(!opts.profile)store.set("f-seg",this.fStat);this.page=1;this.render()};
-    q("input[type=search]").oninput=e=>{this.fQ=e.target.value.trim().toLowerCase();this.page=1;this.render()};
-    q(".f-sort").value=this.fSort;q(".f-sort").onchange=e=>{this.fSort=e.target.value;if(!opts.profile)store.set("f-sort",this.fSort);this.page=1;this.render()};
-    q(".f-quiet").onchange=e=>{store.set("f-quiet",e.target.checked?"1":"0");this.page=1;this.render()};
-    q(".t-pager").onclick=e=>{const b=e.target.closest("button[data-page]");if(!b)return;this.page=+b.dataset.page;this.render();
-      q(".t-list").scrollIntoView({block:"start",behavior:"smooth"})};
-    q(".t-pager").onchange=e=>{if(!e.target.matches("select"))return;this.per=+e.target.value;store.set("t-per",this.per);this.page=1;this.render()};
-  }
-  setStatus(k,keep=true){if(SEGS.some(s=>s[0]===k)){this.fStat=k;this.page=1;if(keep&&!this.opts.profile)store.set("f-seg",k);this.render()}}
-  setCooldowns(html){this.q(".t-cool").innerHTML=html}
-  expand(id){this.show(id)}
-  /* ouvre une tâche dans la modale (une seule à la fois) */
-  show(id){this.open=new Set([id]);try{this.opts.onRow&&this.opts.onRow((this.all||[]).find(x=>x.id===id))}catch(e){console.warn(e)}this.render()}
-  /* un lien vers une tâche (#taches/12, « La voir ») : défiler jusqu'à sa ligne et la faire ressortir un instant */
-  reveal(id){const r=this.root.querySelector(`.row[data-id="${id}"]`);if(!r)return false;
-    r.scrollIntoView({block:"center",behavior:"smooth"});r.classList.add("flash");setTimeout(()=>r.classList.remove("flash"),2600);return true}
-  render(all){
-    if(all)this.all=all;all=this.all;if(!all)return;const el=this.q(".t-list");
-    const hq=hideQuiet(),qbox=this.q(".f-quiet");if(qbox)qbox.checked=hq;
-    const nq=all.filter(hiddenTest).length;
-    if(hq)all=all.filter(t=>!hiddenTest(t)||this.open.has(t.id));   /* une tâche dépliée (un lien) reste visible, essai ou pas */
-    if(this.opts.profile)all=all.filter(t=>t.identity===this.opts.profile);
-    else{const profs=[...new Set(all.map(t=>t.identity))].sort();
-      this.fProf=fill(this.q(".f-prof"),[["all","All profiles"],...profs.map(p=>[p,pname(p)])],this.fProf)}
-    const inProf=t=>this.opts.profile||this.fProf==="all"||t.identity===this.fProf;
-    this.fBy=fill(this.q(".f-by"),byOptions(all.filter(inProf),this.fBy),this.fBy);   /* les sources des tâches du profil choisi, essais masqués ou non : les chiffres sont ceux de la liste */
-    const inBy=t=>this.fBy==="all"||(this.fBy==="unknown"?!t.created_by:this.fBy.includes(":")?t.created_by===this.fBy:byFamily(t.created_by)===this.fBy);
-    const inSeg=(t,k)=>k==="all"||(k==="@active"?GROUPS["@active"].includes(t.status)||t.status==="en_attente":GROUPS[k].includes(t.status));
-    const hit=t=>!this.fQ||`#${t.id} ${t.goal} ${t.identity} ${t.detail||""} ${byLabel(t.created_by)}`.toLowerCase().includes(this.fQ);
-    if(!SEGS.some(s=>s[0]===this.fStat))this.fStat="@active";
-    const seg=this.fQ?"all":this.fStat;   /* une recherche cherche dans toutes les tâches, pas seulement dans l'onglet */
-    this.q(".seg").innerHTML=SEGS.map(([k,l])=>{const n=all.filter(t=>inProf(t)&&inBy(t)&&hit(t)&&inSeg(t,k)).length;
-      return`<button data-k="${k}" class="${k===this.fStat?"on":""} ${k==="@todo"&&n?"todo":""}">${l}<span class="n">${n}</span></button>`}).join("");
-    const ts=all.filter(t=>inProf(t)&&inBy(t)&&hit(t)&&inSeg(t,seg));
-    if(this.fSort==="status")ts.sort((a,b)=>ORDER.indexOf(a.status)-ORDER.indexOf(b.status)||b.id-a.id);
-    else if(this.fSort==="profile")ts.sort((a,b)=>a.identity.localeCompare(b.identity)||b.id-a.id);
-    /* le total en texte discret ; les filtres repliés qui agissent se voient en pastilles, qu'un clic retire */
-    const capped=this.all.length>=500&&!this.opts.profile,total=this.total||this.all.length;
-    const chips=[];
-    if(!this.opts.profile&&this.fProf!=="all")chips.push(["prof",`Profile: ${pname(this.fProf)}`]);
-    if(this.fBy!=="all")chips.push(["by",`Source: ${byLabel(this.fBy==="unknown"?"":this.fBy)}`]);
-    if(this.fQ)chips.push(["q",`Search: ${this.fQ}`]);
-    if(!hq&&nq)chips.push(["tests","Tests shown"]);
-    const box=this.q(".f-chips");box.hidden=!chips.length;
-    const chipHtml=chips.map(([k,l])=>`<button class="btn mini" type="button" data-clear="${k}" title="Remove this filter">${esc(l)} ×</button>`).join("")+(chips.length>1?`<button class="btn mini ghost" type="button" data-clear="all">Clear all</button>`:"");
-    if(box._html!==chipHtml){box.innerHTML=chipHtml;box._html=chipHtml}
-    this.q(".f-nq").textContent=nq?` (${nq})`:"";
-    const filtered=this.fQ||this.fBy!=="all"||(!this.opts.profile&&this.fProf!=="all"),cnt=this.q(".cnt");
-    cnt.textContent=filtered?`${ts.length} match${ts.length===1?"":"es"}${this.fQ?" in all tabs":""}`
-      :capped?`Latest ${this.all.length} of ${total.toLocaleString("en-GB")} tasks`:`${all.length} task${all.length===1?"":"s"}`;
-    cnt.title=hq&&nq?`${nq} finished test${nq>1?"s":""} hidden (see Filters)`:"";
-    const pager=this.q(".t-pager");pager.innerHTML="";
-    const empty=html=>{el.innerHTML=html;this.shape=""};
-    if(!all.length){empty(this.opts.profile?'<div class="empty">No tasks for this profile. From the terminal: <code>admin task add '+esc(this.opts.profile)+' "goal"</code></div>'
-      :nq&&hq?'<div class="empty">Only tests so far, and they are hidden. <button class="btn mini" data-seeall>Show them</button></div>'
-      :'<div class="empty">No tasks yet. From the terminal: <code>admin task add &lt;profile&gt; "goal"</code></div>');
-      const b=el.querySelector("[data-seeall]");if(b)b.onclick=()=>{store.set("f-quiet","0");this.render()};return}
-    if(!ts.length&&this.fQ){empty(`<div class="empty">No task contains “${esc(this.fQ)}”. <button class="btn mini" data-seeall>Clear search</button></div>`);
-      el.querySelector("[data-seeall]").onclick=()=>{this.fQ="";this.q("input[type=search]").value="";this.render()};return}
-    if(!ts.length&&this.fBy!=="all"&&seg==="all"){empty(`<div class="empty">No task from this source. <button class="btn mini" data-seeall>All sources</button></div>`);
-      el.querySelector("[data-seeall]").onclick=()=>{this.fBy="all";if(!this.opts.profile)store.set("f-by","all");this.render()};return}
-    if(!ts.length&&this.fProf!=="all"&&!this.opts.profile&&seg==="all"){empty(`<div class="empty">No tasks for this profile. <button class="btn mini" data-seeall>All profiles</button></div>`);
-      el.querySelector("[data-seeall]").onclick=()=>{this.fProf="all";store.set("f-prof","all");this.render()};return}
-    /* une ligne par tâche ; celles qui attendent un humain d'abord, dans leur propre groupe. La ligne garde l'essentiel
-       (objectif, état, une ou deux actions) ; le choix du modèle, la consigne, la chronologie sont dans la ligne dépliée */
-    const saved=store.get("launch-engine","")||DEF,main=mainOf(saved);
-    const eng=main===OR_CHOOSE||main===OC_CHOOSE?saved:(ENGINES.some(e=>e[0]===saved)?saved:(ENGINES[0]||[])[0]);   /* retiré de l'instance : le premier proposé ; un catalogue : la clé complète */
-    const down=pcDown();
-    /* Claude sur le PC : une pastille seulement quand elle dit quelque chose (demandé, en erreur, ou en cours sur une tâche
-       qui attend) ; en cours sur une tâche en cours, elle se fond dans le statut ; fini : dans la ligne dépliée. Un vœu
-       (demandé) porte son âge, et l'alerte quand le PC ne répond plus */
-    /* un lancement daté plus tard (limite d'usage du modèle) n'est pas « demandé à l'instant » */
-    const later=t=>t.launch==="demandee"&&t.launch_at>Date.now()/1000+60;
-    const clock=at=>new Date(at*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
-    const launchBadge=t=>later(t)?`<span class="pill en_attente" title="A run is scheduled: the PC starts it at that time (usage limit of the model, or a set time)">run at ${clock(t.launch_at)}</span>`:LAUNCH[t.launch]&&t.launch!=="finie"&&!(t.launch==="en_cours"&&t.status==="en_cours")?`<span class="pill ${LAUNCHC[t.launch]}" title="Claude Code on the PC: ${LAUNCH[t.launch]}${t.launch_at?` (${agoText(t.launch_at)})`:""}">${esc(launchPill(t))}${t.launch==="demandee"&&t.launch_at?` · ${esc(agoText(t.launch_at))}`:""}</span>${t.launch==="demandee"&&down?`<span class="pill echec" title="The PC's service has stopped responding: it won't start anything until it answers">${PCDOWN}</span>`:""}`:"";
-    const statusText=t=>esc(TASK[t.status]||t.status)+(t.launch==="en_cours"&&t.status==="en_cours"?` · ${esc(shortOf(t.launch_engine||DEF))}`:"");
-    /* un terminal peut réfléchir plusieurs minutes sans rien écrire : la pastille dit ce qui est mesuré (le silence), pas « personne » */
-    const orphanPill=t=>orphan(t)?`<span class="pill en_attente" title="Marked running, with no update for ${esc(ago(t.updated_at))}. A terminal session may still be working on it; if none is, open the task and press “Resume”">no update · ${esc(ago(t.updated_at))}</span>`:"";
-    const kind=t=>t.output&&OUT[t.output.kind]?`<span class="pill kind" title="What the task returned">${esc(OUT[t.output.kind])}${t.output.n!=null?` · ${t.output.n}`:""}</span>`:isReport(t.result)?`<span class="pill kind" title="What the task returned: text with headings, lists or tables">report</span>`:"";
-    /* bouton partagé : « Lancer · Sonnet » lance avec le modèle retenu ; la flèche ouvre la tâche sur le choix du modèle */
-    const quickLaunch=t=>canLaunch(t)&&eng?`<span class="split"><button class="btn" data-launch="${t.id}" data-quick title="Run with ${esc(engineLabel(eng))}">${launchLabel(t)} · ${esc(shortOf(eng))}</button><button class="btn" data-pick="${t.id}" aria-label="Choose the model" title="Choose another model"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></span>`:"";
-    /* les gestes humains : « Ignorer » à l'écart (confirmé), « C'est fait » après une connexion, un captcha, un code ou un
-       blocage passés à la main ; le dernier clic fait sur une page à valider (human.actions) ; « Valider le résultat » sur un résultat à vérifier */
-    const ignore=t=>(t.human||{}).skip&&!t.wish?`<button class="btn ghost" data-ignore="${t.id}" title="I won't do this step: the task carries on without this site (like “Skip” on Telegram)">Skip</button>${sendBack(t)}<span class="sep"></span>`:"";
-    /* les libellés viennent de human.actions (t.human), les mêmes que la page de reprise et Telegram : « J'ai cliqué
-       « Submit » » quand l'IA a donné le bouton du site, sinon « C'est fait » ; « Renvoyer à l'IA » sur toute étape humaine */
-    const H=t=>t.human||{};
-    const sendBack=t=>!t.wish&&H(t).back?`<button class="btn ghost" data-sendback="${t.id}" title="Tell the AI what is wrong or what is left to do: the task goes back to running">Hand back to the AI</button>`:"";
-    const human=t=>t.wish?"":["login","captcha","2fa","bloque"].includes(t.status)?`<button class="btn" data-done="${t.id}" title="I did this step by hand (in the browser): the AI picks the task back up">Done</button>`
-      :t.status==="a_valider"?`<button class="btn clip" data-finish="${t.id}" title="${esc(H(t).done||"Done")}${H(t).todo?`: ${esc(H(t).todo)}`:"."} The task finishes.">${esc(H(t).done||"Done")}</button>`
-      :t.status==="a_verifier"?`<button class="btn pri" data-finish="${t.id}" title="The result is good: the task ends as “done” without going back to the AI">Approve the result</button>`:"";
-    /* une tâche qui attend : la page de reprise (téléphone : page tactile ; PC : Neko avec l'onglet de la tâche devant) ; sinon Neko */
-    const browser=t=>t.needs_human&&t.takeover_url?`<a class="btn pri" href="${esc(t.takeover_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Take over</a>`
-      :t.vnc_url?`<a class="btn ${t.needs_human?"pri":""}" href="${esc(t.vnc_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${t.needs_human?"Open the browser":"Watch live"}</a>`:"";
-    const launchPanel=t=>{if(!canLaunch(t))return"";const cur=t.launch_engine&&t.launch_engine!==eng?t.launch_engine:eng,cmain=mainOf(cur),ccur=isDyn(cur)?cur:"";
-      const cprov=cmain===OC_CHOOSE?"oc":"or",cns=cprov;
-      const dcur=t.decision_engine||"",dmain=decMainOf(dcur),dmodel=isOR(dcur)?dcur:"";
-      return`<div class="launch" onclick="event.stopPropagation()">
-        <div class="lrow"><span class="lbl">Run with</span><select class="eng" data-eng="${t.id}" data-keep="eng${t.id}" aria-label="Run with">${engineOptions(cur)}</select>${pickerHtml(cns,cprov,ccur,`o${t.id}`)}${MINE[cmain]?mineBox(`data-mine="${t.id}" data-keep="mine${t.id}"`):""}</div>
-        <div class="lrow"><span class="lbl">Who picks the clicks</span><select class="eng" data-dec="${t.id}" data-keep="dec${t.id}" aria-label="Who picks the clicks" title="${decisionTitle}">${decisionOptions(t.decision_engine)}</select>${pickerHtml("dec","or",dmodel,`d${t.id}`)}</div>
-        <div class="lrow"><span class="lbl">Level</span><select class="eng" data-depth="${t.id}" data-keep="depth${t.id}" aria-label="Level" title="${depthTitle}">${depthOptions(t.depth)}</select></div>
-        <button class="btn pri" data-launch="${t.id}" title="The PC starts a run on this task with the chosen model">${launchLabel(t)}</button></div>`};
-    const ended=t=>["termine","echec","annulee"].includes(t.status);
-    /* un seul bloc « Résultat » : le résultat ; sinon, pour une tâche finie, son détail en entier (jamais coupé) */
-    const resultBlock=t=>{const data=t.output||t.files?.length,fallback=!t.result&&ended(t)&&t.detail;
-      if(!t.result&&!data&&!fallback)return"";
-      return`<div class="out"><div class="olbl">Result</div>${data?`<div class="o" data-out="${t.id}" data-keep="out${t.id}"></div>`:""}${t.result?`<div class="md">${md(t.result)}</div>`:fallback?`<div class="md"><p>${esc(evText("status",t.detail))}</p></div>`:""}</div>`};
-    const egressText=t=>{const asked=` (requested: ${EGRESS_FR[t.egress||"auto"]||t.egress})`;   /* le choix du formulaire, toujours visible : « automatique » explique un retour sur l'IP de ce PC */
-      return t.egress_used?`internet exit: ${EGRESS_FR[t.egress_used]||t.egress_used}${t.egress_used===t.egress?"":asked}`:`internet exit: not decided yet${t.egress&&t.egress!=="auto"?asked:""}`};
-    const head=t=>`<span class="id">#${t.id}</span>
-      <div class="main"><div class="goal full">${goalHtml(t.goal)}</div>
-        <div class="small">${esc(pname(t.identity))} · ${agoText(t.updated_at)}${t.detail?` · ${esc(evText("status",t.detail))}`:""}</div></div>
-      <span class="pills">${kind(t)}${orphanPill(t)}${launchBadge(t)}<span class="pill ${esc(t.status)}">${statusText(t)}</span></span>
-      <span class="act"><button class="btn mini ghost" type="button" data-copy="${esc(t.goal)}" title="Copy the task's prompt">${IC.copy}Copy</button>${ignore(t)}${human(t)}${browser(t)}</span>`;
-    const row=t=>`<div class="row ${t.needs_human?"needs":""}" data-id="${t.id}" data-u="${t.updated_at}">
-    <div class="line" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Task ${t.id}: ${esc(goalParts(t.goal).text)}"><span class="id">#${t.id}</span>
-      <div class="main"><div class="goal" title="${esc(t.goal)}">${goalHtml(t.goal)}</div>
-        <div class="small">${esc(pname(t.identity))}${t.created_by?` · <span title="Created by: ${esc(byLabel(t.created_by))}">${esc(BY_FAMILY[byFamily(t.created_by)]||byFamily(t.created_by))}</span>`:""} · ${agoText(t.updated_at)}${t.detail?` · ${esc(evText("status",t.detail))}`:""}</div>
-        ${t.result&&["termine","a_verifier"].includes(t.status)?`<div class="res" title="${esc(mdLine(t.result))}">${esc(mdLine(t.result))}</div>`:""}</div>
-      <span class="pills">${kind(t)}${orphanPill(t)}${launchBadge(t)}<span class="pill ${esc(t.status)}" ${LAUNCH[t.launch]?`title="Claude on the PC: ${esc(launchPill(t))}"`:""}>${statusText(t)}</span></span>
-      <span class="act"><button class="btn mini ghost icon" type="button" data-copy="${esc(t.goal)}" onclick="event.stopPropagation()" title="Copy the task's prompt" aria-label="Copy the task's prompt">${IC.copy}</button>${ignore(t)}${human(t)}${t.needs_human||orphan(t)&&!t.launch?"":quickLaunch(t)}${browser(t)}</span></div>
-    </div>`;
-    const more=t=>`<div class="more">
-      ${resultBlock(t)}
-      ${t.results_n>1?`<details class="prev" data-prev="${t.id}" ${prevOpen.has(t.id)?"open":""}><summary>Previous results · ${t.results_n-1}</summary><div class="prevs" data-keep="prev${t.id}"></div></details>`:""}
-      ${launchPanel(t)}
-      ${t.wish?"":followForm(t)}
-      <details class="adv det" data-adv="t${t.id}" ${advOpen.has("t"+t.id)?"open":""}><summary title="Profile, source, internet exit, level, cost, Claude session">Details · ${ended(t)?"took":"running for"} ${dur(t.duration_s)}${t.cost_usd?` · ${usd(t.cost_usd)}`:""}</summary><div class="meta"><span>profile: ${esc(pname(t.identity))}</span><span title="Who created the task">created by: ${esc(byLabel(t.created_by))}</span>${LAUNCH[t.launch]?`<span title="Claude Code on the PC">${esc(launchPill(t))}</span>`:""}${t.decision_engine?`<span title="${decisionTitle}">clicks picked by: ${esc(decLabel(DECISION_ALIASES[t.decision_engine]??t.decision_engine))}</span>`:""}<span title="${egressTitle}">${egressText(t)}</span><span title="${depthTitle}">level: ${DEPTH_FR[t.depth||"normal"]||t.depth}</span><span title="From the creation of the task to its end">${ended(t)?"duration":"running for"} <b>${dur(t.duration_s)}</b></span>${t.cost_usd?`<span title="Claude, images and pilot, from the timeline">cost <b>${usd(t.cost_usd)}</b></span>`:""}${t.model_calls?`<span title="Calls to the TypeSafe model for jev's clicks (billed separately)">${t.model_calls} TypeSafe call${t.model_calls>1?"s":""}</span>`:""}<span>updated ${agoText(t.updated_at)}</span>${t.vnc_url?`<a href="${esc(t.vnc_url)}" target="_blank" rel="noopener">browser</a>`:""}</div>
-        ${t.session?cmdLine("Claude session",t.session,"Type this in a terminal on the PC: it resumes Claude's conversation on this task (the latest one, started from here or from the terminal)"):""}</details>
-      <div class="mbar">
-        <span class="sp"></span>${t.wish?`<span class="note" title="The PC does the rest within seconds">${WISH[t.wish]||t.wish} · requested ${esc(agoText(t.updated_at))}${down?` · <span class="warnt">${PCDOWN}</span>`:""}</span>`:ended(t)?`<button class="btn ghost del" data-delete="${t.id}" title="Erases the task, its timeline, its screenshots and its files">${IC.trash}Delete</button>`:`<button class="btn ghost del" data-stop="${t.id}" title="Kills the Claude and the jev steps of this task; it ends up “cancelled”">${IC.stop}Stop</button>`}</div>
-      <button class="btn ghost tlbtn" type="button" data-tlopen="${t.id}">Timeline${tlCount.has(t.id)?` · ${tlCount.get(t.id)} step${tlCount.get(t.id)===1?"":"s"}`:""}</button></div>`;
+const APP_TITLE=((document.querySelector('meta[name="app-title"]')||{}).content||"browser-agents").trim();
+const HUB_ORIGIN=((document.querySelector('meta[name="hub-origin"]')||{}).content||"").trim();
 
-    /* les blocs : « À traiter » puis « Les autres » quand les deux existent ; une liste vide par défaut dit pourquoi et
-       montre les dernières tâches finies ; chaque bloc n'est recréé que si la forme change, chaque ligne seulement si elle a changé */
-    const grouped=seg!=="@todo"&&ts.some(toTreat)&&ts.some(t=>!toTreat(t));
-    const ordered=grouped?[...ts.filter(toTreat),...ts.filter(t=>!toTreat(t))]:ts;   /* l'ordre affiché : « À traiter » d'abord */
-    const pages=Math.max(1,Math.ceil(ordered.length/this.per));this.page=Math.min(Math.max(1,this.page),pages);
-    const shown=ordered.slice((this.page-1)*this.per,this.page*this.per);
-    if(ordered.length>PER_PAGE[0]){const at=(this.page-1)*this.per;
-      pager.innerHTML=`<span class="pinfo">${at+1}–${at+shown.length} of ${ordered.length}</span>
-        <span class="pnav">${this.page>1?`<button class="btn ghost mini" type="button" data-page="${this.page-1}">‹ Previous</button>`:""}
-        ${pageList(this.page,pages).map(p=>p==="…"?`<span class="pgap">…</span>`:`<button class="btn mini ${p===this.page?"pri":"ghost"}" type="button" data-page="${p}" ${p===this.page?'aria-current="page"':""}>${p}</button>`).join("")}
-        ${this.page<pages?`<button class="btn ghost mini" type="button" data-page="${this.page+1}">Next ›</button>`:""}</span>
-        <label class="pper"><select aria-label="Tasks per page">${PER_PAGE.map(n=>`<option value="${n}" ${n===this.per?"selected":""}>${n}</option>`).join("")}</select> per page</label>`}
-    const todo=shown.filter(toTreat),rest=shown.filter(t=>!toTreat(t));
-    let note="",parts;
-    if(!ts.length){note=EMPTY[seg]||"Nothing here.";
-      const recent=seg==="@done"?[]:all.filter(t=>inProf(t)&&inBy(t)&&GROUPS["@done"].includes(t.status)).slice(0,5);
-      parts=recent.length?[{label:"Latest finished",items:recent}]:[]}
-    else parts=todo.length&&rest.length&&seg!=="@todo"?[{label:"Needs you",items:todo},{label:"Others",items:rest}]:[{label:"",items:shown}];
-    const shape=JSON.stringify([note,parts.map(p=>p.label)]);
-    if(this.shape!==shape){this.shape=shape;
-      el.innerHTML=(note?`<div class="empty soft">${esc(note)}</div>`:"")+parts.map(p=>`${p.label?`<div class="group">${esc(p.label)}</div>`:""}<div class="rows"></div>`).join("")}
-    const byId=new Map(all.map(t=>[t.id,t]));
-    const bind=r=>{const t=byId.get(+r.dataset.id);
-      /* le choix vaut pour toutes les lignes et survit au rafraîchissement ; « Mon Claude » n'existe que pour Anthropic.
-         Les pickers (recherche + modèles + pin) suivent leur select principal, launch comme décision. */
-      const syncRowPickers=row=>{row.querySelectorAll("span.opick").forEach(box=>{
-        const main=mainSelOf(box);if(!main)return;const v=main.value;
-        const isPick=v===OR_CHOOSE||v===OC_CHOOSE||v===DEC_CHOOSE;box.hidden=!isPick;
-        if(isPick){const prov=box.dataset.ns==="dec"?"or":v===OC_CHOOSE?"oc":"or";
-          box.dataset.prov=prov;if(box.dataset.ns!=="dec")box.dataset.ns=prov;
-          const sel=box.querySelector("select.omodel");
-          fillPicker(box,sel&&sel.value||"")}syncPickerBox(box)});
-        row.querySelectorAll("select[data-eng]").forEach(x=>{const mb=x.parentElement.querySelector("[data-mine]");if(mb)mb.closest("label.chk").style.display=MINE[x.value]?"":"none"})};
-      r.querySelectorAll("select[data-eng],select[data-dec]").forEach(x=>x.onchange=()=>{
-        if(x.matches("select[data-eng]")&&x.value!==OR_CHOOSE&&x.value!==OC_CHOOSE)rememberEngine(x.value);
-        const mb=x.parentElement&&x.parentElement.querySelector("[data-mine]");
-        if(mb)mb.closest("label.chk").style.display=MINE[x.value]?"":"none";
-        const row=x.closest(".row");if(row)syncRowPickers(row)});
-      r.querySelectorAll("span.opick").forEach(b=>{bindPicker(b)});syncRowPickers(r);
-      r.querySelectorAll("button[data-pick]").forEach(b=>b.onclick=e=>{e.stopPropagation();const id=+b.dataset.pick;this.show(id);
-        const s=document.querySelector(`dialog.taskmodal [data-eng="${id}"]`);if(s){s.focus();s.scrollIntoView({block:"nearest",behavior:"smooth"})}});
-      r.querySelectorAll("button[data-ignore]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const id=+b.dataset.ignore;
-        const site=(t.detail||"").match(/https?:\/\/([^/\s]+)/);
-        const msg=t.status==="a_valider"?(t.human||{}).skip_confirm:`Task #${id} carries on without ${site?site[1].replace(/^www\./,""):"this site"}: whatever was meant to happen there won't be done.`;
-        if(!await confirmAsk(t.status==="a_valider"?"Skip this click?":"Skip this step?",msg,"Skip","bad"))return;
-        b.disabled=true;
-        try{say("");const r=await api("POST",`/api/tasks/${id}/ignore`);toast(r.message||"Step skipped","ok");
-          const now=this.all.find(x=>x.id===id);if(now){now.status="en_cours";now.needs_human=false;now.detail=r.message||now.detail;now.updated_at=Date.now()/1000}this.render()}
-        catch(x){say(x.message);b.disabled=false}});
-      r.querySelectorAll("button[data-done]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const id=+b.dataset.done;b.disabled=true;
-        try{say("");const r=await api("POST",`/api/tasks/${id}/done`);toast(r.message||"Noted: the AI picks the task back up","ok");
-          const now=this.all.find(x=>x.id===id);if(now){now.status="en_cours";now.needs_human=false;now.detail=r.message||now.detail;now.updated_at=Date.now()/1000}this.render()}
-        catch(x){say(x.message);b.disabled=false}});
-      r.querySelectorAll("button[data-sendback]").forEach(b=>b.onclick=e=>{e.stopPropagation();const id=+b.dataset.sendback;this.show(id);   /* la consigne de la tâche ouverte, prête à écrire */
-        setTimeout(()=>{const ta=document.querySelector(`dialog.taskmodal form[data-follow="${id}"] textarea`);if(ta){ta.scrollIntoView({block:"center",behavior:"smooth"});ta.focus()}},60)});
-      r.querySelectorAll("button[data-finish]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const id=+b.dataset.finish;
-        if(t.status==="a_valider"&&!await confirmAsk(`${H(t).done||"Done"}?`,`Task #${id}: ${H(t).confirm||"the task will finish."}`,"Yes, finish it"))return;
-        b.disabled=true;
-        try{say("");const r=await api("POST",`/api/tasks/${id}/finish`);toast(r.message||"The task is finishing","ok");
-          const now=this.all.find(x=>x.id===id);if(now){now.wish="termine";now.updated_at=Date.now()/1000}this.render()}
-        catch(x){say(x.message);b.disabled=false}});
-      r.querySelectorAll("button[data-stop],button[data-delete]").forEach(b=>b.onclick=async e=>{e.stopPropagation();
-        const id=+(b.dataset.stop||b.dataset.delete),del=!!b.dataset.delete;
-        if(del&&!await confirmAsk(`Delete task #${id}?`,"Its timeline, screenshots and files will be erased.","Delete","bad"))return;
-        if(!del&&!await confirmAsk(`Stop task #${id}?`,"The running Claude and steps are killed; the task ends up “cancelled”.","Stop","bad"))return;
-        b.disabled=true;
-        try{say("");await api(del?"DELETE":"POST",del?`/api/tasks/${id}`:`/api/tasks/${id}/stop`);
-          const now=this.all.find(x=>x.id===id);if(now){now.wish=del?"delete":"stop";now.updated_at=Date.now()/1000}this.render()}
-        catch(x){say(x.message);b.disabled=false}});
-      r.querySelectorAll("button[data-launch]").forEach(b=>b.onclick=async e=>{e.stopPropagation();b.disabled=true;
-        try{say("");const id=b.dataset.launch,quick="quick"in b.dataset;   /* le bouton de la ligne : le modèle retenu, la décision de la tâche */
-          let engine;
-          if(quick)engine=eng;
-          else{const panel=r.querySelector(".launch"),main=panel&&panel.querySelector(`[data-eng="${id}"]`);
-            const om=panel&&[...panel.querySelectorAll("span.opick")].find(s=>s.dataset.ns!=="dec");
-            const picked=resolveEngine(main?main.value:eng,om&&om.querySelector("select.omodel").value);
-            if(main&&(main.value===OR_CHOOSE||main.value===OC_CHOOSE)&&!picked)throw new Error("Choose a model");
-            engine=withMine(picked,r.querySelector(`[data-mine="${id}"]`)?.checked);
-            if(isDyn(engine))store.set(engine.startsWith("opencode/")?"launch-omodel-oc":"launch-omodel-or",engine)}
-          const decSel=quick?null:r.querySelector(`[data-dec="${id}"]`);
-          let dec=decSel?decSel.value:"";
-          if(decSel&&dec===DEC_CHOOSE){const dm=[...r.querySelectorAll("span.opick")].find(s=>s.dataset.ns==="dec");
-            dec=resolveDecision(dec,dm&&dm.querySelector("select.omodel").value);
-            if(!dec)throw new Error("Choose a model for the clicks");
-            if(isOR(dec))store.set("decision-omodel",dec)}
-          const depSel=quick?null:r.querySelector(`[data-depth="${id}"]`);
-          await api("POST",`/api/tasks/${id}/launch`,{engine,...(decSel?{decision:dec}:{}),...(depSel?{depth:depSel.value}:{})});rememberEngine(engine);
-          const now=this.all.find(x=>x.id===+id);if(now){now.launch="demandee";now.launch_engine=engine;now.launch_at=Date.now()/1000;if(decSel)now.decision_engine=dec;if(depSel)now.depth=depSel.value}this.render()}
-        catch(x){say(x.message);b.disabled=false}});
-      bindFollow(r,(id,engine,back)=>{const now=this.all.find(x=>x.id===id);if(now){if(now.launch!=="en_cours"){now.launch="demandee";now.launch_at=Date.now()/1000}now.launch_engine=engine;now.followup="…";
-        if(back){now.status="en_cours";now.needs_human=false;now.human=null;now.updated_at=Date.now()/1000}}this.render()});
-      /* la ligne est un bouton : Entrée ou Espace la déplient comme un clic */
-      const ln=r.querySelector(".line");
-      if(ln){ln.onkeydown=e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();e.currentTarget.click()}};
-        ln.onclick=()=>this.show(t.id)};   /* la ligne ouvre la tâche dans une modale */
-      const pv=r.querySelector("details[data-prev]");if(pv){pv.ontoggle=()=>{if(pv.open){prevOpen.add(t.id);previous(t.id,pv.querySelector(".prevs"))}else prevOpen.delete(t.id)};if(pv.open)previous(t.id,pv.querySelector(".prevs"))}
-      const tb=r.querySelector("button[data-tlopen]");if(tb)tb.onclick=e=>{e.stopPropagation();timelineModal(t.id)};   /* la chronologie s'ouvre dans une modale */
-      r.querySelectorAll("details[data-adv]").forEach(a=>a.ontoggle=()=>{a.open?advOpen.add(a.dataset.adv):advOpen.delete(a.dataset.adv)});
-      const o=r.querySelector(`[data-out="${t.id}"]`);if(o)taskOutput(t,o)};   /* une ligne (re)dessinée : ses données typées */
-    [...el.querySelectorAll(".rows")].forEach((box,i)=>patch(box,parts[i].items.map(t=>({key:String(t.id),html:row(t)})),bind));
-    /* la tâche ouverte : une modale, redessinée comme une ligne (patch garde la saisie en cours et ce qui est déplié) */
-    const sid=[...this.open].pop(),st=sid!=null&&byId.get(sid);
-    if(st){if(!this.modal||!this.modal.d.isConnected){const d=document.createElement("dialog");d.className="taskmodal";
-        d.innerHTML=`<div class="tmbar"><button class="btn ghost" type="button" data-close aria-label="Close">Close</button></div><div class="tmbody"></div>`;
-        document.body.append(d);this.modal={d,box:d.querySelector(".tmbody")};
-        d.querySelector("[data-close]").onclick=()=>d.close();
-        d.addEventListener("click",e=>{if(e.target===d)d.close()});
-        d.addEventListener("close",()=>{this.open.clear();this.modal=null;d.remove();this.render()});
-        d.showModal()}
-      patch(this.modal.box,[{key:String(st.id),html:`<div class="row tm ${st.needs_human?"needs":""}" data-id="${st.id}"><div class="mhead">${head(st)}</div>${more(st)}</div>`}],bind)}
-    else if(this.modal&&this.modal.d.open)this.modal.d.close();
-    if(tlModal&&tlModal.d.isConnected)timeline(tlModal.id,tlModal.ul);   /* la chronologie ouverte suit chaque rendu */
+// Single calibrated Lucide SVG icon set (1.6px stroke, inherited currentColor)
+// Zero Unicode glyphs or emoji anywhere in the chrome.
+
+const PATHS = {
+  "message-square": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>',
+  "sliders": '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
+  "moon": '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+  "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  "check": '<path d="M20 6 9 17l-5-5"/>',
+  "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  "upload": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  "download": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  "copy": '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  "terminal": '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  "globe": '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  "file": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  "trash": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  "cpu": '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  "inbox": '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  "tune": '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  "play": '<polygon points="6 4 20 12 6 20 6 4"/>',
+  "square": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+  "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  "bell-off": '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><line x1="2" x2="22" y1="2" y2="22"/>',
+  "external": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  "book": '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  "send": '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  "refresh": '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+};
+
+function icon(name, cls = "") {
+  const body = PATHS[name] || PATHS["globe"];
+  return `<svg class="ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+}
+
+// 12 crisp vector brand/role marks rendered in a high-contrast corner cutout medallion
+const FLOCK_MARKS = [
+  {
+    id: "billing",
+    label: "Billing / Finance",
+    svg: '<path d="M15.5 8.5c0-1.6-1.5-2.5-3.6-2.5-2.2 0-3.7 1-3.7 2.5 0 1.7 1.7 2.2 3.8 2.7 2.4.5 4.2 1.3 4.2 3.4 0 2-1.8 3.4-4.3 3.4-2.6 0-4.4-1.2-4.6-3.2M12 4v2m0 12v2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  },
+  {
+    id: "social",
+    label: "Social / LinkedIn",
+    svg: '<path d="M7 10v8M7 6.5v.1M11 18v-5a3 3 0 0 1 6 0v5M11 10v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  {
+    id: "reddit",
+    label: "Research / Community",
+    svg: '<circle cx="12" cy="13" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9.8" cy="12.5" r="1" fill="currentColor"/><circle cx="14.2" cy="12.5" r="1" fill="currentColor"/><path d="M12 7V4l3-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  },
+  {
+    id: "video",
+    label: "Video / YouTube",
+    svg: '<rect x="3" y="6" width="18" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10 9.5 15.5 12 10 14.5" fill="currentColor"/>',
+  },
+  {
+    id: "music",
+    label: "Clips / TikTok",
+    svg: '<path d="M10 16.5a2.5 2.5 0 1 1-2-2.45V6l9-2v9.5a2.5 2.5 0 1 1-2-2.45V8l-5 1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  {
+    id: "code",
+    label: "Engineering / QA",
+    svg: '<polyline points="8 9 4 12 8 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="16 9 20 12 16 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><line x1="13.5" y1="6" x2="10.5" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  },
+  {
+    id: "briefcase",
+    label: "Agency / Leads",
+    svg: '<rect x="3" y="8" width="18" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="2"/>',
+  },
+  {
+    id: "globe",
+    label: "Web / Hosting",
+    svg: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="3.5" ry="8" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="1.8"/>',
+  },
+  {
+    id: "chart",
+    label: "SEO / Analytics",
+    svg: '<polyline points="4 16 9 11 13 14 20 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="15 7 20 7 20 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  {
+    id: "mail",
+    label: "Mail / Newsletter",
+    svg: '<rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="4 7.5 12 13 20 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  {
+    id: "bag",
+    label: "Commerce / Market",
+    svg: '<path d="M5 9h14l-1.2 10a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  },
+  {
+    id: "star",
+    label: "Product / Showcase",
+    svg: '<polygon points="12 3.5 14.6 8.8 20.4 9.6 16.2 13.7 17.2 19.5 12 16.7 6.8 19.5 7.8 13.7 3.6 9.6 9.4 8.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  },
+];
+
+const FLOCK_MAP = Object.fromEntries(FLOCK_MARKS.map((m) => [m.id, m]));
+
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pname = (n) => (n === "ephemere" ? "Ephemeral" : String(n || ""));
+const cleanLabel = (s) => String(s || "").replace(/\s*·\s*/g, " - ");
+
+const ORBS = [
+  { id: "tangerine", label: "Tangerine" },
+  { id: "cobalt",    label: "Cobalt"    },
+  { id: "mint",      label: "Mint"      },
+  { id: "violet",    label: "Violet"    },
+  { id: "coral",     label: "Coral"     },
+  { id: "amber",     label: "Amber"     },
+];
+
+const TASK_LABELS = {
+  en_attente: { label: "Waiting",         tone: "mut"  },
+  en_cours:   { label: "Running",         tone: "run"  },
+  login:      { label: "Login needed",    tone: "warn", needs: true },
+  captcha:    { label: "Captcha",         tone: "warn", needs: true },
+  "2fa":      { label: "2FA code",        tone: "warn", needs: true },
+  a_valider:  { label: "Ready to send",   tone: "warn", needs: true },
+  a_verifier: { label: "Result to check", tone: "warn", needs: true },
+  bloque:     { label: "Site blocked",    tone: "bad",  needs: true },
+  termine:    { label: "Done",            tone: "ok"   },
+  echec:      { label: "Failed",          tone: "bad"  },
+  annulee:    { label: "Cancelled",       tone: "mut"  },
+};
+
+const PROF_LABELS = {
+  pending:  { label: "Waiting",  tone: "mut" },
+  starting: { label: "Starting", tone: "run" },
+  running:  { label: "Active",   tone: "ok"  },
+  sleeping: { label: "Asleep",   tone: "mut" },
+  stopped:  { label: "Stopped",  tone: "mut" },
+  error:    { label: "Error",    tone: "bad" },
+};
+
+function initialTheme() {
+  const saved = localStorage.getItem("theme") || localStorage.getItem("ba_v4_theme");
+  if (saved === "light" || saved === "dark") return saved;
+  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+const state = {
+  loaded: false,
+  online: true,
+  screen: "inbox",            // "inbox" | "runs" | "room" | "agent" | "settings" | "day1"
+  selectedAgent: null,
+  agentTab: "activity",       // "activity" | "sites" | "customize"
+  settingsTab: "general",     // "general" | "host"
+  mobShowSidebar: false,
+  search: "",
+  skillSearch: "",
+  settingsSearch: "",
+  engineCatalogSearch: "",
+  decisionCatalogSearch: "",
+  collapsedGroups: new Set(),
+  roomFilter: "all",
+  theme: initialTheme(),
+  revealIp: false,
+  shotTick: 0,
+
+  // Live backend state
+  profiles: [],
+  activeTasks: [],            // active + needs + en_attente globally (powers Inbox & live badges)
+  inboxPreview: [],           // latest 5 non-quiet runs when Inbox is clear
+  deepTask: null,             // single task fetched via GET /api/tasks/{id} for #tasks/N
+  runs: [],                   // server-filtered Runs screen tasks
+  runsHasMore: false,
+  runsLoading: false,
+  runsFilter: { q: "", status: "all", identity: "", quiet: false },
+  agentTasks: [],             // server-filtered tasks for selectedAgent (fixes 8/15 empty profiles!)
+  agentHasMore: false,
+  agentLoading: false,
+  agentShowQuiet: false,
+
+  schedules: [],
+  engines: [],
+  decisions: [],
+  decisionDefault: "",
+  decisionOpenRouter: false,
+  orModels: [],
+  ocModels: [],
+  configData: null,           // GET /api/config ({ path, use, engines, error, pending })
+  cooldowns: [],
+  skills: [],
+  health: null,
+  settingsData: null,
+
+  // UI interactions
+  expandedTasks: new Set(),
+  taskDetails: new Map(),     // `${id}:${updated_at}` -> { events, output, loading }
+  showAllSkills: false,
+  showAllEngines: false,
+  showAddEngine: false,
+  newEngineKind: "openai",
+  showAllSettingsGroups: false,
+  settingsDirty: {},
+  settingsErase: new Set(),
+  activeAsk: null,
+  composer: {
+    engine: "",               // "" = queue for CLI, or engine key / openrouter/... / opencode/...
+    repeat: "once",           // "once" | "daily" | "weekdays"
+    egress: "auto",           // "auto" | "home" | "proxy"
+    sites: "",
+    quiet: false,
+    shared: false,
+    decision: "",             // "" = default, "jev", or "openrouter/..."
+    target: "auto",           // "auto" or profile name
+    text: "",
+  },
+  newComp: { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" },
+  pendingRender: false,
+};
+
+// ---------- API HELPERS ----------
+async function getJson(url) {
+  const r = await fetch(url, { credentials: "same-origin" });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { const j = await r.json(); if (j?.detail) msg = String(j.detail); } catch { /* noop */ }
+    throw new Error(msg || `HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+async function apiCall(method, url, body = undefined) {
+  const opts = {
+    method,
+    credentials: "same-origin",
+    headers: { "X-Requested-With": "browser_agents" },
+  };
+  if (body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opts);
+  const txt = await r.text();
+  let data = null;
+  try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
+  if (!r.ok) {
+    const msg = (data && typeof data === "object" && (data.detail || data.message)) || r.statusText || `HTTP ${r.status}`;
+    throw new Error(String(msg));
+  }
+  return data;
+}
+
+// ---------- FORMATTERS ----------
+function ago(ts) {
+  if (!ts) return "never";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function dur(s) {
+  s = Math.max(0, Math.round(s || 0));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+}
+
+function usd(v) {
+  if (!v || v <= 0) return "";
+  return `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: v < 0.1 ? 3 : 2 })}`;
+}
+
+function byLabel(v) {
+  if (!v) return "";
+  const f = String(v).split(":")[0];
+  const rest = String(v).slice(f.length + 1);
+  const base = BY_FAMILY[f] || f;
+  return rest ? `${base}: ${rest}` : base;
+}
+
+function shortEngineLabel(keyOrLabel) {
+  if (!keyOrLabel) return "Queue for CLI";
+  const found = state.engines.find((e) => e.key === keyOrLabel);
+  const raw = found ? found.label : keyOrLabel;
+  const cleaned = cleanLabel(raw).split("(")[0].split(":")[0].trim();
+  return cleaned.length > 26 ? cleaned.slice(0, 25) + "..." : cleaned;
+}
+
+function shortDecisionLabel(key) {
+  if (!key) return `Default (${cleanLabel(state.decisionDefault || "auto")})`;
+  if (key === "jev") return "Jev (TypeSafe)";
+  return key.replace(/^openrouter\//, "");
+}
+
+function mdInline(s) {
+  const keep = [];
+  const put = (h) => { keep.push(h); return `\u0000${keep.length - 1}\u0000`; };
+  s = s.replace(/`([^`]+)`/g, (_, c) => put(`<code>${c}</code>`))
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => put(`<a href="${u}" target="_blank" rel="noopener">${t}</a>`))
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, (_, b, u) => b + put(`<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 56)}</a>`))
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^\w*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[Number(i)]);
+}
+
+function renderMarkdown(text) {
+  if (!text) return "";
+  const lines = esc(String(text).replace(/\r/g, "")).split("\n");
+  const out = [];
+  let i = 0;
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out.push(`<pre><code>${buf.join("\n")}</code></pre>`);
+      continue;
+    }
+    if (/^#{1,4}\s/.test(l)) {
+      const n = Math.min(5, l.match(/^#+/)[0].length + 2);
+      out.push(`<h${n}>${mdInline(l.replace(/^#+\s*/, ""))}</h${n}>`);
+      i++; continue;
+    }
+    if (/^\s*\|/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const h = cells(l); i += 2;
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(cells(lines[i++]));
+      out.push(`<div class="out-table-wrap"><table class="out-table"><thead><tr>${h.map((c) => `<th>${mdInline(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${mdInline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s/.test(l)) {
+      const ol = /^\s*\d/.test(l);
+      const items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s/.test(lines[i])) {
+        items.push(`<li>${mdInline(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s/, ""))}</li>`);
+      }
+      out.push(ol ? `<ol>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`);
+      continue;
+    }
+    if (/^&gt;\s?/.test(l)) {
+      const b = [];
+      while (i < lines.length && /^&gt;\s?/.test(lines[i])) b.push(lines[i++].replace(/^&gt;\s?/, ""));
+      out.push(`<blockquote>${mdInline(b.join("<br>"))}</blockquote>`);
+      continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const p = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*([-*+]|\d+[.)])\s|&gt;|\s*\|)/.test(lines[i])) p.push(lines[i++]);
+    if (!p.length) p.push(lines[i++]);
+    out.push(`<p>${mdInline(p.join("<br>"))}</p>`);
+  }
+  return `<div class="md">${out.join("")}</div>`;
+}
+
+// ---------- PHOTO-FIRST AVATARS + SERVER-PERSISTED LIVING ORBS ----------
+function avatarUrl(p) {
+  return p?.avatar_at ? `/api/profiles/${encodeURIComponent(p.name)}/avatar?v=${p.avatar_at}` : "";
+}
+
+function getProfileOrb(name) {
+  const p = state.profiles.find((x) => x.name === name);
+  const ap = (p && p.appearance && typeof p.appearance === "object") ? p.appearance : {};
+  const defaultColor = ORBS[hashStr(name || "x") % ORBS.length].id;
+  const img = avatarUrl(p);
+  const mode = ap.mode || "auto";
+  return {
+    color: ap.color || defaultColor,
+    mode,
+    mark: ap.mark || (img ? "" : "globe"),
+    text: ap.text || "",
+    img,
+  };
+}
+
+function stableDelay(seed) {
+  return ((hashStr(seed) % 45) / 10).toFixed(1) + "s";
+}
+
+function isTaskWaiting(t) {
+  return Boolean(t.needs_human || t.status === "a_verifier");
+}
+
+function needsTasks(profileName = null) {
+  return state.activeTasks.filter((t) => isTaskWaiting(t) && (!profileName || t.identity === profileName));
+}
+
+function runningTasks(profileName = null) {
+  return state.activeTasks.filter((t) => (t.status === "en_cours" || t.status === "en_attente") && (!profileName || t.identity === profileName));
+}
+
+function isProfileErrored(profileName) {
+  const p = state.profiles.find((x) => x.name === profileName);
+  if (!p) return false;
+  return p.observed === "error" || state.activeTasks.some((t) => t.identity === profileName && t.status === "bloque");
+}
+
+function profileMood(profileName) {
+  if (!profileName) return "idle";
+  const p = state.profiles.find((x) => x.name === profileName);
+  if (!p) return "idle";
+  if (isProfileErrored(profileName)) return "error";
+  if (needsTasks(profileName).length > 0) return "needs";
+  const activeRun = state.activeTasks.some((t) => t.identity === profileName && t.status === "en_cours");
+  if (activeRun || p.observed === "running" || p.active_tasks > 0) return "working";
+  if (p.observed === "sleeping" || p.observed === "stopped" || p.desired === "sleeping") return "asleep";
+  return "idle";
+}
+
+function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
+  const delay = stableDelay(seed);
+  const rawMode = cfg.mode || "auto";
+  const effMode = rawMode === "auto" ? (cfg.img ? "photo" : "corner") : rawMode;
+
+  // Photo-first when profile has a real uploaded logo (clear recognition at 15+ profiles)
+  if (effMode === "photo" && cfg.img) {
+    return `
+      <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
+        <span class="orb-ring" aria-hidden="true"></span>
+        <img class="orb-photo-fill" src="${esc(cfg.img)}" alt="">
+        ${mood === "working" || mood === "needs" || mood === "error" ? `<span class="orb-mood-dot" aria-hidden="true"></span>` : ""}
+      </span>
+    `;
+  }
+
+  const eyesSvg = mood === "asleep"
+    ? `<g class="orb-eyes-g"><path class="orb-eye-sleep" d="M 10 21 Q 14.5 25.5 19 21"/><path class="orb-eye-sleep" d="M 29 21 Q 33.5 25.5 38 21"/></g>`
+    : `<g class="orb-eyes-g"><ellipse class="orb-eye orb-eye-l" cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse class="orb-eye orb-eye-r" cx="33" cy="21" rx="3.4" ry="5.6"/></g>`;
+
+  let badgeHtml = "";
+  if (effMode !== "none") {
+    if (cfg.text) badgeHtml = `<span class="orb-badge"><span class="orb-badge-txt">${esc(cfg.text)}</span></span>`;
+    else if (cfg.mark && FLOCK_MAP[cfg.mark]) badgeHtml = `<span class="orb-badge"><svg viewBox="0 0 24 24" aria-hidden="true">${FLOCK_MAP[cfg.mark].svg}</svg></span>`;
+    else if (cfg.img) badgeHtml = `<span class="orb-badge"><img src="${esc(cfg.img)}" alt=""></span>`;
+  }
+
+  return `
+    <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
+      <span class="orb-ring" aria-hidden="true"></span>
+      <span class="orb-body"><svg class="orb-face" viewBox="0 0 48 48" aria-hidden="true">${eyesSvg}</svg></span>
+      ${badgeHtml}
+    </span>
+  `;
+}
+
+async function resizeAvatarFile(file) {
+  if (!file || !/^image\//.test(file.type)) throw new Error("Choose a PNG, JPEG, WebP, GIF, or SVG image");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const sz = 256;
+    const w = img.naturalWidth || sz;
+    const h = img.naturalHeight || sz;
+    const canvas = document.createElement("canvas");
+    canvas.width = sz; canvas.height = sz;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    if (Math.max(w, h) / Math.min(w, h) <= 1.25) {
+      const s = Math.min(w, h);
+      ctx.drawImage(img, (w - s) / 2, (h - s) / 2, s, s, 0, 0, sz, sz);
+    } else {
+      const k = (sz * 0.84) / Math.max(w, h);
+      const dw = w * k, dh = h * k;
+      ctx.drawImage(img, (sz - dw) / 2, (sz - dh) / 2, dw, dh);
+    }
+    let blob = await new Promise((r) => canvas.toBlob(r, "image/webp", 0.9));
+    if (!blob || blob.type !== "image/webp") blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+    return await new Promise((ok, ko) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(String(fr.result));
+      fr.onerror = () => ko(new Error("Unreadable image"));
+      fr.readAsDataURL(blob);
+    });
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
-const KIND={consigne:"prompt",launch:"Claude",session:"Claude",status:"status",note:"note",result:"result",jev:"jev step",read:"reading",decision:"decision",run:"pilot"};
-const ACT={read:"read",jev:"act",a_valider:"to review",done:"result proposed",ask:"hands back"};
-const ACTC={read:"en_cours",jev:"en_cours",a_valider:"a_valider",done:"termine",ask:"en_attente"};
-const RUN={proposed:"result proposed",human:"a person must act",escalate:"hands back to Claude",error:"error"};
-const RUNC={proposed:"termine",human:"a_valider",escalate:"en_attente",error:"echec"};
-const NEED={login:"login needed",captcha:"captcha","2fa":"2FA code",blocked:"site blocked"};
-/* l'IP de sortie d'une étape sur le proxy résidentiel (rien sur l'IP de la machine) */
-function ipNote(ips){if(typeof ips==="number")return ips?` · ${plural(ips,"IP")}`:"";   /* une lecture en plusieurs voies ne donne que leur nombre */
-  ips=(Array.isArray(ips)?ips:[]).filter(Boolean);
-  return ips.length?` · IP <code title="Exit IP measured from the browser (this PC's or the residential proxy's)">${esc(ips.slice(0,3).join(", "))}${ips.length>3?` +${ips.length-3}`:""}</code>`:""}
-function jevEvent(m){try{const v=JSON.parse(m);return v&&typeof v==="object"?v:null}catch(e){return null}}
-/* the reasons and verdicts the autopilot (admin run) writes in English: shown in plainer words, the raw text in a tooltip */
-const EN_TEXT=[[/^the model asks:\s*/i,"the model asks: "],[/^no page prepared\b/i,"no page prepared"],[/^budget (exhausted|reached|spent)\b/i,"budget used up"],
-  [/^(max|too many) (steps|decisions)( reached)?\b/i,"step limit reached"],[/^(result|proposal) proposed\b/i,"result proposed"],[/^human needed\b/i,"a person must act"],
-  [/^(login|sign-?in) (required|needed)\b/i,"login needed"],[/^captcha\b/i,"captcha"],[/^blocked\b/i,"blocked"],[/^time ?out\b/i,"timed out"],[/^nothing (useful )?to do\b/i,"nothing useful to do"],
-  [/^done\b/i,"done"],[/^error:?\s*/i,"error: "],[/^refused:?\s*/i,"refused: "]];
-export function enText(t){t=String(t||"");for(const[r,f]of EN_TEXT)if(r.test(t))return t.replace(r,f);return t}
-const enSpan=t=>{const f=enText(t);return f===t?esc(t):`<span title="${esc(t)}">${esc(f)}</span>`};
-/* Lines the code stored in French before the back-office went English (journal notes, human-step details, launch lines):
-   shown in English at display time. Only the FIXED start of a line is rewritten, never what follows it (a result, his
-   instruction, a model's sentence, a site's text); a line that is not known stays as it is. New rows are written in English. */
-const STEP_EN={connexion:"login",captcha:"captcha","code 2fa":"2FA code","site bloqué":"blocked site"},WAY_EN={"ip de la machine":"this PC's IP","proxy résidentiel":"residential proxy"};
-const stepEn=w=>STEP_EN[w.toLowerCase()]||w,wayEn=w=>WAY_EN[w.toLowerCase()]||w,STEPS="connexion|captcha|code 2FA|site bloqué",WAYS="proxy résidentiel|IP de la machine",Q="«\\s*(.*?)\\s*»";
-const nPages=n=>plural(+n,"page");
-/* where a request came from, as older rows stored it (« le back-office », « la page de reprise »…) */
-const srcEn=s=>String(s).replace(/^le back-office$/i,"the back-office").replace(/^le terminal$/i,"the terminal").replace(/^la page de reprise$/i,"the take-over page").replace(/^la planification #(\d+)$/i,"schedule #$1");
-const DAY_EN={dimanche:"Sunday",lundi:"Monday",mardi:"Tuesday",mercredi:"Wednesday",jeudi:"Thursday",vendredi:"Friday",samedi:"Saturday"};
-const cronEn=d=>d.replace(/^une fois$/,"once").replace(/^chaque minute$/,"every minute").replace(/^toutes les (\d+) minutes$/,"every $1 minutes").replace(/^chaque heure à (:\d\d)$/,"every hour at $1")
-  .replace(/^toutes les (\d+) h à (:\d\d)$/,"every $1 h at $2").replace(/^chaque jour à (\S+)$/,"every day at $1").replace(/^du lundi au vendredi à (\S+)$/,"Monday to Friday at $1")
-  .replace(/^le (\d+) de chaque mois à (\S+)$/,"on day $1 of every month at $2").replace(/^le week-end à (\S+)$/,"weekends at $1").replace(/^chaque (dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi) à (\S+)$/,(m,w,t)=>`every ${DAY_EN[w]} at ${t}`);
-const EV=[
-  /* status details (the word before them, « en_cours », is shown through TASK) */
-  [new RegExp(`^(${STEPS}) faite à la main(?: sur (\\S+))?`,"i"),(m,w,s)=>`${stepEn(w)} done by hand${s?` on ${s}`:""}`],
-  [new RegExp(`^(${STEPS}) ignorée(?: sur (\\S+))? : la tâche continue sans ce site`,"i"),(m,w,s)=>`${stepEn(w)} skipped${s?` on ${s}`:""}: the task goes on without this site`],
-  [new RegExp(`^clic(?:\\s*${Q}| final) ignoré par toi : rien n'est envoyé`,"i"),(m,c)=>`${c?`click “${c}”`:"final click"} skipped by you: nothing is sent`],
-  [new RegExp(`^clic\\s*${Q} fait à la main`,"i"),"click “$1” done by hand"],[/^dernier clic fait à la main/i,"last click done by hand"],[/^résultat validé par toi/i,"result approved by you"],
-  [/^session (\S+) retrouvée/i,"session $1 found again"],[/^session (\S+) toujours absente/i,"session $1 still missing"],
-  [/^résultat proposé par le pilote : à vérifier/i,"result proposed by the pilot: to check"],[/^reprise par le pilote/i,"resumed by the pilot"],[/^reprise : nouvelle consigne/i,"resumed: new instruction"],
-  [new RegExp(`^reprise après (${STEPS}) \\((.*)\\)$`,"i"),(m,w,d)=>`resumed after ${stepEn(w)} (${/^faite à la main$/i.test(d)?"done by hand":d})`],
-  [/^arrêtée à la demande/i,"stopped on request"],[/^sur (\S+)$/i,"on $1"],
-  [/^Abandonnée : la machine a redémarré pendant la tâche \(dernière activité le (.*?)\), plus rien ne la pilotait\. Rouvre-la \(admin task set (\d+) en_cours\) ou recrée-la\./i,
-    "Abandoned: the machine restarted during the task (last activity on $1), nothing was driving it any more. Reopen it (admin task set $2 en_cours) or create it again."],
-  /* launch lines */
-  [/^Demandé depuis (.+?) : /i,(m,w)=>`Requested from ${srcEn(w)}: `],[/^Relancé depuis (.+?) : /i,(m,w)=>`Restarted from ${srcEn(w)}: `],[/^Pas de relance automatique : /i,"No automatic restart: "],
-  [/^Le run reprendra à la fin de son tour \((.*)\)$/i,(m,w)=>`The run will take it up at the end of its turn (${srcEn(w)})`],
-  [/^Lancé sur le PC \((.*)\)( en reprenant sa session|, nouvelle session)?$/i,(m,e,h)=>`Started on the PC (${e})${h?/reprenant/.test(h)?", resuming its session":", new session":""}`],
-  [/^Consigne retentée une fois après une exécution en erreur/i,"Instruction tried again once after a run that failed"],
-  [/^Le run s'est arrêté sans rendre compte \(journal : (.*)\)/i,"The run stopped without reporting back (log: $1)"],
-  [/^Lancement Claude annulé : tâche (\S+)/i,(m,s)=>`Claude launch cancelled: task ${TASK[s]||s}`],[/^Le run n'a pas pu démarrer : /i,"The run could not start: "],[/^Run en erreur : /i,"Run failed: "],
-  [/^Coupure internet pendant le run : il est relancé dès que la connexion revient \((\d+\/\d+)\)/i,"Internet went down during the run: it starts again as soon as the connection is back ($1)"],
-  [/^(.{1,60}?) : (fini|arrêté à la demande|erreur \(code (\d+)\)|arrêté au bout de ([\d.,]+) min \(niveau ([^)]*)\)) en ([\d.,]+) s(?:, (\d+) tours)?(?:, coût ([\d.,]+) \$)?( · reprendre au terminal : )?/i,
-    (m,n,w,code,min,lvl,s,turns,cost,res)=>`${n}: ${code?`error (code ${code})`:min?`stopped after ${min} min (level ${lvl})`:/^fini$/i.test(w)?"finished":"stopped on request"} in ${s} s${turns?`, ${plural(+turns,"turn")}`:""}${cost?`, cost $${cost}`:""}${res?" · resume in the terminal: ":""}`],
-  /* notes */
-  [/^Coupure internet pendant l'étape : on attend la connexion \(jusqu'à (\S+) min\)/i,"Internet went down during the step: waiting for the connection (up to $1 min)"],
-  [/^Connexion revenue après (\d+) s : l'étape est refaite/i,"Connection back after $1 s: the step is done again"],
-  [/^Connexion revenue après (\d+) s : les (\d+) page\(s\) sont relues/i,(m,s,n)=>`Connection back after ${s} s: ${+n===1?"the page is":`the ${n} pages are`} read again`],
-  [/^Coupure internet pendant la lecture : (\d+) page\(s\) non lue\(s\), on attend la connexion \(jusqu'à (\S+) min\)/i,(m,n,t)=>`Internet went down during the read: ${nPages(n)} not read, waiting for the connection (up to ${t} min)`],
-  [/^Coupure internet : abandon, (.*) \(la connexion ne revient pas\)$/i,(m,w)=>`Internet is down: giving up, ${w.replace(/(\d+) page\(s\) non lue\(s\)/,(x,n)=>`${nPages(n)} not read`)} (the connection does not come back)`],
-  [/^Éclaireur : (\S+) se lit sans compte sur le proxy : la suite est lue en parallèle, une IP résidentielle par page/i,"Scout: $1 reads fine without an account on the proxy: the rest is read in parallel, one residential IP per page"],
-  [/^Terminal : /i,"Terminal: "],[/^Image : échec \(/i,"Image: failed ("],[/^Dépôt de fichier : échec \(/i,"File upload: failed ("],[/^Saisie : échec \(/i,"Typing: failed ("],
-  [/^Image générée : (.*?) \((.*)\)$/i,(m,n,d)=>`Image generated: ${n} (${d.replace(/(\d+(?:\.\d+)?) \$/,"$$$1").replace(/coût inconnu/,"cost unknown")})`],
-  [/^Fichier déposé dans la page : /i,"File placed in the page: "],
-  [new RegExp(`^Clic final demandé par l'utilisateur : ${Q} \\(il a dit : «\\s*(.*?)\\s*»\\)$`,"is"),"Final click requested by the user: “$1” (they said: “$2”)"],
-  [new RegExp(`^Clic dans la page : ${Q}`,"i"),"Click in the page: “$1”"],[new RegExp(`^Option choisie dans la page : ${Q}`,"i"),"Option chosen in the page: “$1”"],
-  [/^Texte saisi dans la page \((\d+) caractères, (.*)\)$/i,"Text typed in the page ($1 characters, $2)"],
-  [/^a_valider refusé au pilote : aucune page préparée ouverte/i,"Review request refused to the autopilot: no prepared page is open"],
-  [/^Sortie : pas encore décidée \((.*?)\) : copie du profil en attendant la première adresse/i,"Internet exit: not decided yet ($1): profile copy until the first address"],
-  [new RegExp(`^Sortie : (${WAYS}) \\((.*?)\\)( ; la copie provisoire du profil est abandonnée)?$`,"i"),(m,w,why,c)=>`Internet exit: ${wayEn(w)} (${why})${c?"; the temporary profile copy is dropped":""}`],
-  [/^Sortie : retour sur l'IP de la machine \((.*)\)$/i,"Internet exit: back on this PC's IP ($1)"],
-  [new RegExp(`^Sortie corrigée : le navigateur (\\S+) sort par (${WAYS}), et non par (${WAYS}) comme noté : la chronologie dit ce qui se passe`,"i"),(m,n,a,b)=>`Internet exit corrected: browser ${n} goes out through ${wayEn(a)}, not ${wayEn(b)} as noted: the timeline says what really happens`],
-  [/^Sortie choisie : IP de la machine ; le navigateur de la tâche sortait en réalité par le proxy, sa copie est abandonnée et la prochaine lecture en fait une sur l'IP de la machine/i,
-    "Internet exit chosen: this PC's IP; the task's browser was actually going out through the proxy, its copy is dropped and the next read makes a new one on this PC's IP"],
-  [/^Sortie choisie : (.*?) ; la copie sur l'IP de la machine est abandonnée, la prochaine lecture décide de nouveau/i,(m,l)=>`Internet exit chosen: ${wayEn(l)}; the copy on this PC's IP is dropped, the next read decides again`],
-  [new RegExp(`^Sortie choisie : (${WAYS})$`,"i"),(m,w)=>`Internet exit chosen: ${wayEn(w)}`],
-  [new RegExp(`^Sortie mesurée : (\\S+) \\((${WAYS})\\)$`,"i"),(m,ip,w)=>`Internet exit measured: ${ip} (${wayEn(w)})`],
-  [/^Sortie mesurée : (\S+) : ATTENTION, le navigateur est réglé sur le proxy résidentiel mais sort par l'IP de la machine/i,"Internet exit measured: $1: WARNING, the browser is set to the residential proxy but goes out through this PC's IP"],
-  [/^Sortie mesurée : (\S+) : ATTENTION, ce n'est pas l'IP de la machine alors que ce navigateur n'a pas de proxy \(VPN ou autre sortie \?\)/i,"Internet exit measured: $1: WARNING, this is not this PC's IP although this browser has no proxy (VPN or another exit?)"],
-  [/^Copie du navigateur arrêtée : aucune activité depuis (.*?) \(elle se rallume à la prochaine commande sur la tâche\)/i,(m,t)=>`Browser copy stopped: no activity for ${t.replace(/ j$/," d")} (it wakes up again on the next command on the task)`],
-  [/^Copie du navigateur rallumée pour une commande/i,"Browser copy woken up for a command"],[/^Reprise sur (téléphone|PC) : /i,(m,w)=>`Take-over on ${/^pc$/i.test(w)?"PC":"phone"}: `],
-  [/^Planifiée \(#(\d+)\) : (.*)$/i,(m,n,d)=>`Scheduled (#${n}): ${cronEn(d)}`],[/^Niveau : (\S+)$/i,(m,v)=>`Level: ${DEPTH_FR[v]||v}`],[/^Niveau : /i,"Level: "],
-  [/^Arrêt demandé depuis (.+)$/i,(m,w)=>`Stop requested from ${srcEn(w)}`],[/^Suppression demandée depuis (.+)$/i,(m,w)=>`Deletion requested from ${srcEn(w)}`],[/^Créée depuis une demande en langage naturel \((.*)\)/i,(m,w)=>`Created from a plain-language request (${srcEn(w)})`],
-  /* cookie syncs */
-  [/^(\d+) cookie\(s\) du profil (\S+) repris dans la copie/i,"$1 cookie(s) of profile $2 copied into the task's copy"],[/^cookies du profil non repris : /i,"profile cookies not copied: "],
-  [/^cookie\(s\) de connexion appris : /i,"login cookie(s) learned: "],[/^(\d+) cookie\(s\) rapatrié\(s\) vers le profil (\S+)/i,"$1 cookie(s) copied back to profile $2"],[/^rapatriement impossible : /i,"copy back failed: "],
-  [/^rien à rapatrier \(tâche sans copie\)/i,"nothing to copy back (task without a copy)"],
-  [/^la copie de la tâche n'existe plus : rien à rapatrier \(connecte-toi sur le profil lui-même\)/i,"the task's copy no longer exists: nothing to copy back (log in on the profile itself)"],
-  [/^profil arrêté : cookies de la copie non rapatriés, elle part avec la tâche ; connecte-toi sur le profil lui-même/i,"profile stopped: the copy's cookies were not copied back and the copy goes away with the task; log in on the profile itself"],
-  [/^profil arrêté : démarre-le \(admin profile start\) puis relance `admin task sync` avant la fin de la tâche/i,"profile stopped: start it (admin profile start), then run `admin task sync` before the task ends"]];
-const EV_CONSIGNE=[[/^Depuis (.+?) \((.*?)\) : /i,(m,w,e)=>`From ${srcEn(w)} (${e}): `]],
-  EV_SESSION=[[/^session Claude du terminal · reprendre : /i,"Claude session from the terminal · resume: "]],
-  EV_RESULT=[[/^\[(valeur|liste|fiche|fichiers|action|verdict)\]/i,(m,l)=>`[${{valeur:"value",liste:"list",fiche:"record",fichiers:"files"}[l.toLowerCase()]||l.toLowerCase()}]`],[/^\(proposé par le pilote\)/i,"(proposed by the pilot)"]];
-const cap=(m,o)=>/^[A-ZÉÀ]/.test(m)?o.charAt(0).toUpperCase()+o.slice(1):o;
-/* old rows only: the fixed French phrases the engine used to write inside its own lines (reasons, errors); his words, a site's labels
-   and what a model wrote are never in this list */
-const LANG_EN={chinois:"Chinese",japonais:"Japanese","coréen":"Korean",anglais:"English",espagnol:"Spanish",allemand:"German",italien:"Italian",portugais:"Portuguese",russe:"Russian",arabe:"Arabic","néerlandais":"Dutch",polonais:"Polish",turc:"Turkish",vietnamien:"Vietnamese","thaï":"Thai","indonésien":"Indonesian",hindi:"Hindi","hébreu":"Hebrew"};
-const FRAG=[
-  [/\(sur ([^\s()]+)\)/g,"(on $1)"],
-  [/\bchoisi sur la tâche\b/g,"chosen on the task"],[/\blecture sans compte sur ([^:()]+?) : navigateur vierge, IP résidentielle à part/g,"read without an account on $1: blank browser, separate residential IP"],
-  [/\ble profil sort toujours par le proxy résidentiel \(profil --proxy\)/g,"the profile always goes out through the residential proxy (--proxy profile)"],
-  [/\btâche sur le navigateur du profil lui-même\b/g,"task on the profile's own browser"],
-  [/\bnavigateur vierge sur l'IP de la machine, rien du profil --proxy ne quitte son proxy/g,"blank browser on this PC's IP, nothing of the --proxy profile leaves its proxy"],
-  [/\ble profil a un compte sur ([^()]+?)(?=\)|$)/g,"the profile has an account on $1"],[/\baucun site connu pour la tâche\b/g,"no known site for the task"],
-  [/\bcopie du profil en attendant la première adresse\b/g,"profile copy until the first address"],[/\bretour sur l'IP de la machine\b/g,"back on this PC's IP"],
-  [/\berreur du proxy résidentiel\b/g,"residential proxy error"],[/\bdemande une connexion\b/g,"asks for a login"],
-  [/\béclaireur sur ([^:()]+?) : le profil y a un compte, mais une page est d'abord lue sans compte sur un navigateur vierge \(IP résidentielle à part\)/g,"scout on $1: the profile has an account there, but a page is first read without one on a blank browser (separate residential IP)"],
-  [/\baction à préparer \(--mode act, jev --keep\) : elle se fait au nom du profil/g,"action to prepare (--mode act, jev --keep): it is done as the profile"],
-  [/\baucun champ modifiable « ?(.*?) ?» dans la page/g,"no editable field “$1” in the page"],[/\baucun champ modifiable dans la page/g,"no editable field in the page"],
-  [/\baucun champ fichier dans la page : donne --click avec le libellé du bouton qui ajoute un fichier/g,"no file field in the page: give --click with the label of the button that adds a file"],
-  [/\baucun bouton visible « ?(.*?) ?» dans la page/g,"no visible button “$1” in the page"],
-  [/\ble champ trouvé ne prend pas le focus : donne --field avec son libellé ou son texte d'aide/g,"the field found does not take focus: give --field with its label or help text"],
-  [/\(champ fichier de la page\)/g,"(the page's file field)"],[/\(sélecteur ouvert par « ?(.*?) ?»\)/g,"(file picker opened by “$1”)"],
-  [/^Option de liste choisie \(script CDP\) : « ?(.*?) ?»/,"List option chosen (CDP script): “$1”"],
-  [/\bversion mobile non rechargée \(saisie en cours\)/g,"mobile version not reloaded (typing in progress)"],[/\bversion mobile non rechargée \(déjà en version mobile\)/g,"mobile version not reloaded (already on the mobile version)"],
-  [/\bversion mobile du site rechargée en ([\d.,]+) s\b/g,"the site's mobile version reloaded in $1 s"],
-  [/\bpage en (\S+) traduite en français \((\d+) textes? envoyés?, (\d+) appels?, ([\d.,]+) s pour la page, ([\d.,]+) \$/g,(m,l,t,c,sec,usd)=>`page in ${LANG_EN[l.toLowerCase()]||l} translated into French (${t} text${+t===1?"":"s"} sent, ${c} call${+c===1?"":"s"}, ${sec} s for the page, $${usd}`],
-  [/^Clic final fait à la main\b/i,"Final click done by hand"],[/^clic final fait à la main\b/i,"final click done by hand"],[/^(reprise après [^(]*)\(sur (\S+)\)$/i,(m,a,u)=>`${a.replace(/^reprise après (connexion|captcha|code 2FA|site bloqué)/i,(x,w)=>"resumed after "+stepEn(w))}(on ${u})`]
-];
-const fragEn=h=>{for(const[r,f]of FRAG)h=h.replace(r,f);return h};
-function evText(kind,msg){msg=String(msg??"");const nl=msg.indexOf("\n"),head=nl<0?msg:msg.slice(0,nl),tail=nl<0?"":msg.slice(nl),lead=head.match(/^\s*/)[0];let h=head.slice(lead.length);
-  const rules=kind==="consigne"?EV_CONSIGNE:kind==="session"?EV_SESSION:kind==="result"?EV_RESULT:EV;
-  for(const[r,f]of rules)if(r.test(h)){h=h.replace(r,(m,...a)=>cap(m,typeof f==="function"?f(m,...a):f.replace(/\$(\d)/g,(_,i)=>a[i-1]??"")));break}
-  if(kind==="status"||kind==="note")h=h.replace(/\s\(depuis ([^()]+)\)$/,(_,s)=>` (from ${srcEn(s)})`);
-  if(kind!=="result"&&kind!=="consigne"&&kind!=="prompt")h=fragEn(h);
-  else if(kind==="result")h=h.replace(/^Fait à la main par toi\b/,"Done by hand by you");
-  return lead+h+tail}
-/* la chronologie d'une tâche dans une modale : elle défile seule, la liste derrière reste en place */
-function timelineModal(id){
-  const d=document.createElement("dialog");d.className="tlmodal";
-  d.innerHTML=`<form method="dialog"><div class="head"><h3>Timeline · #${id} <span class="n"></span></h3><button class="btn ghost" value="cancel" formnovalidate aria-label="Close">Close</button></div>
-    <div class="tlbody"><ul class="tl" data-ev="${id}"></ul></div></form>`;
-  document.body.append(d);const ul=d.querySelector("ul");tlModal={id,ul,d};
-  d.addEventListener("close",()=>{if(tlModal&&tlModal.d===d)tlModal=null;d.remove()});
-  d.addEventListener("click",e=>{if(e.target===d)d.close()});
-  d.showModal();timeline(id,ul)}
-/* la chronologie d'une tâche dans el (un <ul class="tl">) */
-const clampOpen=new Set();
-export async function timeline(id,el){const es=await get(`/api/tasks/${id}/events`);
-  if(!el.isConnected)return;
-  el.onclick=ev=>{const c=ev.target.closest(".clamp");if(!c||ev.target.closest("a"))return;ev.stopPropagation();
-    c.classList.toggle("open");c.classList.contains("open")?clampOpen.add(c.dataset.ck):clampOpen.delete(c.dataset.ck)};
-  tlCount.set(id,es.length);const n=plural(es.length,"step"),h=el.closest("dialog")?.querySelector("h3 .n");if(h)h.textContent=n;document.querySelectorAll(`button[data-tlopen="${id}"]`).forEach(b=>b.textContent=`Timeline · ${n}`);
-  el.innerHTML=es.map(e=>{try{return line(id,e)}catch(x){console.warn("timeline",e,x);return`<li><div><span class="when">${esc(new Date(e.ts*1000).toLocaleTimeString("en-GB"))}</span><b>${esc(KIND[e.kind]||e.kind)}</b> <span class="note">${esc(String(e.message).slice(0,300))}</span></div></li>`}}).join("")||'<li class="note">nothing yet</li>'}
-/* une ligne de la chronologie : une ligne qui ne se dessine pas ne doit pas emporter les autres */
-function line(id,e){const when=`<span class="when">${esc(new Date(e.ts*1000).toLocaleTimeString("en-GB"))}</span>`;
-    const j=["jev","read","decision","run"].includes(e.kind)?jevEvent(e.message):null;
-    /* a status is written in plain words (« en_attente » → « waiting ») and the older French lines in English (evText); a long
-       text (Claude's summary) takes two lines, a click opens it (all of it stays in the page: Ctrl+F finds it) */
-    if(!j){const m=e.kind==="result"?evText("result",flat(e.message)):e.kind==="status"?String(e.message).replace(/^(\w+)([\s\S]*)$/,(_,w,r)=>(TASK[w]||w)+evText("status",r)):evText(e.kind,e.message);
-      const k=`${id}:${e.ts}`;return`<li><div class="${m.length>180?`clamp ${clampOpen.has(k)?"open":""}`:""}" data-ck="${k}" title="${m.length>180?"Click: show all / collapse":""}">${when}<b>${esc(KIND[e.kind]||e.kind)}</b> <span class="note">${esc(m)}</span></div></li>`}
-    const shot=j.shot?`<a href="/api/shots/${id}/${encodeURIComponent(j.shot)}" target="_blank" rel="noopener"><img loading="lazy" alt="page at the end of the step" src="/api/shots/${id}/${encodeURIComponent(j.shot)}" onerror="this.parentNode.remove()"></a>`:"";
-    if(e.kind==="decision"){const t=j.target||{},act=j.action;
-      const what=act==="read"?(t.urls||[]).map(u=>`<code>${esc(u)}</code>`).join(" · "):act==="jev"?`<code>${esc(t.url||"")}</code> · ${esc(t.goal||"")}`:"";
-      return`<li class="j"><div class="tx"><div>${when}<b>decision ${esc(j.n||"")}</b> <span class="pill ${act?ACTC[act]||"en_cours":"echec"}">${esc(act?ACT[act]||act:"refused")}</span> <span class="note">${enSpan(j.why||"")}${j.model?` · ${esc(j.model)}`:""}${j.fallback?" (fallback)":""}${secs(j.ms)}</span></div>
-        <div class="acts">${what}${what?" · ":""}${enSpan(j.outcome||"")}${(j.refused||[]).length?` · <span style="color:var(--warn)">${plural(j.refused.length,"proposal")} refused: ${esc(j.refused[j.refused.length-1])}</span>`:""}${j.converted?" · irreversible action: stopped, waiting for your click":""}</div></div></li>`}
-    if(e.kind==="run"){
-      if(j.phase==="start")return`<li><div>${when}<b>autopilot started</b> <span class="note">mode: ${j.mode==="act"?"acting":"reading"} · sites: ${esc((j.sites||[]).join(", "))}${j.resumed?" · resumed":""}${j.hint?` · instruction: ${esc(j.hint)}`:""}</span></div></li>`;
-      return`<li><div>${when}<b>autopilot finished</b> <span class="pill ${RUNC[j.run]||"echec"}">${esc(RUN[j.run]||j.run||"?")}</span> <span class="note">${plural(j.decisions||0,"decision")} · ${plural(j.pages||0,"page")} · ${plural(j.steps||0,"jev step")}${j.cost_usd?` · cost ${esc(usd(j.cost_usd)||"$"+j.cost_usd)}`:""}${secs(j.ms)}${j.evidence_ok===false?' · <span style="color:var(--warn)">sources not read</span>':""}</span></div><div class="acts">${enSpan(j.reason||"")}</div></li>`}
-    if(e.kind==="read"){const ps=j.pages||[];
-      const v=j.needs?`<span class="pill ${j.needs==="blocked"?"bloque":esc(j.needs)}">${esc(NEED[j.needs]||j.needs)}</span>`
-        :`<span class="pill ${j.error?"echec":"termine"}">${j.error?"error":"read"}</span>`;
-      return`<li class="j"><div class="tx"><div>${when}<b>read without a model</b> ${v} <span class="note">${ps.length}/${j.asked||ps.length} page${(j.asked||ps.length)===1?"":"s"}${j.skipped?` · ${j.skipped} paused`:""}${secs(j.ms)}${ipNote(j.ips)}</span></div>
-        <div class="acts">${ps.slice(0,6).map(x=>`<code>${esc(x.url)}</code>${x.error?` <span style="color:var(--bad)">${esc(x.error)}</span>`:""}`).join(" · ")}${ps.length>6?` · +${ps.length-6}`:""}${j.error?` · <span style="color:var(--bad)">${esc(j.error)}</span>`:""}</div></div>${shot}</li>`}
-    const verdict=j.needs?`<span class="pill ${j.needs==="blocked"?"bloque":esc(j.needs)}">${esc(NEED[j.needs]||j.needs)}</span>`
-      :`<span class="pill ${j.status==="done"?"termine":j.status==="blocked"?"echec":"en_cours"}">${esc(j.status==="done"?"done according to jev":j.status==="blocked"?"nothing useful to do":j.status||"?")}</span>`;
-    return`<li class="j"><div class="tx"><div>${when}<b>jev step</b> ${verdict} <span class="note">${plural(j.calls||0,"call")}${secs(j.ms)}${ipNote([j.ip])}</span></div>
-      ${j.goal?`<div class="note"><span class="lbl" title="The instruction exactly as it was given to jev, in its own language">goal given to jev:</span> ${esc(j.goal)}</div>`:""}
-      <div class="acts">${(j.actions||[]).length?"actions: "+j.actions.map(a=>esc(a)).join(" → "):"no action"} · <code>${esc(j.url||j.start||"")}</code>${j.error?` · <span style="color:var(--bad)" title="${esc(j.error)}">${esc(enText(j.error))}</span>`:""}</div></div>${shot}</li>`}
 
-/* ---- santé, sites en pause ---- */
-/* h = /api/health ; renvoie le niveau ("", "warn", "bad") et le contenu du bandeau */
-/* what admin doctor says is shown as received: doctor.py writes English itself now (a result cached before that change, at most
-   5 minutes old, still shows its French until the next check) */
-const DOC_LEVEL={OK:"OK",WARN:"warning",FAIL:"failed"};
-export function health(h){
-  const age=h.reconciler_beat?h.now-h.reconciler_beat:null, rec=age===null?"bad":age>60?"bad":age>PC_SILENT_S?"warn":"";
-  pulse.age=age;pulse.seen=true;
-  const doc=h.doctor&&h.doctor.value, dl=doc?(doc.fail?"bad":doc.warn?"warn":""):"";
-  const level=rec==="bad"||h.workers_error.length||dl==="bad"?"bad":rec||dl?"warn":"";
-  const recText=age===null?"never seen (run admin daemon install)":age<15?"active":"silent for "+(age<60?Math.round(age)+" s":ago(h.reconciler_beat));
-  /* three short lines; the shared IP and the diagnostic details fold away (one tap on a phone) */
-  const dsum=doc?(doc.fail?plural(doc.fail,"failure"):doc.warn?plural(doc.warn,"warning"):"all good"):"";
-  const copies=h.workers_copies||0;
-  const open=`${plural(h.workers_running,"browser")} open${copies?` (${copies} for tasks)`:""}`;
-  const short=`${plural(h.workers_running,"browser")}${copies?` (${copies} for tasks)`:""}`;
-  const errors=h.workers_error.length?`<span><span class="dot bad"></span>${plural(h.workers_error.length,"browser")} with an error (${h.workers_error.map(w=>esc(w.name)).join(", ")})</span>`:"";
-  const pending=h.pending&&h.pending.count?`<span title="Requests made here (run, stop, close) that the PC has not picked up yet"><span class="dot ${rec==="bad"?"bad":"warn"}"></span>${plural(h.pending.count,"request")} waiting, the oldest sent ${agoText(h.now-h.pending.oldest_s)}${rec==="bad"?": the PC is not answering, nothing will start":""}</span>`:"";
-  /* au calme : une ligne, le détail au clic ; une panne (PC muet, navigateur en erreur, demande en attente) reste dehors */
-  return{level,rec,recText,doc,dl,html:`<details><summary title="The PC's service starts the browsers and runs the tasks. Click for the details"><span class="dot ${level}"></span>${rec?"PC service: "+recText:"PC active"} · ${short}${dsum&&dsum!=="all good"?` · ${dsum}`:""}</summary><ul>
-      <li title="The PC's service (admin daemon)">PC service: ${recText}</li>
-      <li>${open}</li>
-      ${h.public_ip?`<li title="Every identity goes out through this IP: a site that bans it blocks them all">Shared public IP: <b>${esc(h.public_ip)}</b></li>`:""}
-      ${doc?`<li>Diagnostics: ${dsum} (admin doctor: ${plural(doc.checks,"check")}, ${agoText(h.doctor.updated)})</li>`:""}
-      ${doc?doc.items.map(i=>`<li><b>${esc(DOC_LEVEL[i.level]||i.level)}</b> <span>${esc(i.what)}</span>${i.hint?` · <code>${esc(i.hint)}</code>`:""}</li>`).join(""):""}</ul></details>${errors}${pending}`}}
-export const cooldowns=cs=>cs.length?`<div class="cool">${cs.map(c=>`<div><span><b>${esc(c.domain)}</b> refused us (${esc(String(c.reason).replace(/^une autre instance$/,"another instance"))}): paused, ${esc(left(c.until-Date.now()/1000))} left</span><button class="btn mini" type="button" data-uncool="${esc(c.domain)}" title="The site can be tried again right away (for every instance on this PC: there is a single IP). In a terminal: admin cooldown clear ${esc(c.domain)}">Lift pause</button></div>`).join("")}</div>`:"";
-document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("button[data-uncool]");if(!b)return;e.stopPropagation();
-  const site=b.dataset.uncool;
-  if(!await confirmAsk(`Lift the pause on ${site}?`,"The site refused us a short while ago: trying again too soon can make the block last longer. The pause applies to every instance on this PC (there is a single IP).","Lift pause"))return;
-  b.disabled=true;
-  try{await api("DELETE",`/api/cooldowns/${encodeURIComponent(site)}`);const d=b.closest(".cool>div"),c=b.closest(".cool");if(d)d.remove();if(c&&!c.children.length)c.remove();toast(`Pause lifted for ${site}`,"ok")}
-  catch(x){say(x.message);b.disabled=false}},true);
+// ---------- TOAST & DIALOGS ----------
+let toastTimer = null;
+function hideToast() {
+  const el = $("#toast");
+  clearTimeout(toastTimer);
+  el.classList.remove("show");
+  try { if (el.matches(":popover-open")) el.hidePopover(); } catch { /* noop */ }
+}
 
-/* ---- titre de l'onglet et notifications : une tâche qui attend un humain ---- */
-let seen=null;
-function canNotify(){return"Notification"in window&&Notification.permission==="granted"}
-export function notifButton(btn){const upd=()=>btn.hidden=!("Notification"in window)||Notification.permission!=="default";
-  btn.onclick=async()=>{try{await Notification.requestPermission()}catch(e){}upd()};upd()}
-export function watchTasks(all,title=(document.querySelector('meta[name="app-title"]')||{}).content||"browser-agents"){
-  const due=all.filter(toTreat).length;   /* le même compte que la pastille « Needs you » */
-  document.title=(due?`(${due}) `:"")+title;
-  const wait=all.filter(t=>t.needs_human&&!t.quiet);   /* un essai ne notifie jamais */
-  const now=new Map(wait.map(t=>[t.id,t.status]));
-  if(seen&&canNotify())for(const t of wait)if(seen.get(t.id)!==t.status){
-    const n=new Notification(`Task #${t.id}: ${TASK[t.status]||t.status}`,{body:t.goal.slice(0,140),tag:"task-"+t.id});
-    n.onclick=()=>{window.focus();const u=t.takeover_url||t.vnc_url;if(u)window.open(u,"_blank","noopener")}}
-  seen=now}
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  try {
+    if (el.matches(":popover-open")) el.hidePopover();
+    el.showPopover();
+  } catch { /* fallback */ }
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove("show");
+    setTimeout(() => { try { if (el.matches(":popover-open")) el.hidePopover(); } catch { /* noop */ } }, 200);
+  }, 2600);
+}
 
-/* ---- thème : auto (système) → clair → sombre ; onChange(dark) quand le rendu change ---- */
-/* optional dashboard embedding this page (HUB_ORIGIN in .env): empty by default, so the page runs standalone */
-const HUB=((document.querySelector('meta[name="hub-origin"]')||{}).content||"").trim();
-const THEMES=["auto","light","dark"],TLABEL={auto:"Auto",light:"Light",dark:"Dark"};
-const ICON={auto:'<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
-  light:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  dark:'<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'};
-/* la barre d'état du téléphone (appli installée) : le fond du haut de la page, clair ou sombre comme le thème choisi
-   (data-light / data-dark de la balise) ; à la souris, la couleur de l'instance reste : elle distingue les fenêtres
-   browser-agents, my-project… côte à côte */
-export function themeColor(dark){const m=document.querySelector('meta[name="theme-color"]');if(!m||!m.dataset.dark)return;
-  if(!m.dataset.brand)m.dataset.brand=m.content;
-  m.content=matchMedia("(pointer:coarse)").matches?(dark?m.dataset.dark:m.dataset.light):m.dataset.brand}
-export function themeButton(btn,onChange){
-  const mq=matchMedia("(prefers-color-scheme: dark)");
-  let hub;   /* dans le hub (iframe) : le thème qu'il impose, jamais enregistré ; null = suivre le système */
-  const current=()=>hub===undefined?store.get("theme","auto"):hub||"auto";
-  const paint=t=>{if(t==="auto")delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;themeColor(t==="dark"||(t==="auto"&&mq.matches))};
-  const dark=()=>{const t=current();return t==="dark"||(t==="auto"&&mq.matches)};
-  mq.addEventListener("change",()=>themeColor(dark()));
-  function set(t){store.set("theme",t);paint(current());
-    btn.innerHTML=`<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${ICON[t]}</svg><span class="lbl">Theme: ${TLABEL[t].toLowerCase()}</span>`;
-    btn.title=`Theme: ${TLABEL[t].toLowerCase()} (click to change)`;
-    btn.setAttribute("aria-label",`Theme: ${TLABEL[t].toLowerCase()}`);   /* le nom lu dit l'état (un « Thème » fixe le cachait : un novice cliquait sans savoir où il en était) */
-    onChange&&onChange(dark())}
-  btn.onclick=()=>set(THEMES[(THEMES.indexOf(store.get("theme","auto"))+1)%3]);
-  mq.addEventListener("change",()=>onChange&&onChange(dark()));
-  set(store.get("theme","auto"));
-  if(window.top!==window&&HUB){
-    addEventListener("message",e=>{if(e.origin!==HUB||!e.data||e.data.hub!=="theme")return;
-      hub=e.data.theme==="light"||e.data.theme==="dark"?e.data.theme:null;paint(current());onChange&&onChange(dark())});
-    parent.postMessage({hub:"ready"},HUB)}}
+function showModalClean(dlg) {
+  hideToast();
+  dlg.showModal();
+}
+
+function confirmAction(title, msg, onConfirm, okLabel = "Confirm") {
+  $("#cf-title").textContent = title;
+  $("#cf-msg").textContent = msg;
+  const dlg = $("#modal-confirm");
+  const okBtn = $("#cf-ok");
+  const next = okBtn.cloneNode(true);
+  next.textContent = okLabel;
+  okBtn.replaceWith(next);
+  next.addEventListener("click", () => { dlg.close(); onConfirm(); });
+  showModalClean(dlg);
+}
+
+function syncThemeColor(dark) {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (!m || !m.dataset.dark) return;
+  if (!m.dataset.brand) m.dataset.brand = m.content;
+  m.content = matchMedia("(pointer: coarse)").matches ? (dark ? m.dataset.dark : m.dataset.light) : m.dataset.brand;
+}
+function applyTheme(persist = true) {
+  document.documentElement.dataset.theme = state.theme;
+  if (persist) {
+    localStorage.setItem("theme", state.theme);
+    localStorage.setItem("ba_v4_theme", state.theme);
+  }
+  syncThemeColor(state.theme === "dark");
+  const ic = icon(state.theme === "dark" ? "sun" : "moon");
+  const icSm = icon(state.theme === "dark" ? "sun" : "moon", "sm");
+  const b1 = $("#btn-theme"); if (b1) b1.innerHTML = ic;
+  const mobTheme = $("#btn-theme-mob");
+  if (mobTheme) mobTheme.innerHTML = icSm;
+  const setTheme = $("#btn-theme-set");
+  if (setTheme) setTheme.innerHTML = icSm;
+}
+
+// ---------- SERVER-FILTERED LIVE DATA FETCHING ----------
+async function refreshProfiles() {
+  const raw = await getJson("/api/profiles");
+  state.profiles = raw.filter((p) => !p.parent);
+  if (state.screen === "agent" && state.selectedAgent && !state.profiles.some((p) => p.name === state.selectedAgent)) {
+    state.screen = "inbox";
+    state.selectedAgent = null;
+  }
+}
+
+async function refreshInboxData() {
+  const [active, waiting, preview] = await Promise.all([
+    getJson("/api/tasks?status=active&limit=100"),
+    getJson("/api/tasks?status=en_attente&limit=50"),
+    getJson("/api/tasks?quiet=0&limit=5"),
+  ]);
+  const seen = new Set();
+  state.activeTasks = [...active, ...waiting].filter((t) => {
+    if (seen.has(t.id)) return false;
+    seen.add(t.id);
+    return true;
+  });
+  state.inboxPreview = preview.filter((t) => !seen.has(t.id)).slice(0, 5);
+}
+
+async function refreshRuns(append = false) {
+  const f = state.runsFilter;
+  const qs = new URLSearchParams({ limit: "30" });
+  if (f.q.trim()) qs.set("q", f.q.trim());
+  if (f.status !== "all") qs.set("status", f.status);
+  if (f.identity) qs.set("identity", f.identity);
+  if (!f.quiet) qs.set("quiet", "0");
+  if (append && state.runs.length) qs.set("before_id", String(state.runs[state.runs.length - 1].id));
+  state.runsLoading = true;
+  try {
+    const rows = await getJson(`/api/tasks?${qs.toString()}`);
+    state.runs = append ? [...state.runs, ...rows] : rows;
+    state.runsHasMore = rows.length === 30;
+  } finally {
+    state.runsLoading = false;
+  }
+}
+
+async function refreshAgentTasks(name, append = false) {
+  if (!name) return;
+  const qs = new URLSearchParams({ identity: name, limit: "30" });
+  if (!state.agentShowQuiet) qs.set("quiet", "0");
+  if (append && state.agentTasks.length) qs.set("before_id", String(state.agentTasks[state.agentTasks.length - 1].id));
+  state.agentLoading = true;
+  try {
+    const rows = await getJson(`/api/tasks?${qs.toString()}`);
+    if (state.selectedAgent !== name) return;
+    state.agentTasks = append ? [...state.agentTasks, ...rows] : rows;
+    state.agentHasMore = rows.length === 30;
+  } finally {
+    state.agentLoading = false;
+  }
+}
+
+async function refreshSchedules() {
+  state.schedules = await getJson("/api/schedules");
+}
+
+async function refreshHealth() {
+  state.health = await getJson("/api/health");
+  state.cooldowns = await getJson("/api/cooldowns").catch(() => []);
+}
+
+async function refreshSettings() {
+  state.settingsData = await getJson("/api/settings");
+}
+
+async function refreshConfig() {
+  const [cfg, eng, decs] = await Promise.all([
+    getJson("/api/config").catch(() => null),
+    getJson("/api/engines").catch(() => []),
+    getJson("/api/decisions").catch(() => ({ decisions: [], default: "", openrouter: false })),
+  ]);
+  if (cfg) state.configData = cfg;
+  if (Array.isArray(eng)) state.engines = eng;
+  state.decisions = Array.isArray(decs?.decisions) ? decs.decisions : [];
+  state.decisionDefault = decs?.default || "";
+  state.decisionOpenRouter = Boolean(decs?.openrouter);
+}
+
+async function loadInitial() {
+  try {
+    const [skills, orModels, ocModels] = await Promise.all([
+      getJson("/api/skills").catch(() => []),
+      getJson("/api/models/openrouter").catch(() => []),
+      getJson("/api/models/opencode").catch(() => []),
+      refreshProfiles(),
+      refreshInboxData(),
+      refreshSchedules(),
+      refreshHealth(),
+      refreshSettings().catch(() => {}),
+      refreshConfig(),
+    ]);
+    state.skills = Array.isArray(skills) ? skills : [];
+    state.orModels = Array.isArray(orModels) ? orModels : [];
+    state.ocModels = Array.isArray(ocModels) ? ocModels : [];
+
+    const def = state.engines.find((e) => e.default) || state.engines[0];
+    const savedEng = localStorage.getItem("ba_live_engine");
+    if (savedEng !== null && (savedEng === "" || state.engines.some((e) => e.key === savedEng) || savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/"))) {
+      state.composer.engine = savedEng;
+    } else if (def) {
+      state.composer.engine = def.key;
+    }
+
+    state.loaded = true;
+    state.online = true;
+    await applyInitialHash();
+    render();
+  } catch (err) {
+    state.loaded = true;
+    state.online = false;
+    render();
+    toast(`Backend unreachable: ${err.message}`);
+  }
+}
+
+function isUserEditingStage() {
+  const a = document.activeElement;
+  if (a && a.closest("#stage") && a.matches("input, textarea")) return true;
+  if ($("#stage .picker.open")) return true;
+  return false;
+}
+
+function scheduleRender() {
+  updateSidebarChrome();
+  if (isUserEditingStage()) {
+    state.pendingRender = true;
+    return;
+  }
+  state.pendingRender = false;
+  render();
+}
+
+function connectStream() {
+  if (!("EventSource" in window)) return;
+  let es = null;
+  let timer = null;
+  const open = () => {
+    if (es) return;
+    es = new EventSource("/api/stream");
+    es.onopen = () => { state.online = true; updateHostLed(); };
+    es.addEventListener("profiles", () => { refreshProfiles().then(scheduleRender).catch(() => {}); });
+    es.addEventListener("tasks", () => {
+      const jobs = [refreshInboxData(), refreshHealth()];
+      if (state.screen === "runs") jobs.push(refreshRuns(false));
+      if (state.screen === "agent" && state.selectedAgent) jobs.push(refreshAgentTasks(state.selectedAgent, false));
+      Promise.all(jobs).then(scheduleRender).catch(() => {});
+    });
+    es.addEventListener("schedules", () => { refreshSchedules().then(scheduleRender).catch(() => {}); });
+    es.addEventListener("meta", () => {
+      Promise.all([refreshConfig(), refreshEngines()]).then(scheduleRender).catch(() => {});
+    });
+    es.onerror = () => {
+      state.online = false;
+      updateHostLed();
+      es?.close();
+      es = null;
+      clearTimeout(timer);
+      timer = setTimeout(open, 3500);
+    };
+  };
+  open();
+  // Live heartbeat + screenshot refresh for running tasks
+  setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    if (state.activeTasks.some((t) => t.status === "en_cours")) {
+      state.shotTick += 1;
+      if ((state.screen === "inbox" || state.screen === "agent") && !isUserEditingStage()) render();
+    }
+  }, 6000);
+  setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    refreshHealth().then(() => {
+      updateHostLed();
+      if (state.screen === "settings" && state.settingsTab === "host" && !isUserEditingStage()) render();
+    }).catch(() => { state.online = false; updateHostLed(); });
+    if (state.screen === "settings" && state.settingsTab === "general" && !Object.keys(state.settingsDirty).length && !state.settingsErase.size) {
+      Promise.all([refreshSettings(), refreshConfig()]).then(() => { if (!isUserEditingStage()) render(); }).catch(() => {});
+    }
+  }, 12000);
+}
+
+// ---------- NAVIGATION & HASH SYNC ----------
+function syncHash() {
+  let target = "#inbox";
+  if (state.screen === "runs") target = "#runs";
+  else if (state.screen === "room") target = "#profiles";
+  else if (state.screen === "settings") target = "#settings";
+  else if (state.screen === "agent" && state.selectedAgent) target = `#agent/${encodeURIComponent(state.selectedAgent)}`;
+  else if (state.screen === "day1") target = "#day1";
+  else if (state.screen === "inbox" && state.deepTask && location.hash.startsWith("#tasks/")) return;
+  if (location.hash !== target) {
+    try { history.replaceState(null, "", target); } catch { /* noop */ }
+  }
+}
+
+async function applyInitialHash() {
+  const h = (location.hash || "")
+    .replace(/^#taches(?=$|\/)/, "#tasks")
+    .replace(/^#profils$/, "#profiles")
+    .replace(/^#reglages$/, "#settings");
+  const taskMatch = h.match(/^#tasks\/(\d+)/);
+  const agentMatch = h.match(/^#agents?\/([^/]+)/);
+  if (taskMatch) {
+    const tid = Number(taskMatch[1]);
+    state.screen = "inbox";
+    state.mobShowSidebar = false;
+    state.expandedTasks.add(tid);
+    try {
+      const t = await getJson(`/api/tasks/${tid}`);
+      state.deepTask = t;
+      ensureTaskDetails(t);
+    } catch {
+      toast(`Task #${tid} not found`);
+    }
+  } else if (agentMatch) {
+    const name = decodeURIComponent(agentMatch[1]);
+    if (state.profiles.some((p) => p.name === name)) {
+      const changed = state.selectedAgent !== name;
+      state.screen = "agent";
+      state.selectedAgent = name;
+      state.mobShowSidebar = false;
+      if (changed) state.agentTasks = [];
+      await refreshAgentTasks(name, false);
+    }
+  } else if (h === "#runs" || h === "#tasks") {
+    state.screen = "runs";
+    state.mobShowSidebar = false;
+    await refreshRuns(false);
+  } else if (h === "#profiles") {
+    state.screen = "room";
+    state.mobShowSidebar = false;
+  } else if (h === "#settings") {
+    state.screen = "settings";
+    state.mobShowSidebar = false;
+    await Promise.all([refreshSettings(), refreshConfig(), refreshHealth()]).catch(() => {});
+  } else if (h === "#inbox") {
+    state.screen = "inbox";
+    state.deepTask = null;
+    state.mobShowSidebar = false;
+  } else if (h === "#day1" || (!h && state.profiles.length === 0)) {
+    state.screen = "day1";
+  }
+}
+
+async function navigateTo(screen) {
+  state.screen = screen;
+  state.mobShowSidebar = false;
+  if (screen !== "inbox") state.deepTask = null;
+  syncHash();
+  render();
+  if (screen === "runs") {
+    await refreshRuns(false);
+    render();
+  } else if (screen === "settings") {
+    await Promise.all([refreshSettings(), refreshConfig(), refreshHealth()]).catch(() => {});
+    render();
+  }
+}
+
+async function openAgent(name, tab = "activity") {
+  const changed = state.selectedAgent !== name;
+  state.screen = "agent";
+  state.selectedAgent = name;
+  state.agentTab = tab;
+  state.mobShowSidebar = false;
+  if (changed) state.agentTasks = [];
+  syncHash();
+  render();
+  if (tab === "activity") {
+    await refreshAgentTasks(name, false);
+    render();
+  }
+}
+
+function updateHostLed() {
+  const led = $("#host-led");
+  if (!led) return;
+  const h = state.health;
+  const age = h?.reconciler_beat ? Math.max(0, (h.now || Date.now() / 1000) - h.reconciler_beat) : null;
+  const hasErr = Boolean(h?.workers_error?.length);
+  if (!state.online || age === null || age > 30) {
+    led.className = "status-led bad";
+    led.title = !state.online ? "Offline" : "Host worker silent";
+  } else if (hasErr || (h?.doctor?.value?.fail || 0) > 0) {
+    led.className = "status-led warn";
+    led.title = "Host warning";
+  } else {
+    led.className = "status-led ok";
+    led.title = `Host active (${Math.round(age)}s ago)`;
+  }
+}
+
+function updateSidebarChrome() {
+  const needsN = needsTasks().length;
+  $("#nav-inbox-count").textContent = String(needsN);
+  $("#nav-inbox-count").classList.toggle("warn", needsN > 0);
+  $("#nav-room-count").textContent = String(state.profiles.length);
+  $("#nav-runs-count").textContent = state.health?.tasks_total ? Number(state.health.tasks_total).toLocaleString("en-US") : "";
+  $("#mob-inbox-dot").classList.toggle("hidden", needsN === 0);
+
+  $("#nav-inbox").classList.toggle("active", state.screen === "inbox");
+  $("#nav-runs").classList.toggle("active", state.screen === "runs");
+  $("#nav-room").classList.toggle("active", state.screen === "room");
+  $("#nav-settings").classList.toggle("active", state.screen === "settings" || state.screen === "day1");
+  updateHostLed();
+
+  $("#shell").classList.toggle("mob-show-sidebar", state.mobShowSidebar);
+  $$("#mob-bar [data-mob]").forEach((b) => {
+    const m = b.dataset.mob;
+    const isAct = state.mobShowSidebar
+      ? m === "agents"
+      : (m === "inbox" && state.screen === "inbox") ||
+        (m === "runs" && state.screen === "runs") ||
+        (m === "agents" && (state.screen === "room" || state.screen === "agent")) ||
+        (m === "settings" && (state.screen === "settings" || state.screen === "day1"));
+    b.classList.toggle("active", isAct);
+  });
+
+  renderSidebarAgents();
+}
+
+function renderSidebarAgents() {
+  const q = state.search.trim().toLowerCase();
+  const filtered = state.profiles.filter((p) =>
+    !q ||
+    p.name.toLowerCase().includes(q) ||
+    (p.notes || "").toLowerCase().includes(q) ||
+    (p.tags || []).some((t) => t.toLowerCase().includes(q)) ||
+    (p.account_status || []).some((a) => a.site.toLowerCase().includes(q))
+  );
+
+  const tagFreq = new Map();
+  for (const p of state.profiles) {
+    const g = (p.tags && p.tags[0]) || "Other";
+    tagFreq.set(g, (tagFreq.get(g) || 0) + 1);
+  }
+  const groups = new Map();
+  for (const p of filtered) {
+    const g = (p.tags && p.tags[0]) || "Other";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(p);
+  }
+  const sortedGroups = [...groups.entries()].sort(([a], [b]) => {
+    if (a === "Other") return 1;
+    if (b === "Other") return -1;
+    return (tagFreq.get(b) || 0) - (tagFreq.get(a) || 0) || a.localeCompare(b);
+  });
+
+  let html = "";
+  for (const [groupName, items] of sortedGroups) {
+    const collapsed = state.collapsedGroups.has(groupName) && !q;
+    html += `
+      <button type="button" class="sb-group-head" data-toggle-group="${esc(groupName)}" aria-expanded="${!collapsed}">
+        <span class="sb-group-left">${icon(collapsed ? "chevron-right" : "chevron-down", "sm")}<span>${esc(groupName)}</span></span>
+        <span class="sb-group-cnt">${items.length}</span>
+      </button>
+    `;
+    if (!collapsed) {
+      for (const p of items) {
+        const n = needsTasks(p.name).length;
+        const err = isProfileErrored(p.name);
+        const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
+        const active = state.screen === "agent" && state.selectedAgent === p.name;
+        const sites = (p.account_status || []).slice(0, 2).map((a) => a.site.replace(/\.(com|fr|org|ai|so|app|net|io)$/, "")).join(", ");
+        const sub = err
+          ? (p.message || "Error")
+          : n > 0
+            ? `${n} waiting on you`
+            : sites || (p.notes ? p.notes.slice(0, 32) : pl.label);
+        html += `
+          <button type="button" class="comp-row${active ? " active" : ""}" data-open-agent="${esc(p.name)}">
+            ${renderOrb(getProfileOrb(p.name), 32, profileMood(p.name), p.name)}
+            <div class="comp-info">
+              <div class="comp-name">${esc(pname(p.name))}</div>
+              <div class="comp-sub">${esc(sub)}</div>
+            </div>
+            <div class="comp-end">
+              ${n > 0 ? `<span class="need-count">${n}</span>` : `<span class="live-dot ${err ? "bad" : pl.tone}" title="${esc(pl.label)}"></span>`}
+            </div>
+          </button>
+        `;
+      }
+    }
+  }
+  if (!state.loaded) {
+    html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>Connecting...</p></div>`;
+  } else if (!filtered.length) {
+    html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>${state.search ? `No agent matches "${esc(state.search)}"` : "No browser agents yet"}</p></div>`;
+  }
+
+  const list = $("#sb-list");
+  list.innerHTML = html;
+  list.querySelectorAll("[data-toggle-group]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const g = b.dataset.toggleGroup;
+      if (state.collapsedGroups.has(g)) state.collapsedGroups.delete(g);
+      else state.collapsedGroups.add(g);
+      renderSidebarAgents();
+    });
+  });
+  list.querySelectorAll("[data-open-agent]").forEach((b) => {
+    b.addEventListener("click", () => openAgent(b.dataset.openAgent, "activity"));
+  });
+}
+
+// ---------- TASK DETAILS (LAZY OUTPUT + TIMELINE) ----------
+function taskDetailKey(t) {
+  return `${t.id}:${t.updated_at}`;
+}
+
+function findTaskById(id) {
+  return (
+    state.activeTasks.find((t) => t.id === id) ||
+    state.inboxPreview.find((t) => t.id === id) ||
+    state.runs.find((t) => t.id === id) ||
+    state.agentTasks.find((t) => t.id === id) ||
+    (state.deepTask && state.deepTask.id === id ? state.deepTask : null)
+  );
+}
+
+async function ensureTaskDetails(t) {
+  const key = taskDetailKey(t);
+  if (state.taskDetails.has(key)) return;
+  state.taskDetails.set(key, { loading: true, events: [], output: null });
+  try {
+    const [events, output] = await Promise.all([
+      getJson(`/api/tasks/${t.id}/events`).catch(() => []),
+      t.output ? getJson(`/api/tasks/${t.id}/output`).catch(() => null) : Promise.resolve(null),
+    ]);
+    state.taskDetails.set(key, { loading: false, events, output });
+  } catch {
+    state.taskDetails.set(key, { loading: false, events: [], output: null });
+  }
+  if (state.expandedTasks.has(t.id) && !isUserEditingStage()) render();
+}
+
+function fmtOutVal(v) {
+  if (v === null || v === undefined || v === "") return "";
+  if (typeof v === "number") return v.toLocaleString("en-US");
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  return String(v);
+}
+
+function exportCsv(taskId, o) {
+  const items = o.items || [];
+  const cols = [...(o.columns || []), ...(items.some((r) => r.url) ? ["url"] : [])];
+  const cell = (x) => {
+    let v = x == null ? "" : String(x);
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+    return /[,"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
+  const csv = [cols.map(cell).join(","), ...items.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `task-${taskId}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const IMG_RX = /\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i;
+
+function renderOutput(taskId, o) {
+  if (!o || !o.kind) return "";
+  const fUrl = (f) => `/api/files/${taskId}/${encodeURIComponent(f)}`;
+  let body = "";
+  if (o.kind === "verdict") {
+    body = `
+      <div class="out-answer">${esc(o.answer)}${o.confidence ? ` <span class="state-chip mut">${esc(o.confidence)}</span>` : ""}</div>
+      ${(o.reasons || []).length ? `<ul class="out-list">${o.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+    `;
+  } else if (o.kind === "value") {
+    body = `
+      <div class="out-val-row"><span class="out-val">${esc(fmtOutVal(o.value))}</span>${o.unit ? `<span class="out-unit">${esc(o.unit)}</span>` : ""}</div>
+      ${o.label ? `<div class="hc-detail">${esc(o.label)}</div>` : ""}
+      ${o.url ? `<div class="hc-detail"><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url)}</a></div>` : ""}
+    `;
+  } else if (o.kind === "record") {
+    body = `<div class="out-kv">${Object.entries(o.fields || {}).map(([k, v]) => `<div class="out-k">${esc(k)}</div><div class="out-v">${esc(fmtOutVal(v))}</div>`).join("")}</div>`;
+  } else if (o.kind === "list") {
+    const items = o.items || [];
+    const cols = o.columns || (items[0] ? Object.keys(items[0]).filter((k) => k !== "url" && k !== "image") : []);
+    const hasUrl = items.some((r) => r.url);
+    body = items.length ? `
+      <div class="section-bar">
+        <span class="section-meta">${items.length} rows</span>
+        <button type="button" class="btn subtle sm" data-export-csv="${taskId}">${icon("download", "sm")} CSV</button>
+      </div>
+      <div class="out-table-wrap">
+        <table class="out-table">
+          <thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}${hasUrl ? "<th>Link</th>" : ""}</tr></thead>
+          <tbody>
+            ${items.slice(0, 50).map((r) => `
+              <tr>
+                ${cols.map((c) => `<td>${esc(fmtOutVal(r[c]))}</td>`).join("")}
+                ${hasUrl ? `<td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : ""}</td>` : ""}
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    ` : `<div class="hc-detail">No rows found.</div>`;
+  } else if (o.kind === "files") {
+    const items = o.items || [];
+    const imgs = items.filter((it) => IMG_RX.test(it.file || it.url || ""));
+    const docs = items.filter((it) => !IMG_RX.test(it.file || it.url || ""));
+    body = `
+      ${imgs.length ? `<div class="out-gal">${imgs.map((it) => {
+        const src = it.file ? fUrl(it.file) : it.url;
+        return `<figure><a href="${esc(src)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(src)}" alt="${esc(it.name || "")}"></a><figcaption>${esc(it.name || it.file || "")}</figcaption></figure>`;
+      }).join("")}</div>` : ""}
+      ${docs.length ? `<div class="out-files">${docs.map((it) => {
+        const src = it.file ? fUrl(it.file) : it.url;
+        return `<a class="out-file" href="${esc(src)}" target="_blank" rel="noopener" ${it.file ? "download" : ""}><div class="out-file-left">${icon("file", "sm")}<span class="out-file-name">${esc(it.name || it.file || it.url)}</span></div>${icon("download", "sm")}</a>`;
+      }).join("")}</div>` : ""}
+    `;
+  } else if (o.kind === "action") {
+    body = `
+      <div class="out-answer">${esc(o.done || "Action completed")}${o.ref ? ` (${esc(o.ref)})` : ""}</div>
+      ${o.url ? `<div><a class="btn subtle sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon("external", "sm")} Open page</a></div>` : ""}
+      ${o.file ? `<a href="${esc(fUrl(o.file))}" target="_blank" rel="noopener"><img class="trace-shot" src="${esc(fUrl(o.file))}" alt="Proof"></a>` : ""}
+    `;
+  }
+  if (!body) return "";
+  return `
+    <div class="out-box">
+      ${body}
+      ${o.missing ? `<div class="hc-detail">Not done: ${esc(o.missing)}</div>` : ""}
+      ${(o.sources || []).length ? `<div class="section-meta">${o.sources.length} source${o.sources.length > 1 ? "s" : ""} read</div>` : ""}
+    </div>
+  `;
+}
+
+function renderTaskDetailsPanel(t) {
+  const det = state.taskDetails.get(taskDetailKey(t));
+  if (!det || det.loading) {
+    return `<div class="hc-trace"><div class="hc-detail">Loading result and timeline...</div></div>`;
+  }
+  const fUrl = (f) => `/api/files/${t.id}/${encodeURIComponent(f)}`;
+  const usedFiles = new Set([det.output?.file, ...((det.output?.items || []).map((i) => i.file))].filter(Boolean));
+  const extraFiles = (t.files || []).filter((f) => !usedFiles.has(f));
+  const isWaiting = isTaskWaiting(t);
+  const isEnded = t.status === "termine" || t.status === "echec" || t.status === "annulee";
+  const canStop = !isEnded;
+  const canLaunch = t.status === "en_attente" && !t.launch;
+
+  return `
+    <div class="hc-trace">
+      ${t.result ? renderMarkdown(t.result) : ""}
+      ${(t.results && t.results.length) ? `
+        <details class="nc-appear-details">
+          <summary>Previous results (${t.results.length})</summary>
+          <div class="nc-appear-body">${t.results.map((r) => renderMarkdown(r)).join("")}</div>
+        </details>
+      ` : ""}
+      ${det.output ? renderOutput(t.id, det.output) : ""}
+      ${extraFiles.length ? `
+        <div class="out-files">
+          ${extraFiles.map((f) => `<a class="out-file" href="${esc(fUrl(f))}" target="_blank" rel="noopener" ${IMG_RX.test(f) ? "" : "download"}><div class="out-file-left">${icon("file", "sm")}<span class="out-file-name">${esc(f)}</span></div>${icon("download", "sm")}</a>`).join("")}
+        </div>
+      ` : ""}
+
+      <form class="follow-form" data-follow-task="${t.id}" data-is-waiting="${isWaiting ? "1" : ""}">
+        <textarea name="text" rows="2" placeholder="${isWaiting ? "Hand back to the AI with an instruction..." : "Send a follow-up instruction to resume this task..."}"></textarea>
+        <div class="follow-bar">
+          <span class="section-meta">Engine: ${esc(state.composer.engine === "" ? "Queue for CLI" : shortEngineLabel(state.composer.engine))}</span>
+          <button type="submit" class="btn subtle sm">${icon("send", "sm")} ${isWaiting ? "Hand back to AI" : "Send follow-up"}</button>
+        </div>
+      </form>
+
+      <div class="hc-acts">
+        ${canLaunch ? `<button type="button" class="btn subtle sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
+        ${canStop ? `<button type="button" class="btn subtle sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
+        ${t.session ? `<button type="button" class="btn ghost sm" data-copy-cli="${esc(t.session)}">${icon("copy", "sm")} Copy session</button>` : ""}
+        ${isEnded ? `<button type="button" class="btn ghost sm" data-task-delete="${t.id}">${icon("trash", "sm")} Delete</button>` : ""}
+      </div>
+
+      ${det.events.length ? `
+        <div class="trace-list">
+          ${det.events.slice(-20).map((e) => {
+            const ts = new Date(e.ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            let msg = e.message || "";
+            let shot = "";
+            if (e.kind === "status") {
+              const [tok, ...rest] = String(msg).trim().split(/\s+/);
+              if (TASK_LABELS[tok]) {
+                msg = rest.length ? `${TASK_LABELS[tok].label}: ${rest.join(" ")}` : TASK_LABELS[tok].label;
+              }
+            } else if (e.kind === "jev" || e.kind === "read" || e.kind === "run") {
+              try {
+                const j = JSON.parse(msg);
+                if (j && typeof j === "object") {
+                  if (j.shot) shot = `/api/shots/${t.id}/${encodeURIComponent(j.shot)}`;
+                  msg = j.goal || j.url || j.reason || j.status || msg;
+                }
+              } catch { /* raw text */ }
+            }
+            return `
+              <div class="trace-row">
+                <span class="trace-ts">${esc(ts)}</span>
+                <div class="trace-msg">
+                  <span>${esc(String(msg).slice(0, 260))}</span>
+                  ${shot ? `<a href="${esc(shot)}" target="_blank" rel="noopener"><img class="trace-shot" loading="lazy" src="${esc(shot)}" alt="Step screenshot"></a>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderTaskCard(t, showAgent = true) {
+  const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
+  const isOpen = state.expandedTasks.has(t.id);
+  const isActive = t.status === "en_cours" || isTaskWaiting(t);
+  const mood = t.status === "bloque" ? "error" : isTaskWaiting(t) ? "needs" : t.status === "en_cours" ? "working" : "idle";
+  const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
+  const shotUrl = shotBase ? (t.status === "en_cours" ? `${shotBase}?t=${state.shotTick}` : shotBase) : "";
+  const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
+
+  const metaParts = [ago(t.updated_at || t.created_at), `#${t.id}`];
+  if (t.duration_s) metaParts.push(dur(t.duration_s));
+  if (t.cost_usd > 0) metaParts.push(usd(t.cost_usd));
+  if (t.created_by) metaParts.push(byLabel(t.created_by));
+
+  const finishLabel = t.status === "a_verifier"
+    ? "Approve result"
+    : t.final_click
+      ? `I clicked "${t.final_click}"`
+      : "Mark finished";
+
+  return `
+    <article class="hcard" data-task-id="${t.id}">
+      <div class="hc-top">
+        <div class="hc-who">
+          ${showAgent ? renderOrb(getProfileOrb(t.identity), 34, mood, `${t.identity}-${t.id}`) : ""}
+          ${showAgent ? `<button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>` : ""}
+          <span class="state-chip ${tl.tone}"><span class="live-dot ${tl.tone}"></span>${esc(tl.label)}</span>
+          ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
+        </div>
+        <div class="hc-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
+      </div>
+
+      <div class="hc-body">
+        <div class="hc-goal">${esc(t.goal)}</div>
+        ${t.detail ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
+        ${!isOpen && t.result ? `<div class="hc-detail">${esc(String(t.result).split("\n").find((l) => l.trim())?.slice(0, 180) || "")}</div>` : ""}
+      </div>
+
+      ${shotUrl ? `
+        <figure class="shot-frame">
+          <div class="shot-bar">
+            <span class="shot-url">${isActive ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
+            ${isActive
+              ? `<a class="shot-cta" href="${esc(liveHref)}" target="_blank" rel="noopener">Open live browser</a>`
+              : `<a class="shot-cta" href="${esc(shotBase)}" target="_blank" rel="noopener">View full capture</a>`
+            }
+          </div>
+          <a href="${esc(isActive ? liveHref : shotBase)}" target="_blank" rel="noopener">
+            <img loading="lazy" src="${esc(shotUrl)}" alt="Browser capture for task ${t.id}">
+          </a>
+        </figure>
+      ` : ""}
+
+      <div class="hc-foot">
+        <div class="hc-acts">
+          ${t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
+          ${(t.status === "a_verifier" || t.status === "a_valider")
+            ? `<button type="button" class="btn ${t.status === "a_verifier" ? "pri" : "subtle"} sm" data-task-act="finish" data-id="${t.id}">${esc(finishLabel)}</button>`
+            : t.needs_human
+              ? `<button type="button" class="btn subtle sm" data-task-act="done" data-id="${t.id}">Mark done</button>`
+              : ""
+          }
+          ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
+        </div>
+        <button type="button" class="btn ghost sm" data-toggle-trace="${t.id}">
+          ${icon(isOpen ? "chevron-down" : "chevron-right", "sm")} Details
+        </button>
+      </div>
+
+      ${isOpen ? renderTaskDetailsPanel(t) : ""}
+    </article>
+  `;
+}
+
+function renderTaskRowList(list, showAgent = true) {
+  if (!list.length) return `<p class="hc-detail">No matching runs.</p>`;
+  return `
+    <div class="hist-list">
+      ${list.map((t) => {
+        const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
+        const isOpen = state.expandedTasks.has(t.id);
+        return `
+          <div class="hist-item">
+            <button type="button" class="hist-row" data-toggle-trace="${t.id}">
+              <span class="live-dot ${tl.tone}" title="${esc(tl.label)}"></span>
+              <div class="hist-main">
+                <div class="hist-goal">${esc(t.goal)}</div>
+                <div class="hist-sub">
+                  ${showAgent ? `<span>${esc(pname(t.identity))}</span>` : ""}
+                  <span>${esc(tl.label)}</span>
+                  <span>${esc(ago(t.updated_at || t.created_at))}</span>
+                  <span>#${t.id}</span>
+                  ${t.cost_usd > 0 ? `<span>${esc(usd(t.cost_usd))}</span>` : ""}
+                  ${t.quiet ? `<span>Quiet</span>` : ""}
+                </div>
+              </div>
+              ${icon(isOpen ? "chevron-down" : "chevron-right", "sm")}
+            </button>
+            ${isOpen ? `<div class="hist-detail">${renderTaskDetailsPanel(t)}</div>` : ""}
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+// ---------- COMPOSER (ZERO RUN DEPTH, CLICK MODEL + OPENROUTER PICKERS, NO SILENT OPTION DROPS) ----------
+function renderAskCard() {
+  const a = state.activeAsk;
+  if (!a) return "";
+  const items = a.plan?.items || [];
+  return `
+    <div class="ask-card">
+      <div class="section-bar">
+        <strong>${a.status === "prete" ? "Planned by router" : a.status === "erreur" ? "Could not route request" : "Routing your sentence..."}</strong>
+        <button type="button" class="icon-btn" id="btn-ask-close" aria-label="Dismiss">${icon("x", "sm")}</button>
+      </div>
+      ${a.status === "demandee" || a.status === "en_cours" ? `<div class="hc-detail">"${esc(a.text)}"</div>` : ""}
+      ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Select a specific agent instead of Auto-route.")}</div>` : ""}
+      ${a.status === "prete" ? `
+        ${items.map((it) => `
+          <div class="ask-item">
+            <strong>${esc(pname(it.identity || it.profile || ""))}</strong>
+            <span>${esc(it.goal || "")}</span>
+            ${it.cron ? `<span class="section-meta">Schedule: ${esc(it.cron)}</span>` : ""}
+          </div>
+        `).join("")}
+        ${a.plan?.note ? `<div class="hc-detail">${esc(a.plan.note)}</div>` : ""}
+        <div class="hc-acts">
+          <button type="button" class="btn pri sm" id="btn-ask-confirm">Create ${items.length > 1 ? `${items.length} tasks` : "task"}</button>
+          <button type="button" class="btn ghost sm" id="btn-ask-cancel">Cancel</button>
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderComposerInner(targetProfileName) {
+  const isAuto = !targetProfileName && state.composer.target === "auto";
+  const engLabel = shortEngineLabel(state.composer.engine);
+  const targetLabel = isAuto ? "Auto-route" : pname(targetProfileName || state.composer.target);
+  const placeholder = targetProfileName
+    ? `Ask ${pname(targetProfileName)} to run a task`
+    : isAuto
+      ? "Ask any agent to run a task"
+      : `Ask ${pname(state.composer.target)} to run a task`;
+
+  const engQ = state.engineCatalogSearch.trim().toLowerCase();
+  const filteredOr = engQ
+    ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(engQ) || (m.label || "").toLowerCase().includes(engQ)).slice(0, 12)
+    : [];
+  const decQ = state.decisionCatalogSearch.trim().toLowerCase();
+  const filteredDecOr = decQ
+    ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(decQ) || (m.label || "").toLowerCase().includes(decQ)).slice(0, 8)
+    : [];
+
+  const activeChips = [];
+  if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
+  if (!isAuto && state.composer.repeat !== "once") activeChips.push({ key: "repeat", label: state.composer.repeat === "daily" ? "Daily" : "Weekdays" });
+  if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Proxy" : "Direct IP" });
+  if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
+  if (state.composer.quiet) activeChips.push({ key: "quiet", label: "Quiet" });
+  if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Shared" });
+
+  return `
+    ${renderAskCard()}
+    <form class="composer" id="composer-form">
+      <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.composer.text)}</textarea>
+      <div class="comp-bar">
+        <div class="comp-opts">
+          ${!targetProfileName ? `
+            <div class="picker" id="picker-target">
+              <button type="button" class="picker-btn" data-picker-toggle="picker-target" aria-haspopup="listbox" aria-expanded="false">
+                ${icon("globe", "sm")}<span>${esc(targetLabel)}</span>${icon("chevron-down", "sm")}
+              </button>
+              <div class="picker-menu" role="listbox">
+                <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
+                  <span>Auto-route by sentence</span><span class="picker-hint">AI router</span>
+                </button>
+                <div class="picker-sep"></div>
+                ${state.profiles.map((p) => `
+                  <button type="button" class="picker-opt${state.composer.target === p.name ? " active" : ""}" role="option" data-pick-target="${esc(p.name)}">
+                    <span>${esc(pname(p.name))}</span><span class="picker-hint">${esc((p.tags && p.tags[0]) || "Other")}</span>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="picker" id="picker-engine">
+            <button type="button" class="picker-btn" data-picker-toggle="picker-engine" aria-haspopup="listbox" aria-expanded="false" title="Run with">
+              ${icon("cpu", "sm")}<span>${esc(engLabel)}</span>${icon("chevron-down", "sm")}
+            </button>
+            <div class="picker-menu" role="listbox" data-keep-open>
+              ${state.orModels.length ? `<input class="picker-search" id="in-eng-cat-search" value="${esc(state.engineCatalogSearch)}" placeholder="Search ${state.orModels.length} OpenRouter models...">` : ""}
+              ${filteredOr.length ? `
+                ${filteredOr.map((m) => `
+                  <button type="button" class="picker-opt${state.composer.engine === m.id ? " active" : ""}" role="option" data-pick-engine="${esc(m.id)}">
+                    <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
+                  </button>
+                `).join("")}
+                <div class="picker-sep"></div>
+              ` : ""}
+              ${state.engines.filter((e) => !e.full).map((e) => `
+                <button type="button" class="picker-opt${e.key === state.composer.engine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}">
+                  <span>${esc(cleanLabel(e.label))}</span><span class="picker-hint">${esc(e.harness)}</span>
+                </button>
+              `).join("")}
+              <div class="picker-sep"></div>
+              <button type="button" class="picker-opt${state.composer.engine === "" ? " active" : ""}" role="option" data-pick-engine="">
+                <span>Don't run (queue for CLI)</span><span class="picker-hint">bin/admin</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="picker" id="picker-options">
+            <button type="button" class="picker-btn" data-picker-toggle="picker-options" aria-haspopup="dialog" aria-expanded="false">
+              ${icon("tune", "sm")}<span>Options</span>
+            </button>
+            <div class="picker-menu opts-panel" data-keep-open>
+              ${isAuto ? `
+                <div class="opt-block">
+                  <span class="opt-lbl">Auto-route mode</span>
+                  <span class="opt-note">Pick a specific agent instead of Auto-route to set click decision model, schedule, proxy exit, or allowed sites.</span>
+                </div>
+                <div class="opt-block">
+                  <span class="opt-lbl">Flags</span>
+                  <div class="hc-acts">
+                    <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
+                  </div>
+                </div>
+              ` : `
+                <div class="opt-block">
+                  <span class="opt-lbl">Click decision model</span>
+                  <div class="seg-group" role="radiogroup" aria-label="Click decision model">
+                    <button type="button" class="seg-btn${state.composer.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.config?.use?.click || state.decisionDefault || "jev"))})</button>
+                    <button type="button" class="seg-btn${state.composer.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
+                    ${state.composer.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(state.composer.decision)}">${esc(shortDecisionLabel(state.composer.decision))}</button>` : ""}
+                  </div>
+                  ${state.decisionOpenRouter && state.orModels.length ? `
+                    <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search OpenRouter click model...">
+                    ${filteredDecOr.map((m) => `
+                      <button type="button" class="picker-opt${state.composer.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
+                        <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
+                      </button>
+                    `).join("")}
+                  ` : ""}
+                </div>
+                <div class="opt-block">
+                  <span class="opt-lbl">Schedule</span>
+                  <div class="seg-group" role="radiogroup" aria-label="Schedule">
+                    ${[["once", "Once"], ["daily", "Daily 09:00"], ["weekdays", "Weekdays"]].map(([id, lbl]) => `
+                      <button type="button" class="seg-btn${state.composer.repeat === id ? " active" : ""}" data-pick-repeat="${id}">${lbl}</button>
+                    `).join("")}
+                  </div>
+                </div>
+                <div class="opt-block">
+                  <span class="opt-lbl">Network exit</span>
+                  <div class="seg-group" role="radiogroup" aria-label="Network exit">
+                    ${[["auto", "Auto"], ["home", "Direct IP"], ["proxy", "Proxy"]].map(([id, lbl]) => `
+                      <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
+                    `).join("")}
+                  </div>
+                </div>
+                <div class="opt-block">
+                  <span class="opt-lbl">Allowed sites (optional)</span>
+                  <input class="set-input mono" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
+                </div>
+                <div class="opt-block">
+                  <span class="opt-lbl">Flags</span>
+                  <div class="hc-acts">
+                    <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
+                    <button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag>Shared browser</button>
+                  </div>
+                </div>
+              `}
+            </div>
+          </div>
+
+          ${activeChips.map((c) => `
+            <button type="button" class="opt-chip" data-clear-opt="${c.key}" title="Reset ${esc(c.label)}">
+              <span>${esc(c.label)}</span>${icon("x", "sm")}
+            </button>
+          `).join("")}
+        </div>
+        <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
+      </div>
+    </form>
+  `;
+}
+
+function renderComposerDock(targetProfileName) {
+  const label = targetProfileName ? `New task for ${pname(targetProfileName)}` : "New task";
+  return `
+    <div class="composer-wrap">${renderComposerInner(targetProfileName)}</div>
+    <div class="mob-fab-wrap">
+      <button type="button" class="btn subtle mob-fab-btn" id="btn-open-mob-composer">${icon("plus", "sm")} ${esc(label)}</button>
+    </div>
+  `;
+}
+
+// ---------- SCREEN 1: PURE INBOX (TRIAGE + CALM ZERO STATE) ----------
+function renderInboxScreen() {
+  const needs = needsTasks();
+  const running = runningTasks();
+  const activeCount = state.profiles.filter((p) => p.observed === "running").length;
+  const asleepCount = state.profiles.length - activeCount;
+
+  return `
+    <header class="view-head flat">
+      <div class="vh-row">
+        <div class="vh-left">
+          <div>
+            <h1 class="vh-title">Inbox</h1>
+            <div class="vh-sub">${needs.length ? `${needs.length} waiting on your action` : running.length ? `${running.length} active right now` : "Nothing waiting on you"}</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="feed-scroll">
+      <div class="feed-inner">
+        ${state.deepTask ? `
+          <div class="section-bar">
+            <span class="section-title">Linked task #${state.deepTask.id}</span>
+            <button type="button" class="btn ghost sm" id="btn-clear-deep">Dismiss</button>
+          </div>
+          ${renderTaskCard(state.deepTask, true)}
+        ` : ""}
+
+        ${!state.loaded ? `<div class="calm-strip"><span>Connecting to host...</span></div>`
+          : needs.length
+            ? needs.map((t) => renderTaskCard(t, true)).join("")
+            : !running.length
+              ? `<div class="calm-strip">
+                   <div class="calm-strip-left">
+                     <span class="live-dot ok"></span>
+                     <strong>All clear</strong>
+                     <span>${state.profiles.length} agents (${activeCount} active, ${asleepCount} asleep)</span>
+                   </div>
+                   <button type="button" class="btn ghost sm" id="btn-jump-runs">All runs</button>
+                 </div>`
+              : ""
+        }
+
+        ${running.length ? `
+          <div class="section-bar"><span class="section-title">Running and queued</span><span class="section-meta">${running.length} active</span></div>
+          ${running.map((t) => renderTaskCard(t, true)).join("")}
+        ` : ""}
+
+        ${!needs.length && state.inboxPreview.length ? `
+          <div class="section-bar">
+            <span class="section-title">Latest finished runs</span>
+            <button type="button" class="btn ghost sm" id="btn-jump-runs-2">All ${state.health?.tasks_total ? Number(state.health.tasks_total).toLocaleString("en-US") : ""} runs</button>
+          </div>
+          ${renderTaskRowList(state.inboxPreview, true)}
+        ` : ""}
+      </div>
+    </div>
+
+    ${renderComposerDock(null)}
+  `;
+}
+
+// ---------- SCREEN 2: DEDICATED RUNS / HISTORY (SERVER-FILTERED OVER ALL 2,364 TASKS) ----------
+function renderRunsScreen() {
+  const f = state.runsFilter;
+  const agLabel = f.identity ? pname(f.identity) : "All agents";
+
+  return `
+    <header class="view-head flat">
+      <div class="vh-row">
+        <div class="vh-left">
+          <div>
+            <h1 class="vh-title">Runs</h1>
+            <div class="vh-sub">${state.health?.tasks_total ? `${Number(state.health.tasks_total).toLocaleString("en-US")} recorded runs across ${state.profiles.length} agents` : "Search and inspect task history"}</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="feed-scroll">
+      <div class="feed-inner">
+        <div class="runs-toolbar">
+          <input type="search" class="set-input runs-search" id="in-runs-search" value="${esc(f.q)}" placeholder="Search runs...">
+          <div class="picker" id="picker-runs-agent">
+            <button type="button" class="picker-btn" data-picker-toggle="picker-runs-agent" aria-haspopup="listbox" aria-expanded="false">
+              ${icon("globe", "sm")}<span>${esc(agLabel)}</span>${icon("chevron-down", "sm")}
+            </button>
+            <div class="picker-menu down" role="listbox">
+              <button type="button" class="picker-opt${f.identity === "" ? " active" : ""}" data-runs-agent=""><span>All agents</span></button>
+              ${state.profiles.map((p) => `
+                <button type="button" class="picker-opt${f.identity === p.name ? " active" : ""}" data-runs-agent="${esc(p.name)}">
+                  <span>${esc(pname(p.name))}</span><span class="picker-hint">${p.tasks || 0}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="section-bar">
+          <div class="seg-group" role="radiogroup" aria-label="Filter runs by status">
+            ${[["all", "All"], ["needs", "Needs you"], ["active", "Running"], ["failed", "Failed"], ["done", "Finished"]].map(([id, lbl]) => `
+              <button type="button" class="seg-btn${f.status === id ? " active" : ""}" data-runs-status="${id}">${lbl}</button>
+            `).join("")}
+          </div>
+          <button type="button" class="skill-chip${f.quiet ? " active" : ""}" id="btn-runs-quiet">Include quiet tests</button>
+        </div>
+
+        ${state.runsLoading && !state.runs.length
+          ? `<div class="calm-strip"><span>Searching runs...</span></div>`
+          : renderTaskRowList(state.runs, true)
+        }
+
+        ${state.runsHasMore ? `<div><button type="button" class="btn subtle sm" id="btn-runs-more">${state.runsLoading ? "Loading..." : "Load 30 more"}</button></div>` : ""}
+      </div>
+    </div>
+  `;
+}
+
+// ---------- SCREEN 3: ALL AGENTS (SORTED BY RECENT ACTIVITY) ----------
+function renderRoomScreen() {
+  const attentionCount = state.profiles.filter((p) => needsTasks(p.name).length > 0 || isProfileErrored(p.name)).length;
+  const items = [...state.profiles]
+    .filter((p) => {
+      if (state.roomFilter === "needs") return needsTasks(p.name).length > 0 || isProfileErrored(p.name);
+      if (state.roomFilter === "running") return p.observed === "running" || p.active_tasks > 0;
+      if (state.roomFilter === "sleeping") return p.observed === "sleeping" || p.observed === "stopped";
+      return true;
+    })
+    .sort((a, b) => {
+      const aAct = a.observed === "running" ? 0 : 1;
+      const bAct = b.observed === "running" ? 0 : 1;
+      return aAct - bAct || (b.last_activity || 0) - (a.last_activity || 0) || a.name.localeCompare(b.name);
+    });
+
+  return `
+    <header class="view-head flat">
+      <div class="vh-row">
+        <div class="vh-left">
+          <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
+          <div>
+            <h1 class="vh-title">All agents</h1>
+            <div class="vh-sub">${state.profiles.length} browser agents, sorted by recent activity</div>
+          </div>
+        </div>
+        <div class="vh-right">
+          <div class="seg-group" role="radiogroup" aria-label="Filter agents">
+            ${[["all", "All"], ["needs", `Needs you (${attentionCount})`], ["running", "Active"], ["sleeping", "Asleep"]].map(([id, lbl]) => `
+              <button type="button" class="seg-btn${state.roomFilter === id ? " active" : ""}" data-room-filter="${id}">${lbl}</button>
+            `).join("")}
+          </div>
+          <button type="button" class="btn pri sm" id="btn-room-new">${icon("plus", "sm")} New agent</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="feed-scroll">
+      <div class="feed-inner wide">
+        ${items.length ? `
+          <div class="room-grid">
+            ${items.map((p) => {
+              const n = needsTasks(p.name).length;
+              const err = isProfileErrored(p.name);
+              const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
+              const runsN = p.tasks || 0;
+              return `
+                <button type="button" class="room-card" data-jump-agent="${esc(p.name)}">
+                  <div class="rc-top">
+                    ${renderOrb(getProfileOrb(p.name), 50, profileMood(p.name), `room-${p.name}`)}
+                    ${err
+                      ? `<span class="state-chip bad"><span class="live-dot bad"></span>Blocked</span>`
+                      : n > 0
+                        ? `<span class="state-chip warn"><span class="live-dot warn"></span>${n} waiting</span>`
+                        : `<span class="state-chip ${pl.tone}"><span class="live-dot ${pl.tone}"></span>${esc(pl.label)}</span>`
+                    }
+                  </div>
+                  <div>
+                    <div class="rc-name">${esc(pname(p.name))}</div>
+                    <div class="rc-sub">${esc(p.notes || (p.account_status || []).map((a) => a.site).join(", ") || "Persistent Chromium profile")}</div>
+                  </div>
+                  <div class="rc-foot">
+                    <span>${esc((p.tags && p.tags[0]) || "Other")}</span>
+                    <span>${runsN} ${runsN === 1 ? "run" : "runs"}</span>
+                  </div>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        ` : `<div class="calm-empty"><h3>No agents in this filter</h3><p>Switch to All to see every browser profile.</p></div>`}
+      </div>
+    </div>
+  `;
+}
+
+// ---------- SCREEN 4: SINGLE AGENT (SERVER-FILTERED ACTIVITY + FLAT SITES + SERVER-SAVED CUSTOMIZE) ----------
+function renderAgentScreen(profile) {
+  const pl = PROF_LABELS[profile.observed] || PROF_LABELS.stopped;
+  const cfg = getProfileOrb(profile.name);
+  const needs = needsTasks(profile.name);
+  const running = runningTasks(profile.name);
+  const activeIds = new Set([...needs, ...running].map((t) => t.id));
+  const historyRows = state.agentTasks.filter((t) => !activeIds.has(t.id));
+  const topRecent = historyRows.slice(0, 2);
+  const olderRows = historyRows.slice(2);
+  const accs = profile.account_status || [];
+  const lostAccts = accs.filter((a) => a.state === "lost");
+  const routines = state.schedules.filter((s) => s.identity === profile.name);
+
+  const isRunning = profile.observed === "running" && profile.desired !== "sleeping";
+  const isAsleep = profile.observed === "sleeping" || profile.desired === "sleeping";
+  const isStarting = profile.desired === "running" && profile.observed !== "running";
+  // Only show Stop when browser is genuinely running or starting (never when already Asleep or Stopped!)
+  const canStop = profile.observed === "running" || profile.desired === "running";
+
+  const openScreenBtn = isRunning && profile.vnc_url
+    ? `<a class="btn subtle sm" href="${esc(profile.vnc_url)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Open screen</a>`
+    : isAsleep
+      ? `<a class="btn subtle sm" href="/wake/${encodeURIComponent(profile.name)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Wake screen</a>`
+      : isStarting
+        ? `<button type="button" class="btn subtle sm" disabled>Starting...</button>`
+        : `<button type="button" class="btn subtle sm" id="btn-ag-start">${icon("play", "sm")} Start browser</button>`;
+
+  let bodyHtml = "";
+  if (state.agentTab === "activity") {
+    bodyHtml = `
+      <div class="feed-scroll">
+        <div class="feed-inner">
+          ${lostAccts.length ? `
+            <div class="run-row">
+              <div class="run-top">
+                <span class="live-dot warn"></span>
+                <div class="run-info">
+                  <div class="run-goal">Session expired on ${esc(lostAccts.map((a) => a.site).join(", "))}</div>
+                  <div class="run-sub">Open a reconnect task to sign back in and keep routines running.</div>
+                </div>
+                <div class="acct-acts">
+                  ${lostAccts.slice(0, 3).map((a) => `
+                    <button type="button" class="btn ${a === lostAccts[0] ? "pri" : "subtle"} sm" data-reconnect-site="${esc(a.site)}">${lostAccts.length > 1 ? `Log in: ${esc(a.site)}` : "Log back in"}</button>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+          ` : ""}
+
+          ${needs.map((t) => renderTaskCard(t, false)).join("")}
+          ${running.map((t) => renderTaskCard(t, false)).join("")}
+          ${topRecent.map((t) => renderTaskCard(t, false)).join("")}
+
+          ${state.agentLoading && !historyRows.length ? `<div class="calm-strip"><span>Loading runs for ${esc(pname(profile.name))}...</span></div>` : ""}
+
+          ${!state.agentLoading && !needs.length && !running.length && !historyRows.length ? `
+            <div class="calm-empty">
+              ${renderOrb(cfg, 56, "idle", `empty-${profile.name}`)}
+              <h3>${esc(pname(profile.name))} is ready</h3>
+              <p>${profile.tasks && !state.agentShowQuiet ? `All ${profile.tasks} runs on this profile are quiet background runs.` : "Send a task below or open its browser screen to sign in."}</p>
+            </div>
+          ` : ""}
+
+          <div class="section-bar">
+            <span class="section-title">Run history (${profile.tasks || 0} total)</span>
+            <button type="button" class="skill-chip${state.agentShowQuiet ? " active" : ""}" id="btn-ag-quiet">Include quiet tests</button>
+          </div>
+
+          ${olderRows.length ? renderTaskRowList(olderRows, false) : ""}
+          ${state.agentHasMore ? `<div><button type="button" class="btn subtle sm" id="btn-ag-more">${state.agentLoading ? "Loading..." : "Load 30 more"}</button></div>` : ""}
+        </div>
+      </div>
+      ${renderComposerDock(profile.name)}
+    `;
+  } else if (state.agentTab === "sites") {
+    const declared = new Set(profile.accounts || []);
+    bodyHtml = `
+      <div class="feed-scroll">
+        <div class="feed-inner">
+          <section class="set-card">
+            <div class="set-card-head">
+              <div><h2>Linked sites (${accs.length})</h2><p>Toggle login alerts per site or open a reconnect task when a session expires.</p></div>
+            </div>
+            ${accs.length ? `<div class="flat-list">${accs.map((a) => {
+              const stLabel = a.state === "ok" ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : "Unchecked";
+              const stTone = a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut";
+              return `
+                <div class="flat-row">
+                  <span class="acct-site">${esc(a.site)}</span>
+                  <div class="acct-acts">
+                    <span class="state-chip ${stTone}">${esc(stLabel)}</span>
+                    <button type="button" class="icon-btn${a.watch ? " active" : ""}" data-watch-site="${esc(a.site)}" data-watch-on="${a.watch ? "1" : "0"}" title="${a.watch ? "Watching login" : "Watch this login"}" aria-label="Toggle watch for ${esc(a.site)}">${icon(a.watch ? "bell" : "bell-off", "sm")}</button>
+                    <button type="button" class="btn subtle sm" data-reconnect-site="${esc(a.site)}">Log back in</button>
+                    ${declared.has(a.site) ? `<button type="button" class="icon-btn" data-rm-site="${esc(a.site)}" title="Remove declared site" aria-label="Remove ${esc(a.site)}">${icon("x", "sm")}</button>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}</div>` : `<p class="hc-detail">No accounts detected or declared on this profile yet.</p>`}
+
+            <form class="inline-add-form" id="form-add-site">
+              <input class="set-input mono" id="in-add-site" placeholder="Add site domain (e.g. github.com)">
+              <button type="submit" class="btn subtle sm">${icon("plus", "sm")} Add site</button>
+            </form>
+          </section>
+
+          <section class="set-card">
+            <div class="set-card-head"><div><h2>Scheduled routines (${routines.length})</h2><p>Recurring tasks fired automatically by the host.</p></div></div>
+            ${routines.length ? `<div class="flat-list">${routines.map((r) => `
+              <div class="flat-row">
+                <div class="flat-row-info">
+                  <div class="set-row-lbl">${esc(r.goal)}</div>
+                  <div class="hc-detail">${esc(r.when)}${r.engine ? `, ${esc(shortEngineLabel(r.engine))}` : ""}${r.runs ? `, ${r.runs} ${r.runs === 1 ? "run" : "runs"}` : ""}</div>
+                </div>
+                <div class="acct-acts">
+                  <button type="button" class="btn subtle sm" data-run-sched="${r.id}">Run now</button>
+                  <button type="button" class="btn subtle sm" data-toggle-sched="${r.id}" data-sched-en="${r.enabled ? "1" : "0"}">${r.enabled ? "Pause" : "Resume"}</button>
+                  <button type="button" class="icon-btn" data-del-sched="${r.id}" title="Delete schedule" aria-label="Delete schedule">${icon("trash", "sm")}</button>
+                </div>
+              </div>
+            `).join("")}</div>` : `<p class="hc-detail">No scheduled routines yet. Set Schedule inside composer Options to add one.</p>`}
+          </section>
+
+          <section class="set-card">
+            <div class="set-card-head"><div><h2>Terminal and CLI access</h2><p>Drive this profile directly from any terminal or coding agent.</p></div></div>
+            <div class="cli-row">
+              <code>bin/admin task add ${esc(profile.name)} "your task"</code>
+              <button type="button" class="btn ghost sm" data-copy-cli="bin/admin task add ${esc(profile.name)} &quot;your task&quot;">${icon("copy", "sm")}</button>
+            </div>
+            ${profile.workspace ? `
+              <div class="cli-row">
+                <code>cd ${esc(profile.workspace)}</code>
+                <button type="button" class="btn ghost sm" data-copy-cli="cd ${esc(profile.workspace)}">${icon("copy", "sm")}</button>
+              </div>
+            ` : ""}
+          </section>
+        </div>
+      </div>
+    `;
+  } else {
+    const mode = cfg.mode || "auto";
+    const effMode = mode === "auto" ? (cfg.img ? "photo" : "corner") : mode;
+    const hideColor = effMode === "photo" && Boolean(cfg.img);
+    const allTags = [...new Set(state.profiles.flatMap((p) => p.tags || []))].sort();
+    const skillQ = state.skillSearch.trim().toLowerCase();
+    const filteredSkills = state.skills.filter((s) => !skillQ || s.name.toLowerCase().includes(skillQ) || (s.description || "").toLowerCase().includes(skillQ));
+    const shownSkills = state.showAllSkills || skillQ ? filteredSkills : filteredSkills.slice(0, 12);
+
+    bodyHtml = `
+      <div class="feed-scroll">
+        <div class="feed-inner">
+          <section class="set-card">
+            <div class="nc-preview-row">
+              <div id="ag-live-orb">${renderOrb(cfg, 62, profileMood(profile.name), `cust-${profile.name}`)}</div>
+              <div class="nc-preview-meta">
+                <div class="nc-preview-name">${esc(pname(profile.name))}</div>
+                <div class="nc-preview-sub">${esc(profile.notes || "Persistent Chromium profile")}</div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="section-bar">
+                <label>Avatar style (synced across devices)</label>
+                <div class="seg-group" role="radiogroup" aria-label="Avatar style">
+                  ${[["auto", "Auto"], ["photo", "Photo"], ["corner", "Orb + badge"], ["none", "Orb only"]].map(([m, lbl]) => `
+                    <button type="button" class="seg-btn${mode === m ? " active" : ""}" data-ag-mode="${m}">${lbl}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <p class="opt-note">${mode === "auto" ? "Auto shows your uploaded logo when present, or an animated browser orb otherwise." : ""}</p>
+            </div>
+
+            ${!hideColor ? `
+              <div class="field">
+                <label>Orb color</label>
+                <div class="orb-picker-row">
+                  ${ORBS.map((o) => `
+                    <button type="button" class="orb-pick${cfg.color === o.id ? " active" : ""}" data-ag-orb="${o.id}" title="${o.label}">
+                      ${renderOrb({ color: o.id, mode: "none" }, 30, "idle", `ag-o-${o.id}`)}
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
+
+            ${effMode === "corner" ? `
+              <div class="field">
+                <label>Corner logo mark</label>
+                <div class="mark-grid">
+                  ${FLOCK_MARKS.map((m) => `
+                    <button type="button" class="mark-pick${!cfg.text && cfg.mark === m.id ? " active" : ""}" data-ag-mark="${m.id}" title="${esc(m.label)}">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">${m.svg}</svg>
+                    </button>
+                  `).join("")}
+                </div>
+                <div class="flock-extra-row">
+                  <input id="ag-flock-text" maxlength="2" value="${esc(cfg.text || "")}" placeholder="1-2 letters (S, IN)">
+                  <label class="btn subtle sm upload-btn">
+                    ${icon("upload", "sm")} ${cfg.img ? "Replace photo" : "Upload photo"}
+                    <input type="file" id="ag-flock-file" accept="image/*" hidden>
+                  </label>
+                  ${cfg.img && (cfg.mark || cfg.text) ? `<button type="button" class="btn ghost sm" id="ag-use-photo">Use uploaded photo</button>` : ""}
+                </div>
+              </div>
+            ` : effMode === "photo" ? `
+              <div class="flock-extra-row">
+                <label class="btn subtle sm upload-btn">
+                  ${icon("upload", "sm")} ${cfg.img ? "Replace photo" : "Upload photo"}
+                  <input type="file" id="ag-flock-file" accept="image/*" hidden>
+                </label>
+                ${cfg.img ? `<button type="button" class="btn ghost sm" id="ag-remove-photo">Remove photo</button>` : ""}
+              </div>
+            ` : ``}
+          </section>
+
+          <section class="set-card">
+            <div class="set-card-head"><div><h2>Folder tags and identity</h2><p>Group this profile in the sidebar or rename it while stopped.</p></div></div>
+            <div class="skill-tags">
+              ${(profile.tags || []).map((t) => `<button type="button" class="skill-chip active" data-rm-tag="${esc(t)}">${esc(t)} ${icon("x", "sm")}</button>`).join("")}
+              ${allTags.filter((t) => !(profile.tags || []).includes(t)).map((t) => `<button type="button" class="skill-chip" data-add-tag="${esc(t)}">+ ${esc(t)}</button>`).join("")}
+            </div>
+            <form class="inline-add-form" id="form-add-tag">
+              <input class="set-input" id="in-add-tag" placeholder="New tag (e.g. Agency, Research)">
+              <button type="submit" class="btn subtle sm">Add tag</button>
+            </form>
+            <form class="inline-add-form" id="form-rename-prof">
+              <input class="set-input mono" id="in-rename-prof" value="${esc(profile.name)}" placeholder="New profile name">
+              <button type="submit" class="btn subtle sm">Rename</button>
+            </form>
+          </section>
+
+          <section class="set-card">
+            <div class="section-bar">
+              <div><h2 style="font-size:15px;font-weight:500">Agent skills (${(profile.skills || []).length} of ${state.skills.length})</h2></div>
+              ${filteredSkills.length > 12 && !skillQ ? `<button type="button" class="btn ghost sm" id="ag-toggle-skills">${state.showAllSkills ? "Show fewer" : `Show all ${filteredSkills.length}`}</button>` : ""}
+            </div>
+            <input class="set-input" id="in-skill-filter" value="${esc(state.skillSearch)}" placeholder="Filter skills">
+            <div class="skill-tags">
+              ${shownSkills.map((sk) => `
+                <button type="button" class="skill-chip${(profile.skills || []).includes(sk.name) ? " active" : ""}" data-ag-skill="${esc(sk.name)}" title="${esc(sk.description || "")}">${esc(sk.name)}</button>
+              `).join("")}
+            </div>
+          </section>
+
+          <div class="section-bar">
+            <button type="button" class="btn subtle sm" id="ag-export">${icon("download", "sm")} Export profile archive</button>
+            <button type="button" class="btn danger sm" id="ag-delete">${icon("trash", "sm")} Delete agent</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <header class="view-head">
+      <div class="vh-row">
+        <div class="vh-left">
+          <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
+          ${renderOrb(cfg, 38, profileMood(profile.name), `head-${profile.name}`)}
+          <div style="min-width:0">
+            <h1 class="vh-title">${esc(pname(profile.name))}</h1>
+            <div class="vh-sub">${esc(pl.label)}${profile.notes ? `, ${esc(profile.notes)}` : ""}</div>
+          </div>
+        </div>
+        <div class="vh-right">
+          ${openScreenBtn}
+          ${canStop ? `<button type="button" class="btn ghost sm" id="btn-ag-stop">${icon("square", "sm")} Stop</button>` : ""}
+        </div>
+      </div>
+
+      <div class="tab-strip" role="tablist" aria-label="Agent sections">
+        <button type="button" class="tab-btn${state.agentTab === "activity" ? " active" : ""}" role="tab" data-agent-tab="activity">Activity</button>
+        <button type="button" class="tab-btn${state.agentTab === "sites" ? " active" : ""}" role="tab" data-agent-tab="sites">Sites and routines</button>
+        <button type="button" class="tab-btn${state.agentTab === "customize" ? " active" : ""}" role="tab" data-agent-tab="customize">Customize</button>
+      </div>
+    </header>
+    ${bodyHtml}
+  `;
+}
+
+// ---------- SCREEN 5: SETTINGS (EDITABLE CONFIG.TOML + CLICK MODEL + FLAT .ENV + CLEAN HOST) ----------
+function settingPreValue(it) {
+  const own = it.set && it.from === ".env";
+  return !it.secret && own && it.hint && !it.hint.includes("…") ? it.hint : "";
+}
+
+function settingStateChip(it, pending) {
+  if (pending.includes(it.key)) return `<span class="state-chip warn">Saving...</span>`;
+  if (!it.set) return `<span class="state-chip mut">Empty</span>`;
+  const from = it.from && it.from !== ".env" ? ` (${it.from})` : "";
+  if (it.secret) {
+    const suffix = /^…/.test(it.hint || "") ? ` ${it.hint}` : "";
+    return `<span class="state-chip ok">Set${esc(suffix)}${esc(from)}</span>`;
+  }
+  if (from) return `<span class="state-chip ok">Set${esc(from)}</span>`;
+  return "";
+}
+
+function renderSettingControl(item) {
+  const pre = settingPreValue(item);
+  const curVal = item.key in state.settingsDirty ? state.settingsDirty[item.key] : pre;
+  const locked = item.from === "instance.env";
+  const isErase = state.settingsErase.has(item.key);
+  const canClear = item.set && item.from === ".env";
+
+  let ctrl = "";
+  if (item.choices && item.choices.length <= 3) {
+    ctrl = `
+      <div class="seg-group" role="radiogroup" aria-label="${esc(item.label)}">
+        ${item.choices.map(([val, lbl]) => `
+          <button type="button" class="seg-btn${curVal === val ? " active" : ""}" data-set-seg="${esc(item.key)}" data-val="${esc(val)}" ${locked ? "disabled" : ""}>${esc(lbl)}</button>
+        `).join("")}
+      </div>
+    `;
+  } else if (item.choices && item.choices.length > 3) {
+    const pid = `picker-${item.key}`;
+    const curLbl = (item.choices.find(([v]) => v === curVal) || item.choices[0])[1];
+    ctrl = `
+      <div class="picker" id="${pid}">
+        <button type="button" class="picker-btn" data-picker-toggle="${pid}" aria-haspopup="listbox" aria-expanded="false" ${locked ? "disabled" : ""}>
+          <span>${esc(curLbl)}</span>${icon("chevron-down", "sm")}
+        </button>
+        <div class="picker-menu down" role="listbox">
+          ${item.choices.map(([val, lbl]) => `
+            <button type="button" class="picker-opt${curVal === val ? " active" : ""}" role="option" data-set-pick="${esc(item.key)}" data-val="${esc(val)}">
+              <span>${esc(lbl)}</span>${curVal === val ? icon("check", "sm") : ""}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  } else {
+    const ph = locked
+      ? "Set in instance.env"
+      : item.secret
+        ? (item.set ? "Leave empty to keep current key" : "Paste secret value")
+        : "Empty";
+    const listId = item.suggest?.length ? `sg-${item.key}` : "";
+    ctrl = `
+      <input type="text" class="set-input mono${item.secret ? " secret" : ""}"
+        autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false"
+        ${listId ? `list="${listId}"` : ""}
+        placeholder="${esc(ph)}"
+        value="${esc(item.secret ? (state.settingsDirty[item.key] || "") : (curVal ?? ""))}"
+        data-set-key="${esc(item.key)}" data-orig="${esc(pre)}" data-secret="${item.secret ? "1" : ""}"
+        ${locked ? "disabled" : ""}>
+      ${listId ? `<datalist id="${listId}">${item.suggest.slice(0, 120).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</datalist>` : ""}
+    `;
+  }
+
+  return `${ctrl}${canClear ? `<button type="button" class="btn ghost sm" data-set-erase="${esc(item.key)}">${isErase ? "Undo" : "Clear"}</button>` : ""}`;
+}
+
+function renderSettingsScreen() {
+  const sd = state.settingsData;
+  const cfg = state.configData || { use: {}, engines: {}, pending: false };
+  const h = state.health;
+  const dirtyCount = Object.keys(state.settingsDirty).length + state.settingsErase.size;
+
+  const body = state.settingsTab === "host" ? (() => {
+    const age = h?.reconciler_beat ? Math.max(0, Math.round((h.now || Date.now() / 1000) - h.reconciler_beat)) : null;
+    const doc = h?.doctor?.value || null;
+    const docItems = doc?.items || [];
+    const notifPerm = ("Notification" in window) ? Notification.permission : "unsupported";
+    return `
+      <div class="feed-scroll">
+        <div class="feed-inner">
+          <section class="set-card">
+            <div class="set-card-head">
+              <div><h2>Host status</h2><p>Live telemetry reported by the background host worker.</p></div>
+              <span class="state-chip ${age !== null && age <= 20 ? "ok" : "bad"}">${age !== null && age <= 20 ? "Active" : "Silent"}</span>
+            </div>
+            <div class="out-kv">
+              <div class="out-k">Host worker</div><div class="out-v">${age !== null ? `Heartbeat ${age}s ago` : "Unknown"}</div>
+              <div class="out-k">Open browsers</div><div class="out-v">${h ? `${h.workers_running} running (${h.workers_copies} task copies)` : "..."}</div>
+              <div class="out-k">Public IP</div>
+              <div class="out-v">
+                ${h?.public_ip
+                  ? (state.revealIp ? `<span>${esc(h.public_ip)}</span><button type="button" class="btn ghost sm" id="btn-toggle-ip">Hide</button>` : `<span>Hidden</span><button type="button" class="btn subtle sm" id="btn-toggle-ip">Reveal IP</button>`)
+                  : "Not reported"}
+              </div>
+              <div class="out-k">Total history</div><div class="out-v">${h ? Number(h.tasks_total).toLocaleString("en-US") : "..."} runs</div>
+              <div class="out-k">Pending updates</div><div class="out-v">${h?.pending?.count || 0}</div>
+            </div>
+          </section>
+
+          <section class="set-card">
+            <div class="set-card-head">
+              <div>
+                <h2>System checks (doctor)</h2>
+                <p>${doc ? `${doc.checks} checks run, ${doc.fail} failed, ${doc.warn} warnings` : "Waiting for doctor report"}</p>
+              </div>
+              <span class="state-chip ${!doc ? "mut" : doc.fail > 0 ? "bad" : doc.warn > 0 ? "warn" : "ok"}">${!doc ? "Pending" : doc.fail > 0 ? `${doc.fail} failed` : doc.warn > 0 ? `${doc.warn} warn` : "All ok"}</span>
+            </div>
+            ${docItems.length ? `<div class="flat-list">${docItems.map((it) => `
+              <div class="flat-row">
+                <div class="flat-row-info">
+                  <div class="set-row-lbl">${esc(it.what)}</div>
+                  ${it.hint ? `<div class="hc-detail">${esc(it.hint)}</div>` : ""}
+                </div>
+                <span class="state-chip ${it.level === "FAIL" ? "bad" : "warn"}">${esc(it.level)}</span>
+              </div>
+            `).join("")}</div>` : `<p class="hc-detail">No warnings or failures reported.</p>`}
+            <div class="cli-row">
+              <code>bin/admin doctor</code>
+              <button type="button" class="btn ghost sm" data-copy-cli="bin/admin doctor">${icon("copy", "sm")}</button>
+            </div>
+          </section>
+
+          <section class="set-card">
+            <div class="set-card-head"><div><h2>Docs and desktop alerts</h2><p>Architecture reference and local browser push notifications.</p></div></div>
+            <div class="hc-acts">
+              <a class="btn subtle sm" href="/docs" target="_blank" rel="noopener">${icon("book", "sm")} Open visual docs</a>
+              ${notifPerm === "default" ? `<button type="button" class="btn subtle sm" id="btn-enable-notif">${icon("bell", "sm")} Enable browser alerts</button>` : `<span class="state-chip ${notifPerm === "granted" ? "ok" : "mut"}">Browser alerts: ${esc(notifPerm)}</span>`}
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+  })() : (() => {
+    const groups = sd?.groups || [];
+    const items = sd?.items || [];
+    const pending = sd?.pending || [];
+    const q = state.settingsSearch.trim().toLowerCase();
+    const coreIds = new Set(["ai", "phone", "links", "launch", "local", "orch"]);
+    const visibleGroups = groups.filter((g) => {
+      const gItems = items.filter((i) => i.group === g.key && (!q || i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q)));
+      if (!gItems.length) return false;
+      return Boolean(q) || state.showAllSettingsGroups || coreIds.has(g.key);
+    });
+    const optionalCount = groups.filter((g) => !coreIds.has(g.key)).reduce((acc, g) => acc + items.filter((i) => i.group === g.key).length, 0);
+
+    const clickUse = cfg.use?.click || "";
+    const runUse = cfg.use?.run || (state.engines.find((e) => e.default)?.key || "");
+    const customEngines = Object.entries(cfg.engines || {});
+    const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
+    const displayedEngines = state.showAllEngines
+      ? state.engines.filter((e) => !e.full)
+      : state.engines.filter((e) => !e.full).sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0)).slice(0, 3);
+
+    const hasAi = items.some((i) => ["OPENROUTER_API_KEY", "LOCAL_MODEL_URL", "TYPESAFE_API_KEY"].includes(i.key) && i.set);
+    const hasAlert = items.some((i) => ["TELEGRAM_BOT_TOKEN", "NTFY_URL"].includes(i.key) && i.set);
+    const hasProxy = items.some((i) => i.key === "PROXY_HOST" && i.set);
+
+    return `
+      <div class="feed-scroll">
+        <div class="feed-inner padded-bottom">
+          <section class="set-card">
+            <div class="set-card-head">
+              <div>
+                <h2>AI engines and click decision model</h2>
+                <p>Choose which model clicks inside pages and which engine runs tasks by default. Saved to config.toml.</p>
+              </div>
+              <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add engine</button>
+            </div>
+
+            <div class="status-strip">
+              <span class="status-strip-item"><span class="live-dot ${hasAi ? "ok" : "warn"}"></span>AI provider: ${hasAi ? "ready" : "not set"}</span>
+              <span class="status-strip-item"><span class="live-dot ${state.decisionDefault && state.decisionDefault !== "not configured" ? "ok" : "warn"}"></span>Click picker: ${esc(cleanLabel(state.decisionDefault || "not set"))}</span>
+              <span class="status-strip-item"><span class="live-dot ${hasAlert ? "ok" : "mut"}"></span>Phone alerts: ${hasAlert ? "on" : "off"}</span>
+              <span class="status-strip-item"><span class="live-dot ${hasProxy ? "ok" : "mut"}"></span>Proxy: ${hasProxy ? "configured" : "direct IP"}</span>
+              ${cfg.pending ? `<span class="state-chip warn">Applying config...</span>` : ""}
+            </div>
+
+            <!-- Editable Click Decision Model ([use] click) -->
+            <div class="set-row">
+              <div class="set-row-info">
+                <div class="set-row-lbl">Default click decision model <span class="set-key-code">[use] click</span></div>
+                <div class="set-row-help">Pick TypeSafe Jev, any OpenRouter model (openrouter/provider/model), or a local OpenAI-compatible engine below.</div>
+              </div>
+              <div class="set-row-ctrl">
+                <input type="text" class="set-input mono" id="in-click-model" list="click-model-list" value="${esc(clickUse)}" placeholder="jev or openrouter/google/gemini-2.5-flash">
+                <datalist id="click-model-list">
+                  <option value="jev">Jev (TypeSafe)</option>
+                  ${openaiCustomNames.map((n) => `<option value="${esc(n)}">${esc(n)} (custom OpenAI engine)</option>`).join("")}
+                  ${state.orModels.slice(0, 150).map((m) => `<option value="${esc(m.id)}">${esc(cleanLabel(m.label || m.id))}</option>`).join("")}
+                </datalist>
+                <button type="button" class="btn subtle sm" id="btn-save-click-model">Apply</button>
+              </div>
+            </div>
+
+            ${state.showAddEngine ? `
+              <form class="add-eng-form" id="form-add-engine">
+                <div class="section-bar">
+                  <span class="opt-lbl">Add custom engine to config.toml</span>
+                  <div class="seg-group" role="radiogroup" aria-label="Engine type">
+                    <button type="button" class="seg-btn${state.newEngineKind === "openai" ? " active" : ""}" data-new-eng-kind="openai">OpenAI-compatible API</button>
+                    <button type="button" class="seg-btn${state.newEngineKind === "command" ? " active" : ""}" data-new-eng-kind="command">CLI command</button>
+                  </div>
+                </div>
+                <div class="add-eng-grid">
+                  <input class="set-input mono" id="ne-name" placeholder="id (e.g. ollama-vl or codex)" required>
+                  ${state.newEngineKind === "openai"
+                    ? `<input class="set-input mono" id="ne-model" placeholder="Model ID (e.g. qwen3-vl:8b)" required>
+                       <input class="set-input mono" id="ne-url" placeholder="Base URL (http://127.0.0.1:11434/v1)" required>
+                       <input class="set-input mono" id="ne-env" placeholder="API key env var (optional)">`
+                    : `<input class="set-input mono" id="ne-cmd" placeholder="Command (e.g. codex exec {prompt})" required>`
+                  }
+                </div>
+                ${state.newEngineKind === "command" ? `
+                  <label class="unguarded-check">
+                    <input type="checkbox" id="ne-unguarded">
+                    <span>Allow under "Run with" without browser-agents tool guards (only enable for commands with their own sandbox).</span>
+                  </label>
+                ` : ""}
+                <div class="hc-acts" style="justify-content:flex-end">
+                  <button type="button" class="btn ghost sm" id="btn-cancel-add-eng">Cancel</button>
+                  <button type="submit" class="btn pri sm">Save engine</button>
+                </div>
+              </form>
+            ` : ""}
+
+            <div class="flat-list">
+              ${displayedEngines.map((e) => {
+                const isDef = runUse ? e.key === runUse : Boolean(e.default);
+                return `
+                  <div class="flat-row">
+                    <div class="flat-row-info">
+                      <div class="set-row-lbl">${esc(cleanLabel(e.label))} <span class="state-chip mut">${esc(e.harness)}</span></div>
+                      <div class="eng-meta">${esc(e.key)}</div>
+                    </div>
+                    <div class="acct-acts">
+                      ${isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(e.key)}">Set default</button>`}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+              ${customEngines.map(([name, tbl]) => `
+                <div class="flat-row">
+                  <div class="flat-row-info">
+                    <div class="set-row-lbl">${esc(name)} <span class="state-chip mut">${esc(tbl.type)}</span></div>
+                    <div class="eng-meta">${esc(tbl.type === "openai" ? `${tbl.base_url} (${tbl.model})` : (tbl.command || []).join(" "))}</div>
+                  </div>
+                  <div class="acct-acts">
+                    ${tbl.type === "openai" ? `<button type="button" class="btn ghost sm" data-use-click-eng="${esc(name)}">Use for clicks</button>` : ""}
+                    ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-rm-custom-eng="${esc(name)}">Remove</button>` : ""}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+
+            ${state.engines.filter((e) => !e.full).length > 3 ? `
+              <div><button type="button" class="btn ghost sm" id="btn-toggle-engines">${state.showAllEngines ? "Show fewer engines" : `Show all ${state.engines.filter((e) => !e.full).length} engines`}</button></div>
+            ` : ""}
+          </section>
+
+          ${state.cooldowns.length ? `
+            <section class="set-card">
+              <div class="set-card-head"><div><h2>Active site cooldowns (${state.cooldowns.length})</h2><p>Sites paused after a refusal on this machine IP.</p></div></div>
+              <div class="flat-list">
+                ${state.cooldowns.map((c) => `
+                  <div class="flat-row">
+                    <div class="flat-row-info">
+                      <div class="acct-site">${esc(c.domain)}</div>
+                      <div class="hc-detail">${esc(c.reason || "Paused")}</div>
+                    </div>
+                    <button type="button" class="btn subtle sm" data-clear-cool="${esc(c.domain)}">Lift pause</button>
+                  </div>
+                `).join("")}
+              </div>
+            </section>
+          ` : ""}
+
+          <div class="section-bar">
+            <input class="set-input" id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Filter ${items.length} .env settings">
+            <span class="section-meta">${pending.length ? `Applying ${pending.length} change...` : sd?.applied?.error ? `Error: ${sd.applied.error}` : sd?.applied?.at ? `Applied ${ago(sd.applied.at)}` : ".env synced"}</span>
+          </div>
+
+          ${visibleGroups.map((g) => {
+            const gItems = items.filter((i) => i.group === g.key && (!q || i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q)));
+            return `
+              <section class="set-card">
+                <div class="set-card-head">
+                  <div>
+                    <h2>${esc(g.label)}</h2>
+                    ${g.help ? `<p>${esc(g.help)}</p>` : ""}
+                  </div>
+                  ${g.cta ? `<a class="btn subtle sm" href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${icon("external", "sm")} Provider</a>` : ""}
+                </div>
+                ${gItems.map((item) => {
+                  const isDirty = item.key in state.settingsDirty || state.settingsErase.has(item.key);
+                  const isErase = state.settingsErase.has(item.key);
+                  return `
+                    <div class="set-row${isDirty ? " dirty" : ""}${isErase ? " erase" : ""}" data-srow="${esc(item.key)}">
+                      <div class="set-row-info">
+                        <div class="set-row-lbl">${esc(item.label)} ${settingStateChip(item, pending)}</div>
+                        <div class="set-row-help">${esc(item.help)} <span class="set-key-code">${esc(item.key)}</span></div>
+                      </div>
+                      <div class="set-row-ctrl">${renderSettingControl(item)}</div>
+                    </div>
+                  `;
+                }).join("")}
+              </section>
+            `;
+          }).join("")}
+
+          ${!q && optionalCount > 0 ? `
+            <button type="button" class="adv-toggle" id="btn-toggle-opt-groups" aria-expanded="${state.showAllSettingsGroups}">
+              <span>${state.showAllSettingsGroups ? "Hide optional modules" : `Show optional modules: Proxy, Stealth, Account creation (${optionalCount} keys)`}</span>
+              ${icon(state.showAllSettingsGroups ? "chevron-down" : "chevron-right", "sm")}
+            </button>
+          ` : ""}
+
+          <div class="sticky-save${dirtyCount > 0 ? " show" : ""}" id="sticky-save">
+            <span id="sticky-save-txt">${dirtyCount} unsaved change${dirtyCount > 1 ? "s" : ""} for .env</span>
+            <div class="hc-acts">
+              <button type="button" class="btn ghost sm" id="btn-discard-set">Discard</button>
+              <button type="button" class="btn pri sm" id="btn-save-set">Save to .env</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  })();
+
+  return `
+    <header class="view-head">
+      <div class="vh-row">
+        <div class="vh-left"><div><h1 class="vh-title">Settings</h1><div class="vh-sub">AI engines, click decision model, .env keys, and host status</div></div></div>
+        <div class="vh-right">
+          <button type="button" class="icon-btn" id="btn-theme-set" title="Switch light or dark theme" aria-label="Switch theme">${icon(state.theme === "dark" ? "sun" : "moon", "sm")}</button>
+        </div>
+      </div>
+      <div class="tab-strip" role="tablist" aria-label="Settings sections">
+        <button type="button" class="tab-btn${state.settingsTab === "general" ? " active" : ""}" role="tab" data-settings-tab="general">General</button>
+        <button type="button" class="tab-btn${state.settingsTab === "host" ? " active" : ""}" role="tab" data-settings-tab="host">Host and CLI</button>
+      </div>
+    </header>
+    ${body}
+  `;
+}
+
+// ---------- SCREEN 6: DAY-1 ONBOARDING (AUTO WHEN 0 PROFILES) ----------
+function renderDay1Screen() {
+  return `
+    <div class="day1-wrap">
+      <div class="day1-card">
+        <div class="day1-orbs">
+          ${renderOrb({ color: "tangerine", mode: "corner", mark: "billing" }, 48, "needs", "d1-a")}
+          ${renderOrb({ color: "cobalt", mode: "corner", mark: "social" }, 48, "working", "d1-b")}
+          ${renderOrb({ color: "mint", mode: "corner", mark: "code" }, 48, "idle", "d1-c")}
+        </div>
+        <div>
+          <h1>Persistent browsers for any AI agent</h1>
+          <p>Give each workflow its own logged-in browser. Sign in once; drive it from this app or from any CLI harness (Codex, Claude Code, OpenCode, Ollama, or your own script).</p>
+        </div>
+        <div class="day1-steps">
+          <div class="day1-step"><span class="day1-num">1</span><span>Create a browser agent and name the sites it uses.</span></div>
+          <div class="day1-step"><span class="day1-num">2</span><span>Sign in once. Cookies stay saved inside that isolated profile.</span></div>
+          <div class="day1-step"><span class="day1-num">3</span><span>Pick your AI engine and click decision model in Settings, then step in whenever 2FA, captcha, or final send waits on you.</span></div>
+        </div>
+        <div class="day1-acts">
+          <button type="button" class="btn pri" id="btn-day1-create">Create your first agent</button>
+          <button type="button" class="btn subtle" id="btn-day1-settings">Open Settings</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ---------- NEW AGENT MODAL ----------
+function renderNewCompModal() {
+  const nc = state.newComp;
+  const effMode = nc.mode === "auto" ? (nc.img ? "photo" : "corner") : nc.mode;
+  const hideColor = effMode === "photo" && Boolean(nc.img);
+  $("#nc-live-orb").innerHTML = renderOrb(nc, 54, "working", "nc-preview");
+  $("#nc-preview-name").textContent = ($("#nc-name").value || "work").trim();
+  $$("#nc-badge-mode [data-nc-mode]").forEach((b) => b.classList.toggle("active", b.dataset.ncMode === nc.mode));
+  $("#nc-color-field").hidden = hideColor;
+
+  $("#nc-orb-grid").innerHTML = ORBS.map((o) => `
+    <button type="button" class="orb-pick${nc.color === o.id ? " active" : ""}" data-nc-orb="${o.id}" title="${o.label}">
+      ${renderOrb({ color: o.id, mode: "none" }, 30, "idle", `nc-o-${o.id}`)}
+    </button>
+  `).join("");
+
+  const markGrid = $("#nc-mark-grid");
+  const extraRow = $("#nc-extra-row");
+  const flockInput = $("#nc-flock");
+  const uploadTxt = $("#nc-upload-txt");
+  const clearBtn = $("#nc-clear-img");
+  const hint = $("#nc-badge-hint");
+
+  if (effMode === "corner") {
+    markGrid.hidden = false;
+    extraRow.hidden = false;
+    flockInput.hidden = false;
+    uploadTxt.textContent = nc.img ? "Replace photo" : "Upload photo";
+    clearBtn.hidden = !(nc.img || nc.text || nc.mark);
+    hint.hidden = true;
+    markGrid.innerHTML = FLOCK_MARKS.map((m) => `
+      <button type="button" class="mark-pick${!nc.img && !nc.text && nc.mark === m.id ? " active" : ""}" data-nc-mark="${m.id}" title="${esc(m.label)}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">${m.svg}</svg>
+      </button>
+    `).join("");
+  } else if (effMode === "photo") {
+    markGrid.hidden = true;
+    extraRow.hidden = false;
+    flockInput.hidden = true;
+    uploadTxt.textContent = nc.img ? "Replace photo" : "Upload photo";
+    clearBtn.hidden = !nc.img;
+    hint.hidden = false;
+    hint.textContent = nc.img ? "Photo ready (saved to backend when created)." : "Upload any square PNG, JPG, WebP, or SVG.";
+  } else {
+    markGrid.hidden = true;
+    extraRow.hidden = true;
+    hint.hidden = false;
+    hint.textContent = "Clean animated orb with no corner badge.";
+  }
+
+  const allTags = [...new Set(state.profiles.flatMap((p) => p.tags || []))].sort();
+  $("#folder-list").innerHTML = allTags.map((t) => `<option value="${esc(t)}">`).join("");
+
+  $$("#nc-orb-grid [data-nc-orb]").forEach((b) => b.addEventListener("click", () => { nc.color = b.dataset.ncOrb; renderNewCompModal(); }));
+  $$("#nc-mark-grid [data-nc-mark]").forEach((b) => {
+    b.addEventListener("click", () => {
+      nc.mark = b.dataset.ncMark; nc.text = ""; nc.img = "";
+      if (nc.mode === "none" || nc.mode === "photo") nc.mode = "corner";
+      $("#nc-flock").value = "";
+      renderNewCompModal();
+    });
+  });
+}
+
+function openNewCompModal() {
+  state.newComp = { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" };
+  $("#nc-name").value = ""; $("#nc-sites").value = ""; $("#nc-notes").value = ""; $("#nc-flock").value = ""; $("#nc-folder").value = "";
+  $("#nc-appear-details").open = false;
+  renderNewCompModal();
+  showModalClean($("#modal-new-comp"));
+  $("#nc-name").focus();
+}
+
+// ---------- MOBILE COMPOSER SHEET ----------
+function openMobileComposer(targetProfileName) {
+  $("#mc-title").textContent = targetProfileName ? `New task for ${pname(targetProfileName)}` : "New task";
+  const body = $("#mc-body");
+  body.innerHTML = renderComposerInner(targetProfileName);
+  bindComposerEvents(body, targetProfileName, true);
+  showModalClean($("#modal-composer"));
+  $("#comp-input", body)?.focus();
+}
+
+// ---------- ASKS POLLING ----------
+async function pollAsk(aid) {
+  for (let i = 0; i < 60; i++) {
+    if (!state.activeAsk || state.activeAsk.id !== aid) return;
+    try {
+      const a = await getJson(`/api/asks/${aid}`);
+      if (!state.activeAsk || state.activeAsk.id !== aid) return;
+      state.activeAsk = { ...state.activeAsk, ...a };
+      render();
+      if ($("#modal-composer").open) {
+        const target = state.screen === "agent" ? state.selectedAgent : null;
+        $("#mc-body").innerHTML = renderComposerInner(target);
+        bindComposerEvents($("#mc-body"), target, true);
+      }
+      if (a.status === "prete" || a.status === "erreur" || a.status === "creee" || a.status === "annulee") return;
+    } catch { return; }
+    await new Promise((r) => setTimeout(r, 900));
+  }
+}
+
+// ---------- PICKERS & COMPOSER BINDING ----------
+function closeAllPickers() {
+  $$(".picker.open").forEach((el) => {
+    el.classList.remove("open");
+    el.querySelector(".picker-btn")?.setAttribute("aria-expanded", "false");
+  });
+  if (state.pendingRender && !isUserEditingStage()) {
+    state.pendingRender = false;
+    render();
+  }
+}
+
+function bindComposerEvents(root, targetProfileName, inModal = false) {
+  const redraw = (reopenId = null) => {
+    if (inModal) {
+      root.innerHTML = renderComposerInner(targetProfileName);
+      bindComposerEvents(root, targetProfileName, true);
+    } else {
+      render();
+    }
+    if (reopenId) {
+      const p = $(`#${reopenId}`, inModal ? root : $("#stage"));
+      p?.classList.add("open");
+      p?.querySelector(".picker-btn")?.setAttribute("aria-expanded", "true");
+    }
+  };
+
+  root.querySelectorAll("[data-picker-toggle]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const wrap = $(`#${b.dataset.pickerToggle}`, root);
+      const wasOpen = wrap?.classList.contains("open");
+      closeAllPickers();
+      if (wrap && !wasOpen) { wrap.classList.add("open"); b.setAttribute("aria-expanded", "true"); }
+    });
+  });
+  root.querySelectorAll("[data-keep-open]").forEach((el) => el.addEventListener("click", (ev) => ev.stopPropagation()));
+  root.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
+    if (state.composer.target !== b.dataset.pickTarget) state.composer.sites = "";
+    state.composer.target = b.dataset.pickTarget;
+    closeAllPickers();
+    redraw();
+  }));
+  root.querySelectorAll("[data-pick-engine]").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.composer.engine = b.dataset.pickEngine;
+      localStorage.setItem("ba_live_engine", state.composer.engine);
+      state.engineCatalogSearch = "";
+      closeAllPickers();
+      redraw();
+    });
+  });
+  const engSearch = $("#in-eng-cat-search", root);
+  engSearch?.addEventListener("input", () => {
+    state.engineCatalogSearch = engSearch.value;
+    const pos = engSearch.selectionStart;
+    redraw("picker-engine");
+    const next = $("#in-eng-cat-search", inModal ? root : $("#stage"));
+    if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+  });
+  const decSearch = $("#in-dec-cat-search", root);
+  decSearch?.addEventListener("input", () => {
+    state.decisionCatalogSearch = decSearch.value;
+    const pos = decSearch.selectionStart;
+    redraw("picker-options");
+    const next = $("#in-dec-cat-search", inModal ? root : $("#stage"));
+    if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+  });
+  root.querySelectorAll("[data-pick-decision]").forEach((b) => b.addEventListener("click", () => {
+    state.composer.decision = b.dataset.pickDecision;
+    state.decisionCatalogSearch = "";
+    redraw("picker-options");
+  }));
+  root.querySelectorAll("[data-pick-repeat]").forEach((b) => b.addEventListener("click", () => { state.composer.repeat = b.dataset.pickRepeat; redraw("picker-options"); }));
+  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { state.composer.egress = b.dataset.pickEgress; redraw("picker-options"); }));
+  $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
+  $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; redraw("picker-options"); });
+  $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; redraw("picker-options"); });
+  root.querySelectorAll("[data-clear-opt]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const k = b.dataset.clearOpt;
+      if (k === "repeat") state.composer.repeat = "once";
+      if (k === "egress") state.composer.egress = "auto";
+      if (k === "decision") state.composer.decision = "";
+      if (k === "sites") state.composer.sites = "";
+      if (k === "quiet") state.composer.quiet = false;
+      if (k === "shared") state.composer.shared = false;
+      redraw();
+    });
+  });
+
+  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; redraw(); });
+  $("#btn-ask-cancel", root)?.addEventListener("click", async () => {
+    const aid = state.activeAsk?.id;
+    state.activeAsk = null;
+    redraw();
+    if (aid) apiCall("POST", `/api/asks/${aid}/cancel`).catch(() => {});
+  });
+  $("#btn-ask-confirm", root)?.addEventListener("click", async () => {
+    const aid = state.activeAsk?.id;
+    if (!aid) return;
+    try {
+      const res = await apiCall("POST", `/api/asks/${aid}/create`);
+      state.activeAsk = null;
+      if (inModal) $("#modal-composer").close();
+      await Promise.all([refreshInboxData(), refreshSchedules()]);
+      render();
+      toast(res?.message || "Created from plan");
+    } catch (err) { toast(err.message); }
+  });
+
+  const compForm = $("#composer-form", root);
+  const compIn = $("#comp-input", root);
+  compIn?.addEventListener("input", () => {
+    state.composer.text = compIn.value;
+    compIn.style.height = "auto";
+    compIn.style.height = `${Math.min(120, compIn.scrollHeight)}px`;
+  });
+  compIn?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); compForm?.requestSubmit(); } });
+  compForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const goal = state.composer.text.trim();
+    if (!goal) return;
+    const isAuto = !targetProfileName && state.composer.target === "auto";
+    try {
+      if (isAuto) {
+        const res = await apiCall("POST", "/api/asks", {
+          text: goal,
+          identity: "",
+          launch: state.composer.engine,
+          quiet: state.composer.quiet,
+        });
+        state.composer.text = "";
+        state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null };
+        redraw();
+        pollAsk(res.id);
+        return;
+      }
+      const identity = targetProfileName || state.composer.target;
+      const body = {
+        created_by:"backoffice",
+        identity,
+        goal,
+        sites: state.composer.sites.split(/[,\s]+/).filter(Boolean),
+        shared: state.composer.shared,
+        launch: state.composer.engine,
+        quiet: state.composer.quiet,
+        egress: state.composer.egress,
+        decision: state.composer.decision,
+      };
+      if (state.composer.repeat !== "once") {
+        body.cron = state.composer.repeat === "daily" ? "0 9 * * *" : "0 9 * * 1-5";
+        const r = await apiCall("POST", "/api/schedules", body);
+        state.composer.text = "";
+        state.composer.repeat = "once";
+        if (inModal) $("#modal-composer").close();
+        await refreshSchedules();
+        render();
+        toast(`Schedule #${r.id} created`);
+      } else {
+        const r = await apiCall("POST", "/api/tasks", body);
+        state.composer.text = "";
+        if (inModal) $("#modal-composer").close();
+        await refreshInboxData();
+        if (state.screen === "agent" && state.selectedAgent) await refreshAgentTasks(state.selectedAgent, false);
+        render();
+        toast(`Task #${r.id} added to ${pname(identity)}`);
+      }
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+// ---------- STAGE EVENTS ----------
+let runsDebounce = null;
+
+function bindStageEvents() {
+  const stage = $("#stage");
+  const curProfile = state.screen === "agent" ? state.profiles.find((p) => p.name === state.selectedAgent) : null;
+
+  $("#btn-mob-back", stage)?.addEventListener("click", () => { state.mobShowSidebar = true; updateSidebarChrome(); });
+  $("#btn-room-new", stage)?.addEventListener("click", openNewCompModal);
+  $("#btn-day1-create", stage)?.addEventListener("click", openNewCompModal);
+  $("#btn-day1-settings", stage)?.addEventListener("click", () => navigateTo("settings"));
+  $("#btn-jump-runs", stage)?.addEventListener("click", () => navigateTo("runs"));
+  $("#btn-jump-runs-2", stage)?.addEventListener("click", () => navigateTo("runs"));
+  $("#btn-clear-deep", stage)?.addEventListener("click", () => { state.deepTask = null; syncHash(); render(); });
+  $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
+  $("#btn-open-mob-composer", stage)?.addEventListener("click", () => openMobileComposer(curProfile ? curProfile.name : null));
+
+  stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "activity")));
+  stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
+  stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
+
+  // Runs screen events
+  const runsSearch = $("#in-runs-search", stage);
+  runsSearch?.addEventListener("input", () => {
+    state.runsFilter.q = runsSearch.value;
+    clearTimeout(runsDebounce);
+    runsDebounce = setTimeout(async () => {
+      const pos = runsSearch.selectionStart;
+      await refreshRuns(false);
+      render();
+      const next = $("#in-runs-search", $("#stage"));
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    }, 220);
+  });
+  stage.querySelectorAll("[data-runs-status]").forEach((b) => b.addEventListener("click", async () => {
+    state.runsFilter.status = b.dataset.runsStatus;
+    await refreshRuns(false); render();
+  }));
+  stage.querySelectorAll("[data-runs-agent]").forEach((b) => b.addEventListener("click", async () => {
+    state.runsFilter.identity = b.dataset.runsAgent;
+    closeAllPickers();
+    await refreshRuns(false); render();
+  }));
+  $("#btn-runs-quiet", stage)?.addEventListener("click", async () => {
+    state.runsFilter.quiet = !state.runsFilter.quiet;
+    await refreshRuns(false); render();
+  });
+  $("#btn-runs-more", stage)?.addEventListener("click", async () => {
+    await refreshRuns(true); render();
+  });
+
+  // Task details toggle
+  stage.querySelectorAll("[data-toggle-trace]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const id = Number(b.dataset.toggleTrace);
+      if (state.expandedTasks.has(id)) {
+        state.expandedTasks.delete(id);
+        render();
+      } else {
+        state.expandedTasks.add(id);
+        const t = findTaskById(id);
+        render();
+        if (t) ensureTaskDetails(t);
+      }
+    });
+  });
+
+  // Task actions
+  const reloadCurrentTasks = async () => {
+    const jobs = [refreshInboxData()];
+    if (state.screen === "runs") jobs.push(refreshRuns(false));
+    if (state.screen === "agent" && state.selectedAgent) jobs.push(refreshAgentTasks(state.selectedAgent, false));
+    await Promise.all(jobs);
+    render();
+  };
+
+  stage.querySelectorAll("[data-task-act]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const id = Number(b.dataset.id), act = b.dataset.taskAct;
+      b.disabled = true;
+      try {
+        const res = await apiCall("POST", `/api/tasks/${id}/${act}`);
+        toast(res?.message || `Task #${id} updated`);
+        await reloadCurrentTasks();
+      } catch (err) { b.disabled = false; toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-task-launch]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const id = Number(b.dataset.taskLaunch);
+      try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: state.composer.engine }); toast(`Launch requested for #${id}`); await reloadCurrentTasks(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-task-stop]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const id = Number(b.dataset.taskStop);
+      try { await apiCall("POST", `/api/tasks/${id}/stop`); toast(`Stop requested for #${id}`); await reloadCurrentTasks(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-task-delete]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const id = Number(b.dataset.taskDelete);
+      confirmAction(`Delete task #${id}`, "Deletes this task and its saved files.", async () => {
+        try {
+          await apiCall("DELETE", `/api/tasks/${id}`);
+          state.expandedTasks.delete(id);
+          if (state.deepTask?.id === id) state.deepTask = null;
+          toast(`Delete requested for #${id}`);
+          await reloadCurrentTasks();
+        } catch (err) { toast(err.message); }
+      }, "Delete");
+    });
+  });
+  stage.querySelectorAll("[data-export-csv]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const id = Number(b.dataset.exportCsv);
+      const t = findTaskById(id);
+      const det = t && state.taskDetails.get(taskDetailKey(t));
+      if (det?.output) exportCsv(id, det.output);
+    });
+  });
+  stage.querySelectorAll("[data-follow-task]").forEach((f) => {
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = Number(f.dataset.followTask);
+      const ta = $("textarea", f);
+      const text = ta.value.trim();
+      if (!text) return;
+      const endpoint = f.dataset.isWaiting ? "sendback" : "followup";
+      try {
+        const res = await apiCall("POST", `/api/tasks/${id}/${endpoint}`, { text, engine: state.composer.engine });
+        ta.value = "";
+        toast(res?.message || `Instruction sent to #${id}`);
+        await reloadCurrentTasks();
+      } catch (err) { toast(err.message); }
+    });
+  });
+
+  // Agent screen events
+  if (curProfile) {
+    const pName = curProfile.name;
+    const saveAppearance = async (patch) => {
+      const cur = getProfileOrb(pName);
+      const payload = {
+        color: patch.color !== undefined ? patch.color : cur.color,
+        mode: patch.mode !== undefined ? patch.mode : cur.mode,
+        mark: patch.mark !== undefined ? patch.mark : cur.mark,
+        text: patch.text !== undefined ? patch.text : cur.text,
+      };
+      try {
+        const res = await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/appearance`, payload);
+        curProfile.appearance = res.appearance || payload;
+        render();
+      } catch (err) { toast(err.message); }
+    };
+
+    $("#btn-ag-quiet", stage)?.addEventListener("click", async () => {
+      state.agentShowQuiet = !state.agentShowQuiet;
+      await refreshAgentTasks(pName, false); render();
+    });
+    $("#btn-ag-more", stage)?.addEventListener("click", async () => {
+      await refreshAgentTasks(pName, true); render();
+    });
+    $("#btn-ag-start", stage)?.addEventListener("click", async () => {
+      try { await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/start`); toast(`Starting ${pname(pName)}`); await refreshProfiles(); render(); }
+      catch (err) { toast(err.message); }
+    });
+    $("#btn-ag-stop", stage)?.addEventListener("click", async () => {
+      try { await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/stop`); toast(`Stopping ${pname(pName)}`); await refreshProfiles(); render(); }
+      catch (err) { toast(err.message); }
+    });
+
+    stage.querySelectorAll("[data-watch-site]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const site = b.dataset.watchSite, nextOn = b.dataset.watchOn !== "1";
+        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/watch`, { site, on: nextOn }); toast(nextOn ? `Watching ${site}` : `Muted ${site}`); await refreshProfiles(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+    stage.querySelectorAll("[data-reconnect-site]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const site = b.dataset.reconnectSite;
+        try {
+          const r = await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/reconnect`, { site });
+          toast(r.existing ? `Reconnect task #${r.id} already open` : `Reconnect task #${r.id} opened for ${r.site}`);
+          await refreshInboxData(); await openAgent(pName, "activity");
+        } catch (err) { toast(err.message); }
+      });
+    });
+    stage.querySelectorAll("[data-rm-site]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const next = (curProfile.accounts || []).filter((s) => s !== b.dataset.rmSite);
+        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/accounts`, { accounts: next }); toast(`Removed ${b.dataset.rmSite}`); await refreshProfiles(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+    $("#form-add-site", stage)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const val = $("#in-add-site", stage).value.trim();
+      if (!val) return;
+      const next = [...new Set([...(curProfile.accounts || []), val])];
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/accounts`, { accounts: next }); toast(`Added ${val}`); await refreshProfiles(); render(); }
+      catch (err) { toast(err.message); }
+    });
+
+    stage.querySelectorAll("[data-run-sched]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try { await apiCall("POST", `/api/schedules/${b.dataset.runSched}/run`); toast("Schedule triggered"); await refreshSchedules(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+    stage.querySelectorAll("[data-toggle-sched]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const nextEn = b.dataset.schedEn !== "1";
+        try { await apiCall("PATCH", `/api/schedules/${b.dataset.toggleSched}`, { enabled: nextEn }); toast(nextEn ? "Routine resumed" : "Routine paused"); await refreshSchedules(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+    stage.querySelectorAll("[data-del-sched]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const sid = b.dataset.delSched;
+        confirmAction(`Delete schedule #${sid}`, "Existing tasks stay in history.", async () => {
+          try { await apiCall("DELETE", `/api/schedules/${sid}`); toast("Schedule deleted"); await refreshSchedules(); render(); }
+          catch (err) { toast(err.message); }
+        }, "Delete");
+      });
+    });
+
+    stage.querySelectorAll("[data-ag-orb]").forEach((b) => b.addEventListener("click", () => saveAppearance({ color: b.dataset.agOrb })));
+    stage.querySelectorAll("[data-ag-mode]").forEach((b) => b.addEventListener("click", () => saveAppearance({ mode: b.dataset.agMode })));
+    stage.querySelectorAll("[data-ag-mark]").forEach((b) => b.addEventListener("click", () => saveAppearance({ mark: b.dataset.agMark, text: "", mode: "corner" })));
+    $("#ag-use-photo", stage)?.addEventListener("click", () => saveAppearance({ mark: "", text: "", mode: "corner" }));
+    let txtTimer = null;
+    const txtIn = $("#ag-flock-text", stage);
+    txtIn?.addEventListener("input", () => {
+      const val = txtIn.value.trim().toUpperCase();
+      clearTimeout(txtTimer);
+      txtTimer = setTimeout(() => saveAppearance({ text: val, mark: val ? "" : getProfileOrb(pName).mark, mode: "corner" }), 350);
+    });
+    const fileIn = $("#ag-flock-file", stage);
+    fileIn?.addEventListener("change", async () => {
+      const f = fileIn.files?.[0];
+      if (!f) return;
+      try {
+        const dataUrl = await resizeAvatarFile(f);
+        await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/avatar`, { data: dataUrl });
+        await refreshProfiles(); render(); toast("Photo saved");
+      } catch (err) { toast(err.message); }
+    });
+    $("#ag-remove-photo", stage)?.addEventListener("click", async () => {
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/avatar`, { data: null }); await refreshProfiles(); render(); toast("Photo removed"); }
+      catch (err) { toast(err.message); }
+    });
+
+    stage.querySelectorAll("[data-rm-tag]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const next = (curProfile.tags || []).filter((t) => t !== b.dataset.rmTag);
+        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); await refreshProfiles(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+    stage.querySelectorAll("[data-add-tag]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const next = [...new Set([...(curProfile.tags || []), b.dataset.addTag])];
+        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); await refreshProfiles(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+    $("#form-add-tag", stage)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const val = $("#in-add-tag", stage).value.trim();
+      if (!val) return;
+      const next = [...new Set([...(curProfile.tags || []), val])];
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); await refreshProfiles(); render(); toast(`Added tag ${val}`); }
+      catch (err) { toast(err.message); }
+    });
+    $("#form-rename-prof", stage)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const to = $("#in-rename-prof", stage).value.trim().toLowerCase();
+      if (!to || to === pName) return;
+      try { await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/rename`, { to }); toast(`Rename to ${to} queued`); await refreshProfiles(); render(); }
+      catch (err) { toast(err.message); }
+    });
+
+    const skIn = $("#in-skill-filter", stage);
+    skIn?.addEventListener("input", () => {
+      state.skillSearch = skIn.value;
+      const pos = skIn.selectionStart;
+      render();
+      const next = $("#in-skill-filter", $("#stage"));
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
+    $("#ag-toggle-skills", stage)?.addEventListener("click", () => { state.showAllSkills = !state.showAllSkills; render(); });
+    stage.querySelectorAll("[data-ag-skill]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const sk = b.dataset.agSkill;
+        const cur = curProfile.skills || [];
+        const next = cur.includes(sk) ? cur.filter((x) => x !== sk) : [...cur, sk];
+        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/skills`, { skills: next }); await refreshProfiles(); render(); }
+        catch (err) { toast(err.message); }
+      });
+    });
+
+    $("#ag-export", stage)?.addEventListener("click", async () => {
+      try {
+        const { token } = await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/export`);
+        toast("Building profile archive...");
+        for (let i = 0; i < 120; i++) {
+          await new Promise((r) => setTimeout(r, 1200));
+          const st = await getJson(`/api/exports/${encodeURIComponent(token)}`);
+          if (st.status === "ready") { location.href = `/api/exports/${encodeURIComponent(token)}/file`; toast("Archive ready"); return; }
+          if (st.status === "error") throw new Error(st.message || "Export failed");
+        }
+        throw new Error("Export timed out");
+      } catch (err) { toast(err.message); }
+    });
+    $("#ag-delete", stage)?.addEventListener("click", () => {
+      confirmAction(`Delete ${pname(pName)}`, "Deletes this browser profile and all its saved logins.", async () => {
+        try {
+          await apiCall("DELETE", `/api/profiles/${encodeURIComponent(pName)}?purge=true`);
+          state.screen = "inbox"; state.selectedAgent = null;
+          await refreshProfiles(); render();
+          toast(`Delete requested for ${pname(pName)}`);
+        } catch (err) { toast(err.message); }
+      }, "Delete");
+    });
+  }
+
+  stage.querySelectorAll("[data-copy-cli]").forEach((b) => {
+    b.addEventListener("click", () => { navigator.clipboard?.writeText(b.dataset.copyCli).catch(() => {}); toast("Copied to clipboard"); });
+  });
+
+  // Bind desktop composer inside stage
+  const compWrap = $(".composer-wrap", stage);
+  if (compWrap) {
+    bindComposerEvents(compWrap, curProfile ? curProfile.name : null, false);
+  } else {
+    // Still bind non-composer pickers (Runs agent filter, Settings choice pickers)
+    stage.querySelectorAll("[data-picker-toggle]").forEach((b) => {
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const wrap = $(`#${b.dataset.pickerToggle}`, stage);
+        const wasOpen = wrap?.classList.contains("open");
+        closeAllPickers();
+        if (wrap && !wasOpen) { wrap.classList.add("open"); b.setAttribute("aria-expanded", "true"); }
+      });
+    });
+  }
+
+  stage.querySelectorAll("[data-room-filter]").forEach((b) => b.addEventListener("click", () => { state.roomFilter = b.dataset.roomFilter; render(); }));
+
+  // Settings: config.toml live editing (click model, default engine, custom engines)
+  $("#btn-toggle-ip", stage)?.addEventListener("click", () => { state.revealIp = !state.revealIp; render(); });
+  $("#btn-toggle-engines", stage)?.addEventListener("click", () => { state.showAllEngines = !state.showAllEngines; render(); });
+  $("#btn-toggle-add-eng", stage)?.addEventListener("click", () => { state.showAddEngine = !state.showAddEngine; render(); });
+  $("#btn-cancel-add-eng", stage)?.addEventListener("click", () => { state.showAddEngine = false; render(); });
+  stage.querySelectorAll("[data-new-eng-kind]").forEach((b) => b.addEventListener("click", () => { state.newEngineKind = b.dataset.newEngKind; render(); }));
+
+  const refreshConfigFallback = () => {
+    setTimeout(() => Promise.all([refreshConfig(), refreshEngines()]).then(() => { if (!isUserEditingStage()) render(); }).catch(() => {}), 3500);
+  };
+  $("#btn-save-click-model", stage)?.addEventListener("click", async () => {
+    const val = $("#in-click-model", stage).value.trim();
+    try {
+      await apiCall("PUT", "/api/config", { use: { click: val || null } });
+      toast("Click decision model queued for config.toml");
+      refreshConfigFallback();
+    } catch (err) { toast(err.message); }
+  });
+  stage.querySelectorAll("[data-use-click-eng]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        await apiCall("PUT", "/api/config", { use: { click: b.dataset.useClickEng } });
+        toast(`Click model set to ${b.dataset.useClickEng}`);
+        refreshConfigFallback();
+      } catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-set-run-default]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        await apiCall("PUT", "/api/config", { use: { run: b.dataset.setRunDefault } });
+        toast(`Default engine set to ${b.dataset.setRunDefault}`);
+        refreshConfigFallback();
+      } catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-rm-custom-eng]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const name = b.dataset.rmCustomEng;
+      confirmAction(`Remove engine "${name}"?`, "Removes this custom entry from config.toml.", async () => {
+        try {
+          await apiCall("PUT", "/api/config", { remove_engine: name });
+          toast(`Removed ${name} from config.toml`);
+          refreshConfigFallback();
+        } catch (err) { toast(err.message); }
+      }, "Remove");
+    });
+  });
+  $("#form-add-engine", stage)?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("#ne-name", stage).value.trim().toLowerCase();
+    const payload = state.newEngineKind === "openai"
+      ? {
+          name,
+          type: "openai",
+          model: $("#ne-model", stage).value.trim(),
+          base_url: $("#ne-url", stage).value.trim(),
+          api_key_env: $("#ne-env", stage)?.value.trim() || "",
+        }
+      : {
+          name,
+          type: "command",
+          command: $("#ne-cmd", stage).value.trim(),
+          unguarded: Boolean($("#ne-unguarded", stage)?.checked),
+        };
+    try {
+      await apiCall("PUT", "/api/config", { add_engine: payload });
+      state.showAddEngine = false;
+      toast(`Added ${name} to config.toml`);
+      refreshConfigFallback();
+    } catch (err) { toast(err.message); }
+  });
+
+  // Settings: .env editing
+  const setFilter = $("#in-set-filter", stage);
+  setFilter?.addEventListener("input", () => {
+    state.settingsSearch = setFilter.value;
+    const pos = setFilter.selectionStart;
+    render();
+    const next = $("#in-set-filter", $("#stage"));
+    if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+  });
+  $("#btn-toggle-opt-groups", stage)?.addEventListener("click", () => { state.showAllSettingsGroups = !state.showAllSettingsGroups; render(); });
+  $("#btn-enable-notif", stage)?.addEventListener("click", async () => {
+    if (!("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    render();
+    toast(perm === "granted" ? "Browser alerts enabled" : `Notification permission: ${perm}`);
+  });
+  stage.querySelectorAll("[data-clear-cool]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try { await apiCall("DELETE", `/api/cooldowns/${encodeURIComponent(b.dataset.clearCool)}`); await refreshHealth(); render(); toast(`Pause lifted for ${b.dataset.clearCool}`); }
+      catch (err) { toast(err.message); }
+    });
+  });
+
+  const syncStickySave = () => {
+    const cnt = Object.keys(state.settingsDirty).length + state.settingsErase.size;
+    const bar = $("#sticky-save", stage);
+    if (bar) {
+      bar.classList.toggle("show", cnt > 0);
+      $("#sticky-save-txt", bar).textContent = `${cnt} unsaved change${cnt > 1 ? "s" : ""} for .env`;
+    }
+  };
+  stage.querySelectorAll("[data-set-key]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const k = inp.dataset.setKey, isSec = inp.dataset.secret === "1", orig = inp.dataset.orig || "";
+      state.settingsErase.delete(k);
+      if ((isSec && inp.value.trim() === "") || (!isSec && inp.value.trim() === orig)) delete state.settingsDirty[k];
+      else state.settingsDirty[k] = inp.value.trim();
+      const row = inp.closest(".set-row");
+      row?.classList.remove("erase");
+      row?.classList.toggle("dirty", k in state.settingsDirty);
+      syncStickySave();
+    });
+  });
+  stage.querySelectorAll("[data-set-seg]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const k = b.dataset.setSeg, v = b.dataset.val;
+      const item = (state.settingsData?.items || []).find((i) => i.key === k);
+      state.settingsErase.delete(k);
+      if (item && v === settingPreValue(item)) delete state.settingsDirty[k];
+      else state.settingsDirty[k] = v;
+      render();
+    });
+  });
+  stage.querySelectorAll("[data-set-pick]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const k = b.dataset.setPick, v = b.dataset.val;
+      const item = (state.settingsData?.items || []).find((i) => i.key === k);
+      state.settingsErase.delete(k);
+      if (item && v === settingPreValue(item)) delete state.settingsDirty[k];
+      else state.settingsDirty[k] = v;
+      closeAllPickers();
+      render();
+    });
+  });
+  stage.querySelectorAll("[data-set-erase]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const k = b.dataset.setErase;
+      if (state.settingsErase.has(k)) state.settingsErase.delete(k);
+      else { state.settingsErase.add(k); delete state.settingsDirty[k]; }
+      render();
+    });
+  });
+  $("#btn-discard-set", stage)?.addEventListener("click", () => {
+    state.settingsDirty = {}; state.settingsErase.clear(); render(); toast("Changes discarded");
+  });
+  $("#btn-save-set", stage)?.addEventListener("click", async () => {
+    const payload = {};
+    for (const [k, v] of Object.entries(state.settingsDirty)) payload[k] = v === "" ? null : v;
+    for (const k of state.settingsErase) payload[k] = null;
+    const keys = Object.keys(payload);
+    if (!keys.length) return;
+    const doSave = async () => {
+      try {
+        await apiCall("PUT", "/api/settings", { values: payload });
+        state.settingsDirty = {};
+        state.settingsErase.clear();
+        await refreshSettings();
+        render();
+        toast("Saved: host applies to .env within seconds");
+      } catch (err) { toast(err.message); }
+    };
+    const erased = keys.filter((k) => payload[k] === null);
+    if (erased.length) confirmAction("Clear settings from .env?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
+    else await doSave();
+  });
+}
+
+function render() {
+  updateSidebarChrome();
+  const stage = $("#stage");
+  if (state.screen === "inbox") stage.innerHTML = renderInboxScreen();
+  else if (state.screen === "runs") stage.innerHTML = renderRunsScreen();
+  else if (state.screen === "room") stage.innerHTML = renderRoomScreen();
+  else if (state.screen === "agent") {
+    const p = state.profiles.find((x) => x.name === state.selectedAgent) || state.profiles[0];
+    stage.innerHTML = p ? renderAgentScreen(p) : renderInboxScreen();
+  } else if (state.screen === "settings") stage.innerHTML = renderSettingsScreen();
+  else stage.innerHTML = renderDay1Screen();
+  bindStageEvents();
+}
+
+function init() {
+  const inHub = window.self !== window.top || new URLSearchParams(location.search).has("hub");
+  if (inHub) {
+    document.documentElement.classList.add("in-hub");
+    document.body.classList.add("in-hub");
+  }
+  if (window.top !== window && HUB_ORIGIN) {
+    window.addEventListener("message", (e) => {
+      if (e.origin !== HUB_ORIGIN || !e.data || e.data.hub !== "theme") return;
+      state.theme = (e.data.theme === "light" || e.data.theme === "dark")
+        ? e.data.theme
+        : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      applyTheme(false);
+    });
+    parent.postMessage({ hub: "ready" }, HUB_ORIGIN);
+  } else {
+    window.addEventListener("message", (e) => {
+      if (e.data && e.data.hub === "theme" && (e.data.theme === "light" || e.data.theme === "dark")) {
+        state.theme = e.data.theme;
+        applyTheme(false);
+      }
+    });
+  }
+
+  $("#brand-orb").innerHTML = renderOrb({ color: "tangerine", mode: "none" }, 26, "idle", "brand-mark");
+  applyTheme();
+
+  $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
+  $("#btn-new-agent").addEventListener("click", openNewCompModal);
+  $("#btn-mob-grid").addEventListener("click", () => navigateTo("room"));
+  $("#sb-search-input").addEventListener("input", (e) => {
+    state.search = e.target.value;
+    renderSidebarAgents();
+  });
+
+  $$("#mob-bar [data-mob]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const m = b.dataset.mob;
+      if (m === "agents") { state.mobShowSidebar = true; updateSidebarChrome(); return; }
+      navigateTo(m);
+    });
+  });
+
+  const flipTheme = () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); };
+  $("#btn-theme").addEventListener("click", flipTheme);
+  $("#btn-theme-mob").addEventListener("click", flipTheme);
+
+  $$("[data-close-dialog]").forEach((b) => b.addEventListener("click", () => b.closest("dialog")?.close()));
+  $$("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+
+  // New Agent modal live inputs
+  $("#nc-name").addEventListener("input", () => { $("#nc-preview-name").textContent = ($("#nc-name").value || "work").trim(); });
+  $$("#nc-badge-mode [data-nc-mode]").forEach((b) => b.addEventListener("click", () => { state.newComp.mode = b.dataset.ncMode; renderNewCompModal(); }));
+  $("#nc-flock").addEventListener("input", () => {
+    state.newComp.text = $("#nc-flock").value.trim().toUpperCase();
+    if (state.newComp.text) { state.newComp.mark = ""; state.newComp.img = ""; if (state.newComp.mode !== "corner") state.newComp.mode = "corner"; }
+    $("#nc-live-orb").innerHTML = renderOrb(state.newComp, 54, "working", "nc-preview");
+  });
+  $("#nc-upload").addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      state.newComp.img = await resizeAvatarFile(f);
+      state.newComp.mark = ""; state.newComp.text = "";
+      if (state.newComp.mode === "none") state.newComp.mode = "auto";
+      $("#nc-flock").value = "";
+      renderNewCompModal();
+    } catch (err) { toast(err.message); }
+  });
+  $("#nc-clear-img").addEventListener("click", () => {
+    state.newComp.img = ""; state.newComp.text = ""; state.newComp.mark = "";
+    $("#nc-flock").value = "";
+    renderNewCompModal();
+  });
+  $("#form-new-comp").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = $("#nc-name").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "");
+    if (!raw || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(raw)) {
+      toast("Use letters or digits for the agent name (e.g. work, research)");
+      $("#nc-name").focus();
+      return;
+    }
+    if (state.profiles.some((p) => p.name === raw)) {
+      toast(`Agent "${raw}" already exists`);
+      $("#nc-name").focus();
+      return;
+    }
+    const sites = $("#nc-sites").value.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+    const notes = $("#nc-notes").value.trim();
+    const folder = $("#nc-folder").value.trim();
+    const btn = $("#nc-submit");
+    btn.disabled = true;
+    try {
+      await apiCall("POST", "/api/profiles", { name: raw, notes });
+      if (sites.length) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/accounts`, { accounts: sites });
+      if (folder) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/tags`, { tags: [folder] });
+      if (state.newComp.img) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/avatar`, { data: state.newComp.img });
+      await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/appearance`, {
+        color: state.newComp.color, mode: state.newComp.mode, mark: state.newComp.mark, text: state.newComp.text,
+      });
+      $("#modal-new-comp").close();
+      await refreshProfiles();
+      await openAgent(raw, "activity");
+      toast(`Created ${raw}`);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.addEventListener("click", closeAllPickers);
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      if (state.pendingRender && !isUserEditingStage()) {
+        state.pendingRender = false;
+        render();
+      }
+    }, 80);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeAllPickers();
+    if (document.activeElement?.matches("input, textarea") || $("dialog[open]")) return;
+    if (e.key === "1") navigateTo("inbox");
+    if (e.key === "2") navigateTo("runs");
+    if (e.key === "3") navigateTo("room");
+    if (e.key === "4") navigateTo("settings");
+    if (e.key === "/") { e.preventDefault(); $("#sb-search-input")?.focus(); }
+  });
+
+  window.addEventListener("hashchange", async () => {
+    await applyInitialHash();
+    render();
+  });
+
+  render();
+  loadInitial();
+  connectStream();
+}
+
+init();

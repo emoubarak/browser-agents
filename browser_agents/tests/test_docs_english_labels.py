@@ -122,12 +122,12 @@ def test_docs_match_the_labels_the_code_draws():
     assert "Hand back to the AI" in hm and "Hand back to the AI" in remote
     assert "Skip this step" in remote and "Take over" in ui
     assert "Log back in" in ui and "Full result" in tg and "Lift pause" in tg
-    assert "Understand my sentence" in ui
+    assert "Auto-route by sentence" in ui
     assert "Full browser (Neko)" in remote and "Task details" in remote and "Show original" in remote
     assert "#tasks" in ui and "#profiles" in ui and "#settings" in ui
     assert "/wake/" in app
     assert "Don't run" in ui
-    assert "Scheduled" in page and "Previous results" in ui and "Needs you" in ui
+    assert "Scheduled" in ui and "Previous results" in ui and "Needs you" in ui
 
     docs = english_text(ROOT / "docs/index.html") + (ROOT / "README.md").read_text(encoding="utf-8")
     for label in ("Run with", "Done", "Skip", "Settings", "Log back in", "Take over",
