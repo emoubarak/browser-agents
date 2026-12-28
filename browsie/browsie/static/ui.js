@@ -1742,8 +1742,8 @@ function renderThreadReplyComposer(t) {
         : "Reply to continue this task...";
 
   return `
-    <div class="composer-wrap" data-composer-host>
-      <form class="composer" id="thread-reply-form">
+    <div class="composer-wrap thread-composer-wrap" data-composer-host>
+      <form class="composer composer-compact" id="thread-reply-form">
         <textarea id="thread-reply-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.threadReplyText)}</textarea>
         <div class="comp-bar">
           <div class="comp-opts">
@@ -2020,7 +2020,7 @@ function renderThreadScreen() {
   const t = state.threadTask;
   if (!t) {
     return `
-      <header class="view-head flat">
+      <header class="view-head flat thread-head">
         <div class="vh-row">
           <div class="vh-left">
             <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
@@ -2080,18 +2080,18 @@ function renderThreadScreen() {
     : `Running${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}`;
 
   return `
-    <header class="view-head flat">
+    <header class="view-head flat thread-head">
       <div class="vh-row">
         <div class="vh-left">
           <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
-          ${renderOrb(getProfileOrb(t.identity), 34, eff.mood, `th-${t.identity}-${t.id}`)}
-          <div style="min-width:0">
-            <div class="hc-who">
+          ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `th-${t.identity}-${t.id}`)}
+          <div class="thread-head-info">
+            <div class="hc-who thread-head-who">
               <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
               <span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>
               ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
             </div>
-            <div class="vh-sub">${esc(headMeta.join(", "))}</div>
+            <div class="vh-sub thread-head-meta">${esc(headMeta.join(" · "))}</div>
           </div>
         </div>
         <div class="vh-right">

@@ -470,6 +470,17 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
   gap: 12px;
 }
 .view-head.flat { padding-bottom: 14px; }
+.view-head.thread-head { padding: 8px 24px; }
+.thread-head .vh-row { gap: 10px; }
+.thread-head .vh-left { gap: 10px; }
+.thread-head-info { display: flex; align-items: center; gap: 6px 10px; min-width: 0; flex-wrap: nowrap; }
+.thread-head-who { flex-wrap: nowrap; flex: none; gap: 7px; }
+.thread-head-meta { font-size: 12px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
+.thread-head-meta::before { content: "·"; margin-right: 10px; color: var(--fg-dim); opacity: 0.65; }
+.thread-head .vh-right { gap: 6px; }
+.thread-head .vh-right .btn.sm { height: 28px; padding: 0 9px; font-size: 12px; }
+.thread-head .icon-btn { width: 28px; height: 28px; }
+.thread-head .state-chip { padding: 1px 7px; font-size: 11.5px; }
 .vh-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap; }
 .vh-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .vh-left > div { min-width: 0; }
@@ -662,7 +673,7 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .out-file-name { font-family: var(--font-mono); font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Thread Conversation Stream (chronological top -> bottom) */
-.thread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 28px 28px; display: flex; flex-direction: column; }
+.thread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 24px 18px; display: flex; flex-direction: column; }
 .thread-inner { width: 100%; max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
 
 .turn-user {
@@ -878,6 +889,17 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .send-btn { width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--action); color: var(--action-ink); display: grid; place-items: center; flex: none; transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
 .send-btn:hover { background: var(--action-hover); }
 .send-btn:active { transform: scale(0.95); }
+
+/* Compact single-row composer for task threads */
+.composer-wrap.thread-composer-wrap { padding: 8px 24px 10px; }
+.composer.composer-compact { flex-direction: row; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 14px; }
+.composer.composer-compact textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 120px; padding: 4px 0; font-size: 13.5px; line-height: 20px; }
+.composer.composer-compact .comp-bar { flex: none; align-items: center; gap: 6px; }
+.composer.composer-compact .comp-opts { flex: none; flex-wrap: nowrap; gap: 5px; }
+.composer.composer-compact .picker-btn { height: 28px; max-width: 190px; padding: 0 8px; font-size: 12px; }
+.composer.composer-compact .picker-menu { left: auto; right: 0; }
+.composer.composer-compact .skill-chip { height: 28px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+.composer.composer-compact .send-btn { width: 28px; height: 28px; }
 
 /* All Agents Room Grid */
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 12px; }
@@ -1117,8 +1139,14 @@ body.in-hub #btn-theme-set { display: none; }
 
   /* On mobile, keep composer inline cleanly at the bottom of Thread / New Thread / Agent */
   .composer-wrap { padding: 8px 12px 10px; }
+  .composer-wrap.thread-composer-wrap { padding: 6px 10px 8px; }
   .composer { padding: 10px 12px 8px; border-radius: 14px; }
-  .thread-scroll { padding: 14px 14px 20px; }
+  .composer.composer-compact { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px 6px 12px; border-radius: 13px; }
+  .composer.composer-compact textarea { min-height: 24px; padding: 2px 0; }
+  .composer.composer-compact .comp-bar { width: 100%; justify-content: space-between; }
+  .composer.composer-compact .comp-opts { flex: 1; flex-wrap: wrap; min-width: 0; }
+  .composer.composer-compact .picker-menu { left: 0; right: auto; }
+  .thread-scroll { padding: 12px 14px 16px; }
   .turn-agent-body { padding-left: 0; }
   .turn-user { max-width: 92%; }
   .new-wrap { padding: 20px 16px; justify-content: flex-start; }
@@ -1127,6 +1155,11 @@ body.in-hub #btn-theme-set { display: none; }
   .vh-row { flex-wrap: wrap; }
   .view-head { padding: 12px 14px 0; }
   .view-head.flat { padding-bottom: 12px; }
+  .view-head.thread-head { padding: 6px 10px; }
+  .thread-head .vh-left { gap: 8px; }
+  .thread-head-info { flex-direction: column; align-items: flex-start; gap: 0; }
+  .thread-head-meta { font-size: 11.5px; line-height: 1.25; }
+  .thread-head-meta::before { content: none; margin-right: 0; }
   .feed-scroll { padding: 14px 14px 28px; }
   .set-card { padding: 16px; }
   .set-row-ctrl { width: 100%; justify-content: flex-start; }
@@ -1141,15 +1174,15 @@ body.in-hub #btn-theme-set { display: none; }
 }
 
 @media (pointer: coarse) {
-  .btn, .btn.sm, .icon-btn, .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .sb-group-head, .comp-row, .nav-row, .mark-pick, .orb-pick, .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .hist-row, .shot-cta, .set-input, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
+  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .sb-group-head, .comp-row, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .shot-cta, .set-input, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
     min-height: 44px;
   }
   .hc-open-body { justify-content: center; }
   .hc-who-btn, .tab-btn, .shot-cta { display: inline-flex; align-items: center; }
   .sb-search { height: 46px; min-height: 46px; }
   .sb-search input { height: 44px; font-size: 16px; }
-  .composer textarea { min-height: 44px; padding: 10px 0; font-size: 16px; }
-  .icon-btn, .send-btn, .seg-btn, .cli-row .btn { min-width: 44px; }
+  .composer textarea, .composer.composer-compact textarea { min-height: 44px; padding: 10px 0; font-size: 16px; }
+  .icon-btn, .thread-head .icon-btn, .send-btn, .composer.composer-compact .send-btn, .seg-btn, .cli-row .btn { min-width: 44px; }
   .set-input, .set-input.mono, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), input, textarea { font-size: 16px; }
 }
 
