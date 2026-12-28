@@ -109,74 +109,134 @@ def refused(fn, *a, **kw):
 RESUME = re.compile(r"(?:cd \S+ && )?(?:claude --resume|agy --conversation) [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
+def _enrich_tasks(c, rows) -> list[dict]:
+    idents = {i["name"]: i for i in c.execute("select * from identities")}
+    out = []
+    now = time.time()
+    for t in rows:
+        t = dict(t)
+        kind, n = t.pop("output_kind", None), t.pop("output_n", None)
+        t["output"] = {"kind": kind, "n": n} if kind else None
+        unreadable = []
+        t["files"] = sorted(outputs.attached(DATA, t["id"], unreadable))
+        t["files_unreadable"] = sorted(unreadable)
+        i = idents.get(t["identity"] if t["shared"] else t["worker"])
+        live = bool(i) and t["status"] in service.ACTIVE and i["observed"] == "running"
+        t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
+        t["needs_human"] = t["status"] in db.NEEDS_HUMAN
+        t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
+        t["takeover_url"] = remote.link_of(t) if live else None
+        t["model_calls"] = 0
+        t["last_shot"] = None
+        t["session"] = None
+        t["duration_s"] = round(max(0.0, (t["updated_at"] if t["status"] in db.DONE else now) - t["created_at"]))
+        t["cost_usd"] = 0.0
+        out.append(t)
+    by_id = {t["id"]: t for t in out}
+    if by_id:
+        marks = ",".join("?" * len(by_id))
+        for e in c.execute(f"select task_id, ts, kind, message from events where kind in ('jev','read','run','launch','note','status') "
+                           f"and task_id in ({marks}) order by id", list(by_id)):
+            t = by_id[e["task_id"]]
+            if e["kind"] in ("jev", "read"):
+                v = jev_event(e["message"])
+                if e["kind"] == "jev":
+                    t["model_calls"] += v.get("calls", 0)
+                if isinstance(v.get("shot"), str) and SHOT.match(v["shot"]):
+                    t["last_shot"] = v["shot"]
+            elif e["kind"] == "status":
+                if e["message"].split(" ", 1)[0] in db.DONE and t["status"] in db.DONE:
+                    t["duration_s"] = round(max(0.0, e["ts"] - t["created_at"]))
+            else:
+                t["cost_usd"] = round(t["cost_usd"] + event_cost(e["kind"], e["message"]), 4)
+        for r in c.execute(f"select task_id, count(*) n from events where kind='result' and message not like '(proposé par le pilote)%' "
+                           f"and message not like '(proposed by the pilot)%' and task_id in ({marks}) group by task_id", list(by_id)):
+            by_id[r["task_id"]]["results_n"] = r["n"]
+        for e in c.execute(f"select task_id, message from events where kind in ('launch','session') and task_id in ({marks}) "
+                           "and (message like '%claude --resume %' or message like '%agy --conversation %') order by id", list(by_id)):
+            m = RESUME.search(e["message"])
+            if m:
+                by_id[e["task_id"]]["session"] = m.group(0)
+    return out
+
+
+_TASK_COLS = (
+    "select *, iif(json_valid(output), json_extract(output, '$.kind'), null) as output_kind, "
+    "iif(json_valid(output), json_array_length(output, '$.items'), null) as output_n from tasks "
+)
+
+
 @app.get("/api/tasks")
-def tasks(limit: int = 100):
+def tasks(
+    limit: int = 100,
+    identity: str = "",
+    status: str = "",
+    quiet: str = "",
+    q: str = "",
+    before_id: int | None = None,
+):
     c = con()
     try:
-        idents = {i["name"]: i for i in c.execute("select * from identities")}
-        out = []
-        # the typed output's kind and size, from SQL: the data itself (up to 1 MB) is read when a row opens
-        q = ("select *, iif(json_valid(output), json_extract(output, '$.kind'), null) as output_kind, "
-             "iif(json_valid(output), json_array_length(output, '$.items'), null) as output_n "
-             "from tasks where id in (select id from tasks order by id desc limit ?) "
-             # an open task older than the window is still listed: « Needs you » must never miss one
-             f"or status not in ({','.join(repr(s) for s in db.DONE)}) order by id desc")
-        now = time.time()
-        for t in c.execute(q, (min(limit, 500),)):
-            t = dict(t)
-            kind, n = t.pop("output_kind"), t.pop("output_n")
-            t["output"] = {"kind": kind, "n": n} if kind else None
-            # every file of the task (admin image, --attach): shown under the result even when the output names none.
-            # a file this container cannot read (the label of a hard link made outside, #24) is named, never fatal:
-            # on 15/11 one unreadable video.mp4 answered 500 for the whole list, and the page showed no task at all.
-            unreadable = []
-            t["files"] = sorted(outputs.attached(DATA, t["id"], unreadable))
-            t["files_unreadable"] = sorted(unreadable)
-            # live view: the task's own browser (or the profile's, for --shared) while the task is active;
-            # never the profile's browser for a task that has no copy (yet, or any more): that shows another screen
-            i = idents.get(t["identity"] if t["shared"] else t["worker"])
-            live = bool(i) and t["status"] in service.ACTIVE and i["observed"] == "running"
-            t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
-            t["needs_human"] = t["status"] in db.NEEDS_HUMAN
-            # what the human is asked and what the buttons say (human.actions: the same on the take-over page and Telegram)
-            t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
-            # the take-over page (remote.py: the phone's touch page, or Neko with the task's tab in front on a PC)
-            t["takeover_url"] = remote.link_of(t) if live else None
-            t["model_calls"] = 0
-            t["last_shot"] = None
-            t["session"] = None
-            # the whole task, as the user lives it: from its creation to its end (else: running for), and what it cost
-            t["duration_s"] = round(max(0.0, (t["updated_at"] if t["status"] in db.DONE else now) - t["created_at"]))
-            t["cost_usd"] = 0.0
-            out.append(t)
-        by_id = {t["id"]: t for t in out}
-        if by_id:   # cost: TypeSafe calls, summed from the JSON jev events; the last screenshot (the profile card)
-            marks = ",".join("?" * len(by_id))
-            for e in c.execute(f"select task_id, ts, kind, message from events where kind in ('jev','read','run','launch','note','status') "
-                               f"and task_id in ({marks}) order by id", list(by_id)):
-                t = by_id[e["task_id"]]
-                if e["kind"] in ("jev", "read"):
-                    v = jev_event(e["message"])
-                    if e["kind"] == "jev":
-                        t["model_calls"] += v.get("calls", 0)
-                    if isinstance(v.get("shot"), str) and SHOT.match(v["shot"]):
-                        t["last_shot"] = v["shot"]
-                elif e["kind"] == "status":   # the moment it ended: the last status event naming an end
-                    if e["message"].split(" ", 1)[0] in db.DONE and t["status"] in db.DONE:
-                        t["duration_s"] = round(max(0.0, e["ts"] - t["created_at"]))
+        lim = max(1, min(limit, 500))
+        filtered = any((identity, status, quiet != "", q, before_id is not None))
+        if not filtered:
+            sql = (_TASK_COLS +
+                   "where id in (select id from tasks order by id desc limit ?) "
+                   f"or status not in ({','.join(repr(s) for s in db.DONE)}) order by id desc")
+            rows = c.execute(sql, (lim,)).fetchall()
+        else:
+            where, params = [], []
+            if identity:
+                where.append("identity = ?")
+                params.append(identity.strip().lower())
+            if status:
+                st = status.strip().lower()
+                if st == "active":
+                    where.append(f"status in ({','.join('?' * len(db.ACTIVE))})")
+                    params.extend(db.ACTIVE)
+                elif st == "needs":
+                    need_set = (*db.NEEDS_HUMAN, "a_verifier")
+                    where.append(f"status in ({','.join('?' * len(need_set))})")
+                    params.extend(need_set)
+                elif st == "done":
+                    where.append(f"status in ({','.join('?' * len(db.DONE))})")
+                    params.extend(db.DONE)
+                elif st == "failed":
+                    where.append("status in ('echec', 'bloque')")
                 else:
-                    t["cost_usd"] = round(t["cost_usd"] + event_cost(e["kind"], e["message"]), 4)
-            # a pilot's proposed result (French before the English UI, English since) is not a result of the task
-            for r in c.execute(f"select task_id, count(*) n from events where kind='result' and message not like '(proposé par le pilote)%' "
-                               f"and message not like '(proposed by the pilot)%' and task_id in ({marks}) group by task_id", list(by_id)):
-                by_id[r["task_id"]]["results_n"] = r["n"]   # the results this task gave: the last one is tasks.result, earlier ones live in the timeline
-            # the way back to the task's Claude session: the last run's (launcher) or the terminal's (cli), as written
-            for e in c.execute(f"select task_id, message from events where kind in ('launch','session') and task_id in ({marks}) "
-                               "and (message like '%claude --resume %' or message like '%agy --conversation %') order by id", list(by_id)):
-                m = RESUME.search(e["message"])
-                if m:
-                    by_id[e["task_id"]]["session"] = m.group(0)
-        return out
+                    where.append("status = ?")
+                    params.append(st)
+            if quiet != "":
+                qnorm = quiet.strip().lower()
+                if qnorm in ("0", "false"):
+                    where.append("quiet = 0")
+                elif qnorm in ("1", "true"):
+                    where.append("quiet = 1")
+                else:
+                    raise HTTPException(422, f"invalid quiet filter: {quiet!r} (use 0 or 1)")
+            if q and q.strip():
+                esc_q = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                like = f"%{esc_q}%"
+                where.append("(goal like ? escape '\\' or detail like ? escape '\\' or result like ? escape '\\' or identity like ? escape '\\')")
+                params.extend([like, like, like, like])
+            if before_id is not None:
+                where.append("id < ?")
+                params.append(int(before_id))
+            clause = ("where " + " and ".join(where) + " ") if where else ""
+            rows = c.execute(_TASK_COLS + clause + "order by id desc limit ?", (*params, lim)).fetchall()
+        return _enrich_tasks(c, rows)
+    finally:
+        c.close()
+
+
+@app.get("/api/tasks/{task_id}")
+def get_task(task_id: int):
+    c = con()
+    try:
+        rows = c.execute(_TASK_COLS + "where id = ?", (task_id,)).fetchall()
+        if not rows:
+            raise HTTPException(404, "unknown task")
+        return _enrich_tasks(c, rows)[0]
     finally:
         c.close()
 
@@ -189,11 +249,12 @@ def marks(c) -> dict[str, str]:
     def h(rows) -> str:
         return hashlib.blake2b(repr([tuple(r) for r in rows]).encode(), digest_size=8).hexdigest()
     return {
-        "profiles": h(c.execute("select name, desired, observed, message, rename_to, notes, sites, accounts, watch, parent, avatar_at, tags "
+        "profiles": h(c.execute("select name, desired, observed, message, rename_to, notes, sites, accounts, watch, parent, avatar_at, tags, appearance "
                                 "from identities order by name")),
         "tasks": h(c.execute("select (select count(*) from tasks), (select max(updated_at) from tasks), "
                              "(select max(launch_at) from tasks), (select max(id) from events)")),
         "schedules": h(c.execute("select id, enabled, next_run, last_run, message, cron, run_at, goal, engine from schedules")),
+        "meta": h(c.execute("select key, value from meta where key in ('config', 'decision_default', 'engines') order by key")),
     }
 
 
@@ -682,6 +743,35 @@ def put_settings(body: SettingsChange):
         raise HTTPException(422, str(exc))
 
 
+@app.get("/api/config")
+def get_config():
+    """Non-secret summary of config.toml ([use] defaults and custom [engines.*]) published by the host."""
+    from . import engines
+    c = con()
+    try:
+        stored = (db.get_meta(c).get("config") or {}).get("value")
+    finally:
+        c.close()
+    out = stored if isinstance(stored, dict) else {"path": "", "use": {}, "engines": {}, "error": ""}
+    return {**out, "pending": engines.wish_path(DATA).exists()}
+
+
+class ConfigChange(BaseModel):
+    use: dict[str, str | None] | None = None
+    add_engine: dict | None = None
+    remove_engine: str | None = None
+
+
+@app.put("/api/config", status_code=202)
+def put_config(body: ConfigChange):
+    """Queue an atomic edit to config.toml ([use] defaults or custom [engines.*]): applied by the host reconciler."""
+    from . import engines
+    try:
+        return engines.add_wish(DATA, body.model_dump(exclude_none=True))
+    except engines.ConfigInvalid as exc:
+        raise HTTPException(422, str(exc))
+
+
 # ---- profiles ---------------------------------------------------------------------------------
 
 class NewProfile(BaseModel):
@@ -723,6 +813,18 @@ class Tags(BaseModel):
 @app.put("/api/profiles/{name}/tags")
 def put_tags(name: str, body: Tags):
     return {"tags": refused(service.set_tags, name, body.tags)}
+
+
+class Appearance(BaseModel):
+    color: str | None = None
+    mode: str | None = None
+    mark: str | None = None
+    text: str | None = None
+
+
+@app.put("/api/profiles/{name}/appearance")
+def put_appearance(name: str, body: Appearance):
+    return {"appearance": refused(service.set_appearance, name, body.model_dump(exclude_unset=True))}
 
 
 class Avatar(BaseModel):

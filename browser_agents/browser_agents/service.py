@@ -165,6 +165,11 @@ def list_profiles(con) -> list[dict]:
                 return []
         p["sites"], p["accounts"], p["watch"] = _list(p.get("sites")), _list(p.get("accounts")), _list(p.get("watch"))
         p["skills"], p["tags"] = _list(p.get("skills")), _list(p.get("tags"))
+        try:
+            app_obj = json.loads(p.get("appearance") or "{}")
+            p["appearance"] = app_obj if isinstance(app_obj, dict) else {}
+        except ValueError:
+            p["appearance"] = {}
         p.pop("avatar", None)   # bytes: served alone by /api/profiles/{name}/avatar, `avatar_at` says there is one
         p["account_status"] = account_status(p["accounts"], p["sites"], learned)
         for a in p["account_status"]:
@@ -397,6 +402,62 @@ def set_tags(con, name: str, tags: list[str]) -> list[str]:
     con.execute("update identities set tags=? where name=?", (json.dumps(clean), name))
     con.commit()
     return clean
+
+
+ORB_COLORS = {"tangerine", "cobalt", "mint", "violet", "coral", "amber"}
+BADGE_MODES = {"auto", "photo", "corner", "none"}
+MARK_RX = re.compile(r"^[a-z0-9_-]{0,24}$")
+
+
+def set_appearance(con, name: str, data: dict) -> dict:
+    """Visual identity of a profile in the UI (orb color, badge mode, vector mark or 1-2 initials).
+    Partial payloads merge into existing fields; an empty dict resets all fields."""
+    row = _get(con, name)
+    if not isinstance(data, dict):
+        raise Refused("invalid appearance payload")
+    if not data:
+        out = {}
+    else:
+        try:
+            existing = json.loads(row["appearance"] or "{}") if "appearance" in row.keys() else {}
+            if not isinstance(existing, dict):
+                existing = {}
+        except (TypeError, ValueError):
+            existing = {}
+        out = dict(existing)
+        if "color" in data:
+            color = str(data.get("color") or "").strip().lower()
+            if color:
+                if color not in ORB_COLORS:
+                    raise Refused(f"unknown color: {color}")
+                out["color"] = color
+            else:
+                out.pop("color", None)
+        if "mode" in data:
+            mode = str(data.get("mode") or "").strip().lower()
+            if mode:
+                if mode not in BADGE_MODES:
+                    raise Refused(f"unknown badge mode: {mode}")
+                out["mode"] = mode
+            else:
+                out.pop("mode", None)
+        if "mark" in data:
+            mark = str(data.get("mark") or "").strip().lower()
+            if mark:
+                if not MARK_RX.match(mark):
+                    raise Refused(f"invalid mark: {mark}")
+                out["mark"] = mark
+            else:
+                out.pop("mark", None)
+        if "text" in data:
+            text = str(data.get("text") or "").strip()[:2].upper()
+            if text:
+                out["text"] = text
+            else:
+                out.pop("text", None)
+    con.execute("update identities set appearance=? where name=?", (json.dumps(out), name))
+    con.commit()
+    return out
 
 
 SKILL_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,80}$")

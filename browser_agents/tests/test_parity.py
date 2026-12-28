@@ -38,7 +38,9 @@ WITHOUT = {   # what the phone does without, and why
     "POST /api/profiles/{name}/export": "a zip of the profile's logins to download: a PC file",
     "PUT /api/profiles/{name}/avatar": "an image to pick and crop: the back-office page does it on the phone too (its picker opens the gallery or the camera)",
     "PUT /api/profiles/{name}/tags": "filing a profile under a category: tidying the back-office list, done on the page (it works on the phone too)",
+    "PUT /api/profiles/{name}/appearance": "orb color, badge mode and vector mark: visual back-office customization (works on phone web UI too)",
     "PUT /api/settings": "API keys and the bot's own token: never typed into a chat that keeps them (and the bot may be what is being set)",
+    "PUT /api/config": "editing config.toml engines and default click/run models: structured form done in the back-office Settings",
 }
 
 

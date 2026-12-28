@@ -156,6 +156,7 @@ MIGRATIONS = {
                    "watch": "text not null default '[]'", "skills": "text not null default '[]'",
                    "tags": "text not null default '[]'",   # JSON: the categories the user filed this profile under (Content, Agency...)
                    "avatar": "blob", "avatar_at": "real", "used_at": "real",
+                   "appearance": "text not null default '{}'",
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",
               "egress": "text not null default 'auto'", "egress_used": "text not null default ''",

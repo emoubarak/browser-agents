@@ -29,7 +29,7 @@ def _served_ports() -> set[str] | None:
             _served = (time.time(), None)
     return _served[1]
 
-from . import db, decision, launcher, orphans
+from . import db, decision, engines, launcher, orphans
 from .runtime import (BACKOFFICE_PORT, CODE, DATA, DAEMON_PREFIX, DRIVERS, HOME, PROFILES_DIR, WORKSPACES, engine, exit_tz_state, load_env, refresh_exit_tz, relay_dir,
                       prune_replaced, workspace, main_skills, sync_skills)
 
@@ -680,6 +680,12 @@ def workspaces(con) -> None:
     asked = decision.default_label()
     if (db.get_meta(con).get("decision_default") or {}).get("value") != asked:
         db.set_meta(con, "decision_default", asked)
+    try:
+        cfg_sum = engines.summary()
+        if (db.get_meta(con).get("config") or {}).get("value") != cfg_sum:
+            db.set_meta(con, "config", cfg_sum)
+    except Exception as exc:
+        print(f"config summary: {exc}", flush=True)
     for name, wanted in con.execute("select name, skills from identities where parent is null and name != ?", (EPHEMERAL,)).fetchall():
         workspace(name)
         try:
@@ -762,7 +768,7 @@ def _wishes_mark(con) -> tuple:
     from .settings import wish_path
     return (*con.execute("select (select count(*) from tasks where launch='demandee'), (select max(launch_at) from tasks), "
                          "(select count(*) from tasks where wish != ''), (select count(*) from asks where status='demandee')").fetchone(),
-            wish_path(DATA).exists())
+            wish_path(DATA).exists(), engines.wish_path(DATA).exists())
 
 
 def _nap(interval: float) -> None:
@@ -853,6 +859,13 @@ def run_forever(interval: float = 3.0) -> None:
             con = db.connect()
             try:
                 restart = apply_settings(con)
+                if engines.apply_pending(DATA):
+                    db.set_meta(con, "config", engines.summary())
+                    db.set_meta(con, "decision_default", decision.default_label())
+                    try:
+                        db.set_meta(con, "engines", launcher.engines())
+                    except Exception:
+                        pass
             finally:
                 con.close()
         except Exception as exc:

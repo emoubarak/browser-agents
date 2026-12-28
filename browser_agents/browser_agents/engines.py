@@ -7,8 +7,12 @@
                                 # offered under « Run with »
     models = "a@engine,b@engine"   # (top level) a fallback list, read when BRAIN_MODELS is unset
 """
+import fcntl
+import json
 import os
 import re
+import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -116,3 +120,303 @@ def default_models() -> str:
     if cfg.get("models"):
         return str(cfg["models"])
     return f"{DEFAULT_NAME}@engine" if cfg.get("engine") else ""
+
+
+# ---- UI config edits (config.wish.json -> config.toml, same wish pattern as settings.py) ----
+
+CONFIG_WISH = "config.wish.json"
+ENV_NAME_RX = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+EDITABLE_USES = set(USES) | {"resume"}
+
+
+class ConfigInvalid(ValueError):
+    pass
+
+
+def wish_path(data: Path) -> Path:
+    return data / CONFIG_WISH
+
+
+def summary() -> dict:
+    """Non-secret summary of config.toml for the back-office: `[use]` and `[engines.*]` tables."""
+    try:
+        cfg = load()
+    except ValueError as exc:
+        return {"path": str(config_path()), "use": {}, "engines": {}, "error": str(exc)}
+    raw_use = cfg.get("use") if isinstance(cfg.get("use"), dict) else {}
+    use_out = {str(k): str(v) for k, v in raw_use.items() if isinstance(v, (str, int, float, bool))}
+    eng_out = {}
+    for name, tbl in entries().items():
+        if tbl.get("type") == "openai":
+            eng_out[name] = {
+                "type": "openai",
+                "base_url": str(tbl.get("base_url") or ""),
+                "model": str(tbl.get("model") or ""),
+                "api_key_env": str(tbl.get("api_key_env") or ""),
+                "removable": name != DEFAULT_NAME,
+            }
+        elif tbl.get("type") == "command":
+            eng_out[name] = {
+                "type": "command",
+                "command": list(tbl.get("command") or []),
+                "unguarded": bool(tbl.get("unguarded")),
+                "removable": name != DEFAULT_NAME,
+            }
+    return {"path": str(config_path()), "use": use_out, "engines": eng_out, "error": ""}
+
+
+def _clean_line(val: str, label: str) -> str:
+    v = str(val or "").strip()
+    if "\n" in v or "\r" in v or "\0" in v or len(v) > 500:
+        raise ConfigInvalid(f"{label}: one clean line only")
+    return v
+
+
+def clean_wish(body: dict) -> dict:
+    """Validate a config.toml edit wish (never stores raw secrets)."""
+    if not isinstance(body, dict):
+        raise ConfigInvalid("invalid config payload")
+    out: dict = {}
+    if "use" in body and body["use"] is not None:
+        if not isinstance(body["use"], dict):
+            raise ConfigInvalid("use must be a mapping")
+        use_clean = {}
+        for k, v in body["use"].items():
+            if k not in EDITABLE_USES:
+                raise ConfigInvalid(f"unknown [use] key: {k}")
+            if v is None or str(v).strip() == "":
+                use_clean[k] = None
+            else:
+                use_clean[k] = _clean_line(str(v), k)
+        if use_clean:
+            out["use"] = use_clean
+    if "add_engine" in body and body["add_engine"] is not None:
+        ae = body["add_engine"]
+        if not isinstance(ae, dict):
+            raise ConfigInvalid("add_engine must be a mapping")
+        name = str(ae.get("name") or "").strip().lower()
+        if not NAME_RX.match(name) or name == DEFAULT_NAME:
+            raise ConfigInvalid(f"invalid engine name: {name!r} (lowercase letters, digits, -, _)")
+        kind = str(ae.get("type") or "").strip().lower()
+        if kind == "openai":
+            base_url = _clean_line(ae.get("base_url") or "", "base_url")
+            model = _clean_line(ae.get("model") or "", "model")
+            api_key_env = _clean_line(ae.get("api_key_env") or "", "api_key_env")
+            if not re.match(r"^https?://\S+$", base_url):
+                raise ConfigInvalid("base_url must start with http:// or https://")
+            if not model:
+                raise ConfigInvalid("model is required")
+            if api_key_env and not ENV_NAME_RX.match(api_key_env):
+                raise ConfigInvalid("api_key_env must be an environment variable name (e.g. MY_API_KEY)")
+            entry = {"type": "openai", "base_url": base_url, "model": model}
+            if api_key_env:
+                entry["api_key_env"] = api_key_env
+        elif kind == "command":
+            raw_cmd = ae.get("command")
+            if isinstance(raw_cmd, str):
+                import shlex
+                try:
+                    argv = shlex.split(raw_cmd)
+                except ValueError as exc:
+                    raise ConfigInvalid(f"command syntax error: {exc}") from None
+            elif isinstance(raw_cmd, list):
+                argv = [_clean_line(str(a), "command") for a in raw_cmd if str(a).strip()]
+            else:
+                argv = []
+            if not argv:
+                raise ConfigInvalid("command cannot be empty")
+            entry = {"type": "command", "command": argv}
+            if ae.get("unguarded"):
+                entry["unguarded"] = True
+        else:
+            raise ConfigInvalid('engine type must be "openai" or "command"')
+        out["add_engine"] = {"name": name, "entry": entry}
+    if "remove_engine" in body and body["remove_engine"] is not None:
+        rname = str(body["remove_engine"]).strip().lower()
+        if not NAME_RX.match(rname) or rname == DEFAULT_NAME:
+            raise ConfigInvalid(f"cannot remove engine: {rname!r}")
+        out["remove_engine"] = rname
+    if not out:
+        raise ConfigInvalid("no config change provided")
+    return out
+
+
+def add_wish(data: Path, body: dict) -> dict:
+    clean = clean_wish(body)
+    path = wish_path(data)
+    with open(data / f".{CONFIG_WISH}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            queue = json.loads(path.read_text()).get("ops", [])
+            if not isinstance(queue, list):
+                queue = []
+        except (OSError, ValueError):
+            queue = []
+        queue.append(clean)
+        fd, tmp = tempfile.mkstemp(dir=data, prefix=f".{CONFIG_WISH}.")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(json.dumps({"ops": queue, "at": time.time()}))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    return {"queued": len(queue)}
+
+
+def _toml_val(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(_toml_val(x) for x in v) + "]"
+    return json.dumps(str(v), ensure_ascii=False)
+
+
+_HEADER_RX = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+
+
+def _norm_table(header: str) -> str:
+    parts = [p.strip().strip('"').strip("'") for p in header.split(".")]
+    return ".".join(parts)
+
+
+def _engine_header(name: str) -> str:
+    return f'[engines."{name}"]' if "." in name else f"[engines.{name}]"
+
+
+def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
+    """Patch [use] and [engines.*] in place while preserving comments, blank lines, and all other tables."""
+    raw_lines = existing_text.splitlines() if existing_text else ["# browser-agents configuration (docs/engines.md)"]
+    sections: list[tuple[str | None, list[str]]] = []
+    cur_name: str | None = None
+    cur_lines: list[str] = []
+    for line in raw_lines:
+        m = _HEADER_RX.match(line)
+        if m:
+            sections.append((cur_name, cur_lines))
+            cur_name = _norm_table(m.group(1))
+            cur_lines = [line]
+        else:
+            cur_lines.append(line)
+    sections.append((cur_name, cur_lines))
+
+    changed = False
+
+    def _find_sec(target: str) -> int | None:
+        for i, (sname, _) in enumerate(sections):
+            if sname == target:
+                return i
+        return None
+
+    for op in ops:
+        if "use" in op:
+            idx = _find_sec("use")
+            for k, v in op["use"].items():
+                key_rx = re.compile(rf"^(\s*){re.escape(k)}\s*=")
+                if idx is None:
+                    if v is None:
+                        continue
+                    if sections and sections[-1][1] and sections[-1][1][-1].strip():
+                        sections[-1][1].append("")
+                    sections.append(("use", ["[use]", f"{k} = {_toml_val(v)}"]))
+                    idx = len(sections) - 1
+                    changed = True
+                    continue
+                sec_lines = sections[idx][1]
+                hit = next((j for j in range(1, len(sec_lines)) if key_rx.match(sec_lines[j])), None)
+                if v is None:
+                    if hit is not None:
+                        sec_lines.pop(hit)
+                        changed = True
+                else:
+                    new_line = f"{k} = {_toml_val(v)}"
+                    if hit is not None:
+                        if sec_lines[hit].strip() != new_line:
+                            sec_lines[hit] = new_line
+                            changed = True
+                    else:
+                        # Insert before trailing blank lines of the [use] section
+                        ins = len(sec_lines)
+                        while ins > 1 and not sec_lines[ins - 1].strip():
+                            ins -= 1
+                        sec_lines.insert(ins, new_line)
+                        changed = True
+        if "add_engine" in op:
+            name = op["add_engine"]["name"]
+            entry = op["add_engine"]["entry"]
+            target = f"engines.{name}"
+            block = [_engine_header(name)] + [f"{k} = {_toml_val(v)}" for k, v in entry.items()]
+            idx = _find_sec(target)
+            if idx is not None:
+                # Preserve trailing blank line if section had one
+                trail = [""] if (len(sections[idx][1]) > 1 and not sections[idx][1][-1].strip()) else []
+                if sections[idx][1] != block + trail:
+                    sections[idx] = (target, block + trail)
+                    changed = True
+            else:
+                if sections and sections[-1][1] and sections[-1][1][-1].strip():
+                    sections[-1][1].append("")
+                sections.append((target, block))
+                changed = True
+        if "remove_engine" in op:
+            target = f"engines.{op['remove_engine']}"
+            idx = _find_sec(target)
+            if idx is not None:
+                sections.pop(idx)
+                changed = True
+
+    out_lines: list[str] = []
+    for _, slines in sections:
+        out_lines.extend(slines)
+    text = "\n".join(out_lines).rstrip() + "\n"
+    tomllib.loads(text)   # verify valid TOML before touching disk
+    return text, changed
+
+
+def apply_pending(data: Path) -> bool:
+    """Apply pending config.wish.json edits atomically to config.toml. Returns True if config changed."""
+    path, claimed = wish_path(data), data / f"{CONFIG_WISH}.applying"
+    if path.exists() and not claimed.exists():
+        with open(data / f".{CONFIG_WISH}.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            os.replace(path, claimed)
+    if not claimed.exists():
+        return False
+    try:
+        try:
+            ops = json.loads(claimed.read_text()).get("ops", [])
+        except (OSError, ValueError):
+            return False
+        cfg_file = config_path()
+        if cfg_file.is_file():
+            try:
+                existing_text = cfg_file.read_text(encoding="utf-8")
+                tomllib.loads(existing_text)
+            except (OSError, tomllib.TOMLDecodeError):
+                return False
+        else:
+            existing_text = ""
+        text, changed = _patch_toml(existing_text, ops)
+        if changed:
+            cfg_file.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=cfg_file.parent, prefix=".config.toml.")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, cfg_file)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+        return changed
+    finally:
+        claimed.unlink(missing_ok=True)
