@@ -1727,7 +1727,7 @@ def dismiss_modal(session):
         pt = (cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=POINT_OF,
                        returnByValue=True).get("result") or {}).get("value") or {}
         if pt.get("hit"):
-            humanize.pace_action(page_url(session), os.environ.get("BA_IDENTITY", ""), EGRESS)
+            humanize.pace_action(page_url(session), os.environ.get("BROWSIE_IDENTITY", ""), EGRESS)
             for kind in ("mousePressed", "mouseReleased"):
                 cdp_send("Input.dispatchMouseEvent", session, type=kind, x=pt["x"], y=pt["y"], button="left",
                          buttons=0 if kind == "mouseReleased" else 1, clickCount=1)
@@ -1750,7 +1750,7 @@ def human_fingerprint(session):
     this machine's 16 cores is a fleet, not fourteen people. Silently skipped when the hand is off or the tab
     refuses the override (the read then goes on with the plain number)."""
     humanize.set_cores(lambda method, **p: cdp_send(method, session, **p),
-                       os.environ.get("BA_IDENTITY") or os.environ.get("BU_NAME", ""))
+                       os.environ.get("BROWSIE_IDENTITY") or os.environ.get("BU_NAME", ""))
 
 
 def press_label(session, label):
@@ -1788,7 +1788,7 @@ def press_label(session, label):
         pt = (cdp_send("Runtime.callFunctionOn", session, objectId=oid, functionDeclaration=POINT_OF,
                        returnByValue=True).get("result") or {}).get("value") or {}
         if pt.get("hit"):
-            waited = humanize.pace_action(page_url(session), os.environ.get("BA_IDENTITY", ""), EGRESS)   # only on the sites that score behaviour
+            waited = humanize.pace_action(page_url(session), os.environ.get("BROWSIE_IDENTITY", ""), EGRESS)   # only on the sites that score behaviour
             for kind in ("mousePressed", "mouseReleased"):
                 cdp_send("Input.dispatchMouseEvent", session, type=kind, x=pt["x"], y=pt["y"], button="left",
                          buttons=0 if kind == "mouseReleased" else 1, clickCount=1)
@@ -2140,7 +2140,7 @@ def scroll_once(session):
     The window is moved by a wheel gesture (a hand), the inner scroller by the script: a page that counts gestures
     sees none when everything moves by scrollBy. The scripted scroll stays the fallback for the window when the wheel
     moved nothing (its own scroll lock) and is always used for the inner frames."""
-    humanize.pace_action(page_url(session), os.environ.get("BA_IDENTITY", ""), EGRESS)
+    humanize.pace_action(page_url(session), os.environ.get("BROWSIE_IDENTITY", ""), EGRESS)
     wheel = lambda method, session_id=None, **p: cdp_send(method, session_id, **p)
     try:
         moved = humanize.scroll_window(wheel, session)
@@ -2929,8 +2929,8 @@ def main():
     global EGRESS
     if a.cdp and a.name:
         EGRESS = egress_of(a.name, a.cdp)
-    os.environ["BA_IDENTITY"] = a.name or ""      # for the pace of actions (bin/humanize.py, bin/upstream_check.py)
-    os.environ["BA_EGRESS"] = EGRESS
+    os.environ["BROWSIE_IDENTITY"] = a.name or ""      # for the pace of actions (bin/humanize.py, bin/upstream_check.py)
+    os.environ["BROWSIE_EGRESS"] = EGRESS
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, _on_signal)
     try:

@@ -138,7 +138,7 @@ def test_type_refuses_while_the_heads_up_modal_holds_the_focus(page):
     with pytest.raises(media.MediaError, match="Heads up"):
         media.type_text(port, target, "new text", "Post text", replace=True)
     assert js("document.getElementById('ed').innerText") == "old text"       # and nothing deleted either
-    assert js("sessionStorage.getItem('ba_x_edit')") == "1"                  # the tab remembers it is an edit
+    assert js("sessionStorage.getItem('browsie_x_edit')") == "1"                  # the tab remembers it is an edit
 
 
 def test_type_works_once_the_modal_is_closed_and_replace_empties_first(page):

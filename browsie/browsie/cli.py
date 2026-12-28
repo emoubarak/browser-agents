@@ -1264,8 +1264,8 @@ def _kept_page(con, tid: int):
     target = media.task_tab(ident["cdp_port"], owned if isinstance(owned, dict) else {}, tid)
     if not target:
         sys.exit(f"no page of task {tid} is open: prepare it first with `admin jev {tid} URL \"goal\" --keep`")
-    os.environ["BA_IDENTITY"] = t["identity"]      # the pace of actions (bin/humanize.py) counts by profile, not by copy
-    os.environ["BA_EGRESS"] = (t["egress_used"] or "")
+    os.environ["BROWSIE_IDENTITY"] = t["identity"]      # the pace of actions (bin/humanize.py) counts by profile, not by copy
+    os.environ["BROWSIE_EGRESS"] = (t["egress_used"] or "")
     return t, ident, target
 
 

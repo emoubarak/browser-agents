@@ -159,7 +159,7 @@ const PROF_LABELS = {
 };
 
 function initialTheme() {
-  const saved = localStorage.getItem("theme") || localStorage.getItem("ba_v4_theme");
+  const saved = localStorage.getItem("theme");
   if (saved === "light" || saved === "dark") return saved;
   return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
@@ -556,7 +556,6 @@ function applyTheme(persist = true) {
   document.documentElement.dataset.theme = state.theme;
   if (persist) {
     localStorage.setItem("theme", state.theme);
-    localStorage.setItem("ba_v4_theme", state.theme);
   }
   syncThemeColor(state.theme === "dark");
   const ic = icon(state.theme === "dark" ? "sun" : "moon");
@@ -671,7 +670,7 @@ async function loadInitial() {
     state.ocModels = Array.isArray(ocModels) ? ocModels : [];
 
     const def = state.engines.find((e) => e.default) || state.engines[0];
-    const savedEng = localStorage.getItem("ba_live_engine");
+    const savedEng = localStorage.getItem("browsie_engine");
     if (savedEng !== null && (savedEng === "" || state.engines.some((e) => e.key === savedEng) || savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/"))) {
       state.composer.engine = savedEng;
     } else if (def) {
@@ -2492,7 +2491,7 @@ function bindComposerEvents(root, targetProfileName, inModal = false) {
   root.querySelectorAll("[data-pick-engine]").forEach((b) => {
     b.addEventListener("click", () => {
       state.composer.engine = b.dataset.pickEngine;
-      localStorage.setItem("ba_live_engine", state.composer.engine);
+      localStorage.setItem("browsie_engine", state.composer.engine);
       state.engineCatalogSearch = "";
       closeAllPickers();
       redraw();

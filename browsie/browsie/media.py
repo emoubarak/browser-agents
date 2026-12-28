@@ -44,7 +44,7 @@ def humanize():
     if _HAND is None:
         path = CODE / "bin" / "humanize.py"
         if path.exists():
-            spec = importlib.util.spec_from_file_location("ba_humanize", path)
+            spec = importlib.util.spec_from_file_location("browsie_humanize", path)
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             _HAND = mod
@@ -64,7 +64,7 @@ def _pace(c, identity: str | None = None) -> float:
         url = ((c.call("Runtime.evaluate", expression="location.href", returnByValue=True).get("result") or {}).get("value")) or ""
     except Exception:
         url = ""
-    return h.pace_action(url, identity or os.environ.get("BA_IDENTITY", ""), os.environ.get("BA_EGRESS", ""))
+    return h.pace_action(url, identity or os.environ.get("BROWSIE_IDENTITY", ""), os.environ.get("BROWSIE_EGRESS", ""))
 
 
 def _post(key: str, url: str, body: dict) -> dict:
@@ -530,10 +530,10 @@ def _focus_refusal(info: dict) -> str | None:
 # X's edit flow (#176). While the « Edit post » header is on screen the tab is marked (sessionStorage survives the
 # fall back to a fresh composer); `_X_STATE` reads the header, the send button's words and that marker.
 _X_MARK = """(() => { try { const d = [...document.querySelectorAll('[role=dialog]')].filter((e) => e.getBoundingClientRect().width > 0);
-  if (d.some((e) => /^\\s*edit post\\b/i.test(e.innerText || ''))) sessionStorage.setItem('ba_x_edit', '1'); } catch (e) {} })()"""
+  if (d.some((e) => /^\\s*edit post\\b/i.test(e.innerText || ''))) sessionStorage.setItem('browsie_x_edit', '1'); } catch (e) {} })()"""
 _X_STATE = """(() => { const b = [...document.querySelectorAll('[data-testid=tweetButton], [data-testid=tweetButtonInline]')].filter((e) =>
   e.getBoundingClientRect().width > 0).pop(); if (!b) return null; const d = [...document.querySelectorAll('[role=dialog]')].filter((e) =>
-  e.getBoundingClientRect().width > 0); let marked = false; try { marked = sessionStorage.getItem('ba_x_edit') === '1'; } catch (e) {}
+  e.getBoundingClientRect().width > 0); let marked = false; try { marked = sessionStorage.getItem('browsie_x_edit') === '1'; } catch (e) {}
   return {button: (b.innerText || '').trim(), edit: d.some((e) => /^\\s*edit post\\b/i.test(e.innerText || '')), marked}; })()"""
 
 
@@ -1016,8 +1016,8 @@ def attach_js():
     global _ATTACH_JS
     if _ATTACH_JS is None:
         path = CODE / "bin" / "browser-attach"
-        loader = importlib.machinery.SourceFileLoader("ba_attach", str(path))   # no .py suffix: a loader by hand
-        spec = importlib.util.spec_from_loader("ba_attach", loader)
+        loader = importlib.machinery.SourceFileLoader("browsie_attach", str(path))   # no .py suffix: a loader by hand
+        spec = importlib.util.spec_from_loader("browsie_attach", loader)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         _ATTACH_JS = mod

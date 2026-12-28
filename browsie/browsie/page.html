@@ -16,7 +16,7 @@
       document.documentElement.classList.add("in-hub");
     }
     try {
-      const t = localStorage.getItem("theme") || localStorage.getItem("ba_v4_theme");
+      const t = localStorage.getItem("theme");
       const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
       if (matchMedia("(pointer: coarse)").matches) {

@@ -104,7 +104,7 @@ def apply():
         self._viewport = viewport_for(url)   # before upstream's __init__, which sets the size through self.call
         plain_init(self, url)
         # 14 identities all answering 16 cores is a fleet, not 14 people (bin/humanize.py)
-        humanize.set_cores(self.call, os.environ.get("BA_IDENTITY") or os.environ.get("BU_NAME", ""))
+        humanize.set_cores(self.call, os.environ.get("BROWSIE_IDENTITY") or os.environ.get("BU_NAME", ""))
 
     def call(self, method, **params):
         size = getattr(self, "_viewport", None)
@@ -160,7 +160,7 @@ def apply():
                         # an action on a site that scores behaviour is paced like a page load: a person does not
                         # click five things in a row without looking at the page (bin/humanize.py)
                         humanize.pace_action((self.state["page"] or {}).get("url") or "",
-                                            os.environ.get("BA_IDENTITY", ""), os.environ.get("BA_EGRESS", ""))
+                                            os.environ.get("BROWSIE_IDENTITY", ""), os.environ.get("BROWSIE_EGRESS", ""))
         pre, count = (self.state.get("page") or {}).get("marker"), len(self.state.get("history") or [])
         if b is not None:
             b._pre_marker = pre

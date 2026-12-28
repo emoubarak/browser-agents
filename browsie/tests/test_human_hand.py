@@ -228,8 +228,8 @@ class _FakeCDP:
 def test_media_paces_the_actions_of_a_task(monkeypatch, tmp_path):
     from browsie import media
     monkeypatch.setenv("BROWSIE_SHARED_DB", str(tmp_path / "shared.db"))
-    monkeypatch.setenv("BA_IDENTITY", "pro")
-    monkeypatch.setenv("BA_EGRESS", "home")
+    monkeypatch.setenv("BROWSIE_IDENTITY", "pro")
+    monkeypatch.setenv("BROWSIE_EGRESS", "home")
     assert media._pace(_FakeCDP()) == 0.0                 # the first action of the day: nothing to wait for
     assert media._pace(_FakeCDP()) > 1.0                  # the second on x.com keeps its gap
     assert media._pace(_FakeCDP("https://mindfactory.fr/")) == 0.0   # a shop does not count gestures

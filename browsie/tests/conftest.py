@@ -24,7 +24,7 @@ def _migrated() -> str:
 
 MIGRATED = _migrated()
 # also for the tests that undo their fixtures: never this machine's config.toml
-_session_config = Path(tempfile.mkdtemp(prefix="ba-test-config-")) / "config.toml"
+_session_config = Path(tempfile.mkdtemp(prefix="browsie-test-config-")) / "config.toml"
 _session_config.write_text(MIGRATED)
 os.environ["BROWSIE_CONFIG"] = str(_session_config)
 

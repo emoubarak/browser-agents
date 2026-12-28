@@ -84,7 +84,7 @@ def test_a_human_follow_up_widens_given_sites_only(tmpdb):
 def _short_dir() -> Path:
     """A short folder for unix sockets: an AF_UNIX path is at most 107 bytes, and pytest's tmp_path under a long $TMPDIR
     (an instance's ~/.cache/tmp/tmp.XXXX/… copy, update-engine) went past it: every engine commit was refused for 9 days."""
-    short = Path(tempfile.mkdtemp(prefix="ba-relay-", dir="/tmp"))
+    short = Path(tempfile.mkdtemp(prefix="browsie-relay-", dir="/tmp"))
     atexit.register(shutil.rmtree, short, True)
     return short
 

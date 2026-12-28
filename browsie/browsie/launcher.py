@@ -227,7 +227,7 @@ def ask_command(argv: list[str], text: str, timeout: float) -> str:
     import tempfile
     inline = "{prompt}" in argv
     cmd = [text if a == "{prompt}" else a for a in argv]
-    with tempfile.TemporaryDirectory(prefix="ba-engine-") as empty:
+    with tempfile.TemporaryDirectory(prefix="browsie-engine-") as empty:
         try:
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                     cwd=empty, env={**os.environ, "BROWSIE_AGENT": "1"}, start_new_session=True)
