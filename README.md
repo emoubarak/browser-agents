@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Browsie - Persistent browsers for any AI agent, showing a desktop task thread and 1-tap mobile takeover" width="100%">
+  <img src="docs/assets/hero.png" alt="Browsie - Persistent logged-in browsers for any AI agent: 3D Browsie orbs connected to isolated browser windows and 1-tap phone takeover" width="100%">
 </p>
 
 <p align="center">
