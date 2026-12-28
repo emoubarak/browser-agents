@@ -158,6 +158,9 @@ const state = {
   agentHasMore: false,
   agentLoading: false,
   agentShowQuiet: false,
+  agentSiteDraft: "",
+  agentTagDraft: "",
+  agentRenameDraft: "",
 
   schedules: [],
   engines: [],
@@ -282,6 +285,19 @@ function byLabel(v) {
   const rest = String(v).slice(f.length + 1);
   const base = BY_FAMILY[f] || f;
   return rest ? `${base}: ${rest}` : base;
+}
+
+function shlexQuote(a) {
+  const s = String(a ?? "");
+  if (!s) return "''";
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, "'\"'\"'")}'`;
+}
+
+function allReservedBuiltInKeys() {
+  const keys = new Set(state.engines.filter((e) => !e.custom).map((e) => e.key));
+  for (const k of state.configData?.hidden || []) keys.add(k);
+  return keys;
 }
 
 function compactEngineLabel(raw) {
@@ -1010,7 +1026,12 @@ async function openAgent(name, tab = "threads") {
   state.selectedAgent = name;
   state.agentTab = tab;
   state.mobShowSidebar = false;
-  if (changed) state.agentTasks = [];
+  if (changed) {
+    state.agentTasks = [];
+    state.agentSiteDraft = "";
+    state.agentTagDraft = "";
+    state.agentRenameDraft = "";
+  }
   syncHash(push);
   render();
   if (tab === "threads") {
@@ -1638,6 +1659,12 @@ function renderThreadReplyComposer(t) {
         <div class="comp-bar">
           <div class="comp-opts">
             ${renderEnginePicker(effectiveEngine, running, running ? "Engine locked to running turn" : "Run follow-up with")}
+            ${!running && hasMyClaudeVariant(effectiveEngine) ? `
+              <button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag aria-pressed="${state.composer.full ? "true" : "false"}" title="Use your own Claude settings, skills, MCP servers, and host files">
+                ${state.composer.full ? icon("check", "sm") : ""}
+                My Claude
+              </button>
+            ` : ""}
           </div>
           <button type="submit" class="send-btn" aria-label="${waiting ? "Hand back to AI" : "Send follow-up"}">${icon("arrow-up", "sm")}</button>
         </div>
@@ -2222,7 +2249,7 @@ function renderAgentScreen(profile) {
             }).join("")}</div>` : `<p class="hc-detail">No accounts detected or declared on this profile yet.</p>`}
 
             <form class="inline-add-form" id="form-add-site">
-              <input class="set-input mono" id="in-add-site" placeholder="Add site domain (e.g. github.com)">
+              <input class="set-input mono" id="in-add-site" value="${esc(state.agentSiteDraft)}" placeholder="Add site domain (e.g. github.com)">
               <button type="submit" class="btn subtle sm">${icon("plus", "sm")} Add site</button>
             </form>
           </section>
@@ -2343,11 +2370,11 @@ function renderAgentScreen(profile) {
               ${allTags.filter((t) => !(profile.tags || []).includes(t)).map((t) => `<button type="button" class="skill-chip" data-add-tag="${esc(t)}">+ ${esc(t)}</button>`).join("")}
             </div>
             <form class="inline-add-form" id="form-add-tag">
-              <input class="set-input" id="in-add-tag" placeholder="New tag (e.g. Agency, Research)">
+              <input class="set-input" id="in-add-tag" value="${esc(state.agentTagDraft)}" placeholder="New tag (e.g. Agency, Research)">
               <button type="submit" class="btn subtle sm">Add tag</button>
             </form>
             <form class="inline-add-form" id="form-rename-prof">
-              <input class="set-input mono" id="in-rename-prof" value="${esc(profile.name)}" placeholder="New profile name">
+              <input class="set-input mono" id="in-rename-prof" value="${esc(state.agentRenameDraft || profile.name)}" placeholder="New profile name">
               <button type="submit" class="btn subtle sm">Rename</button>
             </form>
           </section>
@@ -2447,8 +2474,8 @@ function autoFillEngNames() {
   const mObj = (prov?.models || []).find((m) => m.id === mid);
   const autoLabel = mObj?.label || (mid ? mid.split("/").pop() : prov?.label || h?.label || "");
   let autoId = slugify(mid ? mid.split("/").pop() : prov?.id || h?.id || "");
-  const activeBuiltIns = new Set(state.engines.filter((e) => !e.custom && !e.full).map((e) => e.key));
-  if (!state.editingEngineName && autoId && activeBuiltIns.has(autoId)) {
+  const reserved = allReservedBuiltInKeys();
+  if (!state.editingEngineName && autoId && reserved.has(autoId)) {
     autoId = slugify(`${h?.id || "custom"}-${autoId}`);
   }
   if (!eb.labelTouched) eb.label = autoLabel;
@@ -2513,7 +2540,7 @@ function openEditEngine(name, tbl) {
     eb.harness = "command";
     eb.provider = "custom-cmd";
     eb.customProvider = "";
-    eb.command = Array.isArray(tbl.command) ? tbl.command.join(" ") : String(tbl.command || "");
+    eb.command = Array.isArray(tbl.command) ? tbl.command.map(shlexQuote).join(" ") : String(tbl.command || "");
     eb.unguarded = Boolean(tbl.unguarded);
   }
   render();
@@ -3382,6 +3409,10 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
 
 function bindThreadReplyEvents(root, t) {
   bindSharedEnginePicker(root);
+  $("[data-toggle-full-flag]", root)?.addEventListener("click", () => {
+    state.composer.full = !state.composer.full;
+    render();
+  });
   const form = $("#thread-reply-form", root);
   const ta = $("#thread-reply-input", root);
   ta?.addEventListener("input", () => {
@@ -3503,7 +3534,7 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-task-launch]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.taskLaunch);
-      const eng = effectiveComposerEngine() || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
+      const eng = state.composer.engine || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
       try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: eng }); toast(`Launch requested for #${id}`); await reloadCurrentTasks(); }
       catch (err) { toast(err.message); }
     });
@@ -3601,12 +3632,13 @@ function bindStageEvents() {
         catch (err) { toast(err.message); }
       });
     });
+    $("#in-add-site", stage)?.addEventListener("input", (e) => { state.agentSiteDraft = e.target.value; });
     $("#form-add-site", stage)?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const val = $("#in-add-site", stage).value.trim();
       if (!val) return;
       const next = [...new Set([...(curProfile.accounts || []), val])];
-      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/accounts`, { accounts: next }); toast(`Added ${val}`); await refreshProfiles(); render(); }
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/accounts`, { accounts: next }); state.agentSiteDraft = ""; toast(`Added ${val}`); await refreshProfiles(); render(); }
       catch (err) { toast(err.message); }
     });
 
@@ -3673,19 +3705,21 @@ function bindStageEvents() {
         catch (err) { toast(err.message); }
       });
     });
+    $("#in-add-tag", stage)?.addEventListener("input", (e) => { state.agentTagDraft = e.target.value; });
     $("#form-add-tag", stage)?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const val = $("#in-add-tag", stage).value.trim();
       if (!val) return;
       const next = [...new Set([...(curProfile.tags || []), val])];
-      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); await refreshProfiles(); render(); toast(`Added tag ${val}`); }
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); state.agentTagDraft = ""; await refreshProfiles(); render(); toast(`Added tag ${val}`); }
       catch (err) { toast(err.message); }
     });
+    $("#in-rename-prof", stage)?.addEventListener("input", (e) => { state.agentRenameDraft = e.target.value; });
     $("#form-rename-prof", stage)?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const to = $("#in-rename-prof", stage).value.trim().toLowerCase();
       if (!to || to === pName) return;
-      try { await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/rename`, { to }); toast(`Rename to ${to} queued`); await refreshProfiles(); render(); }
+      try { await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/rename`, { to }); state.agentRenameDraft = ""; toast(`Rename to ${to} queued`); await refreshProfiles(); render(); }
       catch (err) { toast(err.message); }
     });
 
@@ -3879,9 +3913,9 @@ function bindStageEvents() {
       ? ($("#eb-custom-model", stage)?.value || eb.customModel).trim()
       : eb.model;
 
-    const activeBuiltIns = new Set(state.engines.filter((x) => !x.custom && !x.full).map((x) => x.key));
-    if (!state.editingEngineName && activeBuiltIns.has(name)) {
-      toast(`"${name}" is already a built-in engine ID. Pick another Config ID or remove the built-in first.`);
+    const reserved = allReservedBuiltInKeys();
+    if (!state.editingEngineName && reserved.has(name)) {
+      toast(`"${name}" is a reserved built-in engine ID. Pick another Config ID.`);
       $("#eb-name", stage)?.focus();
       return;
     }
@@ -4102,6 +4136,12 @@ function render(force = true) {
   const scSel = ".feed-scroll, .new-wrap, .day1-wrap";
   const scEl = sameView ? $(scSel, stage) : null;
   const savedTop = scEl ? scEl.scrollTop : null;
+  let inboxAnchor = null;
+  if (sameView && state.screen === "inbox" && scEl && savedTop > 20) {
+    const scRect = scEl.getBoundingClientRect();
+    const card = $$(".hcard[data-task-id]", scEl).find((c) => c.getBoundingClientRect().bottom > scRect.top + 8);
+    if (card) inboxAnchor = { id: card.dataset.taskId, relTop: card.getBoundingClientRect().top - scRect.top };
+  }
   const openDetKeys = sameView ? new Set($$("details[open][data-det-key]", stage).map((d) => d.dataset.detKey)) : null;
 
   updateSidebarChrome();
@@ -4132,7 +4172,16 @@ function render(force = true) {
     restoreThreadScroll(scrollSnap);
   } else if (savedTop !== null) {
     const nextSc = $(scSel, stage);
-    if (nextSc) nextSc.scrollTop = savedTop;
+    if (nextSc) {
+      nextSc.scrollTop = savedTop;
+      if (inboxAnchor) {
+        const nextCard = $(`.hcard[data-task-id="${inboxAnchor.id}"]`, nextSc);
+        if (nextCard) {
+          const delta = (nextCard.getBoundingClientRect().top - nextSc.getBoundingClientRect().top) - inboxAnchor.relTop;
+          if (Math.abs(delta) > 1) nextSc.scrollTop += delta;
+        }
+      }
+    }
   }
 }
 

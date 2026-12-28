@@ -217,10 +217,19 @@ def _clean_line(val: str, label: str) -> str:
     return v
 
 
+def _reserved_builtin_keys() -> tuple[set[str], set[str]]:
+    """Return (all_reserved_keys, hideable_builtin_keys) from launcher without circular top-level imports."""
+    from .launcher import ENGINES, LOCAL
+    hideable = {k for k, e in ENGINES.items() if not e.get("full")} | {LOCAL}
+    reserved = set(ENGINES) | {LOCAL}
+    return reserved, hideable
+
+
 def clean_wish(body: dict) -> dict:
     """Validate a config.toml edit wish (never stores raw secrets)."""
     if not isinstance(body, dict):
         raise ConfigInvalid("invalid config payload")
+    reserved_builtins, hideable_builtins = _reserved_builtin_keys()
     out: dict = {}
     if "use" in body and body["use"] is not None:
         if not isinstance(body["use"], dict):
@@ -242,6 +251,8 @@ def clean_wish(body: dict) -> dict:
         name = str(ae.get("name") or "").strip().lower()
         if not NAME_RX.match(name) or name == DEFAULT_NAME:
             raise ConfigInvalid(f"invalid engine name: {name!r} (lowercase letters, digits, -, _)")
+        if name in reserved_builtins:
+            raise ConfigInvalid(f"{name!r} is a reserved built-in engine ID; pick another name")
         kind = str(ae.get("type") or "").strip().lower()
         label = _clean_line(ae.get("label") or "", "label")
         if kind == "harness":
@@ -312,8 +323,8 @@ def clean_wish(body: dict) -> dict:
         out["remove_engine"] = rname
     if "hide_engine" in body and body["hide_engine"] is not None:
         hname = str(body["hide_engine"]).strip().lower()
-        if not NAME_RX.match(hname) or hname == DEFAULT_NAME:
-            raise ConfigInvalid(f"cannot hide engine: {hname!r}")
+        if not NAME_RX.match(hname) or hname == DEFAULT_NAME or hname not in hideable_builtins:
+            raise ConfigInvalid(f"not a built-in engine: {hname!r}")
         out["hide_engine"] = hname
     if "restore_engine" in body and body["restore_engine"] is not None:
         rname = str(body["restore_engine"]).strip().lower()
@@ -362,7 +373,65 @@ def _toml_val(v) -> str:
     return json.dumps(str(v), ensure_ascii=False)
 
 
-_HEADER_RX = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+_HEADER_RX = re.compile(r"^\s*\[{1,2}([^\[\]]+)\]{1,2}\s*(?:#.*)?$")
+
+
+def _split_toml_comment(line: str) -> tuple[str, str]:
+    """Split a TOML line into (code, comment_with_leading_space), ignoring `#` inside single/double quotes."""
+    in_dq = in_sq = False
+    esc_next = False
+    for i, ch in enumerate(line):
+        if esc_next:
+            esc_next = False
+            continue
+        if in_dq:
+            if ch == "\\":
+                esc_next = True
+            elif ch == '"':
+                in_dq = False
+        elif in_sq:
+            if ch == "'":
+                in_sq = False
+        else:
+            if ch == '"':
+                in_dq = True
+            elif ch == "'":
+                in_sq = True
+            elif ch == "#":
+                j = i
+                while j > 0 and line[j - 1] in (" ", "\t"):
+                    j -= 1
+                return line[:j], line[j:]
+    return line, ""
+
+
+def _bracket_delta(code: str) -> int:
+    """Net `[` minus `]` count in a TOML code fragment, ignoring brackets inside strings."""
+    in_dq = in_sq = False
+    esc_next = False
+    delta = 0
+    for ch in code:
+        if esc_next:
+            esc_next = False
+            continue
+        if in_dq:
+            if ch == "\\":
+                esc_next = True
+            elif ch == '"':
+                in_dq = False
+        elif in_sq:
+            if ch == "'":
+                in_sq = False
+        else:
+            if ch == '"':
+                in_dq = True
+            elif ch == "'":
+                in_sq = True
+            elif ch == "[":
+                delta += 1
+            elif ch == "]":
+                delta -= 1
+    return delta
 
 
 def _norm_table(header: str) -> str:
@@ -407,23 +476,29 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
         key_rx = re.compile(r"^\s*hidden_engines\s*=")
         start = next((j for j, ln in enumerate(top) if key_rx.match(ln)), None)
         end = start
+        trailing_comment = ""
         if start is not None:
-            # Handle multi-line array if hand-edited
-            line_val = top[start].split("=", 1)[1]
-            if "[" in line_val and "]" not in line_val:
+            code0, comment0 = _split_toml_comment(top[start])
+            val0 = code0.split("=", 1)[1]
+            depth = _bracket_delta(val0)
+            if depth > 0:
                 k = start + 1
-                while k < len(top) and "]" not in top[k]:
+                while k < len(top) and depth > 0:
+                    ck, _ = _split_toml_comment(top[k])
+                    depth += _bracket_delta(ck)
+                    end = k
                     k += 1
-                end = min(k, len(top) - 1)
+            else:
+                trailing_comment = comment0
         new_sorted = sorted(hidden_set)
         if not new_sorted:
             if start is not None:
                 del top[start:end + 1]
                 changed = True
             return
-        new_line = f"hidden_engines = {_toml_val(new_sorted)}"
+        new_line = f"hidden_engines = {_toml_val(new_sorted)}{trailing_comment}"
         if start is not None:
-            if end == start and top[start].strip() == new_line:
+            if end == start and top[start].strip() == new_line.strip():
                 return
             top[start:end + 1] = [new_line]
             changed = True
@@ -434,19 +509,45 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
             top.insert(ins, new_line)
             changed = True
 
-    def _clear_use_refs(target_name: str, keys: tuple[str, ...]) -> None:
+    def _clear_use_refs(targets: set[str], exact_keys: tuple[str, ...], list_keys: tuple[str, ...] = ()) -> None:
         nonlocal changed
         idx = _find_sec("use")
         if idx is None:
             return
         sec_lines = sections[idx][1]
-        for k in keys:
-            want = f"{k} = {_toml_val(target_name)}"
+        for k in exact_keys:
             key_rx = re.compile(rf"^\s*{re.escape(k)}\s*=")
             hit = next((j for j in range(1, len(sec_lines)) if key_rx.match(sec_lines[j])), None)
-            if hit is not None and sec_lines[hit].strip() == want:
+            if hit is None:
+                continue
+            try:
+                val = tomllib.loads(sec_lines[hit]).get(k)
+            except tomllib.TOMLDecodeError:
+                continue
+            if isinstance(val, str) and val.strip() in targets:
                 sec_lines.pop(hit)
                 changed = True
+        for k in list_keys:
+            key_rx = re.compile(rf"^\s*{re.escape(k)}\s*=")
+            hit = next((j for j in range(1, len(sec_lines)) if key_rx.match(sec_lines[j])), None)
+            if hit is None:
+                continue
+            try:
+                val = tomllib.loads(sec_lines[hit]).get(k)
+            except tomllib.TOMLDecodeError:
+                continue
+            if not isinstance(val, str):
+                continue
+            items = [it.strip() for it in val.split(",") if it.strip()]
+            kept = [it for it in items if not any(it == f"{t}@engine" or it.startswith(f"{t}@engine:") for t in targets)]
+            if len(kept) == len(items):
+                continue
+            _, comment = _split_toml_comment(sec_lines[hit])
+            if kept:
+                sec_lines[hit] = f"{k} = {_toml_val(','.join(kept))}{comment}"
+            else:
+                sec_lines.pop(hit)
+            changed = True
 
     for op in ops:
         if "use" in op:
@@ -484,9 +585,6 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
         if "add_engine" in op:
             name = op["add_engine"]["name"]
             entry = op["add_engine"]["entry"]
-            if name in hidden_set:
-                hidden_set.discard(name)
-                _write_hidden()
             target = f"engines.{name}"
             block = [_engine_header(name)] + [f"{k} = {_toml_val(v)}" for k, v in entry.items()]
             idx = _find_sec(target)
@@ -508,13 +606,13 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
             if idx is not None:
                 sections.pop(idx)
                 changed = True
-            _clear_use_refs(rname, ("run", "resume", "click"))
+            _clear_use_refs({rname}, ("run", "resume", "click", "type", "image"), ("autopilot", "read", "translate"))
         if "hide_engine" in op:
             hname = op["hide_engine"]
             if hname not in hidden_set:
                 hidden_set.add(hname)
                 _write_hidden()
-            _clear_use_refs(hname, ("run", "resume"))
+            _clear_use_refs({hname, f"{hname}-moi"}, ("run", "resume"))
         if "restore_engine" in op:
             rname = op["restore_engine"]
             if rname == "*":

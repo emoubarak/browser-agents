@@ -340,3 +340,69 @@ def test_hide_and_restore_builtin_engines_and_clear_dangling_use(tmp_path, monke
     assert "sonnet" in launcher.engines() and "sonnet-moi" in launcher.engines()
 
 
+def test_engine_config_edge_cases_from_verifier(tmp_path, monkeypatch):
+    from browsie import engines
+
+    # 1. Reserved built-in IDs cannot be used as custom engine names (even when hidden),
+    #    and hide_engine rejects custom/nonexistent engine keys
+    with pytest.raises(engines.ConfigInvalid):
+        engines.add_wish(tmp_path, {"add_engine": {"name": "luna", "type": "openai", "base_url": "http://127.0.0.1:8080/v1", "model": "m"}})
+    with pytest.raises(engines.ConfigInvalid):
+        engines.add_wish(tmp_path, {"hide_engine": "nonexistent"})
+    with pytest.raises(engines.ConfigInvalid):
+        engines.add_wish(tmp_path, {"hide_engine": "my-custom"})
+
+    # 2. Multi-line hidden_engines with `# comment with ]`, [[array_of_tables]], inline comments,
+    #    single-quoted [use] values, -moi cleanup on hide, and full [use] cleanup on remove
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(
+        '# top\n'
+        'hidden_engines = [\n'
+        '  "haiku", # keep ] inside comment\n'
+        ']\n'
+        '\n'
+        '[[items]]\n'
+        'name = "keep-me"\n'
+        '\n'
+        '[use]\n'
+        "run = 'sonnet-moi' # inline note\n"
+        'resume = "sonnet-moi" # inline note 2\n'
+        "type = 'myeng'\n"
+        'image = "myeng"\n'
+        'autopilot = "myeng@engine"\n'
+        'read = "myeng@engine:off"\n'
+        'translate = "myeng@engine,deepseek/v4" # keep rest\n'
+        '\n'
+        '[engines.myeng]\n'
+        'type = "openai"\n'
+        'base_url = "http://127.0.0.1:11434/v1"\n'
+        'model = "qwen3"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BROWSIE_CONFIG", str(cfg_file))
+
+    engines.add_wish(tmp_path, {"hide_engine": "sonnet"})
+    engines.add_wish(tmp_path, {"remove_engine": "myeng"})
+    assert engines.apply_pending(tmp_path) is True
+
+    raw = cfg_file.read_text(encoding="utf-8")
+    parsed = tomllib.loads(raw)
+    assert parsed["hidden_engines"] == ["haiku", "sonnet"]
+    assert parsed["items"] == [{"name": "keep-me"}]
+    assert "hidden_engines" not in parsed["items"][0]
+    assert "myeng" not in (parsed.get("engines") or {})
+    u = parsed.get("use") or {}
+    assert "run" not in u and "resume" not in u
+    assert "type" not in u and "image" not in u
+    assert "autopilot" not in u and "read" not in u
+    assert u["translate"] == "deepseek/v4"
+    assert "# keep rest" in raw
+
+    # 3. Single-line hidden_engines inline comment preserved on update
+    cfg_file.write_text('hidden_engines = ["luna"] # my note\n\n[use]\nclick = "jev"\n', encoding="utf-8")
+    engines.add_wish(tmp_path, {"hide_engine": "haiku"})
+    assert engines.apply_pending(tmp_path) is True
+    assert 'hidden_engines = ["haiku", "luna"] # my note' in cfg_file.read_text(encoding="utf-8")
+
+
+
