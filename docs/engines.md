@@ -34,8 +34,9 @@ A fallback list: `models = "fast@engine,deepseek/deepseek-v4.1-flash@together:of
 ## Run with
 
 The built-in entries (Claude Code, opencode, pi on a local model, Antigravity) stay as they are; each is picked by
-hand and runs under this project's guard. Add any model from a supported harness (`opencode`, `claude`, `agy`, `pi`)
-either from Settings -> Add engine or directly in `config.toml`:
+hand and runs under this project's guard. Hide any built-in you do not want in the UI or Telegram with top-level
+`hidden_engines = ["luna", "deepseek"]` (or click **Remove** / **Restore** in Settings). Add any model from a
+supported harness (`opencode`, `claude`, `agy`, `pi`) either from Settings -> Add engine or directly in `config.toml`:
 
 ```toml
 [engines.muse-ember]

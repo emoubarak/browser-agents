@@ -760,29 +760,37 @@ def put_settings(body: SettingsChange):
 
 @app.get("/api/config")
 def get_config():
-    """Non-secret summary of config.toml ([use] defaults and custom [engines.*]) published by the host."""
+    """Non-secret summary of config.toml ([use] defaults, custom [engines.*], hidden built-ins) published by the host."""
     from . import engines
+    from .launcher import ENGINES, LEGACY_ENGINES
     c = con()
     try:
         stored = (db.get_meta(c).get("config") or {}).get("value")
     finally:
         c.close()
-    out = stored if isinstance(stored, dict) else {"path": "", "use": {}, "engines": {}, "error": ""}
-    return {**out, "pending": engines.wish_path(DATA).exists()}
+    out = stored if isinstance(stored, dict) else {"path": "", "use": {}, "engines": {}, "hidden": [], "error": ""}
+    hidden_keys = out.get("hidden") if isinstance(out.get("hidden"), list) else []
+    hidden_details = []
+    for k in hidden_keys:
+        e = ENGINES.get(k) or LEGACY_ENGINES.get(k) or {}
+        hidden_details.append({"key": k, "label": e.get("label", k), "harness": e.get("harness", "")})
+    return {**out, "hidden": hidden_keys, "hidden_details": hidden_details, "pending": engines.wish_path(DATA).exists()}
 
 
 class ConfigChange(BaseModel):
     use: dict[str, str | None] | None = None
     add_engine: dict | None = None
     remove_engine: str | None = None
+    hide_engine: str | None = None
+    restore_engine: str | None = None
 
 
 @app.put("/api/config", status_code=202)
 def put_config(body: ConfigChange):
-    """Queue an atomic edit to config.toml ([use] defaults or custom [engines.*]): applied by the host reconciler."""
+    """Queue an atomic edit to config.toml ([use] defaults, custom [engines.*], or hidden built-ins): applied by the host reconciler."""
     from . import engines
     try:
-        return engines.add_wish(DATA, body.model_dump(exclude_none=True))
+        return engines.add_wish(DATA, body.model_dump(exclude_unset=True))
     except engines.ConfigInvalid as exc:
         raise HTTPException(422, str(exc))
 

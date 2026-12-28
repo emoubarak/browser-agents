@@ -56,6 +56,17 @@ def entries() -> dict:
     return {name: e for name, e in tables.items() if NAME_RX.match(name) and isinstance(e, dict) and problem(e) == ""}
 
 
+def hidden_engines() -> set[str]:
+    """Built-in engine keys hidden by the owner in config.toml (`hidden_engines = [...]`)."""
+    try:
+        raw = load().get("hidden_engines")
+    except ValueError:
+        return set()
+    if not isinstance(raw, list):
+        return set()
+    return {str(k).strip().lower() for k in raw if isinstance(k, str) and NAME_RX.match(k.strip().lower())}
+
+
 def problem(entry: dict) -> str:
     """Why this table cannot be used, or ''."""
     kind = entry.get("type")
@@ -162,9 +173,11 @@ def summary() -> dict:
     try:
         cfg = load()
     except ValueError as exc:
-        return {"path": str(config_path()), "use": {}, "engines": {}, "error": str(exc)}
+        return {"path": str(config_path()), "use": {}, "engines": {}, "hidden": [], "error": str(exc)}
     raw_use = cfg.get("use") if isinstance(cfg.get("use"), dict) else {}
     use_out = {str(k): str(v) for k, v in raw_use.items() if isinstance(v, (str, int, float, bool))}
+    raw_hidden = cfg.get("hidden_engines") if isinstance(cfg.get("hidden_engines"), list) else []
+    hidden_out = sorted({str(k).strip().lower() for k in raw_hidden if isinstance(k, str) and NAME_RX.match(k.strip().lower())})
     eng_out = {}
     for name, tbl in entries().items():
         if tbl.get("type") == "harness":
@@ -194,7 +207,7 @@ def summary() -> dict:
                 "label": str(tbl.get("label") or ""),
                 "removable": name != DEFAULT_NAME,
             }
-    return {"path": str(config_path()), "use": use_out, "engines": eng_out, "error": ""}
+    return {"path": str(config_path()), "use": use_out, "engines": eng_out, "hidden": hidden_out, "error": ""}
 
 
 def _clean_line(val: str, label: str) -> str:
@@ -297,6 +310,16 @@ def clean_wish(body: dict) -> dict:
         if not NAME_RX.match(rname) or rname == DEFAULT_NAME:
             raise ConfigInvalid(f"cannot remove engine: {rname!r}")
         out["remove_engine"] = rname
+    if "hide_engine" in body and body["hide_engine"] is not None:
+        hname = str(body["hide_engine"]).strip().lower()
+        if not NAME_RX.match(hname) or hname == DEFAULT_NAME:
+            raise ConfigInvalid(f"cannot hide engine: {hname!r}")
+        out["hide_engine"] = hname
+    if "restore_engine" in body and body["restore_engine"] is not None:
+        rname = str(body["restore_engine"]).strip().lower()
+        if rname != "*" and (not NAME_RX.match(rname) or rname == DEFAULT_NAME):
+            raise ConfigInvalid(f"cannot restore engine: {rname!r}")
+        out["restore_engine"] = rname
     if not out:
         raise ConfigInvalid("no config change provided")
     return out
@@ -368,12 +391,62 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
     sections.append((cur_name, cur_lines))
 
     changed = False
+    existing_cfg = tomllib.loads(existing_text) if existing_text.strip() else {}
+    raw_hid = existing_cfg.get("hidden_engines") if isinstance(existing_cfg.get("hidden_engines"), list) else []
+    hidden_set = {str(k).strip().lower() for k in raw_hid if isinstance(k, str) and NAME_RX.match(k.strip().lower())}
 
     def _find_sec(target: str) -> int | None:
         for i, (sname, _) in enumerate(sections):
             if sname == target:
                 return i
         return None
+
+    def _write_hidden() -> None:
+        nonlocal changed
+        top = sections[0][1]
+        key_rx = re.compile(r"^\s*hidden_engines\s*=")
+        start = next((j for j, ln in enumerate(top) if key_rx.match(ln)), None)
+        end = start
+        if start is not None:
+            # Handle multi-line array if hand-edited
+            line_val = top[start].split("=", 1)[1]
+            if "[" in line_val and "]" not in line_val:
+                k = start + 1
+                while k < len(top) and "]" not in top[k]:
+                    k += 1
+                end = min(k, len(top) - 1)
+        new_sorted = sorted(hidden_set)
+        if not new_sorted:
+            if start is not None:
+                del top[start:end + 1]
+                changed = True
+            return
+        new_line = f"hidden_engines = {_toml_val(new_sorted)}"
+        if start is not None:
+            if end == start and top[start].strip() == new_line:
+                return
+            top[start:end + 1] = [new_line]
+            changed = True
+        else:
+            ins = len(top)
+            while ins > 0 and not top[ins - 1].strip():
+                ins -= 1
+            top.insert(ins, new_line)
+            changed = True
+
+    def _clear_use_refs(target_name: str, keys: tuple[str, ...]) -> None:
+        nonlocal changed
+        idx = _find_sec("use")
+        if idx is None:
+            return
+        sec_lines = sections[idx][1]
+        for k in keys:
+            want = f"{k} = {_toml_val(target_name)}"
+            key_rx = re.compile(rf"^\s*{re.escape(k)}\s*=")
+            hit = next((j for j in range(1, len(sec_lines)) if key_rx.match(sec_lines[j])), None)
+            if hit is not None and sec_lines[hit].strip() == want:
+                sec_lines.pop(hit)
+                changed = True
 
     for op in ops:
         if "use" in op:
@@ -411,6 +484,9 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
         if "add_engine" in op:
             name = op["add_engine"]["name"]
             entry = op["add_engine"]["entry"]
+            if name in hidden_set:
+                hidden_set.discard(name)
+                _write_hidden()
             target = f"engines.{name}"
             block = [_engine_header(name)] + [f"{k} = {_toml_val(v)}" for k, v in entry.items()]
             idx = _find_sec(target)
@@ -426,11 +502,28 @@ def _patch_toml(existing_text: str, ops: list[dict]) -> tuple[str, bool]:
                 sections.append((target, block))
                 changed = True
         if "remove_engine" in op:
-            target = f"engines.{op['remove_engine']}"
+            rname = op["remove_engine"]
+            target = f"engines.{rname}"
             idx = _find_sec(target)
             if idx is not None:
                 sections.pop(idx)
                 changed = True
+            _clear_use_refs(rname, ("run", "resume", "click"))
+        if "hide_engine" in op:
+            hname = op["hide_engine"]
+            if hname not in hidden_set:
+                hidden_set.add(hname)
+                _write_hidden()
+            _clear_use_refs(hname, ("run", "resume"))
+        if "restore_engine" in op:
+            rname = op["restore_engine"]
+            if rname == "*":
+                if hidden_set:
+                    hidden_set.clear()
+                    _write_hidden()
+            elif rname in hidden_set:
+                hidden_set.discard(rname)
+                _write_hidden()
 
     out_lines: list[str] = []
     for _, slines in sections:

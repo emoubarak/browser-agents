@@ -190,10 +190,14 @@ def engines() -> dict:
     """The « Lancer avec » choices offered now: the fixed ones, plus `local` when a local server answers.
 
     This is what the select shows. A task recorded with an older local key resolves to `local` (engine_entry).
-    LAUNCH_ENGINES filters the offer: engine keys, harness names (claude/opencode/pi), or "local" (= every pi engine)."""
-    out = dict(ENGINES)
+    LAUNCH_ENGINES filters the offer: engine keys, harness names (claude/opencode/pi), or "local" (= every pi engine).
+    Built-in keys listed in `hidden_engines` of config.toml are omitted from the offer (while still resolving in
+    engine_entry() so historical tasks keep working)."""
+    from .engines import hidden_engines
+    hidden = hidden_engines()
+    out = {k: e for k, e in ENGINES.items() if k not in hidden and e.get("base", k) not in hidden}
     loc = local_engine()
-    if loc:
+    if loc and LOCAL not in hidden:
         out[LOCAL] = loc
     for key, e in own_engines().items():
         out.setdefault(key, e)   # a built-in entry keeps its name
@@ -742,12 +746,17 @@ def dynamic_engine_entry(key: str) -> dict | None:
 
 
 def engine_entry(key: str) -> dict | None:
-    """One engine by its key: offered, picked from a catalog, or legacy. None for a key nobody ever knew.
+    """One engine by its key: offered, picked from a catalog, hidden built-in, or legacy. None for a key nobody ever knew.
     Every key once recorded for the local model (`local-rtx`, `qwen3.8-flash-next`...) is the `local` entry now."""
     if not key:
         return None
     key = local_key(key)
-    return engines().get(key) or dynamic_engine_entry(key) or LEGACY_ENGINES.get(key)
+    hit = engines().get(key) or dynamic_engine_entry(key)
+    if hit:
+        return hit
+    if key in ENGINES and _harness_allowed(key, ENGINES[key].get("harness", "claude")):
+        return ENGINES[key]
+    return LEGACY_ENGINES.get(key)
 # « mon Claude » (the switch next to « sans notification »): the same model as the user's own Claude, as in his
 # terminal: his settings, skills, MCP servers, ~/.bashrc keys and permission mode. None of the task sandbox below
 # (policy.md rule 2, user's decision 2026-10-09). Anthropic models only: shown only for the Claude harness,

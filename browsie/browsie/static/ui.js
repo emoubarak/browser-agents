@@ -175,12 +175,13 @@ const state = {
 
   // Settings UI state
   showAllSkills: false,
-  showAllEngines: false,
   showAddEngine: false,
+  editingEngineName: "",
   showEnvSettings: false,
   showAllSettingsGroups: false,
   settingsDirty: {},
   settingsErase: new Set(),
+  lastRenderKey: "",
 
   // Cascading Engine Builder state (Harness -> Provider -> Model)
   engBuilder: {
@@ -206,6 +207,7 @@ const state = {
   activeAsk: null,
   composer: {
     engine: "",
+    full: false,
     repeat: "once",
     egress: "auto",
     sites: "",
@@ -282,15 +284,43 @@ function byLabel(v) {
   return rest ? `${base}: ${rest}` : base;
 }
 
+function compactEngineLabel(raw) {
+  let s = cleanLabel(raw || "").trim();
+  if (s.length > 42) {
+    s = s.replace(/\s*\([^)]{14,}\)\s*/g, " ").replace(/:\s+[^:]{12,}$/, "").replace(/\s{2,}/g, " ").trim();
+  }
+  return s;
+}
+
+function hasMyClaudeVariant(engineKey) {
+  return Boolean(engineKey && state.engines.some((e) => e.full && e.key === `${engineKey}-moi`));
+}
+
+function effectiveComposerEngine() {
+  const base = state.composer.engine;
+  if (state.composer.full && hasMyClaudeVariant(base)) return `${base}-moi`;
+  return base;
+}
+
 function shortEngineLabel(keyOrLabel) {
   if (!keyOrLabel) return "Queue for CLI";
   const found = state.engines.find((e) => e.key === keyOrLabel);
   if (found) {
-    const cleaned = cleanLabel(found.label).split("(")[0].trim();
+    const cleaned = compactEngineLabel(found.label).split("(")[0].trim();
     return cleaned.length > 28 ? cleaned.slice(0, 27) + "..." : cleaned;
   }
   const raw = String(keyOrLabel).replace(/^(openrouter|opencode-go|opencode)\//, "");
   return raw.length > 28 ? raw.slice(0, 27) + "..." : raw;
+}
+
+function plainPreview(md, max = 160) {
+  const line = String(md || "").split("\n").map((l) => l.trim()).find((l) => l && !/^[-|:=]{3,}$/.test(l)) || "";
+  return line
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_`#>~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
 }
 
 function shortDecisionLabel(key) {
@@ -637,22 +667,52 @@ async function refreshSettings() {
   state.settingsData = await getJson("/api/settings");
 }
 
-async function refreshConfig() {
-  const [cfg, eng, decs, har] = await Promise.all([
+async function refreshConfig(includeHarnesses = false) {
+  const jobs = [
     getJson("/api/config").catch(() => null),
     getJson("/api/engines").catch(() => []),
     getJson("/api/decisions").catch(() => ({ decisions: [], default: "", openrouter: false })),
-    getJson("/api/harnesses").catch(() => []),
-  ]);
+  ];
+  const wantHar = includeHarnesses || !state.harnesses.length;
+  if (wantHar) jobs.push(getJson("/api/harnesses").catch(() => []));
+  const [cfg, eng, decs, har] = await Promise.all(jobs);
   if (cfg) state.configData = cfg;
-  if (Array.isArray(eng)) state.engines = eng;
+  if (Array.isArray(eng)) {
+    state.engines = eng;
+    const cur = state.composer.engine;
+    const validDyn = cur && (cur.startsWith("openrouter/") || cur.startsWith("opencode/") || cur.startsWith("opencode-go/"));
+    if (cur && !validDyn && !state.engines.some((e) => e.key === cur)) {
+      const def = state.engines.find((e) => !e.full && e.default) || state.engines.find((e) => !e.full);
+      state.composer.engine = def ? def.key : "";
+      localStorage.setItem("browsie_engine", state.composer.engine);
+    }
+    if (state.composer.full && !hasMyClaudeVariant(state.composer.engine)) state.composer.full = false;
+  }
   state.decisions = Array.isArray(decs?.decisions) ? decs.decisions : [];
   state.decisionDefault = decs?.default || "";
   state.decisionOpenRouter = Boolean(decs?.openrouter);
-  if (Array.isArray(har) && har.length) {
+  if (wantHar && Array.isArray(har) && har.length) {
     state.harnesses = har;
-    syncEngBuilderDefaults();
+    if (!state.showAddEngine) syncEngBuilderDefaults();
   }
+}
+
+let configPollTimer = null;
+function pollConfigUntilSynced() {
+  clearTimeout(configPollTimer);
+  if (state.configData) state.configData = { ...state.configData, pending: true };
+  render();
+  const delays = [450, 900, 1600, 2600];
+  let step = 0;
+  const tick = async () => {
+    await refreshConfig(false).catch(() => {});
+    if (!isUserEditingStage()) render();
+    step += 1;
+    if (state.configData?.pending && step < delays.length) {
+      configPollTimer = setTimeout(tick, delays[step]);
+    }
+  };
+  configPollTimer = setTimeout(tick, delays[0]);
 }
 
 async function loadInitial() {
@@ -666,16 +726,16 @@ async function loadInitial() {
       refreshSchedules(),
       refreshHealth(),
       refreshSettings().catch(() => {}),
-      refreshConfig(),
+      refreshConfig(true),
     ]);
     state.skills = Array.isArray(skills) ? skills : [];
     state.orModels = Array.isArray(orModels) ? orModels : [];
     state.ocModels = Array.isArray(ocModels) ? ocModels : [];
 
-    const def = state.engines.find((e) => e.default) || state.engines[0];
+    const def = state.engines.find((e) => !e.full && e.default) || state.engines.find((e) => !e.full);
     const savedEng = localStorage.getItem("browsie_engine");
     const validDynamic = savedEng && (savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/") || savedEng.startsWith("opencode-go/"));
-    if (savedEng !== null && (savedEng === "" || state.engines.some((e) => e.key === savedEng) || validDynamic)) {
+    if (savedEng !== null && (savedEng === "" || state.engines.some((e) => !e.full && e.key === savedEng) || validDynamic)) {
       state.composer.engine = savedEng;
     } else if (def) {
       state.composer.engine = def.key;
@@ -683,7 +743,7 @@ async function loadInitial() {
 
     state.loaded = true;
     state.online = true;
-    await applyInitialHash();
+    await applyInitialHash(true);
     render();
   } catch (err) {
     state.loaded = true;
@@ -693,11 +753,50 @@ async function loadInitial() {
   }
 }
 
+const liveShotSrc = new Map(); // shotBase -> last successfully preloaded ?t=N URL
+let lastSidebarHtml = "";
+let lastStageHtml = "";
+let pointerDown = false;
+let scrollBusyUntil = 0;
+let scrollFlushTimer = null;
+
 function isUserEditingStage() {
+  const stage = $("#stage");
   const a = document.activeElement;
-  if (a && a.closest("#stage") && a.matches("input, textarea")) return true;
+  if (a && stage && a.closest("#stage") && a.matches("input, textarea")) return true;
   if ($("#stage .picker.open")) return true;
+  if (pointerDown) return true;
+  if (Date.now() < scrollBusyUntil) return true;
+  try {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim() && stage && sel.anchorNode && stage.contains(sel.anchorNode)) return true;
+  } catch { /* noop */ }
   return false;
+}
+
+function flushPendingRender() {
+  if (state.pendingRender && !isUserEditingStage()) {
+    state.pendingRender = false;
+    render(false);
+  }
+}
+
+function refreshLiveShotsInPlace() {
+  const imgs = $$("img[data-live-shot]", $("#stage"));
+  if (!imgs.length) return;
+  state.shotTick += 1;
+  const tick = state.shotTick;
+  for (const img of imgs) {
+    const base = img.dataset.liveShot;
+    if (!base) continue;
+    const nextUrl = `${base}?t=${tick}`;
+    const probe = new Image();
+    probe.onload = () => {
+      liveShotSrc.set(base, nextUrl);
+      if (img.isConnected && img.dataset.liveShot === base) img.src = nextUrl;
+    };
+    probe.src = nextUrl;
+  }
 }
 
 function captureThreadScroll() {
@@ -725,7 +824,7 @@ function scheduleRender() {
     return;
   }
   state.pendingRender = false;
-  render();
+  render(false);
 }
 
 function connectStream() {
@@ -746,7 +845,7 @@ function connectStream() {
     });
     es.addEventListener("schedules", () => { refreshSchedules().then(scheduleRender).catch(() => {}); });
     es.addEventListener("meta", () => {
-      refreshConfig().then(scheduleRender).catch(() => {});
+      refreshConfig(true).then(scheduleRender).catch(() => {});
     });
     es.onerror = () => {
       state.online = false;
@@ -761,25 +860,26 @@ function connectStream() {
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
     const liveActive = state.activeTasks.some((t) => t.status === "en_cours") || state.threadTask?.status === "en_cours";
-    if (liveActive) {
-      state.shotTick += 1;
-      if ((state.screen === "inbox" || state.screen === "thread") && !isUserEditingStage()) render();
+    if (liveActive && (state.screen === "inbox" || state.screen === "thread")) {
+      refreshLiveShotsInPlace();
     }
   }, 6000);
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
     refreshHealth().then(() => {
       updateHostLed();
-      if (state.screen === "settings" && state.settingsTab === "host" && !isUserEditingStage()) render();
+      if (state.screen === "settings" && state.settingsTab === "host" && !isUserEditingStage()) render(false);
     }).catch(() => { state.online = false; updateHostLed(); });
-    if (state.screen === "settings" && state.settingsTab === "general" && !Object.keys(state.settingsDirty).length && !state.settingsErase.size) {
-      Promise.all([refreshSettings(), refreshConfig()]).then(() => { if (!isUserEditingStage()) render(); }).catch(() => {});
+    if (state.screen === "settings" && state.settingsTab === "general" && !state.showAddEngine && !Object.keys(state.settingsDirty).length && !state.settingsErase.size) {
+      Promise.all([refreshSettings(), refreshConfig(false)]).then(() => { if (!isUserEditingStage()) render(false); }).catch(() => {});
     }
-  }, 12000);
+  }, 15000);
 }
 
+let lastHistHash = location.hash;
+
 // ---------- NAVIGATION & HASH SYNC ----------
-function syncHash() {
+function syncHash(push = false) {
   let target = "#inbox";
   if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}` : "#new";
   else if (state.screen === "thread" && state.selectedTaskId) target = `#tasks/${state.selectedTaskId}`;
@@ -788,12 +888,16 @@ function syncHash() {
   else if (state.screen === "settings") target = "#settings";
   else if (state.screen === "agent" && state.selectedAgent) target = `#agent/${encodeURIComponent(state.selectedAgent)}`;
   else if (state.screen === "day1") target = "#day1";
+  lastHistHash = target;
   if (location.hash !== target) {
-    try { history.replaceState(null, "", target); } catch { /* noop */ }
+    try {
+      if (push) history.pushState(null, "", target);
+      else history.replaceState(null, "", target);
+    } catch { /* noop */ }
   }
 }
 
-async function applyInitialHash() {
+async function applyInitialHash(fromInitial = false) {
   const h = (location.hash || "")
     .replace(/^#taches(?=$|\/)/, "#tasks")
     .replace(/^#profils$/, "#profiles")
@@ -813,7 +917,7 @@ async function applyInitialHash() {
     state.mobShowSidebar = false;
     if (newMatch[1]) {
       const name = decodeURIComponent(newMatch[1]);
-      if (state.profiles.some((p) => p.name === name)) state.composer.target = name;
+      if (name === "ephemere" || state.profiles.some((p) => p.name === name)) state.composer.target = name;
     }
   } else if (agentMatch) {
     const name = decodeURIComponent(agentMatch[1]);
@@ -835,38 +939,43 @@ async function applyInitialHash() {
   } else if (h === "#settings") {
     state.screen = "settings";
     state.mobShowSidebar = false;
-    await Promise.all([refreshSettings(), refreshConfig(), refreshHealth()]).catch(() => {});
+    if (!fromInitial) await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
   } else if (h === "#inbox") {
     state.screen = "inbox";
     state.mobShowSidebar = false;
   } else if (h === "#day1" || (!h && state.profiles.length === 0)) {
     state.screen = "day1";
+  } else if (!h) {
+    state.screen = "inbox";
+    state.mobShowSidebar = false;
   }
 }
 
 async function navigateTo(screen) {
+  const push = state.screen !== screen;
   state.screen = screen;
   state.mobShowSidebar = false;
-  syncHash();
+  syncHash(push);
   render();
   if (screen === "runs") {
     await refreshRuns(false);
     render();
   } else if (screen === "settings") {
-    await Promise.all([refreshSettings(), refreshConfig(), refreshHealth()]).catch(() => {});
+    await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
     render();
   }
 }
 
 function openNewTask(targetAgent = null) {
-  if (targetAgent && state.profiles.some((p) => p.name === targetAgent)) {
+  if (targetAgent && (targetAgent === "ephemere" || state.profiles.some((p) => p.name === targetAgent))) {
     state.composer.target = targetAgent;
   } else if (!targetAgent) {
     state.composer.target = "auto";
   }
+  const push = state.screen !== "new";
   state.screen = "new";
   state.mobShowSidebar = false;
-  syncHash();
+  syncHash(push);
   render();
   $("#comp-input", $("#stage"))?.focus();
 }
@@ -875,6 +984,7 @@ async function openThread(taskId, from = null) {
   if (from) state.prevScreen = from;
   else if (state.screen !== "thread") state.prevScreen = { screen: state.screen, agent: state.selectedAgent };
   const changed = state.selectedTaskId !== taskId;
+  const push = state.screen !== "thread" || changed;
   state.screen = "thread";
   state.selectedTaskId = taskId;
   state.threadScrollPin = true;
@@ -886,7 +996,7 @@ async function openThread(taskId, from = null) {
     state.threadReplyText = "";
     state.optimisticFollowup = null;
   }
-  syncHash();
+  syncHash(push);
   render();
   await refreshThread(taskId, false);
   state.threadScrollPin = true;
@@ -895,12 +1005,13 @@ async function openThread(taskId, from = null) {
 
 async function openAgent(name, tab = "threads") {
   const changed = state.selectedAgent !== name;
+  const push = state.screen !== "agent" || changed;
   state.screen = "agent";
   state.selectedAgent = name;
   state.agentTab = tab;
   state.mobShowSidebar = false;
   if (changed) state.agentTasks = [];
-  syncHash();
+  syncHash(push);
   render();
   if (tab === "threads") {
     await refreshAgentTasks(name, false);
@@ -1046,7 +1157,11 @@ function renderSidebarAgents() {
   }
 
   const list = $("#sb-list");
+  if (html === lastSidebarHtml) return;
+  const prevTop = list.scrollTop;
+  lastSidebarHtml = html;
   list.innerHTML = html;
+  list.scrollTop = prevTop;
   list.querySelectorAll("[data-toggle-group]").forEach((b) => {
     b.addEventListener("click", () => {
       const g = b.dataset.toggleGroup;
@@ -1164,7 +1279,7 @@ function renderInboxCard(t) {
   const isActive = t.status === "en_cours" || isTaskWaiting(t);
   const mood = t.status === "bloque" ? "error" : isTaskWaiting(t) ? "needs" : t.status === "en_cours" ? "working" : "idle";
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
-  const shotUrl = shotBase ? (t.status === "en_cours" ? `${shotBase}?t=${state.shotTick}` : shotBase) : "";
+  const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
 
   const metaParts = [ago(t.updated_at || t.created_at), `#${t.id}`];
@@ -1177,6 +1292,8 @@ function renderInboxCard(t) {
       ? `I clicked "${t.final_click}"`
       : "Mark finished";
 
+  const canLaunch = t.status === "en_attente" && t.launch !== "demandee" && t.launch !== "en_cours";
+
   return `
     <article class="hcard" data-task-id="${t.id}">
       <div class="hc-top">
@@ -1184,6 +1301,7 @@ function renderInboxCard(t) {
           ${renderOrb(getProfileOrb(t.identity), 34, mood, `${t.identity}-${t.id}`)}
           <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
           <span class="state-chip ${tl.tone}"><span class="live-dot ${tl.tone}"></span>${esc(tl.label)}</span>
+          ${t.launch === "erreur" ? `<span class="state-chip bad">Launch failed</span>` : ""}
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
         <div class="hc-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
@@ -1192,7 +1310,7 @@ function renderInboxCard(t) {
       <button type="button" class="hc-open-body" data-open-thread="${t.id}">
         <span class="hc-goal">${esc(t.goal)}</span>
         ${t.detail ? `<span class="hc-detail">${esc(t.detail)}</span>` : ""}
-        ${t.result ? `<span class="hc-detail">${esc(String(t.result).split("\n").find((l) => l.trim())?.slice(0, 180) || "")}</span>` : ""}
+        ${t.result ? `<span class="hc-detail">${esc(plainPreview(t.result, 180))}</span>` : ""}
       </button>
 
       ${shotUrl ? `
@@ -1205,7 +1323,7 @@ function renderInboxCard(t) {
             }
           </div>
           <a href="${esc(isActive ? liveHref : shotBase)}" target="_blank" rel="noopener">
-            <img loading="lazy" src="${esc(shotUrl)}" alt="Browser capture for task ${t.id}">
+            <img loading="lazy" src="${esc(shotUrl)}" ${t.status === "en_cours" ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
           </a>
         </figure>
       ` : ""}
@@ -1213,6 +1331,7 @@ function renderInboxCard(t) {
       <div class="hc-foot">
         <div class="hc-acts">
           ${t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
+          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${t.launch === "erreur" ? "Retry" : "Run now"}</button>` : ""}
           ${(t.status === "a_verifier" || t.status === "a_valider")
             ? `<button type="button" class="btn ${t.status === "a_verifier" ? "pri" : "subtle"} sm" data-task-act="finish" data-id="${t.id}">${esc(finishLabel)}</button>`
             : t.needs_human
@@ -1236,7 +1355,7 @@ function renderThreadRowList(list, showAgent = true) {
     <div class="hist-list">
       ${list.map((t) => {
         const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
-        const preview = t.detail || (t.result ? String(t.result).split("\n").find((l) => l.trim())?.slice(0, 110) : "");
+        const preview = t.detail || (t.result ? plainPreview(t.result, 110) : "");
         return `
           <div class="hist-item">
             <button type="button" class="hist-row" data-open-thread="${t.id}">
@@ -1349,15 +1468,15 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
         ` : ""}
         ${customFirst.length ? `
           ${customFirst.map((e) => `
-            <button type="button" class="picker-opt${e.key === currentEngine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}">
-              <span>${esc(cleanLabel(e.label))}</span><span class="picker-hint">${esc(e.provider || e.harness)}</span>
+            <button type="button" class="picker-opt${e.key === currentEngine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}" title="${esc(cleanLabel(e.label))}">
+              <span>${esc(compactEngineLabel(e.label))}</span><span class="picker-hint">${esc(e.provider || e.harness)}</span>
             </button>
           `).join("")}
           <div class="picker-sep"></div>
         ` : ""}
         ${builtIn.map((e) => `
-          <button type="button" class="picker-opt${e.key === currentEngine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}">
-            <span>${esc(cleanLabel(e.label))}</span><span class="picker-hint">${esc(e.harness)}</span>
+          <button type="button" class="picker-opt${e.key === currentEngine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}" title="${esc(cleanLabel(e.label))}">
+            <span>${esc(compactEngineLabel(e.label))}</span><span class="picker-hint">${esc(e.harness)}</span>
           </button>
         `).join("")}
         <div class="picker-sep"></div>
@@ -1384,6 +1503,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
     : [];
 
   const activeChips = [];
+  if (state.composer.full && hasMyClaudeVariant(state.composer.engine)) activeChips.push({ key: "full", label: "My Claude" });
   if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
   if (!isAuto && state.composer.repeat !== "once") activeChips.push({ key: "repeat", label: state.composer.repeat === "daily" ? "Daily" : "Weekdays" });
   if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Proxy" : "Direct IP" });
@@ -1406,6 +1526,9 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                 <div class="picker-menu${inline ? " down" : ""}" role="listbox">
                   <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
                     <span>Auto-route by sentence</span><span class="picker-hint">AI router</span>
+                  </button>
+                  <button type="button" class="picker-opt${state.composer.target === "ephemere" ? " active" : ""}" role="option" data-pick-target="ephemere">
+                    <span>Ephemeral</span><span class="picker-hint">one-shot browser</span>
                   </button>
                   <div class="picker-sep"></div>
                   ${state.profiles.map((p) => `
@@ -1433,6 +1556,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                     <span class="opt-lbl">Flags</span>
                     <div class="hc-acts">
                       <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
+                      ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full host access)</button>` : ""}
                     </div>
                   </div>
                 ` : `
@@ -1477,6 +1601,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                     <div class="hc-acts">
                       <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
                       <button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag>Shared browser</button>
+                      ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full host access)</button>` : ""}
                     </div>
                   </div>
                 `}
@@ -1582,8 +1707,9 @@ function renderInboxScreen() {
 
 // ---------- SCREEN 2: NEW THREAD (CLEAN CHAT ENTRY) ----------
 function renderNewThreadScreen() {
-  const target = state.composer.target !== "auto" ? state.profiles.find((p) => p.name === state.composer.target) : null;
-  const orb = target ? getProfileOrb(target.name) : { color: "tangerine", mode: "none" };
+  const isEph = state.composer.target === "ephemere";
+  const target = state.composer.target !== "auto" && !isEph ? state.profiles.find((p) => p.name === state.composer.target) : null;
+  const orb = target ? getProfileOrb(target.name) : { color: isEph ? "cobalt" : "tangerine", mode: "none" };
   const mood = target ? profileMood(target.name) : "idle";
   const recent = target
     ? state.inboxPreview.filter((t) => t.identity === target.name).slice(0, 3)
@@ -1596,7 +1722,7 @@ function renderNewThreadScreen() {
           <button type="button" class="icon-btn thread-back" id="btn-new-back" aria-label="Back">${icon("chevron-left")}</button>
           <div>
             <h1 class="vh-title">New task</h1>
-            <div class="vh-sub">${target ? `Starts a new thread on ${pname(target.name)}` : "Starts a new thread on any agent"}</div>
+            <div class="vh-sub">${target ? `Starts a new thread on ${pname(target.name)}` : isEph ? "Starts a new thread on a clean one-shot browser" : "Starts a new thread on any agent"}</div>
           </div>
         </div>
       </div>
@@ -1604,9 +1730,9 @@ function renderNewThreadScreen() {
 
     <div class="new-wrap">
       <div class="new-hero">
-        ${renderOrb(orb, 56, mood, target ? `new-${target.name}` : "new-auto")}
-        <h1>${target ? `Ask ${esc(pname(target.name))}` : "What should Browsie do?"}</h1>
-        <p>${target ? (esc(target.notes) || "Type a task below. Its thread opens right away so you can watch live and reply.") : "Pick an agent below or keep Auto-route. Each task opens as its own thread."}</p>
+        ${renderOrb(orb, 56, mood, target ? `new-${target.name}` : isEph ? "new-eph" : "new-auto")}
+        <h1>${target ? `Ask ${esc(pname(target.name))}` : isEph ? "Run in an ephemeral browser" : "What should Browsie do?"}</h1>
+        <p>${target ? (esc(target.notes) || "Type a task below. Its thread opens right away so you can watch live and reply.") : isEph ? "Starts a fresh Chromium session with no saved logins and discards it once done." : "Pick an agent below or keep Auto-route. Each task opens as its own thread."}</p>
         ${recent.length ? `
           <div class="new-recent">
             <span class="section-meta">Or resume a recent thread</span>
@@ -1687,8 +1813,8 @@ function renderThreadScreen() {
   const mood = t.status === "bloque" ? "error" : waiting ? "needs" : t.status === "en_cours" ? "working" : "idle";
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
-  const shotUrl = shotBase ? (t.status === "en_cours" ? `${shotBase}?t=${state.shotTick}` : shotBase) : "";
-  const canLaunch = t.status === "en_attente" && !t.launch;
+  const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
+  const canLaunch = t.status === "en_attente" && t.launch !== "demandee" && t.launch !== "en_cours";
   const turns = buildThreadTurns(t, state.threadEvents);
 
   const fUrl = (f) => `/api/files/${t.id}/${encodeURIComponent(f)}`;
@@ -1707,6 +1833,7 @@ function renderThreadScreen() {
   if (t.created_by) headMeta.push(byLabel(t.created_by));
 
   const initOpts = [];
+  if (Array.isArray(t.sites) && t.sites.length) initOpts.push(`Sites: ${t.sites.join(", ")}`);
   if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Proxy" : "Direct IP");
   if (t.decision_engine) initOpts.push(`Clicks: ${shortDecisionLabel(t.decision_engine)}`);
   if (t.quiet) initOpts.push("Quiet");
@@ -1733,7 +1860,7 @@ function renderThreadScreen() {
               ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Live browser</a>`
               : ""
           }
-          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
+          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${t.launch === "erreur" ? "Retry" : "Run now"}</button>` : ""}
           ${!isEnded ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
           ${isEnded ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
@@ -1770,7 +1897,7 @@ function renderThreadScreen() {
                 </div>
                 <div class="turn-agent-body">
                   ${stepRows.length ? `
-                    <details class="steps-disclosure">
+                    <details class="steps-disclosure" data-det-key="steps-${t.id}-${idx}">
                       <summary>
                         ${icon("chevron-right", "sm")}
                         <span>${stepRows.length} ${stepRows.length === 1 ? "step" : "steps"}${lastStepMsg ? `, last: ${esc(lastStepMsg)}` : ""}</span>
@@ -1801,13 +1928,13 @@ function renderThreadScreen() {
                         }
                       </div>
                       <a href="${esc(isActive ? liveHref : shotBase)}" target="_blank" rel="noopener">
-                        <img loading="lazy" src="${esc(shotUrl)}" alt="Browser capture for task ${t.id}">
+                        <img loading="lazy" src="${esc(shotUrl)}" ${t.status === "en_cours" ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
                       </a>
                     </figure>
                   ` : ""}
 
                   ${turn.results.length > 1 ? `
-                    <details class="steps-disclosure">
+                    <details class="steps-disclosure" data-det-key="prev-${t.id}-${idx}">
                       <summary>${icon("chevron-right", "sm")}<span>Previous results (${turn.results.length - 1})</span></summary>
                       <div class="steps-disclosure-body">${turn.results.slice(0, -1).map((r) => renderMarkdown(r.text)).join("")}</div>
                     </details>
@@ -1842,6 +1969,12 @@ function renderThreadScreen() {
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
             </div>
             <div class="takeover-note">Or write an instruction below to hand this task back to the AI.</div>
+          </div>
+        ` : t.launch === "erreur" && t.status === "en_attente" ? `
+          <div class="takeover-card">
+            <div class="takeover-head"><span class="live-dot bad"></span><span>Last run failed to start</span></div>
+            <div class="hc-detail">Check the steps above, pick another engine below, or click Retry to launch again.</div>
+            <div class="hc-acts"><button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button></div>
           </div>
         ` : (t.status === "en_cours" || t.launch === "demandee") ? `
           <div class="working-row">
@@ -2313,9 +2446,78 @@ function autoFillEngNames() {
   const mid = eb.model === "__custom__" ? eb.customModel.trim() : eb.model;
   const mObj = (prov?.models || []).find((m) => m.id === mid);
   const autoLabel = mObj?.label || (mid ? mid.split("/").pop() : prov?.label || h?.label || "");
-  const autoId = slugify(mid ? mid.split("/").pop() : prov?.id || h?.id || "");
+  let autoId = slugify(mid ? mid.split("/").pop() : prov?.id || h?.id || "");
+  const activeBuiltIns = new Set(state.engines.filter((e) => !e.custom && !e.full).map((e) => e.key));
+  if (!state.editingEngineName && autoId && activeBuiltIns.has(autoId)) {
+    autoId = slugify(`${h?.id || "custom"}-${autoId}`);
+  }
   if (!eb.labelTouched) eb.label = autoLabel;
   if (!eb.nameTouched) eb.name = autoId;
+}
+
+function ebPreviewText() {
+  const eb = state.engBuilder;
+  const h = currentHarnessObj();
+  const prov = currentProviderObj();
+  const effProvId = eb.provider === "__custom__" ? eb.customProvider.trim() : (prov?.id || "");
+  const effModelId = eb.model === "__custom__" ? eb.customModel.trim() : eb.model;
+  if (!h) return "";
+  if (h.kind === "harness") {
+    return `${h.id} · ${effProvId && (h.id === "opencode" || h.id === "pi") ? `${effProvId}/` : ""}${effModelId || "<model>"}${h.id === "claude" && eb.effort ? ` (${eb.effort} effort)` : ""}`;
+  }
+  if (h.kind === "openai") return `openai · ${eb.baseUrl || "<base_url>"} (${effModelId || "<model>"})`;
+  return `command · ${eb.command || "<command>"}`;
+}
+
+function openEditEngine(name, tbl) {
+  const eb = state.engBuilder;
+  state.editingEngineName = name;
+  state.showAddEngine = true;
+  eb.modelSearch = "";
+  eb.labelTouched = true;
+  eb.nameTouched = true;
+  eb.label = tbl.label || name;
+  eb.name = name;
+  eb.setDefault = state.configData?.use?.run === name;
+  if (tbl.type === "harness") {
+    eb.harness = tbl.harness || "opencode";
+    const h = state.harnesses.find((x) => x.id === eb.harness);
+    const provs = h?.providers || [];
+    const wantProv = tbl.provider || provs[0]?.id || "__custom__";
+    if (provs.some((p) => p.id === wantProv)) {
+      eb.provider = wantProv;
+      eb.customProvider = "";
+    } else {
+      eb.provider = "__custom__";
+      eb.customProvider = wantProv;
+    }
+    const prov = provs.find((p) => p.id === eb.provider);
+    const models = prov?.models || [];
+    if (models.some((m) => m.id === tbl.model)) {
+      eb.model = tbl.model;
+      eb.customModel = "";
+    } else {
+      eb.model = "__custom__";
+      eb.customModel = tbl.model || "";
+    }
+    eb.effort = tbl.effort || "";
+  } else if (tbl.type === "openai") {
+    eb.harness = "openai";
+    eb.provider = "custom-openai";
+    eb.customProvider = "";
+    eb.model = "__custom__";
+    eb.customModel = tbl.model || "";
+    eb.baseUrl = tbl.base_url || "";
+    eb.apiKeyEnv = tbl.api_key_env || "";
+  } else {
+    eb.harness = "command";
+    eb.provider = "custom-cmd";
+    eb.customProvider = "";
+    eb.command = Array.isArray(tbl.command) ? tbl.command.join(" ") : String(tbl.command || "");
+    eb.unguarded = Boolean(tbl.unguarded);
+  }
+  render();
+  $("#form-add-engine", $("#stage"))?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function renderAddEngineBuilder() {
@@ -2325,9 +2527,8 @@ function renderAddEngineBuilder() {
   const provs = h?.providers || [];
   const prov = currentProviderObj();
   const models = prov?.models || [];
+  const editing = Boolean(state.editingEngineName);
 
-  const effProvId = eb.provider === "__custom__" ? eb.customProvider.trim() : (prov?.id || "");
-  const effModelId = eb.model === "__custom__" ? eb.customModel.trim() : eb.model;
   const selectedModelObj = models.find((m) => m.id === eb.model);
 
   const mq = eb.modelSearch.trim().toLowerCase();
@@ -2335,17 +2536,12 @@ function renderAddEngineBuilder() {
     ? models.filter((m) => (m.id || "").toLowerCase().includes(mq) || (m.label || "").toLowerCase().includes(mq)).slice(0, 60)
     : models.slice(0, 60);
 
-  const previewSpec = !h ? ""
-    : h.kind === "harness"
-      ? `${h.id} · ${effProvId && (h.id === "opencode" || h.id === "pi") ? `${effProvId}/` : ""}${effModelId || "<model>"}${h.id === "claude" && eb.effort ? ` (${eb.effort} effort)` : ""}`
-      : h.kind === "openai"
-        ? `openai · ${eb.baseUrl || "<base_url>"} (${effModelId || "<model>"})`
-        : `command · ${eb.command || "<command>"}`;
+  const previewSpec = ebPreviewText();
 
   return `
     <form class="add-eng-form" id="form-add-engine">
       <div class="section-bar">
-        <span class="opt-lbl">Add engine to config.toml</span>
+        <span class="opt-lbl">${editing ? `Edit engine "${esc(state.editingEngineName)}"` : "Add engine to config.toml"}</span>
         ${h?.hint ? `<span class="section-meta">${esc(h.hint)}</span>` : ""}
       </div>
 
@@ -2467,7 +2663,7 @@ function renderAddEngineBuilder() {
       ${h?.kind === "command" ? `
         <div class="set-row-ctrl">
           <button type="button" class="skill-chip ${eb.unguarded ? "active" : ""}" id="eb-unguarded" aria-pressed="${eb.unguarded ? "true" : "false"}">
-            ${eb.unguarded ? ico("check", 12) : ""}
+            ${eb.unguarded ? icon("check", "sm") : ""}
             Allow under "Run with" without Browsie tool guards
           </button>
         </div>
@@ -2480,15 +2676,15 @@ function renderAddEngineBuilder() {
         </div>
         <div class="sel-field">
           <span class="sel-lbl">Config ID</span>
-          <input class="set-input mono" id="eb-name" value="${esc(eb.name)}" placeholder="muse-ember-1-1" required>
+          <input class="set-input mono" id="eb-name" value="${esc(eb.name)}" placeholder="muse-ember-1-1" ${editing ? "readonly" : ""} required>
         </div>
       </div>
 
       <div class="eng-preview-bar">
-        <code>${esc(previewSpec)}</code>
+        <code id="eb-preview-code">${esc(previewSpec)}</code>
         ${(h?.kind === "harness" || (h?.kind === "command" && eb.unguarded)) ? `
           <button type="button" class="skill-chip ${eb.setDefault ? "active" : ""}" id="eb-set-default" aria-pressed="${eb.setDefault ? "true" : "false"}">
-            ${eb.setDefault ? ico("check", 12) : ""}
+            ${eb.setDefault ? icon("check", "sm") : ""}
             Set as default engine
           </button>
         ` : ""}
@@ -2496,7 +2692,7 @@ function renderAddEngineBuilder() {
 
       <div class="hc-acts" style="justify-content:flex-end">
         <button type="button" class="btn ghost sm" id="btn-cancel-add-eng">Cancel</button>
-        <button type="submit" class="btn pri sm">Save engine</button>
+        <button type="submit" class="btn pri sm">${editing ? "Update engine" : "Save engine"}</button>
       </div>
     </form>
   `;
@@ -2651,14 +2847,13 @@ function renderSettingsScreen() {
     const optionalCount = groups.filter((g) => !coreIds.has(g.key)).reduce((acc, g) => acc + items.filter((i) => i.group === g.key).length, 0);
 
     const clickUse = cfg.use?.click || "";
-    const runUse = cfg.use?.run || (state.engines.find((e) => e.default)?.key || "");
+    const runUse = cfg.use?.run || (state.engines.find((e) => !e.full && e.default)?.key || "");
     const customEngines = Object.entries(cfg.engines || {});
     const customNames = new Set(customEngines.map(([n]) => n));
     const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
-    const builtInEngines = state.engines.filter((e) => !e.full && !customNames.has(e.key));
-    const displayedBuiltIn = state.showAllEngines
-      ? builtInEngines
-      : [...builtInEngines].sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0)).slice(0, 4);
+    const builtInEngines = [...state.engines.filter((e) => !e.full && !customNames.has(e.key))]
+      .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
+    const hiddenDetails = Array.isArray(cfg.hidden_details) ? cfg.hidden_details : [];
 
     const hasAi = items.some((i) => ["OPENROUTER_API_KEY", "LOCAL_MODEL_URL", "TYPESAFE_API_KEY"].includes(i.key) && i.set);
     const hasAlert = items.some((i) => ["TELEGRAM_BOT_TOKEN", "NTFY_URL"].includes(i.key) && i.set);
@@ -2745,29 +2940,53 @@ function renderSettingsScreen() {
                     <div class="acct-acts">
                       ${canRun ? (isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(name)}">Set default</button>`) : ""}
                       ${tbl.type === "openai" ? `<button type="button" class="btn ghost sm" data-use-click-eng="${esc(name)}">Use for clicks</button>` : ""}
+                      ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-edit-custom-eng="${esc(name)}">Edit</button>` : ""}
                       ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-rm-custom-eng="${esc(name)}">Remove</button>` : ""}
                     </div>
                   </div>
                 `;
               }).join("")}
-              ${displayedBuiltIn.map((e) => {
+              ${builtInEngines.map((e) => {
                 const isDef = runUse ? e.key === runUse : Boolean(e.default);
+                const shortLbl = compactEngineLabel(e.label);
+                const extraMeta = cleanLabel(e.label) !== shortLbl ? `${e.key} · ${cleanLabel(e.label)}` : e.key;
                 return `
                   <div class="flat-row">
                     <div class="flat-row-info">
-                      <div class="set-row-lbl">${esc(cleanLabel(e.label))} <span class="state-chip mut">${esc(e.harness)}</span></div>
-                      <div class="eng-meta">${esc(e.key)}</div>
+                      <div class="set-row-lbl" title="${esc(cleanLabel(e.label))}">${esc(shortLbl)} <span class="state-chip mut">${esc(e.harness)}</span></div>
+                      <div class="eng-meta">${esc(extraMeta)}</div>
                     </div>
                     <div class="acct-acts">
                       ${isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(e.key)}">Set default</button>`}
+                      <button type="button" class="btn ghost sm" data-hide-builtin-eng="${esc(e.key)}" data-eng-lbl="${esc(shortLbl)}">Remove</button>
                     </div>
                   </div>
                 `;
               }).join("")}
+              ${!customEngines.length && !builtInEngines.length ? `<p class="hc-detail">No active engines. Add one above or restore a built-in below.</p>` : ""}
             </div>
 
-            ${builtInEngines.length > 4 ? `
-              <div><button type="button" class="btn ghost sm" id="btn-toggle-engines">${state.showAllEngines ? "Show fewer built-in engines" : `Show all ${builtInEngines.length} built-in engines`}</button></div>
+            ${hiddenDetails.length ? `
+              <details class="steps-disclosure" data-det-key="hidden-engs">
+                <summary>
+                  ${icon("chevron-right", "sm")}
+                  <span>Hidden built-in engines (${hiddenDetails.length})</span>
+                </summary>
+                <div class="steps-disclosure-body">
+                  <div class="flat-list">
+                    ${hiddenDetails.map((he) => `
+                      <div class="flat-row">
+                        <div class="flat-row-info">
+                          <div class="set-row-lbl">${esc(compactEngineLabel(he.label))} ${he.harness ? `<span class="state-chip mut">${esc(he.harness)}</span>` : ""}</div>
+                          <div class="eng-meta">${esc(he.key)}</div>
+                        </div>
+                        <button type="button" class="btn subtle sm" data-restore-eng="${esc(he.key)}">Restore</button>
+                      </div>
+                    `).join("")}
+                  </div>
+                  ${hiddenDetails.length > 1 ? `<div style="margin-top:8px"><button type="button" class="btn ghost sm" id="btn-restore-all-eng">Restore all built-ins</button></div>` : ""}
+                </div>
+              </details>
             ` : ""}
           </section>
 
@@ -3014,6 +3233,7 @@ function bindSharedEnginePicker(root) {
   root.querySelectorAll("[data-pick-engine]").forEach((b) => {
     b.addEventListener("click", () => {
       state.composer.engine = b.dataset.pickEngine;
+      if (!hasMyClaudeVariant(state.composer.engine)) state.composer.full = false;
       localStorage.setItem("browsie_engine", state.composer.engine);
       state.engineCatalogSearch = "";
       closeAllPickers();
@@ -3060,9 +3280,11 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
   $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; render(); reopenPickerById("picker-options"); });
   $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; render(); reopenPickerById("picker-options"); });
+  $("[data-toggle-full-flag]", root)?.addEventListener("click", () => { state.composer.full = !state.composer.full; render(); reopenPickerById("picker-options"); });
   root.querySelectorAll("[data-clear-opt]").forEach((b) => {
     b.addEventListener("click", () => {
       const k = b.dataset.clearOpt;
+      if (k === "full") state.composer.full = false;
       if (k === "repeat") state.composer.repeat = "once";
       if (k === "egress") state.composer.egress = "auto";
       if (k === "decision") state.composer.decision = "";
@@ -3087,7 +3309,8 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       const res = await apiCall("POST", `/api/asks/${aid}/create`);
       state.activeAsk = null;
       await Promise.all([refreshInboxData(), refreshSchedules()]);
-      const createdId = res?.tasks?.[0] || res?.task_ids?.[0] || res?.id;
+      const firstTask = Array.isArray(res?.created) ? res.created.find((c) => c.kind === "task") : null;
+      const createdId = firstTask?.id || res?.tasks?.[0] || res?.task_ids?.[0] || res?.id;
       if (createdId && typeof createdId === "number") {
         await openThread(createdId, { screen: "inbox", agent: null });
       } else {
@@ -3115,7 +3338,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         const res = await apiCall("POST", "/api/asks", {
           text: goal,
           identity: "",
-          launch: state.composer.engine,
+          launch: effectiveComposerEngine(),
           quiet: state.composer.quiet,
         });
         state.composer.text = "";
@@ -3131,7 +3354,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         goal,
         sites: state.composer.sites.split(/[,\s]+/).filter(Boolean),
         shared: state.composer.shared,
-        launch: state.composer.engine,
+        launch: effectiveComposerEngine(),
         quiet: state.composer.quiet,
         egress: state.composer.egress,
         decision: state.composer.decision,
@@ -3175,7 +3398,7 @@ function bindThreadReplyEvents(root, t) {
     if (!text) return;
     const waiting = isTaskWaiting(t);
     const endpoint = waiting ? "sendback" : "followup";
-    const engine = t.launch === "en_cours" ? (t.launch_engine || "") : state.composer.engine;
+    const engine = t.launch === "en_cours" ? (t.launch_engine || "") : effectiveComposerEngine();
     const prevConsignes = state.threadEvents.filter((ev) => ev.kind === "consigne").length;
     state.threadReplyText = "";
     state.optimisticFollowup = { taskId: t.id, text, ts: Date.now() / 1000, prevConsignes };
@@ -3280,7 +3503,8 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-task-launch]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.taskLaunch);
-      try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: state.composer.engine }); toast(`Launch requested for #${id}`); await reloadCurrentTasks(); }
+      const eng = effectiveComposerEngine() || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
+      try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: eng }); toast(`Launch requested for #${id}`); await reloadCurrentTasks(); }
       catch (err) { toast(err.message); }
     });
   });
@@ -3524,22 +3748,21 @@ function bindStageEvents() {
 
   // Settings: config.toml + cascading Engine Builder
   $("#btn-toggle-ip", stage)?.addEventListener("click", () => { state.revealIp = !state.revealIp; render(); });
-  $("#btn-toggle-engines", stage)?.addEventListener("click", () => { state.showAllEngines = !state.showAllEngines; render(); });
   $("#btn-toggle-add-eng", stage)?.addEventListener("click", () => {
-    state.showAddEngine = !state.showAddEngine;
-    if (state.showAddEngine) {
+    if (state.showAddEngine && !state.editingEngineName) {
+      state.showAddEngine = false;
+    } else {
+      state.editingEngineName = "";
+      state.showAddEngine = true;
       state.engBuilder.labelTouched = false;
       state.engBuilder.nameTouched = false;
       state.engBuilder.modelSearch = "";
+      state.engBuilder.setDefault = false;
       syncEngBuilderDefaults(false);
     }
     render();
   });
-  $("#btn-cancel-add-eng", stage)?.addEventListener("click", () => { state.showAddEngine = false; render(); });
-
-  const refreshConfigSoon = () => {
-    setTimeout(() => refreshConfig().then(() => { if (!isUserEditingStage()) render(); }).catch(() => {}), 2500);
-  };
+  $("#btn-cancel-add-eng", stage)?.addEventListener("click", () => { state.showAddEngine = false; state.editingEngineName = ""; render(); });
 
   // Click model themed select
   const clickSearch = $("#in-click-cat-search", stage);
@@ -3559,13 +3782,17 @@ function bindStageEvents() {
       try {
         await apiCall("PUT", "/api/config", { use: { click: val || null } });
         toast(`Click model set to ${shortDecisionLabel(val)}`);
-        refreshConfigSoon();
+        pollConfigUntilSynced();
       } catch (err) { toast(err.message); }
     });
   });
 
   // Engine builder cascading selects
   const eb = state.engBuilder;
+  const syncEbPreview = () => {
+    const code = $("#eb-preview-code", stage);
+    if (code) code.textContent = ebPreviewText();
+  };
   stage.querySelectorAll("[data-eb-harness]").forEach((b) => {
     b.addEventListener("click", () => {
       eb.harness = b.dataset.ebHarness;
@@ -3575,8 +3802,10 @@ function bindStageEvents() {
       eb.customModel = "";
       eb.modelSearch = "";
       eb.effort = "";
-      eb.labelTouched = false;
-      eb.nameTouched = false;
+      if (!state.editingEngineName) {
+        eb.labelTouched = false;
+        eb.nameTouched = false;
+      }
       syncEngBuilderDefaults(true);
       closeAllPickers();
       render();
@@ -3588,8 +3817,10 @@ function bindStageEvents() {
       eb.model = "";
       eb.customModel = "";
       eb.modelSearch = "";
-      eb.labelTouched = false;
-      eb.nameTouched = false;
+      if (!state.editingEngineName) {
+        eb.labelTouched = false;
+        eb.nameTouched = false;
+      }
       syncEngBuilderDefaults(true);
       closeAllPickers();
       render();
@@ -3599,8 +3830,10 @@ function bindStageEvents() {
     b.addEventListener("click", () => {
       eb.model = b.dataset.ebModel;
       eb.modelSearch = "";
-      eb.labelTouched = false;
-      eb.nameTouched = false;
+      if (!state.editingEngineName) {
+        eb.labelTouched = false;
+        eb.nameTouched = false;
+      }
       autoFillEngNames();
       closeAllPickers();
       render();
@@ -3618,16 +3851,17 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-eb-effort]").forEach((b) => {
     b.addEventListener("click", () => { eb.effort = b.dataset.ebEffort; render(); });
   });
-  $("#eb-custom-provider", stage)?.addEventListener("input", (e) => { eb.customProvider = e.target.value; });
+  $("#eb-custom-provider", stage)?.addEventListener("input", (e) => { eb.customProvider = e.target.value; syncEbPreview(); });
   $("#eb-custom-model", stage)?.addEventListener("input", (e) => {
     eb.customModel = e.target.value;
     autoFillEngNames();
     const lIn = $("#eb-label", stage); if (lIn && !eb.labelTouched) lIn.value = eb.label;
     const nIn = $("#eb-name", stage); if (nIn && !eb.nameTouched) nIn.value = eb.name;
+    syncEbPreview();
   });
-  $("#eb-base-url", stage)?.addEventListener("input", (e) => { eb.baseUrl = e.target.value; });
+  $("#eb-base-url", stage)?.addEventListener("input", (e) => { eb.baseUrl = e.target.value; syncEbPreview(); });
   $("#eb-api-env", stage)?.addEventListener("input", (e) => { eb.apiKeyEnv = e.target.value; });
-  $("#eb-command", stage)?.addEventListener("input", (e) => { eb.command = e.target.value; });
+  $("#eb-command", stage)?.addEventListener("input", (e) => { eb.command = e.target.value; syncEbPreview(); });
   $("#eb-unguarded", stage)?.addEventListener("click", () => { eb.unguarded = !eb.unguarded; render(); });
   $("#eb-set-default", stage)?.addEventListener("click", () => { eb.setDefault = !eb.setDefault; render(); });
   $("#eb-label", stage)?.addEventListener("input", (e) => { eb.label = e.target.value; eb.labelTouched = true; });
@@ -3644,6 +3878,13 @@ function bindStageEvents() {
     const effModel = (eb.model === "__custom__" || !(prov?.models?.length))
       ? ($("#eb-custom-model", stage)?.value || eb.customModel).trim()
       : eb.model;
+
+    const activeBuiltIns = new Set(state.engines.filter((x) => !x.custom && !x.full).map((x) => x.key));
+    if (!state.editingEngineName && activeBuiltIns.has(name)) {
+      toast(`"${name}" is already a built-in engine ID. Pick another Config ID or remove the built-in first.`);
+      $("#eb-name", stage)?.focus();
+      return;
+    }
 
     let payload;
     if (h.kind === "harness") {
@@ -3672,12 +3913,14 @@ function bindStageEvents() {
     if (eb.setDefault && (h.kind === "harness" || (h.kind === "command" && payload.unguarded))) {
       reqBody.use = { run: name };
     }
+    const wasEditing = Boolean(state.editingEngineName);
     try {
       await apiCall("PUT", "/api/config", reqBody);
       state.showAddEngine = false;
+      state.editingEngineName = "";
       eb.setDefault = false;
-      toast(`Added ${label || name} to config.toml`);
-      refreshConfigSoon();
+      toast(wasEditing ? `Updated ${label || name} in config.toml` : `Added ${label || name} to config.toml`);
+      pollConfigUntilSynced();
     } catch (err) { toast(err.message); }
   });
 
@@ -3686,7 +3929,7 @@ function bindStageEvents() {
       try {
         await apiCall("PUT", "/api/config", { use: { click: b.dataset.useClickEng } });
         toast(`Click model set to ${b.dataset.useClickEng}`);
-        refreshConfigSoon();
+        pollConfigUntilSynced();
       } catch (err) { toast(err.message); }
     });
   });
@@ -3695,8 +3938,15 @@ function bindStageEvents() {
       try {
         await apiCall("PUT", "/api/config", { use: { run: b.dataset.setRunDefault } });
         toast(`Default engine set to ${b.dataset.setRunDefault}`);
-        refreshConfigSoon();
+        pollConfigUntilSynced();
       } catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-edit-custom-eng]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const name = b.dataset.editCustomEng;
+      const tbl = state.configData?.engines?.[name];
+      if (tbl) openEditEngine(name, tbl);
     });
   });
   stage.querySelectorAll("[data-rm-custom-eng]").forEach((b) => {
@@ -3705,11 +3955,42 @@ function bindStageEvents() {
       confirmAction(`Remove engine "${name}"?`, "Removes this custom entry from config.toml.", async () => {
         try {
           await apiCall("PUT", "/api/config", { remove_engine: name });
+          if (state.editingEngineName === name) { state.showAddEngine = false; state.editingEngineName = ""; }
           toast(`Removed ${name} from config.toml`);
-          refreshConfigSoon();
+          pollConfigUntilSynced();
         } catch (err) { toast(err.message); }
       }, "Remove");
     });
+  });
+  stage.querySelectorAll("[data-hide-builtin-eng]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const key = b.dataset.hideBuiltinEng;
+      const lbl = b.dataset.engLbl || key;
+      confirmAction(`Remove "${lbl}"?`, "Hides this built-in engine from Settings, the composer, and Telegram. You can restore it anytime under Hidden built-in engines.", async () => {
+        try {
+          await apiCall("PUT", "/api/config", { hide_engine: key });
+          toast(`Removed ${lbl}`);
+          pollConfigUntilSynced();
+        } catch (err) { toast(err.message); }
+      }, "Remove");
+    });
+  });
+  stage.querySelectorAll("[data-restore-eng]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const key = b.dataset.restoreEng;
+      try {
+        await apiCall("PUT", "/api/config", { restore_engine: key });
+        toast(`Restored ${key}`);
+        pollConfigUntilSynced();
+      } catch (err) { toast(err.message); }
+    });
+  });
+  $("#btn-restore-all-eng", stage)?.addEventListener("click", async () => {
+    try {
+      await apiCall("PUT", "/api/config", { restore_engine: "*" });
+      toast("Restored all built-in engines");
+      pollConfigUntilSynced();
+    } catch (err) { toast(err.message); }
   });
 
   // Settings: .env editing
@@ -3809,22 +4090,50 @@ function bindStageEvents() {
   });
 }
 
-function render() {
-  const scrollSnap = state.screen === "thread" ? captureThreadScroll() : null;
-  updateSidebarChrome();
+function currentRenderKey() {
+  return `${state.screen}|${state.selectedAgent || ""}|${state.selectedTaskId || ""}|${state.agentTab}|${state.settingsTab}`;
+}
+
+function render(force = true) {
+  const key = currentRenderKey();
+  const sameView = key === state.lastRenderKey;
   const stage = $("#stage");
-  if (state.screen === "inbox") stage.innerHTML = renderInboxScreen();
-  else if (state.screen === "new") stage.innerHTML = renderNewThreadScreen();
-  else if (state.screen === "thread") stage.innerHTML = renderThreadScreen();
-  else if (state.screen === "runs") stage.innerHTML = renderRunsScreen();
-  else if (state.screen === "room") stage.innerHTML = renderRoomScreen();
+  const scrollSnap = state.screen === "thread" ? captureThreadScroll() : null;
+  const scSel = ".feed-scroll, .new-wrap, .day1-wrap";
+  const scEl = sameView ? $(scSel, stage) : null;
+  const savedTop = scEl ? scEl.scrollTop : null;
+  const openDetKeys = sameView ? new Set($$("details[open][data-det-key]", stage).map((d) => d.dataset.detKey)) : null;
+
+  updateSidebarChrome();
+  let nextHtml = "";
+  if (state.screen === "inbox") nextHtml = renderInboxScreen();
+  else if (state.screen === "new") nextHtml = renderNewThreadScreen();
+  else if (state.screen === "thread") nextHtml = renderThreadScreen();
+  else if (state.screen === "runs") nextHtml = renderRunsScreen();
+  else if (state.screen === "room") nextHtml = renderRoomScreen();
   else if (state.screen === "agent") {
     const p = state.profiles.find((x) => x.name === state.selectedAgent) || state.profiles[0];
-    stage.innerHTML = p ? renderAgentScreen(p) : renderInboxScreen();
-  } else if (state.screen === "settings") stage.innerHTML = renderSettingsScreen();
-  else stage.innerHTML = renderDay1Screen();
+    nextHtml = p ? renderAgentScreen(p) : renderInboxScreen();
+  } else if (state.screen === "settings") nextHtml = renderSettingsScreen();
+  else nextHtml = renderDay1Screen();
+
+  if (!force && sameView && nextHtml === lastStageHtml) return;
+  state.lastRenderKey = key;
+  lastStageHtml = nextHtml;
+  stage.innerHTML = nextHtml;
+
+  if (openDetKeys && openDetKeys.size) {
+    $$("details[data-det-key]", stage).forEach((d) => {
+      if (openDetKeys.has(d.dataset.detKey)) d.open = true;
+    });
+  }
   bindStageEvents();
-  if (state.screen === "thread") restoreThreadScroll(scrollSnap);
+  if (state.screen === "thread") {
+    restoreThreadScroll(scrollSnap);
+  } else if (savedTop !== null) {
+    const nextSc = $(scSel, stage);
+    if (nextSc) nextSc.scrollTop = savedTop;
+  }
 }
 
 function init() {
@@ -3940,14 +4249,23 @@ function init() {
   });
 
   document.addEventListener("click", closeAllPickers);
-  document.addEventListener("focusout", () => {
-    setTimeout(() => {
-      if (state.pendingRender && !isUserEditingStage()) {
-        state.pendingRender = false;
-        render();
-      }
-    }, 80);
-  });
+  document.addEventListener("pointerdown", () => { pointerDown = true; }, true);
+  const endPointer = () => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    setTimeout(flushPendingRender, 80);
+  };
+  document.addEventListener("pointerup", endPointer, true);
+  document.addEventListener("pointercancel", endPointer, true);
+  const markScrolling = () => {
+    scrollBusyUntil = Date.now() + 450;
+    clearTimeout(scrollFlushTimer);
+    scrollFlushTimer = setTimeout(flushPendingRender, 500);
+  };
+  document.addEventListener("scroll", markScrolling, true);
+  document.addEventListener("wheel", markScrolling, { capture: true, passive: true });
+  document.addEventListener("touchmove", markScrolling, { capture: true, passive: true });
+  document.addEventListener("focusout", () => { setTimeout(flushPendingRender, 80); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeAllPickers();
     if (document.activeElement?.matches("input, textarea") || $("dialog[open]")) return;
@@ -3959,10 +4277,14 @@ function init() {
     if (e.key === "/") { e.preventDefault(); $("#sb-search-input")?.focus(); }
   });
 
-  window.addEventListener("hashchange", async () => {
-    await applyInitialHash();
+  const syncFromHistory = async () => {
+    if (location.hash === lastHistHash) return;
+    lastHistHash = location.hash;
+    await applyInitialHash(false);
     render();
-  });
+  };
+  window.addEventListener("popstate", syncFromHistory);
+  window.addEventListener("hashchange", syncFromHistory);
 
   render();
   loadInitial();

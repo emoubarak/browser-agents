@@ -280,3 +280,63 @@ def test_opencode_models_includes_opencode_go(monkeypatch, tmp_path):
     assert "opencode-go/muse-ember-1.1" in got
     assert "openrouter/deepseek/x" not in got
 
+
+def test_hide_and_restore_builtin_engines_and_clear_dangling_use(tmp_path, monkeypatch):
+    from browsie import app, db, engines, launcher
+
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text('# Header comment\n\n[use]\nclick = "jev"\nrun = "luna"\n', encoding="utf-8")
+    monkeypatch.setenv("BROWSIE_CONFIG", str(cfg_file))
+
+    # Hide built-in `luna` (currently default run) and `sonnet` (should also hide `sonnet-moi`)
+    engines.add_wish(tmp_path, {"hide_engine": "luna"})
+    engines.add_wish(tmp_path, {"hide_engine": "sonnet"})
+    assert engines.apply_pending(tmp_path) is True
+
+    text = cfg_file.read_text(encoding="utf-8")
+    assert "# Header comment" in text
+    parsed = tomllib.loads(text)
+    assert parsed["hidden_engines"] == ["luna", "sonnet"]
+    assert "run" not in parsed["use"]   # dangling default cleaned automatically
+
+    offered = launcher.engines()
+    assert "luna" not in offered
+    assert "sonnet" not in offered
+    assert "sonnet-moi" not in offered
+    assert "haiku" in offered
+    # Historical tasks that ran on hidden built-in still resolve via engine_entry()
+    assert launcher.engine_entry("luna") is not None
+    assert launcher.engine_entry("sonnet") is not None
+
+    # API config endpoint returns hidden_details with friendly labels, and accepts clearing [use] click = null
+    db_path = tmp_path / "state.db"
+    monkeypatch.setenv("BROWSIE_DB", str(db_path))
+    monkeypatch.setattr(app, "DATA", tmp_path)
+    con = db.connect()
+    try:
+        db.set_meta(con, "config", engines.summary())
+    finally:
+        con.close()
+
+    got_cfg = app.get_config()
+    assert got_cfg["hidden"] == ["luna", "sonnet"]
+    assert {d["key"]: d["harness"] for d in got_cfg["hidden_details"]} == {"luna": "opencode", "sonnet": "claude"}
+
+    # PUT /api/config with {use: {click: None}} must NOT be dropped by exclude_none
+    app.put_config(app.ConfigChange(use={"click": None}))
+    assert engines.apply_pending(tmp_path) is True
+    assert "click" not in tomllib.loads(cfg_file.read_text(encoding="utf-8")).get("use", {})
+
+    # Restore single built-in then restore all
+    app.put_config(app.ConfigChange(restore_engine="luna"))
+    assert engines.apply_pending(tmp_path) is True
+    assert engines.hidden_engines() == {"sonnet"}
+    assert "luna" in launcher.engines()
+
+    app.put_config(app.ConfigChange(restore_engine="*"))
+    assert engines.apply_pending(tmp_path) is True
+    assert engines.hidden_engines() == set()
+    assert "hidden_engines" not in tomllib.loads(cfg_file.read_text(encoding="utf-8"))
+    assert "sonnet" in launcher.engines() and "sonnet-moi" in launcher.engines()
+
+
