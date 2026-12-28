@@ -254,7 +254,7 @@ def marks(c) -> dict[str, str]:
         "tasks": h(c.execute("select (select count(*) from tasks), (select max(updated_at) from tasks), "
                              "(select max(launch_at) from tasks), (select max(id) from events)")),
         "schedules": h(c.execute("select id, enabled, next_run, last_run, message, cron, run_at, goal, engine from schedules")),
-        "meta": h(c.execute("select key, value from meta where key in ('config', 'decision_default', 'engines') order by key")),
+        "meta": h(c.execute("select key, value from meta where key in ('config', 'decision_default', 'engines', 'harnesses') order by key")),
     }
 
 
@@ -638,8 +638,23 @@ def engines():
     from .launcher import engines as launch_engines
     offered = stored if isinstance(stored, dict) else launch_engines()
     return [{"key": k, "label": e["label"], "harness": e.get("harness", "claude"),
+             "provider": e.get("provider", ""), "model": e.get("model", ""), "custom": bool(e.get("custom")),
              "full": bool(e.get("full")), "base": e.get("base", k), "default": bool(e.get("default"))}
             for k, e in offered.items()]
+
+
+@app.get("/api/harnesses")
+def harnesses():
+    """Structured harnesses -> providers -> models catalog published by the host for Settings -> Add engine."""
+    c = con()
+    try:
+        stored = (db.get_meta(c).get("harnesses") or {}).get("value")
+    finally:
+        c.close()
+    if isinstance(stored, list) and stored:
+        return stored
+    from .launcher import harness_catalog
+    return harness_catalog(refresh=False)
 
 
 def _catalog(key: str, live):

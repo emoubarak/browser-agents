@@ -697,6 +697,9 @@ def model_catalog(con, key: str, live=None) -> list[dict]:
             models = (live or (launcher.openrouter_models if key == "openrouter_models" else launcher.opencode_models))()
         except Exception:
             models = {}
+    if models and key in ("openrouter_models", "opencode_models"):
+        cat = "openrouter" if key == "openrouter_models" else "opencode"
+        launcher._catalog_cache[cat] = (time.time(), models)
     prefix = "openrouter/" if key == "openrouter_models" else ""
     out = [{"id": f"{prefix}{mid}", "label": ((info or {}).get("label") if isinstance(info, dict) else None) or mid}
            for mid, info in (models or {}).items()]

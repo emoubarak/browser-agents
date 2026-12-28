@@ -18,6 +18,10 @@ from pathlib import Path
 
 DEFAULT_NAME = "default"   # the name of the [engine] table
 NAME_RX = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+HARNESSES = ("opencode", "claude", "agy", "pi")
+EFFORTS = ("", "low", "medium", "high")
+MODEL_ID_RX = re.compile(r"^[\w./:@+\-]+$")
+PROVIDER_ID_RX = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 
 
 def config_path() -> Path:
@@ -61,7 +65,23 @@ def problem(entry: dict) -> str:
         return "" if ok else "command must be a list of words"
     if kind == "openai":
         return "" if entry.get("base_url") and entry.get("model") else "needs base_url and model"
-    return 'type must be "command" or "openai"'
+    if kind == "harness":
+        h = str(entry.get("harness") or "").strip().lower()
+        model = str(entry.get("model") or "").strip()
+        provider = str(entry.get("provider") or "").strip()
+        effort = str(entry.get("effort") or "").strip().lower()
+        if h not in HARNESSES:
+            return f"harness must be one of {', '.join(HARNESSES)}"
+        if not model or not MODEL_ID_RX.match(model):
+            return "needs a valid model id"
+        if provider and not PROVIDER_ID_RX.match(provider):
+            return "invalid provider id"
+        if h in ("opencode", "pi") and not provider and "/" not in model:
+            return f"{h} harness needs a provider (e.g. opencode-go, openrouter, llama-swap)"
+        if effort not in EFFORTS:
+            return "effort must be low, medium, or high"
+        return ""
+    return 'type must be "harness", "command" or "openai"'
 
 
 # every use of a model: its config key under [use], the environment setting that wins over it, what to write
@@ -147,12 +167,23 @@ def summary() -> dict:
     use_out = {str(k): str(v) for k, v in raw_use.items() if isinstance(v, (str, int, float, bool))}
     eng_out = {}
     for name, tbl in entries().items():
-        if tbl.get("type") == "openai":
+        if tbl.get("type") == "harness":
+            eng_out[name] = {
+                "type": "harness",
+                "harness": str(tbl.get("harness") or "").strip().lower(),
+                "provider": str(tbl.get("provider") or ""),
+                "model": str(tbl.get("model") or ""),
+                "label": str(tbl.get("label") or ""),
+                "effort": str(tbl.get("effort") or ""),
+                "removable": name != DEFAULT_NAME,
+            }
+        elif tbl.get("type") == "openai":
             eng_out[name] = {
                 "type": "openai",
                 "base_url": str(tbl.get("base_url") or ""),
                 "model": str(tbl.get("model") or ""),
                 "api_key_env": str(tbl.get("api_key_env") or ""),
+                "label": str(tbl.get("label") or ""),
                 "removable": name != DEFAULT_NAME,
             }
         elif tbl.get("type") == "command":
@@ -160,6 +191,7 @@ def summary() -> dict:
                 "type": "command",
                 "command": list(tbl.get("command") or []),
                 "unguarded": bool(tbl.get("unguarded")),
+                "label": str(tbl.get("label") or ""),
                 "removable": name != DEFAULT_NAME,
             }
     return {"path": str(config_path()), "use": use_out, "engines": eng_out, "error": ""}
@@ -198,7 +230,32 @@ def clean_wish(body: dict) -> dict:
         if not NAME_RX.match(name) or name == DEFAULT_NAME:
             raise ConfigInvalid(f"invalid engine name: {name!r} (lowercase letters, digits, -, _)")
         kind = str(ae.get("type") or "").strip().lower()
-        if kind == "openai":
+        label = _clean_line(ae.get("label") or "", "label")
+        if kind == "harness":
+            h = _clean_line(ae.get("harness") or "", "harness").lower()
+            provider = _clean_line(ae.get("provider") or "", "provider")
+            model = _clean_line(ae.get("model") or "", "model")
+            effort = _clean_line(ae.get("effort") or "", "effort").lower()
+            if h not in HARNESSES:
+                raise ConfigInvalid(f"harness must be one of {', '.join(HARNESSES)}")
+            if not provider and h in ("opencode", "pi") and "/" in model:
+                provider, model = model.split("/", 1)
+            if h in ("opencode", "pi") and not provider:
+                raise ConfigInvalid(f"{h} requires a provider (e.g. opencode-go, openrouter, llama-swap)")
+            if provider and not PROVIDER_ID_RX.match(provider):
+                raise ConfigInvalid(f"invalid provider: {provider!r}")
+            if not model or not MODEL_ID_RX.match(model):
+                raise ConfigInvalid("model is required (letters, digits, /, ., -, _, :)")
+            if effort not in EFFORTS:
+                raise ConfigInvalid("effort must be low, medium, or high")
+            entry = {"type": "harness", "harness": h, "model": model}
+            if provider:
+                entry["provider"] = provider
+            if label:
+                entry["label"] = label
+            if effort:
+                entry["effort"] = effort
+        elif kind == "openai":
             base_url = _clean_line(ae.get("base_url") or "", "base_url")
             model = _clean_line(ae.get("model") or "", "model")
             api_key_env = _clean_line(ae.get("api_key_env") or "", "api_key_env")
@@ -211,6 +268,8 @@ def clean_wish(body: dict) -> dict:
             entry = {"type": "openai", "base_url": base_url, "model": model}
             if api_key_env:
                 entry["api_key_env"] = api_key_env
+            if label:
+                entry["label"] = label
         elif kind == "command":
             raw_cmd = ae.get("command")
             if isinstance(raw_cmd, str):
@@ -228,8 +287,10 @@ def clean_wish(body: dict) -> dict:
             entry = {"type": "command", "command": argv}
             if ae.get("unguarded"):
                 entry["unguarded"] = True
+            if label:
+                entry["label"] = label
         else:
-            raise ConfigInvalid('engine type must be "openai" or "command"')
+            raise ConfigInvalid('engine type must be "harness", "openai" or "command"')
         out["add_engine"] = {"name": name, "entry": entry}
     if "remove_engine" in body and body["remove_engine"] is not None:
         rname = str(body["remove_engine"]).strip().lower()

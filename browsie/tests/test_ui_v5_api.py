@@ -133,3 +133,150 @@ def test_meta_mark_tracks_config_and_reconciler_imports_engines(tmpdb):
     m0 = app.marks(tmpdb)["meta"]
     db.set_meta(tmpdb, "config", {"path": "/x", "use": {"click": "jev"}, "engines": {}, "error": ""})
     assert app.marks(tmpdb)["meta"] != m0
+    m1 = app.marks(tmpdb)["meta"]
+    db.set_meta(tmpdb, "harnesses", [{"id": "opencode", "label": "OpenCode", "providers": []}])
+    assert app.marks(tmpdb)["meta"] != m1
+
+
+def test_harness_engine_config_roundtrip_and_launcher_execution(tmp_path, monkeypatch):
+    from browsie import launcher
+
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text("# browsie config\n", encoding="utf-8")
+    monkeypatch.setenv("BROWSIE_CONFIG", str(cfg_file))
+
+    engines.add_wish(tmp_path, {
+        "add_engine": {
+            "name": "muse-ember",
+            "type": "harness",
+            "harness": "opencode",
+            "provider": "opencode-go",
+            "model": "muse-ember-1.1",
+            "label": "Muse Ember 1.1",
+        },
+        "use": {"run": "muse-ember"},
+    })
+    engines.add_wish(tmp_path, {
+        "add_engine": {
+            "name": "opus-high",
+            "type": "harness",
+            "harness": "claude",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "label": "Claude Opus 5.5 High",
+        },
+    })
+    engines.add_wish(tmp_path, {
+        "add_engine": {
+            "name": "pi-router",
+            "type": "harness",
+            "harness": "pi",
+            "provider": "openrouter",
+            "model": "deepseek/deepseek-v4.1-flash",
+            "label": "Pi DeepSeek",
+        },
+    })
+    assert engines.apply_pending(tmp_path) is True
+
+    s = engines.summary()
+    assert s["engines"]["muse-ember"] == {
+        "type": "harness",
+        "harness": "opencode",
+        "provider": "opencode-go",
+        "model": "muse-ember-1.1",
+        "label": "Muse Ember 1.1",
+        "effort": "",
+        "removable": True,
+    }
+    assert s["use"]["run"] == "muse-ember"
+
+    own = launcher.own_engines()
+    assert own["muse-ember"]["harness"] == "opencode"
+    assert own["muse-ember"]["opencode"] == "opencode-go/muse-ember-1.1"
+    assert own["muse-ember"]["custom"] is True
+    assert launcher.engine_args("muse-ember") == (["-m", "opencode-go/muse-ember-1.1"], {})
+    assert launcher.engine_args("opus-high") == (["--model", "claude-opus-5-5", "--effort", "high"], {})
+    assert launcher.engine_args("pi-router") == (["--model", "openrouter/deepseek/deepseek-v4.1-flash"], {})
+
+    # Dynamic opencode-go key also resolves directly
+    dyn = launcher.dynamic_engine_entry("opencode-go/muse-ember-1.1")
+    assert dyn is not None and dyn["harness"] == "opencode" and dyn["opencode"] == "opencode-go/muse-ember-1.1"
+
+    # Invalid harness or missing provider rejected
+    with pytest.raises(engines.ConfigInvalid):
+        engines.add_wish(tmp_path, {"add_engine": {"name": "bad1", "type": "harness", "harness": "unknown", "model": "x"}})
+    with pytest.raises(engines.ConfigInvalid):
+        engines.add_wish(tmp_path, {"add_engine": {"name": "bad2", "type": "harness", "harness": "opencode", "model": "muse-ember-1.1"}})
+
+
+def test_harness_catalog_parses_providers_and_respects_local_only(tmp_path, monkeypatch, tmpdb):
+    from browsie import launcher
+
+    monkeypatch.setattr(launcher, "DATA", tmp_path)
+    monkeypatch.setattr(launcher, "openrouter_models", lambda refresh=False: {"deepseek/v4": {"label": "DeepSeek V4"}})
+    monkeypatch.setattr(launcher, "local_models", lambda: {"qwen-local": {"label": "Qwen Local"}})
+    monkeypatch.setattr(launcher.shutil, "which", lambda b: f"/usr/bin/{b}")
+
+    def fake_probe(cmd, timeout=12):
+        exe = str(cmd[0])
+        if "opencode" in exe:
+            return "opencode-go/muse-ember-1.1\nopencode/kimi-free\nlocal/local-model\n"
+        if "agy" in exe:
+            return "Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n"
+        if "pi" in exe:
+            return "provider model context\nllama-swap local-model 128K\nopenrouter deepseek/v4 128K\n"
+        return ""
+
+    monkeypatch.setattr(launcher, "_probe_cli_models", fake_probe)
+    launcher._catalog_cache.clear()
+
+    cat = launcher.harness_catalog(refresh=True)
+    by_id = {h["id"]: h for h in cat}
+    assert set(["opencode", "claude", "agy", "pi", "openai", "command"]).issubset(by_id)
+    oc_provs = {p["id"]: p for p in by_id["opencode"]["providers"]}
+    assert oc_provs["opencode-go"]["label"] == "OpenCode Go"
+    assert oc_provs["opencode-go"]["models"] == [{"id": "muse-ember-1.1", "label": "Muse Ember 1.1"}]
+    assert "openrouter" in oc_provs and "local" in oc_provs
+
+    agy_provs = {p["id"]: p for p in by_id["agy"]["providers"]}
+    assert "google" in agy_provs and "anthropic" in agy_provs
+
+    pi_provs = {p["id"]: p for p in by_id["pi"]["providers"]}
+    assert "llama-swap" in pi_provs and "openrouter" in pi_provs
+
+    # Stored meta serves /api/harnesses
+    db.set_meta(tmpdb, "harnesses", cat)
+    assert app.harnesses() == cat
+
+    # Local-only mode hides cloud harnesses and cloud providers
+    monkeypatch.setenv("LOCAL_ONLY", "1")
+    launcher._catalog_cache.clear()
+    loc_cat = {h["id"]: h for h in launcher.harness_catalog(refresh=True)}
+    assert "claude" not in loc_cat and "agy" not in loc_cat
+    assert [p["id"] for p in loc_cat["opencode"]["providers"]] == ["local"]
+    assert [p["id"] for p in loc_cat["pi"]["providers"]] == ["llama-swap"]
+
+
+def test_legacy_rename_lists_include_browser_agents():
+    from browsie import doctor, telegram
+    assert "browser-agents" in doctor.LEGACY_DATA
+    assert telegram.OLD_NAMES.get("browser-agents") == "browsie"
+
+
+def test_opencode_models_includes_opencode_go(monkeypatch, tmp_path):
+    from browsie import launcher
+
+    class _P:
+        returncode = 0
+        stdout = "opencode/gpt-6-luna\nopencode-go/muse-ember-1.1\nopenrouter/deepseek/x\n"
+
+    monkeypatch.setattr(launcher, "run_group", lambda *a, **k: _P())
+    monkeypatch.setattr(launcher, "opencode_bin", lambda: "opencode")
+    monkeypatch.setattr(launcher, "DATA", tmp_path)
+    launcher._catalog_cache.clear()
+    got = launcher.opencode_models(refresh=True)
+    assert "opencode/gpt-6-luna" in got
+    assert "opencode-go/muse-ember-1.1" in got
+    assert "openrouter/deepseek/x" not in got
+

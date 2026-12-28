@@ -6,12 +6,10 @@ const ORDER=["login","captcha","2fa","a_valider","bloque","a_verifier","en_cours
 const TASK_GROUPS={"@active":["en_cours","login","captcha","2fa","a_valider","a_verifier","bloque"]};
 const KIND={decision:"Decision",run:"Autopilot",read:"Page read",jev:"Click step",status:"Status",launch:"Run with",note:"Note"};
 const BY_FAMILY={backoffice:"Back-office",telegram:"Telegram",schedule:"Schedule",unit:"Timer or service",routine:"Routine",run:"Launched run",session:"Claude session",api:"API client",watch:"Login watch",terminal:"Terminal"};
-const APP_TITLE=((document.querySelector('meta[name="app-title"]')||{}).content||"browsie").trim();
+const APP_TITLE=((document.querySelector('meta[name="app-title"]')||{}).content||"Browsie").trim();
 const HUB_ORIGIN=((document.querySelector('meta[name="hub-origin"]')||{}).content||"").trim();
 
 // Single calibrated Lucide SVG icon set (1.6px stroke, inherited currentColor)
-// Zero Unicode glyphs or emoji anywhere in the chrome.
-
 const PATHS = {
   "message-square": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>',
@@ -53,109 +51,59 @@ function icon(name, cls = "") {
   return `<svg class="ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 }
 
-// 12 crisp vector brand/role marks rendered in a high-contrast corner cutout medallion
 const FLOCK_MARKS = [
-  {
-    id: "billing",
-    label: "Billing / Finance",
-    svg: '<path d="M15.5 8.5c0-1.6-1.5-2.5-3.6-2.5-2.2 0-3.7 1-3.7 2.5 0 1.7 1.7 2.2 3.8 2.7 2.4.5 4.2 1.3 4.2 3.4 0 2-1.8 3.4-4.3 3.4-2.6 0-4.4-1.2-4.6-3.2M12 4v2m0 12v2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
-  },
-  {
-    id: "social",
-    label: "Social / LinkedIn",
-    svg: '<path d="M7 10v8M7 6.5v.1M11 18v-5a3 3 0 0 1 6 0v5M11 10v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
-  },
-  {
-    id: "reddit",
-    label: "Research / Community",
-    svg: '<circle cx="12" cy="13" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9.8" cy="12.5" r="1" fill="currentColor"/><circle cx="14.2" cy="12.5" r="1" fill="currentColor"/><path d="M12 7V4l3-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-  },
-  {
-    id: "video",
-    label: "Video / YouTube",
-    svg: '<rect x="3" y="6" width="18" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10 9.5 15.5 12 10 14.5" fill="currentColor"/>',
-  },
-  {
-    id: "music",
-    label: "Clips / TikTok",
-    svg: '<path d="M10 16.5a2.5 2.5 0 1 1-2-2.45V6l9-2v9.5a2.5 2.5 0 1 1-2-2.45V8l-5 1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  },
-  {
-    id: "code",
-    label: "Engineering / QA",
-    svg: '<polyline points="8 9 4 12 8 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="16 9 20 12 16 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><line x1="13.5" y1="6" x2="10.5" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-  },
-  {
-    id: "briefcase",
-    label: "Agency / Leads",
-    svg: '<rect x="3" y="8" width="18" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="2"/>',
-  },
-  {
-    id: "globe",
-    label: "Web / Hosting",
-    svg: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="3.5" ry="8" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="1.8"/>',
-  },
-  {
-    id: "chart",
-    label: "SEO / Analytics",
-    svg: '<polyline points="4 16 9 11 13 14 20 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="15 7 20 7 20 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
-  },
-  {
-    id: "mail",
-    label: "Mail / Newsletter",
-    svg: '<rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="4 7.5 12 13 20 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-  },
-  {
-    id: "bag",
-    label: "Commerce / Market",
-    svg: '<path d="M5 9h14l-1.2 10a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-  },
-  {
-    id: "star",
-    label: "Product / Showcase",
-    svg: '<polygon points="12 3.5 14.6 8.8 20.4 9.6 16.2 13.7 17.2 19.5 12 16.7 6.8 19.5 7.8 13.7 3.6 9.6 9.4 8.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
-  },
+  { id: "billing", label: "Billing / Finance", svg: '<path d="M15.5 8.5c0-1.6-1.5-2.5-3.6-2.5-2.2 0-3.7 1-3.7 2.5 0 1.7 1.7 2.2 3.8 2.7 2.4.5 4.2 1.3 4.2 3.4 0 2-1.8 3.4-4.3 3.4-2.6 0-4.4-1.2-4.6-3.2M12 4v2m0 12v2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
+  { id: "social", label: "Social / LinkedIn", svg: '<path d="M7 10v8M7 6.5v.1M11 18v-5a3 3 0 0 1 6 0v5M11 10v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  { id: "reddit", label: "Research / Community", svg: '<circle cx="12" cy="13" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9.8" cy="12.5" r="1" fill="currentColor"/><circle cx="14.2" cy="12.5" r="1" fill="currentColor"/><path d="M12 7V4l3-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  { id: "video", label: "Video / YouTube", svg: '<rect x="3" y="6" width="18" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10 9.5 15.5 12 10 14.5" fill="currentColor"/>' },
+  { id: "music", label: "Clips / TikTok", svg: '<path d="M10 16.5a2.5 2.5 0 1 1-2-2.45V6l9-2v9.5a2.5 2.5 0 1 1-2-2.45V8l-5 1.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  { id: "code", label: "Engineering / QA", svg: '<polyline points="8 9 4 12 8 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="16 9 20 12 16 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><line x1="13.5" y1="6" x2="10.5" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  { id: "briefcase", label: "Agency / Leads", svg: '<rect x="3" y="8" width="18" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="2"/>' },
+  { id: "globe", label: "Web / Hosting", svg: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="3.5" ry="8" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="1.8"/>' },
+  { id: "chart", label: "SEO / Analytics", svg: '<polyline points="4 16 9 11 13 14 20 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="15 7 20 7 20 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  { id: "mail", label: "Mail / Newsletter", svg: '<rect x="3" y="6" width="18" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="4 7.5 12 13 20 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  { id: "bag", label: "Commerce / Market", svg: '<path d="M5 9h14l-1.2 10a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  { id: "star", label: "Product / Showcase", svg: '<polygon points="12 3.5 14.6 8.8 20.4 9.6 16.2 13.7 17.2 19.5 12 16.7 6.8 19.5 7.8 13.7 3.6 9.6 9.4 8.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' },
 ];
-
 const FLOCK_MAP = Object.fromEntries(FLOCK_MARKS.map((m) => [m.id, m]));
-
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pname = (n) => (n === "ephemere" ? "Ephemeral" : String(n || ""));
 const cleanLabel = (s) => String(s || "").replace(/\s*·\s*/g, " - ");
+const slugify = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|[-._]+$/g, "").slice(0, 48);
 
 const ORBS = [
   { id: "tangerine", label: "Tangerine" },
-  { id: "cobalt",    label: "Cobalt"    },
-  { id: "mint",      label: "Mint"      },
-  { id: "violet",    label: "Violet"    },
-  { id: "coral",     label: "Coral"     },
-  { id: "amber",     label: "Amber"     },
+  { id: "cobalt", label: "Cobalt" },
+  { id: "mint", label: "Mint" },
+  { id: "violet", label: "Violet" },
+  { id: "coral", label: "Coral" },
+  { id: "amber", label: "Amber" },
 ];
 
 const TASK_LABELS = {
-  en_attente: { label: "Waiting",         tone: "mut"  },
-  en_cours:   { label: "Running",         tone: "run"  },
-  login:      { label: "Login needed",    tone: "warn", needs: true },
-  captcha:    { label: "Captcha",         tone: "warn", needs: true },
-  "2fa":      { label: "2FA code",        tone: "warn", needs: true },
-  a_valider:  { label: "Ready to send",   tone: "warn", needs: true },
+  en_attente: { label: "Waiting", tone: "mut" },
+  en_cours: { label: "Running", tone: "run" },
+  login: { label: "Login needed", tone: "warn", needs: true },
+  captcha: { label: "Captcha", tone: "warn", needs: true },
+  "2fa": { label: "2FA code", tone: "warn", needs: true },
+  a_valider: { label: "Ready to send", tone: "warn", needs: true },
   a_verifier: { label: "Result to check", tone: "warn", needs: true },
-  bloque:     { label: "Site blocked",    tone: "bad",  needs: true },
-  termine:    { label: "Done",            tone: "ok"   },
-  echec:      { label: "Failed",          tone: "bad"  },
-  annulee:    { label: "Cancelled",       tone: "mut"  },
+  bloque: { label: "Site blocked", tone: "bad", needs: true },
+  termine: { label: "Done", tone: "ok" },
+  echec: { label: "Failed", tone: "bad" },
+  annulee: { label: "Cancelled", tone: "mut" },
 };
 
 const PROF_LABELS = {
-  pending:  { label: "Waiting",  tone: "mut" },
+  pending: { label: "Waiting", tone: "mut" },
   starting: { label: "Starting", tone: "run" },
-  running:  { label: "Active",   tone: "ok"  },
-  sleeping: { label: "Asleep",   tone: "mut" },
-  stopped:  { label: "Stopped",  tone: "mut" },
-  error:    { label: "Error",    tone: "bad" },
+  running: { label: "Active", tone: "ok" },
+  sleeping: { label: "Asleep", tone: "mut" },
+  stopped: { label: "Stopped", tone: "mut" },
+  error: { label: "Error", tone: "bad" },
 };
 
 function initialTheme() {
@@ -173,16 +121,25 @@ function hashStr(s) {
 const state = {
   loaded: false,
   online: true,
-  screen: "inbox",            // "inbox" | "runs" | "room" | "agent" | "settings" | "day1"
+  screen: "inbox",              // "inbox" | "new" | "thread" | "runs" | "room" | "agent" | "settings" | "day1"
+  prevScreen: { screen: "inbox", agent: null },
   selectedAgent: null,
-  agentTab: "activity",       // "activity" | "sites" | "customize"
-  settingsTab: "general",     // "general" | "host"
+  selectedTaskId: null,
+  threadTask: null,             // full task object for current Thread View
+  threadEvents: [],
+  threadOutput: null,
+  threadLoading: false,
+  threadScrollPin: true,        // auto-scroll thread to bottom on open / new turn
+  optimisticFollowup: null,     // { taskId, text, ts } shown immediately on send
+  agentTab: "threads",          // "threads" | "sites" | "customize"
+  settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
   search: "",
   skillSearch: "",
   settingsSearch: "",
   engineCatalogSearch: "",
   decisionCatalogSearch: "",
+  clickModelSearch: "",
   collapsedGroups: new Set(),
   roomFilter: "all",
   theme: initialTheme(),
@@ -191,53 +148,74 @@ const state = {
 
   // Live backend state
   profiles: [],
-  activeTasks: [],            // active + needs + en_attente globally (powers Inbox & live badges)
-  inboxPreview: [],           // latest 5 non-quiet runs when Inbox is clear
-  deepTask: null,             // single task fetched via GET /api/tasks/{id} for #tasks/N
-  runs: [],                   // server-filtered Runs screen tasks
+  activeTasks: [],
+  inboxPreview: [],
+  runs: [],
   runsHasMore: false,
   runsLoading: false,
   runsFilter: { q: "", status: "all", identity: "", quiet: false },
-  agentTasks: [],             // server-filtered tasks for selectedAgent (fixes 8/15 empty profiles!)
+  agentTasks: [],
   agentHasMore: false,
   agentLoading: false,
   agentShowQuiet: false,
 
   schedules: [],
   engines: [],
+  harnesses: [],                // GET /api/harnesses
   decisions: [],
   decisionDefault: "",
   decisionOpenRouter: false,
   orModels: [],
   ocModels: [],
-  configData: null,           // GET /api/config ({ path, use, engines, error, pending })
+  configData: null,
   cooldowns: [],
   skills: [],
   health: null,
   settingsData: null,
 
-  // UI interactions
-  expandedTasks: new Set(),
-  taskDetails: new Map(),     // `${id}:${updated_at}` -> { events, output, loading }
+  // Settings UI state
   showAllSkills: false,
   showAllEngines: false,
   showAddEngine: false,
-  newEngineKind: "openai",
+  showEnvSettings: false,
   showAllSettingsGroups: false,
   settingsDirty: {},
   settingsErase: new Set(),
+
+  // Cascading Engine Builder state (Harness -> Provider -> Model)
+  engBuilder: {
+    harness: "opencode",
+    provider: "opencode-go",
+    customProvider: "",
+    model: "",
+    customModel: "",
+    effort: "",
+    label: "",
+    name: "",
+    labelTouched: false,
+    nameTouched: false,
+    baseUrl: "",
+    apiKeyEnv: "",
+    command: "",
+    unguarded: false,
+    setDefault: false,
+    providerSearch: "",
+    modelSearch: "",
+  },
+
   activeAsk: null,
   composer: {
-    engine: "",               // "" = queue for CLI, or engine key / openrouter/... / opencode/...
-    repeat: "once",           // "once" | "daily" | "weekdays"
-    egress: "auto",           // "auto" | "home" | "proxy"
+    engine: "",
+    repeat: "once",
+    egress: "auto",
     sites: "",
     quiet: false,
     shared: false,
-    decision: "",             // "" = default, "jev", or "openrouter/..."
-    target: "auto",           // "auto" or profile name
+    decision: "",
+    target: "auto",
     text: "",
   },
+  threadReplyText: "",
   newComp: { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" },
   pendingRender: false,
 };
@@ -307,9 +285,12 @@ function byLabel(v) {
 function shortEngineLabel(keyOrLabel) {
   if (!keyOrLabel) return "Queue for CLI";
   const found = state.engines.find((e) => e.key === keyOrLabel);
-  const raw = found ? found.label : keyOrLabel;
-  const cleaned = cleanLabel(raw).split("(")[0].split(":")[0].trim();
-  return cleaned.length > 26 ? cleaned.slice(0, 25) + "..." : cleaned;
+  if (found) {
+    const cleaned = cleanLabel(found.label).split("(")[0].trim();
+    return cleaned.length > 28 ? cleaned.slice(0, 27) + "..." : cleaned;
+  }
+  const raw = String(keyOrLabel).replace(/^(openrouter|opencode-go|opencode)\//, "");
+  return raw.length > 28 ? raw.slice(0, 27) + "..." : raw;
 }
 
 function shortDecisionLabel(key) {
@@ -380,7 +361,7 @@ function renderMarkdown(text) {
   return `<div class="md">${out.join("")}</div>`;
 }
 
-// ---------- PHOTO-FIRST AVATARS + SERVER-PERSISTED LIVING ORBS ----------
+// ---------- AVATARS & LIVING ORBS ----------
 function avatarUrl(p) {
   return p?.avatar_at ? `/api/profiles/${encodeURIComponent(p.name)}/avatar?v=${p.avatar_at}` : "";
 }
@@ -438,8 +419,6 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
   const delay = stableDelay(seed);
   const rawMode = cfg.mode || "auto";
   const effMode = rawMode === "auto" ? (cfg.img ? "photo" : "corner") : rawMode;
-
-  // Photo-first when profile has a real uploaded logo (clear recognition at 15+ profiles)
   if (effMode === "photo" && cfg.img) {
     return `
       <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
@@ -449,18 +428,15 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
       </span>
     `;
   }
-
   const eyesSvg = mood === "asleep"
     ? `<g class="orb-eyes-g"><path class="orb-eye-sleep" d="M 10 21 Q 14.5 25.5 19 21"/><path class="orb-eye-sleep" d="M 29 21 Q 33.5 25.5 38 21"/></g>`
     : `<g class="orb-eyes-g"><ellipse class="orb-eye orb-eye-l" cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse class="orb-eye orb-eye-r" cx="33" cy="21" rx="3.4" ry="5.6"/></g>`;
-
   let badgeHtml = "";
   if (effMode !== "none") {
     if (cfg.text) badgeHtml = `<span class="orb-badge"><span class="orb-badge-txt">${esc(cfg.text)}</span></span>`;
     else if (cfg.mark && FLOCK_MAP[cfg.mark]) badgeHtml = `<span class="orb-badge"><svg viewBox="0 0 24 24" aria-hidden="true">${FLOCK_MAP[cfg.mark].svg}</svg></span>`;
     else if (cfg.img) badgeHtml = `<span class="orb-badge"><img src="${esc(cfg.img)}" alt=""></span>`;
   }
-
   return `
     <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
       <span class="orb-ring" aria-hidden="true"></span>
@@ -552,22 +528,19 @@ function syncThemeColor(dark) {
   if (!m.dataset.brand) m.dataset.brand = m.content;
   m.content = matchMedia("(pointer: coarse)").matches ? (dark ? m.dataset.dark : m.dataset.light) : m.dataset.brand;
 }
+
 function applyTheme(persist = true) {
   document.documentElement.dataset.theme = state.theme;
-  if (persist) {
-    localStorage.setItem("theme", state.theme);
-  }
+  if (persist) localStorage.setItem("theme", state.theme);
   syncThemeColor(state.theme === "dark");
   const ic = icon(state.theme === "dark" ? "sun" : "moon");
   const icSm = icon(state.theme === "dark" ? "sun" : "moon", "sm");
   const b1 = $("#btn-theme"); if (b1) b1.innerHTML = ic;
-  const mobTheme = $("#btn-theme-mob");
-  if (mobTheme) mobTheme.innerHTML = icSm;
-  const setTheme = $("#btn-theme-set");
-  if (setTheme) setTheme.innerHTML = icSm;
+  const mobTheme = $("#btn-theme-mob"); if (mobTheme) mobTheme.innerHTML = icSm;
+  const setTheme = $("#btn-theme-set"); if (setTheme) setTheme.innerHTML = icSm;
 }
 
-// ---------- SERVER-FILTERED LIVE DATA FETCHING ----------
+// ---------- LIVE DATA FETCHING ----------
 async function refreshProfiles() {
   const raw = await getJson("/api/profiles");
   state.profiles = raw.filter((p) => !p.parent);
@@ -626,6 +599,31 @@ async function refreshAgentTasks(name, append = false) {
   }
 }
 
+async function refreshThread(taskId, silent = false) {
+  if (!taskId) return;
+  if (!silent) state.threadLoading = true;
+  try {
+    const [task, events] = await Promise.all([
+      getJson(`/api/tasks/${taskId}`),
+      getJson(`/api/tasks/${taskId}/events`).catch(() => []),
+    ]);
+    if (state.selectedTaskId !== taskId) return;
+    const output = task.output ? await getJson(`/api/tasks/${taskId}/output`).catch(() => null) : null;
+    if (state.selectedTaskId !== taskId) return;
+    state.threadTask = task;
+    state.threadEvents = Array.isArray(events) ? events : [];
+    state.threadOutput = output;
+    if (state.optimisticFollowup && state.optimisticFollowup.taskId === taskId) {
+      const consignes = state.threadEvents.filter((e) => e.kind === "consigne").length;
+      if (consignes > state.optimisticFollowup.prevConsignes) state.optimisticFollowup = null;
+    }
+  } catch (err) {
+    if (!silent) toast(err.message || `Task #${taskId} not found`);
+  } finally {
+    state.threadLoading = false;
+  }
+}
+
 async function refreshSchedules() {
   state.schedules = await getJson("/api/schedules");
 }
@@ -640,16 +638,21 @@ async function refreshSettings() {
 }
 
 async function refreshConfig() {
-  const [cfg, eng, decs] = await Promise.all([
+  const [cfg, eng, decs, har] = await Promise.all([
     getJson("/api/config").catch(() => null),
     getJson("/api/engines").catch(() => []),
     getJson("/api/decisions").catch(() => ({ decisions: [], default: "", openrouter: false })),
+    getJson("/api/harnesses").catch(() => []),
   ]);
   if (cfg) state.configData = cfg;
   if (Array.isArray(eng)) state.engines = eng;
   state.decisions = Array.isArray(decs?.decisions) ? decs.decisions : [];
   state.decisionDefault = decs?.default || "";
   state.decisionOpenRouter = Boolean(decs?.openrouter);
+  if (Array.isArray(har) && har.length) {
+    state.harnesses = har;
+    syncEngBuilderDefaults();
+  }
 }
 
 async function loadInitial() {
@@ -671,7 +674,8 @@ async function loadInitial() {
 
     const def = state.engines.find((e) => e.default) || state.engines[0];
     const savedEng = localStorage.getItem("browsie_engine");
-    if (savedEng !== null && (savedEng === "" || state.engines.some((e) => e.key === savedEng) || savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/"))) {
+    const validDynamic = savedEng && (savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/") || savedEng.startsWith("opencode-go/"));
+    if (savedEng !== null && (savedEng === "" || state.engines.some((e) => e.key === savedEng) || validDynamic)) {
       state.composer.engine = savedEng;
     } else if (def) {
       state.composer.engine = def.key;
@@ -694,6 +698,24 @@ function isUserEditingStage() {
   if (a && a.closest("#stage") && a.matches("input, textarea")) return true;
   if ($("#stage .picker.open")) return true;
   return false;
+}
+
+function captureThreadScroll() {
+  const sc = $("#thread-scroll");
+  if (!sc) return null;
+  const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 96;
+  return { top: sc.scrollTop, atBottom };
+}
+
+function restoreThreadScroll(snap) {
+  const sc = $("#thread-scroll");
+  if (!sc) return;
+  if (state.threadScrollPin || (snap && snap.atBottom)) {
+    sc.scrollTop = sc.scrollHeight;
+    state.threadScrollPin = false;
+  } else if (snap) {
+    sc.scrollTop = snap.top;
+  }
 }
 
 function scheduleRender() {
@@ -719,11 +741,12 @@ function connectStream() {
       const jobs = [refreshInboxData(), refreshHealth()];
       if (state.screen === "runs") jobs.push(refreshRuns(false));
       if (state.screen === "agent" && state.selectedAgent) jobs.push(refreshAgentTasks(state.selectedAgent, false));
+      if (state.screen === "thread" && state.selectedTaskId) jobs.push(refreshThread(state.selectedTaskId, true));
       Promise.all(jobs).then(scheduleRender).catch(() => {});
     });
     es.addEventListener("schedules", () => { refreshSchedules().then(scheduleRender).catch(() => {}); });
     es.addEventListener("meta", () => {
-      Promise.all([refreshConfig(), refreshEngines()]).then(scheduleRender).catch(() => {});
+      refreshConfig().then(scheduleRender).catch(() => {});
     });
     es.onerror = () => {
       state.online = false;
@@ -735,12 +758,12 @@ function connectStream() {
     };
   };
   open();
-  // Live heartbeat + screenshot refresh for running tasks
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
-    if (state.activeTasks.some((t) => t.status === "en_cours")) {
+    const liveActive = state.activeTasks.some((t) => t.status === "en_cours") || state.threadTask?.status === "en_cours";
+    if (liveActive) {
       state.shotTick += 1;
-      if ((state.screen === "inbox" || state.screen === "agent") && !isUserEditingStage()) render();
+      if ((state.screen === "inbox" || state.screen === "thread") && !isUserEditingStage()) render();
     }
   }, 6000);
   setInterval(() => {
@@ -758,12 +781,13 @@ function connectStream() {
 // ---------- NAVIGATION & HASH SYNC ----------
 function syncHash() {
   let target = "#inbox";
-  if (state.screen === "runs") target = "#runs";
+  if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}` : "#new";
+  else if (state.screen === "thread" && state.selectedTaskId) target = `#tasks/${state.selectedTaskId}`;
+  else if (state.screen === "runs") target = "#runs";
   else if (state.screen === "room") target = "#profiles";
   else if (state.screen === "settings") target = "#settings";
   else if (state.screen === "agent" && state.selectedAgent) target = `#agent/${encodeURIComponent(state.selectedAgent)}`;
   else if (state.screen === "day1") target = "#day1";
-  else if (state.screen === "inbox" && state.deepTask && location.hash.startsWith("#tasks/")) return;
   if (location.hash !== target) {
     try { history.replaceState(null, "", target); } catch { /* noop */ }
   }
@@ -776,17 +800,20 @@ async function applyInitialHash() {
     .replace(/^#reglages$/, "#settings");
   const taskMatch = h.match(/^#tasks\/(\d+)/);
   const agentMatch = h.match(/^#agents?\/([^/]+)/);
+  const newMatch = h.match(/^#new(?:\/([^/]+))?$/);
   if (taskMatch) {
     const tid = Number(taskMatch[1]);
-    state.screen = "inbox";
+    state.screen = "thread";
+    state.selectedTaskId = tid;
+    state.threadScrollPin = true;
     state.mobShowSidebar = false;
-    state.expandedTasks.add(tid);
-    try {
-      const t = await getJson(`/api/tasks/${tid}`);
-      state.deepTask = t;
-      ensureTaskDetails(t);
-    } catch {
-      toast(`Task #${tid} not found`);
+    await refreshThread(tid, false);
+  } else if (newMatch) {
+    state.screen = "new";
+    state.mobShowSidebar = false;
+    if (newMatch[1]) {
+      const name = decodeURIComponent(newMatch[1]);
+      if (state.profiles.some((p) => p.name === name)) state.composer.target = name;
     }
   } else if (agentMatch) {
     const name = decodeURIComponent(agentMatch[1]);
@@ -811,7 +838,6 @@ async function applyInitialHash() {
     await Promise.all([refreshSettings(), refreshConfig(), refreshHealth()]).catch(() => {});
   } else if (h === "#inbox") {
     state.screen = "inbox";
-    state.deepTask = null;
     state.mobShowSidebar = false;
   } else if (h === "#day1" || (!h && state.profiles.length === 0)) {
     state.screen = "day1";
@@ -821,7 +847,6 @@ async function applyInitialHash() {
 async function navigateTo(screen) {
   state.screen = screen;
   state.mobShowSidebar = false;
-  if (screen !== "inbox") state.deepTask = null;
   syncHash();
   render();
   if (screen === "runs") {
@@ -833,7 +858,42 @@ async function navigateTo(screen) {
   }
 }
 
-async function openAgent(name, tab = "activity") {
+function openNewTask(targetAgent = null) {
+  if (targetAgent && state.profiles.some((p) => p.name === targetAgent)) {
+    state.composer.target = targetAgent;
+  } else if (!targetAgent) {
+    state.composer.target = "auto";
+  }
+  state.screen = "new";
+  state.mobShowSidebar = false;
+  syncHash();
+  render();
+  $("#comp-input", $("#stage"))?.focus();
+}
+
+async function openThread(taskId, from = null) {
+  if (from) state.prevScreen = from;
+  else if (state.screen !== "thread") state.prevScreen = { screen: state.screen, agent: state.selectedAgent };
+  const changed = state.selectedTaskId !== taskId;
+  state.screen = "thread";
+  state.selectedTaskId = taskId;
+  state.threadScrollPin = true;
+  state.mobShowSidebar = false;
+  if (changed) {
+    state.threadTask = findTaskById(taskId);
+    state.threadEvents = [];
+    state.threadOutput = null;
+    state.threadReplyText = "";
+    state.optimisticFollowup = null;
+  }
+  syncHash();
+  render();
+  await refreshThread(taskId, false);
+  state.threadScrollPin = true;
+  render();
+}
+
+async function openAgent(name, tab = "threads") {
   const changed = state.selectedAgent !== name;
   state.screen = "agent";
   state.selectedAgent = name;
@@ -842,12 +902,24 @@ async function openAgent(name, tab = "activity") {
   if (changed) state.agentTasks = [];
   syncHash();
   render();
-  if (tab === "activity") {
+  if (tab === "threads") {
     await refreshAgentTasks(name, false);
     render();
   }
 }
 
+function findTaskById(id) {
+  return (
+    (state.threadTask && state.threadTask.id === id ? state.threadTask : null) ||
+    state.activeTasks.find((t) => t.id === id) ||
+    state.inboxPreview.find((t) => t.id === id) ||
+    state.runs.find((t) => t.id === id) ||
+    state.agentTasks.find((t) => t.id === id) ||
+    null
+  );
+}
+
+// ---------- SIDEBAR CHROME ----------
 function updateHostLed() {
   const led = $("#host-led");
   if (!led) return;
@@ -885,8 +957,8 @@ function updateSidebarChrome() {
     const m = b.dataset.mob;
     const isAct = state.mobShowSidebar
       ? m === "agents"
-      : (m === "inbox" && state.screen === "inbox") ||
-        (m === "runs" && state.screen === "runs") ||
+      : (m === "inbox" && (state.screen === "inbox" || state.screen === "new")) ||
+        (m === "runs" && (state.screen === "runs" || state.screen === "thread")) ||
         (m === "agents" && (state.screen === "room" || state.screen === "agent")) ||
         (m === "settings" && (state.screen === "settings" || state.screen === "day1"));
     b.classList.toggle("active", isAct);
@@ -922,6 +994,12 @@ function renderSidebarAgents() {
     return (tagFreq.get(b) || 0) - (tagFreq.get(a) || 0) || a.localeCompare(b);
   });
 
+  const activeAgent = state.screen === "agent"
+    ? state.selectedAgent
+    : state.screen === "thread"
+      ? state.threadTask?.identity
+      : null;
+
   let html = "";
   for (const [groupName, items] of sortedGroups) {
     const collapsed = state.collapsedGroups.has(groupName) && !q;
@@ -936,22 +1014,25 @@ function renderSidebarAgents() {
         const n = needsTasks(p.name).length;
         const err = isProfileErrored(p.name);
         const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
-        const active = state.screen === "agent" && state.selectedAgent === p.name;
+        const isActiveRow = activeAgent === p.name;
         const sites = (p.account_status || []).slice(0, 2).map((a) => a.site.replace(/\.(com|fr|org|ai|so|app|net|io)$/, "")).join(", ");
         const sub = err
           ? (p.message || "Error")
           : n > 0
             ? `${n} waiting on you`
-            : sites || (p.notes ? p.notes.slice(0, 32) : pl.label);
+            : p.active_tasks > 0
+              ? `${p.active_tasks} running`
+              : sites || (p.notes ? p.notes.slice(0, 32) : pl.label);
+        const dotTone = err ? "bad" : p.active_tasks > 0 ? "run" : pl.tone;
         html += `
-          <button type="button" class="comp-row${active ? " active" : ""}" data-open-agent="${esc(p.name)}">
+          <button type="button" class="comp-row${isActiveRow ? " active" : ""}" data-open-agent="${esc(p.name)}">
             ${renderOrb(getProfileOrb(p.name), 32, profileMood(p.name), p.name)}
             <div class="comp-info">
               <div class="comp-name">${esc(pname(p.name))}</div>
               <div class="comp-sub">${esc(sub)}</div>
             </div>
             <div class="comp-end">
-              ${n > 0 ? `<span class="need-count">${n}</span>` : `<span class="live-dot ${err ? "bad" : pl.tone}" title="${esc(pl.label)}"></span>`}
+              ${n > 0 ? `<span class="need-count">${n}</span>` : `<span class="live-dot ${dotTone}" title="${esc(pl.label)}"></span>`}
             </div>
           </button>
         `;
@@ -961,7 +1042,7 @@ function renderSidebarAgents() {
   if (!state.loaded) {
     html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>Connecting...</p></div>`;
   } else if (!filtered.length) {
-    html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>${state.search ? `No agent matches "${esc(state.search)}"` : "No browser agents yet"}</p></div>`;
+    html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>${state.search ? `No agent matches "${esc(state.search)}"` : "No agents yet"}</p></div>`;
   }
 
   const list = $("#sb-list");
@@ -975,41 +1056,11 @@ function renderSidebarAgents() {
     });
   });
   list.querySelectorAll("[data-open-agent]").forEach((b) => {
-    b.addEventListener("click", () => openAgent(b.dataset.openAgent, "activity"));
+    b.addEventListener("click", () => openAgent(b.dataset.openAgent, "threads"));
   });
 }
 
-// ---------- TASK DETAILS (LAZY OUTPUT + TIMELINE) ----------
-function taskDetailKey(t) {
-  return `${t.id}:${t.updated_at}`;
-}
-
-function findTaskById(id) {
-  return (
-    state.activeTasks.find((t) => t.id === id) ||
-    state.inboxPreview.find((t) => t.id === id) ||
-    state.runs.find((t) => t.id === id) ||
-    state.agentTasks.find((t) => t.id === id) ||
-    (state.deepTask && state.deepTask.id === id ? state.deepTask : null)
-  );
-}
-
-async function ensureTaskDetails(t) {
-  const key = taskDetailKey(t);
-  if (state.taskDetails.has(key)) return;
-  state.taskDetails.set(key, { loading: true, events: [], output: null });
-  try {
-    const [events, output] = await Promise.all([
-      getJson(`/api/tasks/${t.id}/events`).catch(() => []),
-      t.output ? getJson(`/api/tasks/${t.id}/output`).catch(() => null) : Promise.resolve(null),
-    ]);
-    state.taskDetails.set(key, { loading: false, events, output });
-  } catch {
-    state.taskDetails.set(key, { loading: false, events: [], output: null });
-  }
-  if (state.expandedTasks.has(t.id) && !isUserEditingStage()) render();
-}
-
+// ---------- STRUCTURED OUTPUTS & CSV ----------
 function fmtOutVal(v) {
   if (v === null || v === undefined || v === "") return "";
   if (typeof v === "number") return v.toLocaleString("en-US");
@@ -1107,89 +1158,9 @@ function renderOutput(taskId, o) {
   `;
 }
 
-function renderTaskDetailsPanel(t) {
-  const det = state.taskDetails.get(taskDetailKey(t));
-  if (!det || det.loading) {
-    return `<div class="hc-trace"><div class="hc-detail">Loading result and timeline...</div></div>`;
-  }
-  const fUrl = (f) => `/api/files/${t.id}/${encodeURIComponent(f)}`;
-  const usedFiles = new Set([det.output?.file, ...((det.output?.items || []).map((i) => i.file))].filter(Boolean));
-  const extraFiles = (t.files || []).filter((f) => !usedFiles.has(f));
-  const isWaiting = isTaskWaiting(t);
-  const isEnded = t.status === "termine" || t.status === "echec" || t.status === "annulee";
-  const canStop = !isEnded;
-  const canLaunch = t.status === "en_attente" && !t.launch;
-
-  return `
-    <div class="hc-trace">
-      ${t.result ? renderMarkdown(t.result) : ""}
-      ${(t.results && t.results.length) ? `
-        <details class="nc-appear-details">
-          <summary>Previous results (${t.results.length})</summary>
-          <div class="nc-appear-body">${t.results.map((r) => renderMarkdown(r)).join("")}</div>
-        </details>
-      ` : ""}
-      ${det.output ? renderOutput(t.id, det.output) : ""}
-      ${extraFiles.length ? `
-        <div class="out-files">
-          ${extraFiles.map((f) => `<a class="out-file" href="${esc(fUrl(f))}" target="_blank" rel="noopener" ${IMG_RX.test(f) ? "" : "download"}><div class="out-file-left">${icon("file", "sm")}<span class="out-file-name">${esc(f)}</span></div>${icon("download", "sm")}</a>`).join("")}
-        </div>
-      ` : ""}
-
-      <form class="follow-form" data-follow-task="${t.id}" data-is-waiting="${isWaiting ? "1" : ""}">
-        <textarea name="text" rows="2" placeholder="${isWaiting ? "Hand back to the AI with an instruction..." : "Send a follow-up instruction to resume this task..."}"></textarea>
-        <div class="follow-bar">
-          <span class="section-meta">Engine: ${esc(state.composer.engine === "" ? "Queue for CLI" : shortEngineLabel(state.composer.engine))}</span>
-          <button type="submit" class="btn subtle sm">${icon("send", "sm")} ${isWaiting ? "Hand back to AI" : "Send follow-up"}</button>
-        </div>
-      </form>
-
-      <div class="hc-acts">
-        ${canLaunch ? `<button type="button" class="btn subtle sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
-        ${canStop ? `<button type="button" class="btn subtle sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
-        ${t.session ? `<button type="button" class="btn ghost sm" data-copy-cli="${esc(t.session)}">${icon("copy", "sm")} Copy session</button>` : ""}
-        ${isEnded ? `<button type="button" class="btn ghost sm" data-task-delete="${t.id}">${icon("trash", "sm")} Delete</button>` : ""}
-      </div>
-
-      ${det.events.length ? `
-        <div class="trace-list">
-          ${det.events.slice(-20).map((e) => {
-            const ts = new Date(e.ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-            let msg = e.message || "";
-            let shot = "";
-            if (e.kind === "status") {
-              const [tok, ...rest] = String(msg).trim().split(/\s+/);
-              if (TASK_LABELS[tok]) {
-                msg = rest.length ? `${TASK_LABELS[tok].label}: ${rest.join(" ")}` : TASK_LABELS[tok].label;
-              }
-            } else if (e.kind === "jev" || e.kind === "read" || e.kind === "run") {
-              try {
-                const j = JSON.parse(msg);
-                if (j && typeof j === "object") {
-                  if (j.shot) shot = `/api/shots/${t.id}/${encodeURIComponent(j.shot)}`;
-                  msg = j.goal || j.url || j.reason || j.status || msg;
-                }
-              } catch { /* raw text */ }
-            }
-            return `
-              <div class="trace-row">
-                <span class="trace-ts">${esc(ts)}</span>
-                <div class="trace-msg">
-                  <span>${esc(String(msg).slice(0, 260))}</span>
-                  ${shot ? `<a href="${esc(shot)}" target="_blank" rel="noopener"><img class="trace-shot" loading="lazy" src="${esc(shot)}" alt="Step screenshot"></a>` : ""}
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      ` : ""}
-    </div>
-  `;
-}
-
-function renderTaskCard(t, showAgent = true) {
+// ---------- SHARED LIST COMPONENTS (NO INLINE ACCORDIONS: EVERY CLICK OPENS A THREAD) ----------
+function renderInboxCard(t) {
   const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
-  const isOpen = state.expandedTasks.has(t.id);
   const isActive = t.status === "en_cours" || isTaskWaiting(t);
   const mood = t.status === "bloque" ? "error" : isTaskWaiting(t) ? "needs" : t.status === "en_cours" ? "working" : "idle";
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
@@ -1199,7 +1170,6 @@ function renderTaskCard(t, showAgent = true) {
   const metaParts = [ago(t.updated_at || t.created_at), `#${t.id}`];
   if (t.duration_s) metaParts.push(dur(t.duration_s));
   if (t.cost_usd > 0) metaParts.push(usd(t.cost_usd));
-  if (t.created_by) metaParts.push(byLabel(t.created_by));
 
   const finishLabel = t.status === "a_verifier"
     ? "Approve result"
@@ -1211,19 +1181,19 @@ function renderTaskCard(t, showAgent = true) {
     <article class="hcard" data-task-id="${t.id}">
       <div class="hc-top">
         <div class="hc-who">
-          ${showAgent ? renderOrb(getProfileOrb(t.identity), 34, mood, `${t.identity}-${t.id}`) : ""}
-          ${showAgent ? `<button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>` : ""}
+          ${renderOrb(getProfileOrb(t.identity), 34, mood, `${t.identity}-${t.id}`)}
+          <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
           <span class="state-chip ${tl.tone}"><span class="live-dot ${tl.tone}"></span>${esc(tl.label)}</span>
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
         <div class="hc-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
       </div>
 
-      <div class="hc-body">
-        <div class="hc-goal">${esc(t.goal)}</div>
-        ${t.detail ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
-        ${!isOpen && t.result ? `<div class="hc-detail">${esc(String(t.result).split("\n").find((l) => l.trim())?.slice(0, 180) || "")}</div>` : ""}
-      </div>
+      <button type="button" class="hc-open-body" data-open-thread="${t.id}">
+        <span class="hc-goal">${esc(t.goal)}</span>
+        ${t.detail ? `<span class="hc-detail">${esc(t.detail)}</span>` : ""}
+        ${t.result ? `<span class="hc-detail">${esc(String(t.result).split("\n").find((l) => l.trim())?.slice(0, 180) || "")}</span>` : ""}
+      </button>
 
       ${shotUrl ? `
         <figure class="shot-frame">
@@ -1250,27 +1220,26 @@ function renderTaskCard(t, showAgent = true) {
               : ""
           }
           ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
+          ${!t.needs_human && t.status === "en_cours" ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
         </div>
-        <button type="button" class="btn ghost sm" data-toggle-trace="${t.id}">
-          ${icon(isOpen ? "chevron-down" : "chevron-right", "sm")} Details
+        <button type="button" class="btn ghost sm" data-open-thread="${t.id}">
+          Open thread ${icon("chevron-right", "sm")}
         </button>
       </div>
-
-      ${isOpen ? renderTaskDetailsPanel(t) : ""}
     </article>
   `;
 }
 
-function renderTaskRowList(list, showAgent = true) {
+function renderThreadRowList(list, showAgent = true) {
   if (!list.length) return `<p class="hc-detail">No matching runs.</p>`;
   return `
     <div class="hist-list">
       ${list.map((t) => {
         const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
-        const isOpen = state.expandedTasks.has(t.id);
+        const preview = t.detail || (t.result ? String(t.result).split("\n").find((l) => l.trim())?.slice(0, 110) : "");
         return `
           <div class="hist-item">
-            <button type="button" class="hist-row" data-toggle-trace="${t.id}">
+            <button type="button" class="hist-row" data-open-thread="${t.id}">
               <span class="live-dot ${tl.tone}" title="${esc(tl.label)}"></span>
               <div class="hist-main">
                 <div class="hist-goal">${esc(t.goal)}</div>
@@ -1282,10 +1251,10 @@ function renderTaskRowList(list, showAgent = true) {
                   ${t.cost_usd > 0 ? `<span>${esc(usd(t.cost_usd))}</span>` : ""}
                   ${t.quiet ? `<span>Quiet</span>` : ""}
                 </div>
+                ${preview ? `<div class="hist-preview">${esc(preview)}</div>` : ""}
               </div>
-              ${icon(isOpen ? "chevron-down" : "chevron-right", "sm")}
+              ${icon("chevron-right", "sm")}
             </button>
-            ${isOpen ? `<div class="hist-detail">${renderTaskDetailsPanel(t)}</div>` : ""}
           </div>
         `;
       }).join("")}
@@ -1293,7 +1262,39 @@ function renderTaskRowList(list, showAgent = true) {
   `;
 }
 
-// ---------- COMPOSER (ZERO RUN DEPTH, CLICK MODEL + OPENROUTER PICKERS, NO SILENT OPTION DROPS) ----------
+// ---------- UNIFIED COMPOSER (NEW TASK OR THREAD FOLLOW-UP) ----------
+function composerSearchMatches(q) {
+  if (!q) return [];
+  const low = q.toLowerCase();
+  const out = [];
+  const seen = new Set();
+  const ocHarness = state.harnesses.find((h) => h.id === "opencode");
+  if (ocHarness) {
+    for (const p of ocHarness.providers || []) {
+      if (p.id !== "opencode-go" && p.id !== "opencode") continue;
+      for (const m of p.models || []) {
+        const id = `${p.id}/${m.id}`;
+        if (seen.has(id)) continue;
+        if (id.toLowerCase().includes(low) || (m.label || "").toLowerCase().includes(low)) {
+          seen.add(id);
+          out.push({ id, label: m.label || m.id, hint: p.label });
+          if (out.length >= 8) break;
+        }
+      }
+      if (out.length >= 8) break;
+    }
+  }
+  for (const m of state.orModels) {
+    if (seen.has(m.id)) continue;
+    if ((m.id || "").toLowerCase().includes(low) || (m.label || "").toLowerCase().includes(low)) {
+      seen.add(m.id);
+      out.push({ id: m.id, label: cleanLabel(m.label || m.id), hint: "OpenRouter" });
+      if (out.length >= 14) break;
+    }
+  }
+  return out;
+}
+
 function renderAskCard() {
   const a = state.activeAsk;
   if (!a) return "";
@@ -1305,7 +1306,7 @@ function renderAskCard() {
         <button type="button" class="icon-btn" id="btn-ask-close" aria-label="Dismiss">${icon("x", "sm")}</button>
       </div>
       ${a.status === "demandee" || a.status === "en_cours" ? `<div class="hc-detail">"${esc(a.text)}"</div>` : ""}
-      ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Select a specific agent instead of Auto-route.")}</div>` : ""}
+      ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Pick a specific agent instead of Auto-route.")}</div>` : ""}
       ${a.status === "prete" ? `
         ${items.map((it) => `
           <div class="ask-item">
@@ -1324,20 +1325,59 @@ function renderAskCard() {
   `;
 }
 
-function renderComposerInner(targetProfileName) {
+function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "", openDown = false) {
+  const engLabel = shortEngineLabel(currentEngine);
+  const engQ = state.engineCatalogSearch.trim();
+  const matches = composerSearchMatches(engQ);
+  const customFirst = state.engines.filter((e) => !e.full && e.custom);
+  const builtIn = state.engines.filter((e) => !e.full && !e.custom);
+
+  return `
+    <div class="picker" id="picker-engine">
+      <button type="button" class="picker-btn" data-picker-toggle="picker-engine" aria-haspopup="listbox" aria-expanded="false" title="${esc(disabledTitle || "Run with")}" ${disabled ? "disabled" : ""}>
+        ${icon("cpu", "sm")}<span>${esc(engLabel)}</span>${icon("chevron-down", "sm")}
+      </button>
+      <div class="picker-menu${openDown ? " down" : ""}" role="listbox" data-keep-open>
+        ${(state.orModels.length || state.harnesses.length) ? `<input class="picker-search" id="in-eng-cat-search" value="${esc(state.engineCatalogSearch)}" placeholder="Search models (OpenCode Go, OpenRouter)...">` : ""}
+        ${matches.length ? `
+          ${matches.map((m) => `
+            <button type="button" class="picker-opt${currentEngine === m.id ? " active" : ""}" role="option" data-pick-engine="${esc(m.id)}">
+              <span>${esc(m.label)}</span><span class="picker-hint">${esc(m.hint)}</span>
+            </button>
+          `).join("")}
+          <div class="picker-sep"></div>
+        ` : ""}
+        ${customFirst.length ? `
+          ${customFirst.map((e) => `
+            <button type="button" class="picker-opt${e.key === currentEngine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}">
+              <span>${esc(cleanLabel(e.label))}</span><span class="picker-hint">${esc(e.provider || e.harness)}</span>
+            </button>
+          `).join("")}
+          <div class="picker-sep"></div>
+        ` : ""}
+        ${builtIn.map((e) => `
+          <button type="button" class="picker-opt${e.key === currentEngine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}">
+            <span>${esc(cleanLabel(e.label))}</span><span class="picker-hint">${esc(e.harness)}</span>
+          </button>
+        `).join("")}
+        <div class="picker-sep"></div>
+        <button type="button" class="picker-opt${currentEngine === "" ? " active" : ""}" role="option" data-pick-engine="">
+          <span>Don't run (queue for CLI)</span><span class="picker-hint">browsie</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function renderNewTaskComposer(targetProfileName, inline = false) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
-  const engLabel = shortEngineLabel(state.composer.engine);
   const targetLabel = isAuto ? "Auto-route" : pname(targetProfileName || state.composer.target);
   const placeholder = targetProfileName
-    ? `Ask ${pname(targetProfileName)} to run a task`
+    ? `Ask ${pname(targetProfileName)} to start a new thread`
     : isAuto
-      ? "Ask any agent to run a task"
+      ? "Describe a task for any agent"
       : `Ask ${pname(state.composer.target)} to run a task`;
 
-  const engQ = state.engineCatalogSearch.trim().toLowerCase();
-  const filteredOr = engQ
-    ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(engQ) || (m.label || "").toLowerCase().includes(engQ)).slice(0, 12)
-    : [];
   const decQ = state.decisionCatalogSearch.trim().toLowerCase();
   const filteredDecOr = decQ
     ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(decQ) || (m.label || "").toLowerCase().includes(decQ)).slice(0, 8)
@@ -1352,143 +1392,136 @@ function renderComposerInner(targetProfileName) {
   if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Shared" });
 
   return `
-    ${renderAskCard()}
-    <form class="composer" id="composer-form">
-      <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.composer.text)}</textarea>
-      <div class="comp-bar">
-        <div class="comp-opts">
-          ${!targetProfileName ? `
-            <div class="picker" id="picker-target">
-              <button type="button" class="picker-btn" data-picker-toggle="picker-target" aria-haspopup="listbox" aria-expanded="false">
-                ${icon("globe", "sm")}<span>${esc(targetLabel)}</span>${icon("chevron-down", "sm")}
-              </button>
-              <div class="picker-menu" role="listbox">
-                <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
-                  <span>Auto-route by sentence</span><span class="picker-hint">AI router</span>
+    <div class="${inline ? "composer-inline" : "composer-wrap"}" data-composer-host>
+      ${renderAskCard()}
+      <form class="composer" id="composer-form">
+        <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.composer.text)}</textarea>
+        <div class="comp-bar">
+          <div class="comp-opts">
+            ${!targetProfileName ? `
+              <div class="picker" id="picker-target">
+                <button type="button" class="picker-btn" data-picker-toggle="picker-target" aria-haspopup="listbox" aria-expanded="false">
+                  ${icon("globe", "sm")}<span>${esc(targetLabel)}</span>${icon("chevron-down", "sm")}
                 </button>
-                <div class="picker-sep"></div>
-                ${state.profiles.map((p) => `
-                  <button type="button" class="picker-opt${state.composer.target === p.name ? " active" : ""}" role="option" data-pick-target="${esc(p.name)}">
-                    <span>${esc(pname(p.name))}</span><span class="picker-hint">${esc((p.tags && p.tags[0]) || "Other")}</span>
+                <div class="picker-menu${inline ? " down" : ""}" role="listbox">
+                  <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
+                    <span>Auto-route by sentence</span><span class="picker-hint">AI router</span>
                   </button>
-                `).join("")}
+                  <div class="picker-sep"></div>
+                  ${state.profiles.map((p) => `
+                    <button type="button" class="picker-opt${state.composer.target === p.name ? " active" : ""}" role="option" data-pick-target="${esc(p.name)}">
+                      <span>${esc(pname(p.name))}</span><span class="picker-hint">${esc((p.tags && p.tags[0]) || "Other")}</span>
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
+
+            ${renderEnginePicker(state.composer.engine, false, "", inline)}
+
+            <div class="picker" id="picker-options">
+              <button type="button" class="picker-btn" data-picker-toggle="picker-options" aria-haspopup="dialog" aria-expanded="false">
+                ${icon("tune", "sm")}<span>Options</span>
+              </button>
+              <div class="picker-menu opts-panel${inline ? " down" : ""}" data-keep-open>
+                ${isAuto ? `
+                  <div class="opt-block">
+                    <span class="opt-lbl">Auto-route mode</span>
+                    <span class="opt-note">Pick a specific agent to configure click model, schedule, proxy exit, or allowed sites.</span>
+                  </div>
+                  <div class="opt-block">
+                    <span class="opt-lbl">Flags</span>
+                    <div class="hc-acts">
+                      <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
+                    </div>
+                  </div>
+                ` : `
+                  <div class="opt-block">
+                    <span class="opt-lbl">Click decision model</span>
+                    <div class="seg-group" role="radiogroup" aria-label="Click decision model">
+                      <button type="button" class="seg-btn${state.composer.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.configData?.use?.click || state.decisionDefault || "jev"))})</button>
+                      <button type="button" class="seg-btn${state.composer.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
+                      ${state.composer.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(state.composer.decision)}">${esc(shortDecisionLabel(state.composer.decision))}</button>` : ""}
+                    </div>
+                    ${state.decisionOpenRouter && state.orModels.length ? `
+                      <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search OpenRouter click model...">
+                      ${filteredDecOr.map((m) => `
+                        <button type="button" class="picker-opt${state.composer.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
+                          <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
+                        </button>
+                      `).join("")}
+                    ` : ""}
+                  </div>
+                  <div class="opt-block">
+                    <span class="opt-lbl">Schedule</span>
+                    <div class="seg-group" role="radiogroup" aria-label="Schedule">
+                      ${[["once", "Once"], ["daily", "Daily 09:00"], ["weekdays", "Weekdays"]].map(([id, lbl]) => `
+                        <button type="button" class="seg-btn${state.composer.repeat === id ? " active" : ""}" data-pick-repeat="${id}">${lbl}</button>
+                      `).join("")}
+                    </div>
+                  </div>
+                  <div class="opt-block">
+                    <span class="opt-lbl">Network exit</span>
+                    <div class="seg-group" role="radiogroup" aria-label="Network exit">
+                      ${[["auto", "Auto"], ["home", "Direct IP"], ["proxy", "Proxy"]].map(([id, lbl]) => `
+                        <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
+                      `).join("")}
+                    </div>
+                  </div>
+                  <div class="opt-block">
+                    <span class="opt-lbl">Allowed sites (optional)</span>
+                    <input class="set-input mono" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
+                  </div>
+                  <div class="opt-block">
+                    <span class="opt-lbl">Flags</span>
+                    <div class="hc-acts">
+                      <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
+                      <button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag>Shared browser</button>
+                    </div>
+                  </div>
+                `}
               </div>
             </div>
-          ` : ""}
 
-          <div class="picker" id="picker-engine">
-            <button type="button" class="picker-btn" data-picker-toggle="picker-engine" aria-haspopup="listbox" aria-expanded="false" title="Run with">
-              ${icon("cpu", "sm")}<span>${esc(engLabel)}</span>${icon("chevron-down", "sm")}
-            </button>
-            <div class="picker-menu" role="listbox" data-keep-open>
-              ${state.orModels.length ? `<input class="picker-search" id="in-eng-cat-search" value="${esc(state.engineCatalogSearch)}" placeholder="Search ${state.orModels.length} OpenRouter models...">` : ""}
-              ${filteredOr.length ? `
-                ${filteredOr.map((m) => `
-                  <button type="button" class="picker-opt${state.composer.engine === m.id ? " active" : ""}" role="option" data-pick-engine="${esc(m.id)}">
-                    <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
-                  </button>
-                `).join("")}
-                <div class="picker-sep"></div>
-              ` : ""}
-              ${state.engines.filter((e) => !e.full).map((e) => `
-                <button type="button" class="picker-opt${e.key === state.composer.engine ? " active" : ""}" role="option" data-pick-engine="${esc(e.key)}">
-                  <span>${esc(cleanLabel(e.label))}</span><span class="picker-hint">${esc(e.harness)}</span>
-                </button>
-              `).join("")}
-              <div class="picker-sep"></div>
-              <button type="button" class="picker-opt${state.composer.engine === "" ? " active" : ""}" role="option" data-pick-engine="">
-                <span>Don't run (queue for CLI)</span><span class="picker-hint">bin/admin</span>
+            ${activeChips.map((c) => `
+              <button type="button" class="opt-chip" data-clear-opt="${c.key}" title="Reset ${esc(c.label)}">
+                <span>${esc(c.label)}</span>${icon("x", "sm")}
               </button>
-            </div>
+            `).join("")}
           </div>
-
-          <div class="picker" id="picker-options">
-            <button type="button" class="picker-btn" data-picker-toggle="picker-options" aria-haspopup="dialog" aria-expanded="false">
-              ${icon("tune", "sm")}<span>Options</span>
-            </button>
-            <div class="picker-menu opts-panel" data-keep-open>
-              ${isAuto ? `
-                <div class="opt-block">
-                  <span class="opt-lbl">Auto-route mode</span>
-                  <span class="opt-note">Pick a specific agent instead of Auto-route to set click decision model, schedule, proxy exit, or allowed sites.</span>
-                </div>
-                <div class="opt-block">
-                  <span class="opt-lbl">Flags</span>
-                  <div class="hc-acts">
-                    <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
-                  </div>
-                </div>
-              ` : `
-                <div class="opt-block">
-                  <span class="opt-lbl">Click decision model</span>
-                  <div class="seg-group" role="radiogroup" aria-label="Click decision model">
-                    <button type="button" class="seg-btn${state.composer.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.config?.use?.click || state.decisionDefault || "jev"))})</button>
-                    <button type="button" class="seg-btn${state.composer.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
-                    ${state.composer.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(state.composer.decision)}">${esc(shortDecisionLabel(state.composer.decision))}</button>` : ""}
-                  </div>
-                  ${state.decisionOpenRouter && state.orModels.length ? `
-                    <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search OpenRouter click model...">
-                    ${filteredDecOr.map((m) => `
-                      <button type="button" class="picker-opt${state.composer.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
-                        <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
-                      </button>
-                    `).join("")}
-                  ` : ""}
-                </div>
-                <div class="opt-block">
-                  <span class="opt-lbl">Schedule</span>
-                  <div class="seg-group" role="radiogroup" aria-label="Schedule">
-                    ${[["once", "Once"], ["daily", "Daily 09:00"], ["weekdays", "Weekdays"]].map(([id, lbl]) => `
-                      <button type="button" class="seg-btn${state.composer.repeat === id ? " active" : ""}" data-pick-repeat="${id}">${lbl}</button>
-                    `).join("")}
-                  </div>
-                </div>
-                <div class="opt-block">
-                  <span class="opt-lbl">Network exit</span>
-                  <div class="seg-group" role="radiogroup" aria-label="Network exit">
-                    ${[["auto", "Auto"], ["home", "Direct IP"], ["proxy", "Proxy"]].map(([id, lbl]) => `
-                      <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
-                    `).join("")}
-                  </div>
-                </div>
-                <div class="opt-block">
-                  <span class="opt-lbl">Allowed sites (optional)</span>
-                  <input class="set-input mono" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
-                </div>
-                <div class="opt-block">
-                  <span class="opt-lbl">Flags</span>
-                  <div class="hc-acts">
-                    <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
-                    <button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag>Shared browser</button>
-                  </div>
-                </div>
-              `}
-            </div>
-          </div>
-
-          ${activeChips.map((c) => `
-            <button type="button" class="opt-chip" data-clear-opt="${c.key}" title="Reset ${esc(c.label)}">
-              <span>${esc(c.label)}</span>${icon("x", "sm")}
-            </button>
-          `).join("")}
+          <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
         </div>
-        <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
-      </div>
-    </form>
-  `;
-}
-
-function renderComposerDock(targetProfileName) {
-  const label = targetProfileName ? `New task for ${pname(targetProfileName)}` : "New task";
-  return `
-    <div class="composer-wrap">${renderComposerInner(targetProfileName)}</div>
-    <div class="mob-fab-wrap">
-      <button type="button" class="btn subtle mob-fab-btn" id="btn-open-mob-composer">${icon("plus", "sm")} ${esc(label)}</button>
+      </form>
     </div>
   `;
 }
 
-// ---------- SCREEN 1: PURE INBOX (TRIAGE + CALM ZERO STATE) ----------
+function renderThreadReplyComposer(t) {
+  const waiting = isTaskWaiting(t);
+  const running = t.launch === "en_cours";
+  const effectiveEngine = running ? (t.launch_engine || state.composer.engine) : state.composer.engine;
+  const placeholder = waiting
+    ? "Hand back to the AI with an instruction..."
+    : running
+      ? "Queue a follow-up instruction for after this turn..."
+      : "Reply to continue this task...";
+
+  return `
+    <div class="composer-wrap" data-composer-host>
+      <form class="composer" id="thread-reply-form">
+        <textarea id="thread-reply-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.threadReplyText)}</textarea>
+        <div class="comp-bar">
+          <div class="comp-opts">
+            ${renderEnginePicker(effectiveEngine, running, running ? "Engine locked to running turn" : "Run follow-up with")}
+          </div>
+          <button type="submit" class="send-btn" aria-label="${waiting ? "Hand back to AI" : "Send follow-up"}">${icon("arrow-up", "sm")}</button>
+        </div>
+      </form>
+    </div>
+  `;
+}
+
+// ---------- SCREEN 1: INBOX (PURE TRIAGE, ZERO HYBRID COMPOSER) ----------
 function renderInboxScreen() {
   const needs = needsTasks();
   const running = runningTasks();
@@ -1504,22 +1537,20 @@ function renderInboxScreen() {
             <div class="vh-sub">${needs.length ? `${needs.length} waiting on your action` : running.length ? `${running.length} active right now` : "Nothing waiting on you"}</div>
           </div>
         </div>
+        <div class="vh-right">
+          <button type="button" class="btn pri sm" id="btn-inbox-new">${icon("plus", "sm")} New task</button>
+        </div>
       </div>
     </header>
 
     <div class="feed-scroll">
       <div class="feed-inner">
-        ${state.deepTask ? `
-          <div class="section-bar">
-            <span class="section-title">Linked task #${state.deepTask.id}</span>
-            <button type="button" class="btn ghost sm" id="btn-clear-deep">Dismiss</button>
-          </div>
-          ${renderTaskCard(state.deepTask, true)}
-        ` : ""}
-
         ${!state.loaded ? `<div class="calm-strip"><span>Connecting to host...</span></div>`
           : needs.length
-            ? needs.map((t) => renderTaskCard(t, true)).join("")
+            ? `
+              <div class="section-bar"><span class="section-title">Needs your action</span><span class="section-meta">${needs.length} waiting</span></div>
+              ${needs.map((t) => renderInboxCard(t)).join("")}
+            `
             : !running.length
               ? `<div class="calm-strip">
                    <div class="calm-strip-left">
@@ -1534,24 +1565,298 @@ function renderInboxScreen() {
 
         ${running.length ? `
           <div class="section-bar"><span class="section-title">Running and queued</span><span class="section-meta">${running.length} active</span></div>
-          ${running.map((t) => renderTaskCard(t, true)).join("")}
+          ${running.map((t) => renderInboxCard(t)).join("")}
         ` : ""}
 
         ${!needs.length && state.inboxPreview.length ? `
           <div class="section-bar">
-            <span class="section-title">Latest finished runs</span>
+            <span class="section-title">Recent threads</span>
             <button type="button" class="btn ghost sm" id="btn-jump-runs-2">All ${state.health?.tasks_total ? Number(state.health.tasks_total).toLocaleString("en-US") : ""} runs</button>
           </div>
-          ${renderTaskRowList(state.inboxPreview, true)}
+          ${renderThreadRowList(state.inboxPreview, true)}
+        ` : ""}
+      </div>
+    </div>
+  `;
+}
+
+// ---------- SCREEN 2: NEW THREAD (CLEAN CHAT ENTRY) ----------
+function renderNewThreadScreen() {
+  const target = state.composer.target !== "auto" ? state.profiles.find((p) => p.name === state.composer.target) : null;
+  const orb = target ? getProfileOrb(target.name) : { color: "tangerine", mode: "none" };
+  const mood = target ? profileMood(target.name) : "idle";
+  const recent = target
+    ? state.inboxPreview.filter((t) => t.identity === target.name).slice(0, 3)
+    : state.inboxPreview.slice(0, 3);
+
+  return `
+    <header class="view-head flat">
+      <div class="vh-row">
+        <div class="vh-left">
+          <button type="button" class="icon-btn thread-back" id="btn-new-back" aria-label="Back">${icon("chevron-left")}</button>
+          <div>
+            <h1 class="vh-title">New task</h1>
+            <div class="vh-sub">${target ? `Starts a new thread on ${pname(target.name)}` : "Starts a new thread on any agent"}</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="new-wrap">
+      <div class="new-hero">
+        ${renderOrb(orb, 56, mood, target ? `new-${target.name}` : "new-auto")}
+        <h1>${target ? `Ask ${esc(pname(target.name))}` : "What should Browsie do?"}</h1>
+        <p>${target ? (esc(target.notes) || "Type a task below. Its thread opens right away so you can watch live and reply.") : "Pick an agent below or keep Auto-route. Each task opens as its own thread."}</p>
+        ${recent.length ? `
+          <div class="new-recent">
+            <span class="section-meta">Or resume a recent thread</span>
+            ${renderThreadRowList(recent, !target)}
+          </div>
         ` : ""}
       </div>
     </div>
 
-    ${renderComposerDock(null)}
+    ${renderNewTaskComposer(null)}
   `;
 }
 
-// ---------- SCREEN 2: DEDICATED RUNS / HISTORY (SERVER-FILTERED OVER ALL 2,364 TASKS) ----------
+// ---------- SCREEN 3: THREAD VIEW (CHRONOLOGICAL TOP -> BOTTOM CONVERSATION) ----------
+function formatStepEvent(e, taskId) {
+  const ts = e.ts ? new Date(e.ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+  let msg = e.message || "";
+  let shot = "";
+  if (e.kind === "status") {
+    const [tok, ...rest] = String(msg).trim().split(/\s+/);
+    if (TASK_LABELS[tok]) msg = rest.length ? `${TASK_LABELS[tok].label}: ${rest.join(" ")}` : TASK_LABELS[tok].label;
+  } else if (e.kind === "jev" || e.kind === "read" || e.kind === "run") {
+    try {
+      const j = JSON.parse(msg);
+      if (j && typeof j === "object") {
+        if (j.shot) shot = `/api/shots/${taskId}/${encodeURIComponent(j.shot)}`;
+        msg = j.goal || j.url || j.reason || j.status || msg;
+      }
+    } catch { /* raw text */ }
+  }
+  return { ts, msg: String(msg).slice(0, 260), shot };
+}
+
+function buildThreadTurns(t, events) {
+  const turns = [{ userText: t.goal, userTs: t.created_at, isInitial: true, steps: [], results: [] }];
+  let cur = turns[0];
+  for (const e of events || []) {
+    if (e.kind === "consigne") {
+      cur = { userText: e.message || "", userTs: e.ts || 0, isInitial: false, steps: [], results: [] };
+      turns.push(cur);
+    } else if (e.kind === "result") {
+      if (e.message) cur.results.push({ text: e.message, ts: e.ts || 0 });
+    } else if (e.kind !== "session" && e.kind !== "sync") {
+      cur.steps.push(e);
+    }
+  }
+  // Ensure latest task.result is always shown on the last turn even if events didn't emit a result row
+  const last = turns[turns.length - 1];
+  if (t.result && !last.results.some((r) => r.text.trim() === String(t.result).trim())) {
+    last.results.push({ text: t.result, ts: t.updated_at || 0 });
+  }
+  if (state.optimisticFollowup && state.optimisticFollowup.taskId === t.id) {
+    turns.push({ userText: state.optimisticFollowup.text, userTs: state.optimisticFollowup.ts, isInitial: false, steps: [], results: [], pending: true });
+  }
+  return turns;
+}
+
+function renderThreadScreen() {
+  const t = state.threadTask;
+  if (!t) {
+    return `
+      <header class="view-head flat">
+        <div class="vh-row">
+          <div class="vh-left">
+            <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
+            <div><h1 class="vh-title">Thread #${state.selectedTaskId || ""}</h1></div>
+          </div>
+        </div>
+      </header>
+      <div class="thread-scroll"><div class="thread-inner"><div class="calm-strip"><span>${state.threadLoading ? "Loading thread..." : "Task not found."}</span></div></div></div>
+    `;
+  }
+
+  const tl = TASK_LABELS[t.status] || { label: t.status, tone: "mut" };
+  const waiting = isTaskWaiting(t);
+  const isEnded = t.status === "termine" || t.status === "echec" || t.status === "annulee";
+  const isActive = t.status === "en_cours" || waiting;
+  const mood = t.status === "bloque" ? "error" : waiting ? "needs" : t.status === "en_cours" ? "working" : "idle";
+  const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
+  const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
+  const shotUrl = shotBase ? (t.status === "en_cours" ? `${shotBase}?t=${state.shotTick}` : shotBase) : "";
+  const canLaunch = t.status === "en_attente" && !t.launch;
+  const turns = buildThreadTurns(t, state.threadEvents);
+
+  const fUrl = (f) => `/api/files/${t.id}/${encodeURIComponent(f)}`;
+  const usedFiles = new Set([state.threadOutput?.file, ...((state.threadOutput?.items || []).map((i) => i.file))].filter(Boolean));
+  const extraFiles = (t.files || []).filter((f) => !usedFiles.has(f));
+
+  const finishLabel = t.status === "a_verifier"
+    ? "Approve result"
+    : t.final_click
+      ? `I clicked "${t.final_click}"`
+      : "Mark finished";
+
+  const headMeta = [`#${t.id}`];
+  if (t.duration_s) headMeta.push(dur(t.duration_s));
+  if (t.cost_usd > 0) headMeta.push(usd(t.cost_usd));
+  if (t.created_by) headMeta.push(byLabel(t.created_by));
+
+  const initOpts = [];
+  if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Proxy" : "Direct IP");
+  if (t.decision_engine) initOpts.push(`Clicks: ${shortDecisionLabel(t.decision_engine)}`);
+  if (t.quiet) initOpts.push("Quiet");
+
+  return `
+    <header class="view-head flat">
+      <div class="vh-row">
+        <div class="vh-left">
+          <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
+          ${renderOrb(getProfileOrb(t.identity), 34, mood, `th-${t.identity}-${t.id}`)}
+          <div style="min-width:0">
+            <div class="hc-who">
+              <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
+              <span class="state-chip ${tl.tone}"><span class="live-dot ${tl.tone}"></span>${esc(tl.label)}</span>
+              ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
+            </div>
+            <div class="vh-sub">${esc(headMeta.join(", "))}</div>
+          </div>
+        </div>
+        <div class="vh-right">
+          ${t.needs_human
+            ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>`
+            : isActive
+              ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Live browser</a>`
+              : ""
+          }
+          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
+          ${!isEnded ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
+          ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
+          ${isEnded ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
+          <button type="button" class="btn subtle sm" id="btn-thread-new">${icon("plus", "sm")} New</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="thread-scroll" id="thread-scroll">
+      <div class="thread-inner">
+        ${turns.map((turn, idx) => {
+          const isLast = idx === turns.length - 1;
+          const stepRows = turn.steps.map((e) => formatStepEvent(e, t.id));
+          const lastStepMsg = stepRows.length ? stepRows[stepRows.length - 1].msg : "";
+          const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || (isLast && (shotUrl || state.threadOutput || extraFiles.length || t.detail));
+          const showShotHere = isLast && shotUrl && (isActive || !turn.results.length);
+
+          return `
+            <div class="turn-user">
+              <div class="turn-user-bubble">${esc(turn.userText)}</div>
+              <div class="turn-user-meta">
+                <span>${turn.pending ? "Sending..." : ago(turn.userTs)}</span>
+                ${turn.isInitial && initOpts.length ? `<span>${esc(initOpts.join(", "))}</span>` : ""}
+              </div>
+            </div>
+
+            ${showAgentBlock ? `
+              <div class="turn-agent">
+                <div class="turn-agent-head">
+                  ${renderOrb(getProfileOrb(t.identity), 26, isLast ? mood : "idle", `ta-${t.id}-${idx}`)}
+                  <span class="turn-agent-name">${esc(pname(t.identity))}</span>
+                  ${isLast && t.launch_engine ? `<span class="turn-agent-meta">${esc(shortEngineLabel(t.launch_engine))}</span>` : ""}
+                  ${turn.results.length && turn.results[turn.results.length - 1].ts ? `<span class="turn-agent-meta">${esc(ago(turn.results[turn.results.length - 1].ts))}</span>` : ""}
+                </div>
+                <div class="turn-agent-body">
+                  ${stepRows.length ? `
+                    <details class="steps-disclosure">
+                      <summary>
+                        ${icon("chevron-right", "sm")}
+                        <span>${stepRows.length} ${stepRows.length === 1 ? "step" : "steps"}${lastStepMsg ? `, last: ${esc(lastStepMsg)}` : ""}</span>
+                      </summary>
+                      <div class="steps-disclosure-body">
+                        <div class="trace-list">
+                          ${stepRows.slice(-40).map((s) => `
+                            <div class="trace-row">
+                              <span class="trace-ts">${esc(s.ts)}</span>
+                              <div class="trace-msg">
+                                <span>${esc(s.msg)}</span>
+                                ${s.shot ? `<a href="${esc(s.shot)}" target="_blank" rel="noopener"><img class="trace-shot" loading="lazy" src="${esc(s.shot)}" alt="Step screenshot"></a>` : ""}
+                              </div>
+                            </div>
+                          `).join("")}
+                        </div>
+                      </div>
+                    </details>
+                  ` : ""}
+
+                  ${showShotHere ? `
+                    <figure class="shot-frame">
+                      <div class="shot-bar">
+                        <span class="shot-url">${isActive ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
+                        ${isActive
+                          ? `<a class="shot-cta" href="${esc(liveHref)}" target="_blank" rel="noopener">Open live browser</a>`
+                          : `<a class="shot-cta" href="${esc(shotBase)}" target="_blank" rel="noopener">View full capture</a>`
+                        }
+                      </div>
+                      <a href="${esc(isActive ? liveHref : shotBase)}" target="_blank" rel="noopener">
+                        <img loading="lazy" src="${esc(shotUrl)}" alt="Browser capture for task ${t.id}">
+                      </a>
+                    </figure>
+                  ` : ""}
+
+                  ${turn.results.length > 1 ? `
+                    <details class="steps-disclosure">
+                      <summary>${icon("chevron-right", "sm")}<span>Previous results (${turn.results.length - 1})</span></summary>
+                      <div class="steps-disclosure-body">${turn.results.slice(0, -1).map((r) => renderMarkdown(r.text)).join("")}</div>
+                    </details>
+                  ` : ""}
+                  ${turn.results.length ? renderMarkdown(turn.results[turn.results.length - 1].text) : ""}
+                  ${isLast && !turn.results.length && t.detail && !waiting ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
+                  ${isLast && state.threadOutput ? renderOutput(t.id, state.threadOutput) : ""}
+                  ${isLast && extraFiles.length ? `
+                    <div class="out-files">
+                      ${extraFiles.map((f) => `<a class="out-file" href="${esc(fUrl(f))}" target="_blank" rel="noopener" ${IMG_RX.test(f) ? "" : "download"}><div class="out-file-left">${icon("file", "sm")}<span class="out-file-name">${esc(f)}</span></div>${icon("download", "sm")}</a>`).join("")}
+                    </div>
+                  ` : ""}
+                </div>
+              </div>
+            ` : ""}
+          `;
+        }).join("")}
+
+        ${waiting ? `
+          <div class="takeover-card">
+            <div class="takeover-head">
+              <span class="live-dot ${tl.tone}"></span>
+              <span>${esc(tl.label)}</span>
+            </div>
+            ${t.detail ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
+            <div class="hc-acts">
+              ${t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
+              ${(t.status === "a_verifier" || t.status === "a_valider")
+                ? `<button type="button" class="btn ${t.status === "a_verifier" ? "pri" : "subtle"} sm" data-task-act="finish" data-id="${t.id}">${esc(finishLabel)}</button>`
+                : `<button type="button" class="btn subtle sm" data-task-act="done" data-id="${t.id}">Mark done</button>`
+              }
+              ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
+            </div>
+            <div class="takeover-note">Or write an instruction below to hand this task back to the AI.</div>
+          </div>
+        ` : (t.status === "en_cours" || t.launch === "demandee") ? `
+          <div class="working-row">
+            ${renderOrb(getProfileOrb(t.identity), 24, "working", `wk-${t.id}`)}
+            <span class="working-row-txt">${t.launch === "demandee" ? "Queued to start on host..." : `Running${t.launch_engine ? ` with ${esc(shortEngineLabel(t.launch_engine))}` : ""}...`}${t.detail ? ` (${esc(t.detail)})` : ""}</span>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+
+    ${renderThreadReplyComposer(t)}
+  `;
+}
+
+// ---------- SCREEN 4: RUNS (SERVER-FILTERED ARCHIVE) ----------
 function renderRunsScreen() {
   const f = state.runsFilter;
   const agLabel = f.identity ? pname(f.identity) : "All agents";
@@ -1562,7 +1867,7 @@ function renderRunsScreen() {
         <div class="vh-left">
           <div>
             <h1 class="vh-title">Runs</h1>
-            <div class="vh-sub">${state.health?.tasks_total ? `${Number(state.health.tasks_total).toLocaleString("en-US")} recorded runs across ${state.profiles.length} agents` : "Search and inspect task history"}</div>
+            <div class="vh-sub">${state.health?.tasks_total ? `${Number(state.health.tasks_total).toLocaleString("en-US")} recorded threads across ${state.profiles.length} agents` : "Search and inspect task history"}</div>
           </div>
         </div>
       </div>
@@ -1571,7 +1876,7 @@ function renderRunsScreen() {
     <div class="feed-scroll">
       <div class="feed-inner">
         <div class="runs-toolbar">
-          <input type="search" class="set-input runs-search" id="in-runs-search" value="${esc(f.q)}" placeholder="Search runs...">
+          <input type="search" class="set-input runs-search" id="in-runs-search" value="${esc(f.q)}" placeholder="Search threads...">
           <div class="picker" id="picker-runs-agent">
             <button type="button" class="picker-btn" data-picker-toggle="picker-runs-agent" aria-haspopup="listbox" aria-expanded="false">
               ${icon("globe", "sm")}<span>${esc(agLabel)}</span>${icon("chevron-down", "sm")}
@@ -1597,8 +1902,8 @@ function renderRunsScreen() {
         </div>
 
         ${state.runsLoading && !state.runs.length
-          ? `<div class="calm-strip"><span>Searching runs...</span></div>`
-          : renderTaskRowList(state.runs, true)
+          ? `<div class="calm-strip"><span>Searching threads...</span></div>`
+          : renderThreadRowList(state.runs, true)
         }
 
         ${state.runsHasMore ? `<div><button type="button" class="btn subtle sm" id="btn-runs-more">${state.runsLoading ? "Loading..." : "Load 30 more"}</button></div>` : ""}
@@ -1607,19 +1912,19 @@ function renderRunsScreen() {
   `;
 }
 
-// ---------- SCREEN 3: ALL AGENTS (SORTED BY RECENT ACTIVITY) ----------
+// ---------- SCREEN 5: ALL AGENTS ----------
 function renderRoomScreen() {
   const attentionCount = state.profiles.filter((p) => needsTasks(p.name).length > 0 || isProfileErrored(p.name)).length;
   const items = [...state.profiles]
     .filter((p) => {
       if (state.roomFilter === "needs") return needsTasks(p.name).length > 0 || isProfileErrored(p.name);
       if (state.roomFilter === "running") return p.observed === "running" || p.active_tasks > 0;
-      if (state.roomFilter === "sleeping") return p.observed === "sleeping" || p.observed === "stopped";
+      if (state.roomFilter === "sleeping") return (p.observed === "sleeping" || p.observed === "stopped") && !p.active_tasks;
       return true;
     })
     .sort((a, b) => {
-      const aAct = a.observed === "running" ? 0 : 1;
-      const bAct = b.observed === "running" ? 0 : 1;
+      const aAct = (a.observed === "running" || a.active_tasks > 0) ? 0 : 1;
+      const bAct = (b.observed === "running" || b.active_tasks > 0) ? 0 : 1;
       return aAct - bAct || (b.last_activity || 0) - (a.last_activity || 0) || a.name.localeCompare(b.name);
     });
 
@@ -1630,7 +1935,7 @@ function renderRoomScreen() {
           <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
           <div>
             <h1 class="vh-title">All agents</h1>
-            <div class="vh-sub">${state.profiles.length} browser agents, sorted by recent activity</div>
+            <div class="vh-sub">${state.profiles.length} agents, sorted by recent activity</div>
           </div>
         </div>
         <div class="vh-right">
@@ -1661,7 +1966,9 @@ function renderRoomScreen() {
                       ? `<span class="state-chip bad"><span class="live-dot bad"></span>Blocked</span>`
                       : n > 0
                         ? `<span class="state-chip warn"><span class="live-dot warn"></span>${n} waiting</span>`
-                        : `<span class="state-chip ${pl.tone}"><span class="live-dot ${pl.tone}"></span>${esc(pl.label)}</span>`
+                        : p.active_tasks > 0
+                          ? `<span class="state-chip run"><span class="live-dot run"></span>${p.active_tasks} running</span>`
+                          : `<span class="state-chip ${pl.tone}"><span class="live-dot ${pl.tone}"></span>${esc(pl.label)}</span>`
                     }
                   </div>
                   <div>
@@ -1676,13 +1983,13 @@ function renderRoomScreen() {
               `;
             }).join("")}
           </div>
-        ` : `<div class="calm-empty"><h3>No agents in this filter</h3><p>Switch to All to see every browser profile.</p></div>`}
+        ` : `<div class="calm-empty"><h3>No agents in this filter</h3><p>Switch to All to see every profile.</p></div>`}
       </div>
     </div>
   `;
 }
 
-// ---------- SCREEN 4: SINGLE AGENT (SERVER-FILTERED ACTIVITY + FLAT SITES + SERVER-SAVED CUSTOMIZE) ----------
+// ---------- SCREEN 6: SINGLE AGENT WORKSPACE ----------
 function renderAgentScreen(profile) {
   const pl = PROF_LABELS[profile.observed] || PROF_LABELS.stopped;
   const cfg = getProfileOrb(profile.name);
@@ -1690,8 +1997,6 @@ function renderAgentScreen(profile) {
   const running = runningTasks(profile.name);
   const activeIds = new Set([...needs, ...running].map((t) => t.id));
   const historyRows = state.agentTasks.filter((t) => !activeIds.has(t.id));
-  const topRecent = historyRows.slice(0, 2);
-  const olderRows = historyRows.slice(2);
   const accs = profile.account_status || [];
   const lostAccts = accs.filter((a) => a.state === "lost");
   const routines = state.schedules.filter((s) => s.identity === profile.name);
@@ -1699,7 +2004,6 @@ function renderAgentScreen(profile) {
   const isRunning = profile.observed === "running" && profile.desired !== "sleeping";
   const isAsleep = profile.observed === "sleeping" || profile.desired === "sleeping";
   const isStarting = profile.desired === "running" && profile.observed !== "running";
-  // Only show Stop when browser is genuinely running or starting (never when already Asleep or Stopped!)
   const canStop = profile.observed === "running" || profile.desired === "running";
 
   const openScreenBtn = isRunning && profile.vnc_url
@@ -1711,17 +2015,20 @@ function renderAgentScreen(profile) {
         : `<button type="button" class="btn subtle sm" id="btn-ag-start">${icon("play", "sm")} Start browser</button>`;
 
   let bodyHtml = "";
-  if (state.agentTab === "activity") {
+  if (state.agentTab === "threads") {
+    const activeList = [...needs, ...running];
     bodyHtml = `
       <div class="feed-scroll">
         <div class="feed-inner">
+          ${renderNewTaskComposer(profile.name, true)}
+
           ${lostAccts.length ? `
             <div class="run-row">
               <div class="run-top">
                 <span class="live-dot warn"></span>
                 <div class="run-info">
                   <div class="run-goal">Session expired on ${esc(lostAccts.map((a) => a.site).join(", "))}</div>
-                  <div class="run-sub">Open a reconnect task to sign back in and keep routines running.</div>
+                  <div class="run-sub">Open a reconnect thread to sign back in and keep routines running.</div>
                 </div>
                 <div class="acct-acts">
                   ${lostAccts.slice(0, 3).map((a) => `
@@ -1732,30 +2039,29 @@ function renderAgentScreen(profile) {
             </div>
           ` : ""}
 
-          ${needs.map((t) => renderTaskCard(t, false)).join("")}
-          ${running.map((t) => renderTaskCard(t, false)).join("")}
-          ${topRecent.map((t) => renderTaskCard(t, false)).join("")}
-
-          ${state.agentLoading && !historyRows.length ? `<div class="calm-strip"><span>Loading runs for ${esc(pname(profile.name))}...</span></div>` : ""}
-
-          ${!state.agentLoading && !needs.length && !running.length && !historyRows.length ? `
-            <div class="calm-empty">
-              ${renderOrb(cfg, 56, "idle", `empty-${profile.name}`)}
-              <h3>${esc(pname(profile.name))} is ready</h3>
-              <p>${profile.tasks && !state.agentShowQuiet ? `All ${profile.tasks} runs on this profile are quiet background runs.` : "Send a task below or open its browser screen to sign in."}</p>
-            </div>
+          ${activeList.length ? `
+            <div class="section-bar"><span class="section-title">Active right now</span><span class="section-meta">${activeList.length}</span></div>
+            ${renderThreadRowList(activeList, false)}
           ` : ""}
 
           <div class="section-bar">
-            <span class="section-title">Run history (${profile.tasks || 0} total)</span>
+            <span class="section-title">Threads (${profile.tasks || 0})</span>
             <button type="button" class="skill-chip${state.agentShowQuiet ? " active" : ""}" id="btn-ag-quiet">Include quiet tests</button>
           </div>
 
-          ${olderRows.length ? renderTaskRowList(olderRows, false) : ""}
+          ${state.agentLoading && !historyRows.length ? `<div class="calm-strip"><span>Loading threads for ${esc(pname(profile.name))}...</span></div>`
+            : historyRows.length ? renderThreadRowList(historyRows, false)
+            : !activeList.length ? `
+              <div class="calm-empty">
+                ${renderOrb(cfg, 56, "idle", `empty-${profile.name}`)}
+                <h3>${esc(pname(profile.name))} is ready</h3>
+                <p>${profile.tasks && !state.agentShowQuiet ? `All ${profile.tasks} runs on this profile are quiet background runs.` : "Start a new thread below or open its browser screen to sign in."}</p>
+              </div>
+            ` : ""
+          }
           ${state.agentHasMore ? `<div><button type="button" class="btn subtle sm" id="btn-ag-more">${state.agentLoading ? "Loading..." : "Load 30 more"}</button></div>` : ""}
         </div>
       </div>
-      ${renderComposerDock(profile.name)}
     `;
   } else if (state.agentTab === "sites") {
     const declared = new Set(profile.accounts || []);
@@ -1764,7 +2070,7 @@ function renderAgentScreen(profile) {
         <div class="feed-inner">
           <section class="set-card">
             <div class="set-card-head">
-              <div><h2>Linked sites (${accs.length})</h2><p>Toggle login alerts per site or open a reconnect task when a session expires.</p></div>
+              <div><h2>Linked sites (${accs.length})</h2><p>Toggle login alerts per site or open a reconnect thread when a session expires.</p></div>
             </div>
             ${accs.length ? `<div class="flat-list">${accs.map((a) => {
               const stLabel = a.state === "ok" ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : "Unchecked";
@@ -1808,8 +2114,8 @@ function renderAgentScreen(profile) {
           <section class="set-card">
             <div class="set-card-head"><div><h2>Terminal and CLI access</h2><p>Drive this profile directly from any terminal or coding agent.</p></div></div>
             <div class="cli-row">
-              <code>bin/admin task add ${esc(profile.name)} "your task"</code>
-              <button type="button" class="btn ghost sm" data-copy-cli="bin/admin task add ${esc(profile.name)} &quot;your task&quot;">${icon("copy", "sm")}</button>
+              <code>browsie task add ${esc(profile.name)} "your task"</code>
+              <button type="button" class="btn ghost sm" data-copy-cli="browsie task add ${esc(profile.name)} &quot;your task&quot;">${icon("copy", "sm")}</button>
             </div>
             ${profile.workspace ? `
               <div class="cli-row">
@@ -1851,7 +2157,7 @@ function renderAgentScreen(profile) {
                   `).join("")}
                 </div>
               </div>
-              <p class="opt-note">${mode === "auto" ? "Auto shows your uploaded logo when present, or an animated browser orb otherwise." : ""}</p>
+              <p class="opt-note">${mode === "auto" ? "Auto shows your uploaded logo when present, or an animated orb otherwise." : ""}</p>
             </div>
 
             ${!hideColor ? `
@@ -1943,7 +2249,7 @@ function renderAgentScreen(profile) {
           ${renderOrb(cfg, 38, profileMood(profile.name), `head-${profile.name}`)}
           <div style="min-width:0">
             <h1 class="vh-title">${esc(pname(profile.name))}</h1>
-            <div class="vh-sub">${esc(pl.label)}${profile.notes ? `, ${esc(profile.notes)}` : ""}</div>
+            <div class="vh-sub">${esc(profile.active_tasks > 0 ? `${profile.active_tasks} running` : pl.label)}${profile.notes ? `, ${esc(profile.notes)}` : ""}</div>
           </div>
         </div>
         <div class="vh-right">
@@ -1953,7 +2259,7 @@ function renderAgentScreen(profile) {
       </div>
 
       <div class="tab-strip" role="tablist" aria-label="Agent sections">
-        <button type="button" class="tab-btn${state.agentTab === "activity" ? " active" : ""}" role="tab" data-agent-tab="activity">Activity</button>
+        <button type="button" class="tab-btn${state.agentTab === "threads" ? " active" : ""}" role="tab" data-agent-tab="threads">Threads</button>
         <button type="button" class="tab-btn${state.agentTab === "sites" ? " active" : ""}" role="tab" data-agent-tab="sites">Sites and routines</button>
         <button type="button" class="tab-btn${state.agentTab === "customize" ? " active" : ""}" role="tab" data-agent-tab="customize">Customize</button>
       </div>
@@ -1962,7 +2268,241 @@ function renderAgentScreen(profile) {
   `;
 }
 
-// ---------- SCREEN 5: SETTINGS (EDITABLE CONFIG.TOML + CLICK MODEL + FLAT .ENV + CLEAN HOST) ----------
+// ---------- ENGINE BUILDER HELPERS (HARNESS -> PROVIDER -> MODEL CASCADING SELECTS) ----------
+function currentHarnessObj() {
+  return state.harnesses.find((h) => h.id === state.engBuilder.harness) || state.harnesses[0] || null;
+}
+
+function currentProviderObj() {
+  const h = currentHarnessObj();
+  if (!h) return null;
+  if (state.engBuilder.provider === "__custom__") return null;
+  return (h.providers || []).find((p) => p.id === state.engBuilder.provider) || (h.providers || [])[0] || null;
+}
+
+function syncEngBuilderDefaults(resetModel = false) {
+  const eb = state.engBuilder;
+  const h = state.harnesses.find((x) => x.id === eb.harness) || state.harnesses[0];
+  if (!h) return;
+  eb.harness = h.id;
+  const provs = h.providers || [];
+  if (eb.provider !== "__custom__" && !provs.some((p) => p.id === eb.provider)) {
+    eb.provider = provs[0]?.id || "__custom__";
+  }
+  const prov = provs.find((p) => p.id === eb.provider);
+  if (h.kind === "openai" && prov) {
+    if (resetModel || !eb.baseUrl) eb.baseUrl = prov.base_url || "";
+    if (resetModel || !eb.apiKeyEnv) eb.apiKeyEnv = prov.api_key_env || "";
+  }
+  if (h.kind === "command" && prov) {
+    if (resetModel || !eb.command) eb.command = prov.command || "";
+  }
+  const models = prov?.models || [];
+  if (resetModel || (eb.model !== "__custom__" && models.length && !models.some((m) => m.id === eb.model))) {
+    eb.model = models[0]?.id || "__custom__";
+  } else if (!models.length) {
+    eb.model = "__custom__";
+  }
+  autoFillEngNames();
+}
+
+function autoFillEngNames() {
+  const eb = state.engBuilder;
+  const h = currentHarnessObj();
+  const prov = currentProviderObj();
+  const mid = eb.model === "__custom__" ? eb.customModel.trim() : eb.model;
+  const mObj = (prov?.models || []).find((m) => m.id === mid);
+  const autoLabel = mObj?.label || (mid ? mid.split("/").pop() : prov?.label || h?.label || "");
+  const autoId = slugify(mid ? mid.split("/").pop() : prov?.id || h?.id || "");
+  if (!eb.labelTouched) eb.label = autoLabel;
+  if (!eb.nameTouched) eb.name = autoId;
+}
+
+function renderAddEngineBuilder() {
+  const eb = state.engBuilder;
+  const harnesses = state.harnesses;
+  const h = currentHarnessObj();
+  const provs = h?.providers || [];
+  const prov = currentProviderObj();
+  const models = prov?.models || [];
+
+  const effProvId = eb.provider === "__custom__" ? eb.customProvider.trim() : (prov?.id || "");
+  const effModelId = eb.model === "__custom__" ? eb.customModel.trim() : eb.model;
+  const selectedModelObj = models.find((m) => m.id === eb.model);
+
+  const mq = eb.modelSearch.trim().toLowerCase();
+  const filteredModels = mq
+    ? models.filter((m) => (m.id || "").toLowerCase().includes(mq) || (m.label || "").toLowerCase().includes(mq)).slice(0, 60)
+    : models.slice(0, 60);
+
+  const previewSpec = !h ? ""
+    : h.kind === "harness"
+      ? `${h.id} · ${effProvId && (h.id === "opencode" || h.id === "pi") ? `${effProvId}/` : ""}${effModelId || "<model>"}${h.id === "claude" && eb.effort ? ` (${eb.effort} effort)` : ""}`
+      : h.kind === "openai"
+        ? `openai · ${eb.baseUrl || "<base_url>"} (${effModelId || "<model>"})`
+        : `command · ${eb.command || "<command>"}`;
+
+  return `
+    <form class="add-eng-form" id="form-add-engine">
+      <div class="section-bar">
+        <span class="opt-lbl">Add engine to config.toml</span>
+        ${h?.hint ? `<span class="section-meta">${esc(h.hint)}</span>` : ""}
+      </div>
+
+      <div class="eng-select-row">
+        <!-- 1. HARNESS SELECT -->
+        <div class="sel-field">
+          <span class="sel-lbl">1. Harness</span>
+          <div class="picker sel-picker" id="picker-eb-harness">
+            <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-eb-harness" aria-haspopup="listbox" aria-expanded="false">
+              <span class="sel-btn-txt">${esc(h?.label || "Choose harness")}</span>
+              ${icon("chevron-down", "sm")}
+            </button>
+            <div class="picker-menu down sel-menu" role="listbox">
+              ${harnesses.map((item) => `
+                <button type="button" class="picker-opt${item.id === eb.harness ? " active" : ""}" role="option" data-eb-harness="${esc(item.id)}">
+                  <span>${esc(item.label)}</span>
+                  <span class="picker-hint">${item.kind === "harness" ? (item.installed ? `${(item.providers || []).length} prov.` : "not installed") : item.kind}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. PROVIDER SELECT -->
+        <div class="sel-field">
+          <span class="sel-lbl">2. Provider</span>
+          <div class="picker sel-picker" id="picker-eb-provider">
+            <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-eb-provider" aria-haspopup="listbox" aria-expanded="false">
+              <span class="sel-btn-txt">${esc(eb.provider === "__custom__" ? (eb.customProvider || "Custom provider") : (prov?.label || "Choose provider"))}</span>
+              ${icon("chevron-down", "sm")}
+            </button>
+            <div class="picker-menu down sel-menu" role="listbox">
+              ${provs.map((p) => `
+                <button type="button" class="picker-opt${p.id === eb.provider ? " active" : ""}" role="option" data-eb-provider="${esc(p.id)}">
+                  <span>${esc(p.label)}</span>
+                  ${p.models?.length ? `<span class="picker-hint">${p.models.length}</span>` : ""}
+                </button>
+              `).join("")}
+              ${h?.kind === "harness" && (h.id === "opencode" || h.id === "pi") ? `
+                <div class="picker-sep"></div>
+                <button type="button" class="picker-opt${eb.provider === "__custom__" ? " active" : ""}" role="option" data-eb-provider="__custom__">
+                  <span>Custom provider...</span>
+                </button>
+              ` : ""}
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. MODEL SELECT (for harness & openai; command shows preset) -->
+        ${h?.kind !== "command" ? `
+          <div class="sel-field">
+            <span class="sel-lbl">3. Model</span>
+            ${models.length ? `
+              <div class="picker sel-picker" id="picker-eb-model">
+                <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-eb-model" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="sel-btn-txt">${esc(eb.model === "__custom__" ? (eb.customModel || "Custom model") : (selectedModelObj?.label || eb.model || "Choose model"))}</span>
+                  ${icon("chevron-down", "sm")}
+                </button>
+                <div class="picker-menu down sel-menu" role="listbox" data-keep-open>
+                  ${models.length > 8 ? `<input class="picker-search" id="in-eb-model-search" value="${esc(eb.modelSearch)}" placeholder="Search ${models.length} models...">` : ""}
+                  ${filteredModels.map((m) => `
+                    <button type="button" class="picker-opt${m.id === eb.model ? " active" : ""}" role="option" data-eb-model="${esc(m.id)}">
+                      <span>${esc(m.label || m.id)}</span>
+                      <span class="picker-hint">${esc(m.id.length > 22 ? m.id.slice(0, 21) + "..." : m.id)}</span>
+                    </button>
+                  `).join("")}
+                  ${!filteredModels.length ? `<div class="opt-note" style="padding:6px 8px">No matching model in catalog.</div>` : ""}
+                  ${!mq && models.length > 60 ? `<div class="opt-note" style="padding:4px 8px">Showing 60 of ${models.length}. Type above to search.</div>` : ""}
+                  <div class="picker-sep"></div>
+                  <button type="button" class="picker-opt${eb.model === "__custom__" ? " active" : ""}" role="option" data-eb-model="__custom__">
+                    <span>Custom model ID...</span>
+                  </button>
+                </div>
+              </div>
+            ` : `
+              <input class="set-input mono" id="eb-custom-model" value="${esc(eb.customModel)}" placeholder="Model ID (e.g. qwen3-vl:8b)" required>
+            `}
+          </div>
+        ` : `
+          <div class="sel-field">
+            <span class="sel-lbl">3. Command</span>
+            <input class="set-input mono" id="eb-command" value="${esc(eb.command)}" placeholder="codex exec {prompt}" required>
+          </div>
+        `}
+      </div>
+
+      <!-- Conditional custom inputs -->
+      ${(eb.provider === "__custom__" || (models.length && eb.model === "__custom__")) ? `
+        <div class="add-eng-grid">
+          ${eb.provider === "__custom__" ? `<input class="set-input mono" id="eb-custom-provider" value="${esc(eb.customProvider)}" placeholder="Provider ID (e.g. opencode-go, anthropic)" required>` : ""}
+          ${(models.length && eb.model === "__custom__") ? `<input class="set-input mono" id="eb-custom-model" value="${esc(eb.customModel)}" placeholder="Model ID (e.g. muse-ember-1.1)" required>` : ""}
+        </div>
+      ` : ""}
+
+      ${h?.supports_effort ? `
+        <div class="section-bar">
+          <span class="sel-lbl">Reasoning effort</span>
+          <div class="seg-group" role="radiogroup" aria-label="Claude effort">
+            ${[["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]].map(([v, l]) => `
+              <button type="button" class="seg-btn${eb.effort === v ? " active" : ""}" data-eb-effort="${v}">${l}</button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      ${h?.kind === "openai" ? `
+        <div class="add-eng-grid">
+          <div class="sel-field">
+            <span class="sel-lbl">Base URL</span>
+            <input class="set-input mono" id="eb-base-url" value="${esc(eb.baseUrl)}" placeholder="http://127.0.0.1:11434/v1" required>
+          </div>
+          <div class="sel-field">
+            <span class="sel-lbl">API key env var (optional)</span>
+            <input class="set-input mono" id="eb-api-env" value="${esc(eb.apiKeyEnv)}" placeholder="OPENROUTER_API_KEY">
+          </div>
+        </div>
+      ` : ""}
+
+      ${h?.kind === "command" ? `
+        <div class="set-row-ctrl">
+          <button type="button" class="skill-chip ${eb.unguarded ? "active" : ""}" id="eb-unguarded" aria-pressed="${eb.unguarded ? "true" : "false"}">
+            ${eb.unguarded ? ico("check", 12) : ""}
+            Allow under "Run with" without Browsie tool guards
+          </button>
+        </div>
+      ` : ""}
+
+      <div class="add-eng-grid">
+        <div class="sel-field">
+          <span class="sel-lbl">Display name</span>
+          <input class="set-input" id="eb-label" value="${esc(eb.label)}" placeholder="Muse Ember 1.1">
+        </div>
+        <div class="sel-field">
+          <span class="sel-lbl">Config ID</span>
+          <input class="set-input mono" id="eb-name" value="${esc(eb.name)}" placeholder="muse-ember-1-1" required>
+        </div>
+      </div>
+
+      <div class="eng-preview-bar">
+        <code>${esc(previewSpec)}</code>
+        ${(h?.kind === "harness" || (h?.kind === "command" && eb.unguarded)) ? `
+          <button type="button" class="skill-chip ${eb.setDefault ? "active" : ""}" id="eb-set-default" aria-pressed="${eb.setDefault ? "true" : "false"}">
+            ${eb.setDefault ? ico("check", 12) : ""}
+            Set as default engine
+          </button>
+        ` : ""}
+      </div>
+
+      <div class="hc-acts" style="justify-content:flex-end">
+        <button type="button" class="btn ghost sm" id="btn-cancel-add-eng">Cancel</button>
+        <button type="submit" class="btn pri sm">Save engine</button>
+      </div>
+    </form>
+  `;
+}
+
+// ---------- SCREEN 7: SETTINGS ----------
 function settingPreValue(it) {
   const own = it.set && it.from === ".env";
   return !it.secret && own && it.hint && !it.hint.includes("…") ? it.hint : "";
@@ -2014,11 +2554,7 @@ function renderSettingControl(item) {
       </div>
     `;
   } else {
-    const ph = locked
-      ? "Set in instance.env"
-      : item.secret
-        ? (item.set ? "Leave empty to keep current key" : "Paste secret value")
-        : "Empty";
+    const ph = locked ? "Set in instance.env" : item.secret ? (item.set ? "Leave empty to keep current key" : "Paste secret value") : "Empty";
     const listId = item.suggest?.length ? `sg-${item.key}` : "";
     ctrl = `
       <input type="text" class="set-input mono${item.secret ? " secret" : ""}"
@@ -2086,8 +2622,8 @@ function renderSettingsScreen() {
               </div>
             `).join("")}</div>` : `<p class="hc-detail">No warnings or failures reported.</p>`}
             <div class="cli-row">
-              <code>bin/admin doctor</code>
-              <button type="button" class="btn ghost sm" data-copy-cli="bin/admin doctor">${icon("copy", "sm")}</button>
+              <code>browsie doctor</code>
+              <button type="button" class="btn ghost sm" data-copy-cli="browsie doctor">${icon("copy", "sm")}</button>
             </div>
           </section>
 
@@ -2117,14 +2653,21 @@ function renderSettingsScreen() {
     const clickUse = cfg.use?.click || "";
     const runUse = cfg.use?.run || (state.engines.find((e) => e.default)?.key || "");
     const customEngines = Object.entries(cfg.engines || {});
+    const customNames = new Set(customEngines.map(([n]) => n));
     const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
-    const displayedEngines = state.showAllEngines
-      ? state.engines.filter((e) => !e.full)
-      : state.engines.filter((e) => !e.full).sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0)).slice(0, 3);
+    const builtInEngines = state.engines.filter((e) => !e.full && !customNames.has(e.key));
+    const displayedBuiltIn = state.showAllEngines
+      ? builtInEngines
+      : [...builtInEngines].sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0)).slice(0, 4);
 
     const hasAi = items.some((i) => ["OPENROUTER_API_KEY", "LOCAL_MODEL_URL", "TYPESAFE_API_KEY"].includes(i.key) && i.set);
     const hasAlert = items.some((i) => ["TELEGRAM_BOT_TOKEN", "NTFY_URL"].includes(i.key) && i.set);
     const hasProxy = items.some((i) => i.key === "PROXY_HOST" && i.set);
+
+    const cmQ = state.clickModelSearch.trim().toLowerCase();
+    const filteredClickOr = cmQ
+      ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(cmQ) || (m.label || "").toLowerCase().includes(cmQ)).slice(0, 20)
+      : state.orModels.slice(0, 12);
 
     return `
       <div class="feed-scroll">
@@ -2133,7 +2676,7 @@ function renderSettingsScreen() {
             <div class="set-card-head">
               <div>
                 <h2>AI engines and click decision model</h2>
-                <p>Choose which model clicks inside pages and which engine runs tasks by default. Saved to config.toml.</p>
+                <p>Pick your default engine and add harness or API models to config.toml.</p>
               </div>
               <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add engine</button>
             </div>
@@ -2146,56 +2689,68 @@ function renderSettingsScreen() {
               ${cfg.pending ? `<span class="state-chip warn">Applying config...</span>` : ""}
             </div>
 
-            <!-- Editable Click Decision Model ([use] click) -->
+            <!-- Themed Click Decision Model Select ([use] click) -->
             <div class="set-row">
               <div class="set-row-info">
                 <div class="set-row-lbl">Default click decision model <span class="set-key-code">[use] click</span></div>
-                <div class="set-row-help">Pick TypeSafe Jev, any OpenRouter model (openrouter/provider/model), or a local OpenAI-compatible engine below.</div>
+                <div class="set-row-help">Model that decides which button to click inside pages.</div>
               </div>
               <div class="set-row-ctrl">
-                <input type="text" class="set-input mono" id="in-click-model" list="click-model-list" value="${esc(clickUse)}" placeholder="jev or openrouter/google/gemini-2.5-flash">
-                <datalist id="click-model-list">
-                  <option value="jev">Jev (TypeSafe)</option>
-                  ${openaiCustomNames.map((n) => `<option value="${esc(n)}">${esc(n)} (custom OpenAI engine)</option>`).join("")}
-                  ${state.orModels.slice(0, 150).map((m) => `<option value="${esc(m.id)}">${esc(cleanLabel(m.label || m.id))}</option>`).join("")}
-                </datalist>
-                <button type="button" class="btn subtle sm" id="btn-save-click-model">Apply</button>
+                <div class="picker click-picker" id="picker-click-model">
+                  <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-click-model" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="sel-btn-txt">${esc(shortDecisionLabel(clickUse))}</span>
+                    ${icon("chevron-down", "sm")}
+                  </button>
+                  <div class="picker-menu down sel-menu" role="listbox" data-keep-open>
+                    ${state.orModels.length ? `<input class="picker-search" id="in-click-cat-search" value="${esc(state.clickModelSearch)}" placeholder="Search ${state.orModels.length} OpenRouter models...">` : ""}
+                    <button type="button" class="picker-opt${clickUse === "jev" ? " active" : ""}" role="option" data-set-click-model="jev">
+                      <span>Jev (TypeSafe)</span><span class="picker-hint">built-in</span>
+                    </button>
+                    ${openaiCustomNames.map((n) => `
+                      <button type="button" class="picker-opt${clickUse === n ? " active" : ""}" role="option" data-set-click-model="${esc(n)}">
+                        <span>${esc(n)}</span><span class="picker-hint">custom API</span>
+                      </button>
+                    `).join("")}
+                    ${filteredClickOr.length ? `
+                      <div class="picker-sep"></div>
+                      ${filteredClickOr.map((m) => `
+                        <button type="button" class="picker-opt${clickUse === m.id ? " active" : ""}" role="option" data-set-click-model="${esc(m.id)}">
+                          <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
+                        </button>
+                      `).join("")}
+                    ` : ""}
+                  </div>
+                </div>
               </div>
             </div>
 
-            ${state.showAddEngine ? `
-              <form class="add-eng-form" id="form-add-engine">
-                <div class="section-bar">
-                  <span class="opt-lbl">Add custom engine to config.toml</span>
-                  <div class="seg-group" role="radiogroup" aria-label="Engine type">
-                    <button type="button" class="seg-btn${state.newEngineKind === "openai" ? " active" : ""}" data-new-eng-kind="openai">OpenAI-compatible API</button>
-                    <button type="button" class="seg-btn${state.newEngineKind === "command" ? " active" : ""}" data-new-eng-kind="command">CLI command</button>
-                  </div>
-                </div>
-                <div class="add-eng-grid">
-                  <input class="set-input mono" id="ne-name" placeholder="id (e.g. ollama-vl or codex)" required>
-                  ${state.newEngineKind === "openai"
-                    ? `<input class="set-input mono" id="ne-model" placeholder="Model ID (e.g. qwen3-vl:8b)" required>
-                       <input class="set-input mono" id="ne-url" placeholder="Base URL (http://127.0.0.1:11434/v1)" required>
-                       <input class="set-input mono" id="ne-env" placeholder="API key env var (optional)">`
-                    : `<input class="set-input mono" id="ne-cmd" placeholder="Command (e.g. codex exec {prompt})" required>`
-                  }
-                </div>
-                ${state.newEngineKind === "command" ? `
-                  <label class="unguarded-check">
-                    <input type="checkbox" id="ne-unguarded">
-                    <span>Allow under "Run with" without browsie tool guards (only enable for commands with their own sandbox).</span>
-                  </label>
-                ` : ""}
-                <div class="hc-acts" style="justify-content:flex-end">
-                  <button type="button" class="btn ghost sm" id="btn-cancel-add-eng">Cancel</button>
-                  <button type="submit" class="btn pri sm">Save engine</button>
-                </div>
-              </form>
-            ` : ""}
+            ${state.showAddEngine ? renderAddEngineBuilder() : ""}
 
             <div class="flat-list">
-              ${displayedEngines.map((e) => {
+              ${customEngines.map(([name, tbl]) => {
+                const isDef = runUse === name;
+                const canRun = tbl.type === "harness" || (tbl.type === "command" && tbl.unguarded);
+                const badge = tbl.type === "harness" ? tbl.harness : tbl.type;
+                const meta = tbl.type === "harness"
+                  ? `${tbl.provider ? `${tbl.provider}/` : ""}${tbl.model}${tbl.effort ? ` (${tbl.effort})` : ""}`
+                  : tbl.type === "openai"
+                    ? `${tbl.base_url} (${tbl.model})`
+                    : (tbl.command || []).join(" ");
+                return `
+                  <div class="flat-row">
+                    <div class="flat-row-info">
+                      <div class="set-row-lbl">${esc(tbl.label || name)} <span class="state-chip mut">${esc(badge)}</span></div>
+                      <div class="eng-meta">${esc(name)} · ${esc(meta)}</div>
+                    </div>
+                    <div class="acct-acts">
+                      ${canRun ? (isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(name)}">Set default</button>`) : ""}
+                      ${tbl.type === "openai" ? `<button type="button" class="btn ghost sm" data-use-click-eng="${esc(name)}">Use for clicks</button>` : ""}
+                      ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-rm-custom-eng="${esc(name)}">Remove</button>` : ""}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+              ${displayedBuiltIn.map((e) => {
                 const isDef = runUse ? e.key === runUse : Boolean(e.default);
                 return `
                   <div class="flat-row">
@@ -2209,22 +2764,10 @@ function renderSettingsScreen() {
                   </div>
                 `;
               }).join("")}
-              ${customEngines.map(([name, tbl]) => `
-                <div class="flat-row">
-                  <div class="flat-row-info">
-                    <div class="set-row-lbl">${esc(name)} <span class="state-chip mut">${esc(tbl.type)}</span></div>
-                    <div class="eng-meta">${esc(tbl.type === "openai" ? `${tbl.base_url} (${tbl.model})` : (tbl.command || []).join(" "))}</div>
-                  </div>
-                  <div class="acct-acts">
-                    ${tbl.type === "openai" ? `<button type="button" class="btn ghost sm" data-use-click-eng="${esc(name)}">Use for clicks</button>` : ""}
-                    ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-rm-custom-eng="${esc(name)}">Remove</button>` : ""}
-                  </div>
-                </div>
-              `).join("")}
             </div>
 
-            ${state.engines.filter((e) => !e.full).length > 3 ? `
-              <div><button type="button" class="btn ghost sm" id="btn-toggle-engines">${state.showAllEngines ? "Show fewer engines" : `Show all ${state.engines.filter((e) => !e.full).length} engines`}</button></div>
+            ${builtInEngines.length > 4 ? `
+              <div><button type="button" class="btn ghost sm" id="btn-toggle-engines">${state.showAllEngines ? "Show fewer built-in engines" : `Show all ${builtInEngines.length} built-in engines`}</button></div>
             ` : ""}
           </section>
 
@@ -2247,7 +2790,7 @@ function renderSettingsScreen() {
 
           <div class="section-bar">
             <input class="set-input" id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Filter ${items.length} .env settings">
-            <span class="section-meta">${pending.length ? `Applying ${pending.length} change...` : sd?.applied?.error ? `Error: ${sd.applied.error}` : sd?.applied?.at ? `Applied ${ago(sd.applied.at)}` : ".env synced"}</span>
+            <span class="section-meta">${pending.length ? `Applying ${pending.length} change...` : sd?.applied?.error ? `Error: ${sd.applied.error}` : ".env synced"}</span>
           </div>
 
           ${visibleGroups.map((g) => {
@@ -2314,7 +2857,7 @@ function renderSettingsScreen() {
   `;
 }
 
-// ---------- SCREEN 6: DAY-1 ONBOARDING (AUTO WHEN 0 PROFILES) ----------
+// ---------- SCREEN 8: DAY-1 ONBOARDING ----------
 function renderDay1Screen() {
   return `
     <div class="day1-wrap">
@@ -2326,12 +2869,12 @@ function renderDay1Screen() {
         </div>
         <div>
           <h1>Persistent browsers for any AI agent</h1>
-          <p>Give each workflow its own logged-in browser. Sign in once; drive it from this app or from any CLI harness (Codex, Claude Code, OpenCode, Ollama, or your own script).</p>
+          <p>Give each workflow its own logged-in browser. Sign in once; drive it from this app or from any CLI harness (OpenCode, Claude Code, Antigravity, Pi, Codex, or your own script).</p>
         </div>
         <div class="day1-steps">
-          <div class="day1-step"><span class="day1-num">1</span><span>Create a browser agent and name the sites it uses.</span></div>
+          <div class="day1-step"><span class="day1-num">1</span><span>Create an agent and name the sites it uses.</span></div>
           <div class="day1-step"><span class="day1-num">2</span><span>Sign in once. Cookies stay saved inside that isolated profile.</span></div>
-          <div class="day1-step"><span class="day1-num">3</span><span>Pick your AI engine and click decision model in Settings, then step in whenever 2FA, captcha, or final send waits on you.</span></div>
+          <div class="day1-step"><span class="day1-num">3</span><span>Pick your harness, provider, and model in Settings, then step in whenever 2FA, captcha, or final send waits on you.</span></div>
         </div>
         <div class="day1-acts">
           <button type="button" class="btn pri" id="btn-day1-create">Create your first agent</button>
@@ -2415,16 +2958,6 @@ function openNewCompModal() {
   $("#nc-name").focus();
 }
 
-// ---------- MOBILE COMPOSER SHEET ----------
-function openMobileComposer(targetProfileName) {
-  $("#mc-title").textContent = targetProfileName ? `New task for ${pname(targetProfileName)}` : "New task";
-  const body = $("#mc-body");
-  body.innerHTML = renderComposerInner(targetProfileName);
-  bindComposerEvents(body, targetProfileName, true);
-  showModalClean($("#modal-composer"));
-  $("#comp-input", body)?.focus();
-}
-
 // ---------- ASKS POLLING ----------
 async function pollAsk(aid) {
   for (let i = 0; i < 60; i++) {
@@ -2434,11 +2967,6 @@ async function pollAsk(aid) {
       if (!state.activeAsk || state.activeAsk.id !== aid) return;
       state.activeAsk = { ...state.activeAsk, ...a };
       render();
-      if ($("#modal-composer").open) {
-        const target = state.screen === "agent" ? state.selectedAgent : null;
-        $("#mc-body").innerHTML = renderComposerInner(target);
-        bindComposerEvents($("#mc-body"), target, true);
-      }
       if (a.status === "prete" || a.status === "erreur" || a.status === "creee" || a.status === "annulee") return;
     } catch { return; }
     await new Promise((r) => setTimeout(r, 900));
@@ -2457,72 +2985,81 @@ function closeAllPickers() {
   }
 }
 
-function bindComposerEvents(root, targetProfileName, inModal = false) {
-  const redraw = (reopenId = null) => {
-    if (inModal) {
-      root.innerHTML = renderComposerInner(targetProfileName);
-      bindComposerEvents(root, targetProfileName, true);
-    } else {
-      render();
-    }
-    if (reopenId) {
-      const p = $(`#${reopenId}`, inModal ? root : $("#stage"));
-      p?.classList.add("open");
-      p?.querySelector(".picker-btn")?.setAttribute("aria-expanded", "true");
-    }
-  };
+function reopenPickerById(id) {
+  if (!id) return;
+  const p = $(`#${id}`, $("#stage"));
+  if (!p) return;
+  p.classList.add("open");
+  p.querySelector(".picker-btn")?.setAttribute("aria-expanded", "true");
+}
 
+function bindPickerToggles(root) {
   root.querySelectorAll("[data-picker-toggle]").forEach((b) => {
     b.addEventListener("click", (ev) => {
       ev.stopPropagation();
       const wrap = $(`#${b.dataset.pickerToggle}`, root);
       const wasOpen = wrap?.classList.contains("open");
       closeAllPickers();
-      if (wrap && !wasOpen) { wrap.classList.add("open"); b.setAttribute("aria-expanded", "true"); }
+      if (wrap && !wasOpen) {
+        wrap.classList.add("open");
+        b.setAttribute("aria-expanded", "true");
+        wrap.querySelector(".picker-search")?.focus();
+      }
     });
   });
   root.querySelectorAll("[data-keep-open]").forEach((el) => el.addEventListener("click", (ev) => ev.stopPropagation()));
-  root.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
-    if (state.composer.target !== b.dataset.pickTarget) state.composer.sites = "";
-    state.composer.target = b.dataset.pickTarget;
-    closeAllPickers();
-    redraw();
-  }));
+}
+
+function bindSharedEnginePicker(root) {
   root.querySelectorAll("[data-pick-engine]").forEach((b) => {
     b.addEventListener("click", () => {
       state.composer.engine = b.dataset.pickEngine;
       localStorage.setItem("browsie_engine", state.composer.engine);
       state.engineCatalogSearch = "";
       closeAllPickers();
-      redraw();
+      render();
     });
   });
   const engSearch = $("#in-eng-cat-search", root);
   engSearch?.addEventListener("input", () => {
     state.engineCatalogSearch = engSearch.value;
     const pos = engSearch.selectionStart;
-    redraw("picker-engine");
-    const next = $("#in-eng-cat-search", inModal ? root : $("#stage"));
+    render();
+    reopenPickerById("picker-engine");
+    const next = $("#in-eng-cat-search", $("#stage"));
     if (next) { next.focus(); next.setSelectionRange(pos, pos); }
   });
+}
+
+function bindNewTaskComposerEvents(root, targetProfileName) {
+  bindSharedEnginePicker(root);
+  root.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
+    if (state.composer.target !== b.dataset.pickTarget) state.composer.sites = "";
+    state.composer.target = b.dataset.pickTarget;
+    closeAllPickers();
+    if (state.screen === "new") syncHash();
+    render();
+  }));
   const decSearch = $("#in-dec-cat-search", root);
   decSearch?.addEventListener("input", () => {
     state.decisionCatalogSearch = decSearch.value;
     const pos = decSearch.selectionStart;
-    redraw("picker-options");
-    const next = $("#in-dec-cat-search", inModal ? root : $("#stage"));
+    render();
+    reopenPickerById("picker-options");
+    const next = $("#in-dec-cat-search", $("#stage"));
     if (next) { next.focus(); next.setSelectionRange(pos, pos); }
   });
   root.querySelectorAll("[data-pick-decision]").forEach((b) => b.addEventListener("click", () => {
     state.composer.decision = b.dataset.pickDecision;
     state.decisionCatalogSearch = "";
-    redraw("picker-options");
+    render();
+    reopenPickerById("picker-options");
   }));
-  root.querySelectorAll("[data-pick-repeat]").forEach((b) => b.addEventListener("click", () => { state.composer.repeat = b.dataset.pickRepeat; redraw("picker-options"); }));
-  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { state.composer.egress = b.dataset.pickEgress; redraw("picker-options"); }));
+  root.querySelectorAll("[data-pick-repeat]").forEach((b) => b.addEventListener("click", () => { state.composer.repeat = b.dataset.pickRepeat; render(); reopenPickerById("picker-options"); }));
+  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { state.composer.egress = b.dataset.pickEgress; render(); reopenPickerById("picker-options"); }));
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
-  $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; redraw("picker-options"); });
-  $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; redraw("picker-options"); });
+  $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; render(); reopenPickerById("picker-options"); });
+  $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; render(); reopenPickerById("picker-options"); });
   root.querySelectorAll("[data-clear-opt]").forEach((b) => {
     b.addEventListener("click", () => {
       const k = b.dataset.clearOpt;
@@ -2532,15 +3069,15 @@ function bindComposerEvents(root, targetProfileName, inModal = false) {
       if (k === "sites") state.composer.sites = "";
       if (k === "quiet") state.composer.quiet = false;
       if (k === "shared") state.composer.shared = false;
-      redraw();
+      render();
     });
   });
 
-  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; redraw(); });
+  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; render(); });
   $("#btn-ask-cancel", root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
     state.activeAsk = null;
-    redraw();
+    render();
     if (aid) apiCall("POST", `/api/asks/${aid}/cancel`).catch(() => {});
   });
   $("#btn-ask-confirm", root)?.addEventListener("click", async () => {
@@ -2549,9 +3086,13 @@ function bindComposerEvents(root, targetProfileName, inModal = false) {
     try {
       const res = await apiCall("POST", `/api/asks/${aid}/create`);
       state.activeAsk = null;
-      if (inModal) $("#modal-composer").close();
       await Promise.all([refreshInboxData(), refreshSchedules()]);
-      render();
+      const createdId = res?.tasks?.[0] || res?.task_ids?.[0] || res?.id;
+      if (createdId && typeof createdId === "number") {
+        await openThread(createdId, { screen: "inbox", agent: null });
+      } else {
+        await navigateTo("inbox");
+      }
       toast(res?.message || "Created from plan");
     } catch (err) { toast(err.message); }
   });
@@ -2579,7 +3120,7 @@ function bindComposerEvents(root, targetProfileName, inModal = false) {
         });
         state.composer.text = "";
         state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null };
-        redraw();
+        render();
         pollAsk(res.id);
         return;
       }
@@ -2600,20 +3141,56 @@ function bindComposerEvents(root, targetProfileName, inModal = false) {
         const r = await apiCall("POST", "/api/schedules", body);
         state.composer.text = "";
         state.composer.repeat = "once";
-        if (inModal) $("#modal-composer").close();
         await refreshSchedules();
-        render();
+        await openAgent(identity, "sites");
         toast(`Schedule #${r.id} created`);
       } else {
         const r = await apiCall("POST", "/api/tasks", body);
         state.composer.text = "";
-        if (inModal) $("#modal-composer").close();
         await refreshInboxData();
-        if (state.screen === "agent" && state.selectedAgent) await refreshAgentTasks(state.selectedAgent, false);
-        render();
-        toast(`Task #${r.id} added to ${pname(identity)}`);
+        // Immediately open the newly created thread so the prompt sits right above the composer
+        await openThread(r.id, targetProfileName ? { screen: "agent", agent: identity } : { screen: "inbox", agent: null });
       }
     } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+function bindThreadReplyEvents(root, t) {
+  bindSharedEnginePicker(root);
+  const form = $("#thread-reply-form", root);
+  const ta = $("#thread-reply-input", root);
+  ta?.addEventListener("input", () => {
+    state.threadReplyText = ta.value;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(120, ta.scrollHeight)}px`;
+  });
+  ta?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form?.requestSubmit(); }
+  });
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = state.threadReplyText.trim();
+    if (!text) return;
+    const waiting = isTaskWaiting(t);
+    const endpoint = waiting ? "sendback" : "followup";
+    const engine = t.launch === "en_cours" ? (t.launch_engine || "") : state.composer.engine;
+    const prevConsignes = state.threadEvents.filter((ev) => ev.kind === "consigne").length;
+    state.threadReplyText = "";
+    state.optimisticFollowup = { taskId: t.id, text, ts: Date.now() / 1000, prevConsignes };
+    state.threadScrollPin = true;
+    render();
+    try {
+      const res = await apiCall("POST", `/api/tasks/${t.id}/${endpoint}`, { text, engine });
+      await Promise.all([refreshInboxData(), refreshThread(t.id, true)]);
+      state.threadScrollPin = true;
+      render();
+      toast(res?.message || (waiting ? "Handed back to AI" : "Follow-up sent"));
+    } catch (err) {
+      state.optimisticFollowup = null;
+      state.threadReplyText = text;
+      render();
       toast(err.message);
     }
   });
@@ -2626,19 +3203,28 @@ function bindStageEvents() {
   const stage = $("#stage");
   const curProfile = state.screen === "agent" ? state.profiles.find((p) => p.name === state.selectedAgent) : null;
 
+  bindPickerToggles(stage);
+
   $("#btn-mob-back", stage)?.addEventListener("click", () => { state.mobShowSidebar = true; updateSidebarChrome(); });
+  $("#btn-inbox-new", stage)?.addEventListener("click", () => openNewTask(null));
+  $("#btn-new-back", stage)?.addEventListener("click", () => navigateTo("inbox"));
+  $("#btn-thread-back", stage)?.addEventListener("click", () => {
+    const p = state.prevScreen || { screen: "inbox", agent: null };
+    if (p.screen === "agent" && p.agent) openAgent(p.agent, "threads");
+    else navigateTo(p.screen && p.screen !== "thread" ? p.screen : "inbox");
+  });
+  $("#btn-thread-new", stage)?.addEventListener("click", () => openNewTask(state.threadTask?.identity || null));
   $("#btn-room-new", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-create", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-settings", stage)?.addEventListener("click", () => navigateTo("settings"));
   $("#btn-jump-runs", stage)?.addEventListener("click", () => navigateTo("runs"));
   $("#btn-jump-runs-2", stage)?.addEventListener("click", () => navigateTo("runs"));
-  $("#btn-clear-deep", stage)?.addEventListener("click", () => { state.deepTask = null; syncHash(); render(); });
   $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
-  $("#btn-open-mob-composer", stage)?.addEventListener("click", () => openMobileComposer(curProfile ? curProfile.name : null));
 
-  stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "activity")));
+  stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
   stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
+  stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 
   // Runs screen events
   const runsSearch = $("#in-runs-search", stage);
@@ -2670,27 +3256,12 @@ function bindStageEvents() {
     await refreshRuns(true); render();
   });
 
-  // Task details toggle
-  stage.querySelectorAll("[data-toggle-trace]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const id = Number(b.dataset.toggleTrace);
-      if (state.expandedTasks.has(id)) {
-        state.expandedTasks.delete(id);
-        render();
-      } else {
-        state.expandedTasks.add(id);
-        const t = findTaskById(id);
-        render();
-        if (t) ensureTaskDetails(t);
-      }
-    });
-  });
-
   // Task actions
   const reloadCurrentTasks = async () => {
     const jobs = [refreshInboxData()];
     if (state.screen === "runs") jobs.push(refreshRuns(false));
     if (state.screen === "agent" && state.selectedAgent) jobs.push(refreshAgentTasks(state.selectedAgent, false));
+    if (state.screen === "thread" && state.selectedTaskId) jobs.push(refreshThread(state.selectedTaskId, true));
     await Promise.all(jobs);
     render();
   };
@@ -2723,13 +3294,19 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-task-delete]").forEach((b) => {
     b.addEventListener("click", () => {
       const id = Number(b.dataset.taskDelete);
-      confirmAction(`Delete task #${id}`, "Deletes this task and its saved files.", async () => {
+      confirmAction(`Delete thread #${id}`, "Deletes this task and its saved files.", async () => {
         try {
           await apiCall("DELETE", `/api/tasks/${id}`);
-          state.expandedTasks.delete(id);
-          if (state.deepTask?.id === id) state.deepTask = null;
           toast(`Delete requested for #${id}`);
-          await reloadCurrentTasks();
+          if (state.screen === "thread" && state.selectedTaskId === id) {
+            state.selectedTaskId = null;
+            state.threadTask = null;
+            const p = state.prevScreen || { screen: "inbox", agent: null };
+            if (p.screen === "agent" && p.agent) await openAgent(p.agent, "threads");
+            else await navigateTo("inbox");
+          } else {
+            await reloadCurrentTasks();
+          }
         } catch (err) { toast(err.message); }
       }, "Delete");
     });
@@ -2737,25 +3314,7 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-export-csv]").forEach((b) => {
     b.addEventListener("click", () => {
       const id = Number(b.dataset.exportCsv);
-      const t = findTaskById(id);
-      const det = t && state.taskDetails.get(taskDetailKey(t));
-      if (det?.output) exportCsv(id, det.output);
-    });
-  });
-  stage.querySelectorAll("[data-follow-task]").forEach((f) => {
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const id = Number(f.dataset.followTask);
-      const ta = $("textarea", f);
-      const text = ta.value.trim();
-      if (!text) return;
-      const endpoint = f.dataset.isWaiting ? "sendback" : "followup";
-      try {
-        const res = await apiCall("POST", `/api/tasks/${id}/${endpoint}`, { text, engine: state.composer.engine });
-        ta.value = "";
-        toast(res?.message || `Instruction sent to #${id}`);
-        await reloadCurrentTasks();
-      } catch (err) { toast(err.message); }
+      if (state.threadOutput) exportCsv(id, state.threadOutput);
     });
   });
 
@@ -2805,8 +3364,9 @@ function bindStageEvents() {
         const site = b.dataset.reconnectSite;
         try {
           const r = await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/reconnect`, { site });
-          toast(r.existing ? `Reconnect task #${r.id} already open` : `Reconnect task #${r.id} opened for ${r.site}`);
-          await refreshInboxData(); await openAgent(pName, "activity");
+          toast(r.existing ? `Reconnect thread #${r.id} already open` : `Reconnect thread #${r.id} opened for ${r.site}`);
+          await refreshInboxData();
+          await openThread(r.id, { screen: "agent", agent: pName });
         } catch (err) { toast(err.message); }
       });
     });
@@ -2842,7 +3402,7 @@ function bindStageEvents() {
     stage.querySelectorAll("[data-del-sched]").forEach((b) => {
       b.addEventListener("click", () => {
         const sid = b.dataset.delSched;
-        confirmAction(`Delete schedule #${sid}`, "Existing tasks stay in history.", async () => {
+        confirmAction(`Delete schedule #${sid}`, "Existing threads stay in history.", async () => {
           try { await apiCall("DELETE", `/api/schedules/${sid}`); toast("Schedule deleted"); await refreshSchedules(); render(); }
           catch (err) { toast(err.message); }
         }, "Delete");
@@ -2953,49 +3513,180 @@ function bindStageEvents() {
     b.addEventListener("click", () => { navigator.clipboard?.writeText(b.dataset.copyCli).catch(() => {}); toast("Copied to clipboard"); });
   });
 
-  // Bind desktop composer inside stage
-  const compWrap = $(".composer-wrap", stage);
+  // Bind composer depending on screen
+  const compWrap = $("[data-composer-host]", stage);
   if (compWrap) {
-    bindComposerEvents(compWrap, curProfile ? curProfile.name : null, false);
-  } else {
-    // Still bind non-composer pickers (Runs agent filter, Settings choice pickers)
-    stage.querySelectorAll("[data-picker-toggle]").forEach((b) => {
-      b.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const wrap = $(`#${b.dataset.pickerToggle}`, stage);
-        const wasOpen = wrap?.classList.contains("open");
-        closeAllPickers();
-        if (wrap && !wasOpen) { wrap.classList.add("open"); b.setAttribute("aria-expanded", "true"); }
-      });
-    });
+    if (state.screen === "thread" && state.threadTask) bindThreadReplyEvents(compWrap, state.threadTask);
+    else bindNewTaskComposerEvents(compWrap, curProfile ? curProfile.name : null);
   }
 
   stage.querySelectorAll("[data-room-filter]").forEach((b) => b.addEventListener("click", () => { state.roomFilter = b.dataset.roomFilter; render(); }));
 
-  // Settings: config.toml live editing (click model, default engine, custom engines)
+  // Settings: config.toml + cascading Engine Builder
   $("#btn-toggle-ip", stage)?.addEventListener("click", () => { state.revealIp = !state.revealIp; render(); });
   $("#btn-toggle-engines", stage)?.addEventListener("click", () => { state.showAllEngines = !state.showAllEngines; render(); });
-  $("#btn-toggle-add-eng", stage)?.addEventListener("click", () => { state.showAddEngine = !state.showAddEngine; render(); });
+  $("#btn-toggle-add-eng", stage)?.addEventListener("click", () => {
+    state.showAddEngine = !state.showAddEngine;
+    if (state.showAddEngine) {
+      state.engBuilder.labelTouched = false;
+      state.engBuilder.nameTouched = false;
+      state.engBuilder.modelSearch = "";
+      syncEngBuilderDefaults(false);
+    }
+    render();
+  });
   $("#btn-cancel-add-eng", stage)?.addEventListener("click", () => { state.showAddEngine = false; render(); });
-  stage.querySelectorAll("[data-new-eng-kind]").forEach((b) => b.addEventListener("click", () => { state.newEngineKind = b.dataset.newEngKind; render(); }));
 
-  const refreshConfigFallback = () => {
-    setTimeout(() => Promise.all([refreshConfig(), refreshEngines()]).then(() => { if (!isUserEditingStage()) render(); }).catch(() => {}), 3500);
+  const refreshConfigSoon = () => {
+    setTimeout(() => refreshConfig().then(() => { if (!isUserEditingStage()) render(); }).catch(() => {}), 2500);
   };
-  $("#btn-save-click-model", stage)?.addEventListener("click", async () => {
-    const val = $("#in-click-model", stage).value.trim();
+
+  // Click model themed select
+  const clickSearch = $("#in-click-cat-search", stage);
+  clickSearch?.addEventListener("input", () => {
+    state.clickModelSearch = clickSearch.value;
+    const pos = clickSearch.selectionStart;
+    render();
+    reopenPickerById("picker-click-model");
+    const next = $("#in-click-cat-search", $("#stage"));
+    if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+  });
+  stage.querySelectorAll("[data-set-click-model]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const val = b.dataset.setClickModel;
+      closeAllPickers();
+      state.clickModelSearch = "";
+      try {
+        await apiCall("PUT", "/api/config", { use: { click: val || null } });
+        toast(`Click model set to ${shortDecisionLabel(val)}`);
+        refreshConfigSoon();
+      } catch (err) { toast(err.message); }
+    });
+  });
+
+  // Engine builder cascading selects
+  const eb = state.engBuilder;
+  stage.querySelectorAll("[data-eb-harness]").forEach((b) => {
+    b.addEventListener("click", () => {
+      eb.harness = b.dataset.ebHarness;
+      eb.provider = "";
+      eb.customProvider = "";
+      eb.model = "";
+      eb.customModel = "";
+      eb.modelSearch = "";
+      eb.effort = "";
+      eb.labelTouched = false;
+      eb.nameTouched = false;
+      syncEngBuilderDefaults(true);
+      closeAllPickers();
+      render();
+    });
+  });
+  stage.querySelectorAll("[data-eb-provider]").forEach((b) => {
+    b.addEventListener("click", () => {
+      eb.provider = b.dataset.ebProvider;
+      eb.model = "";
+      eb.customModel = "";
+      eb.modelSearch = "";
+      eb.labelTouched = false;
+      eb.nameTouched = false;
+      syncEngBuilderDefaults(true);
+      closeAllPickers();
+      render();
+    });
+  });
+  stage.querySelectorAll("[data-eb-model]").forEach((b) => {
+    b.addEventListener("click", () => {
+      eb.model = b.dataset.ebModel;
+      eb.modelSearch = "";
+      eb.labelTouched = false;
+      eb.nameTouched = false;
+      autoFillEngNames();
+      closeAllPickers();
+      render();
+    });
+  });
+  const ebModelSearch = $("#in-eb-model-search", stage);
+  ebModelSearch?.addEventListener("input", () => {
+    eb.modelSearch = ebModelSearch.value;
+    const pos = ebModelSearch.selectionStart;
+    render();
+    reopenPickerById("picker-eb-model");
+    const next = $("#in-eb-model-search", $("#stage"));
+    if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+  });
+  stage.querySelectorAll("[data-eb-effort]").forEach((b) => {
+    b.addEventListener("click", () => { eb.effort = b.dataset.ebEffort; render(); });
+  });
+  $("#eb-custom-provider", stage)?.addEventListener("input", (e) => { eb.customProvider = e.target.value; });
+  $("#eb-custom-model", stage)?.addEventListener("input", (e) => {
+    eb.customModel = e.target.value;
+    autoFillEngNames();
+    const lIn = $("#eb-label", stage); if (lIn && !eb.labelTouched) lIn.value = eb.label;
+    const nIn = $("#eb-name", stage); if (nIn && !eb.nameTouched) nIn.value = eb.name;
+  });
+  $("#eb-base-url", stage)?.addEventListener("input", (e) => { eb.baseUrl = e.target.value; });
+  $("#eb-api-env", stage)?.addEventListener("input", (e) => { eb.apiKeyEnv = e.target.value; });
+  $("#eb-command", stage)?.addEventListener("input", (e) => { eb.command = e.target.value; });
+  $("#eb-unguarded", stage)?.addEventListener("click", () => { eb.unguarded = !eb.unguarded; render(); });
+  $("#eb-set-default", stage)?.addEventListener("click", () => { eb.setDefault = !eb.setDefault; render(); });
+  $("#eb-label", stage)?.addEventListener("input", (e) => { eb.label = e.target.value; eb.labelTouched = true; });
+  $("#eb-name", stage)?.addEventListener("input", (e) => { eb.name = e.target.value; eb.nameTouched = true; });
+
+  $("#form-add-engine", stage)?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const h = currentHarnessObj();
+    if (!h) return;
+    const name = ($("#eb-name", stage)?.value || eb.name).trim().toLowerCase();
+    const label = ($("#eb-label", stage)?.value || eb.label).trim();
+    const prov = currentProviderObj();
+    const effProv = eb.provider === "__custom__" ? ($("#eb-custom-provider", stage)?.value || eb.customProvider).trim() : (prov?.id || "");
+    const effModel = (eb.model === "__custom__" || !(prov?.models?.length))
+      ? ($("#eb-custom-model", stage)?.value || eb.customModel).trim()
+      : eb.model;
+
+    let payload;
+    if (h.kind === "harness") {
+      payload = { name, type: "harness", harness: h.id, provider: effProv, model: effModel, label };
+      if (h.supports_effort && eb.effort) payload.effort = eb.effort;
+    } else if (h.kind === "openai") {
+      payload = {
+        name,
+        type: "openai",
+        model: effModel,
+        base_url: ($("#eb-base-url", stage)?.value || eb.baseUrl).trim(),
+        api_key_env: ($("#eb-api-env", stage)?.value || eb.apiKeyEnv).trim(),
+        label,
+      };
+    } else {
+      payload = {
+        name,
+        type: "command",
+        command: ($("#eb-command", stage)?.value || eb.command).trim(),
+        unguarded: Boolean(eb.unguarded),
+        label,
+      };
+    }
+
+    const reqBody = { add_engine: payload };
+    if (eb.setDefault && (h.kind === "harness" || (h.kind === "command" && payload.unguarded))) {
+      reqBody.use = { run: name };
+    }
     try {
-      await apiCall("PUT", "/api/config", { use: { click: val || null } });
-      toast("Click decision model queued for config.toml");
-      refreshConfigFallback();
+      await apiCall("PUT", "/api/config", reqBody);
+      state.showAddEngine = false;
+      eb.setDefault = false;
+      toast(`Added ${label || name} to config.toml`);
+      refreshConfigSoon();
     } catch (err) { toast(err.message); }
   });
+
   stage.querySelectorAll("[data-use-click-eng]").forEach((b) => {
     b.addEventListener("click", async () => {
       try {
         await apiCall("PUT", "/api/config", { use: { click: b.dataset.useClickEng } });
         toast(`Click model set to ${b.dataset.useClickEng}`);
-        refreshConfigFallback();
+        refreshConfigSoon();
       } catch (err) { toast(err.message); }
     });
   });
@@ -3004,7 +3695,7 @@ function bindStageEvents() {
       try {
         await apiCall("PUT", "/api/config", { use: { run: b.dataset.setRunDefault } });
         toast(`Default engine set to ${b.dataset.setRunDefault}`);
-        refreshConfigFallback();
+        refreshConfigSoon();
       } catch (err) { toast(err.message); }
     });
   });
@@ -3015,34 +3706,10 @@ function bindStageEvents() {
         try {
           await apiCall("PUT", "/api/config", { remove_engine: name });
           toast(`Removed ${name} from config.toml`);
-          refreshConfigFallback();
+          refreshConfigSoon();
         } catch (err) { toast(err.message); }
       }, "Remove");
     });
-  });
-  $("#form-add-engine", stage)?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const name = $("#ne-name", stage).value.trim().toLowerCase();
-    const payload = state.newEngineKind === "openai"
-      ? {
-          name,
-          type: "openai",
-          model: $("#ne-model", stage).value.trim(),
-          base_url: $("#ne-url", stage).value.trim(),
-          api_key_env: $("#ne-env", stage)?.value.trim() || "",
-        }
-      : {
-          name,
-          type: "command",
-          command: $("#ne-cmd", stage).value.trim(),
-          unguarded: Boolean($("#ne-unguarded", stage)?.checked),
-        };
-    try {
-      await apiCall("PUT", "/api/config", { add_engine: payload });
-      state.showAddEngine = false;
-      toast(`Added ${name} to config.toml`);
-      refreshConfigFallback();
-    } catch (err) { toast(err.message); }
   });
 
   // Settings: .env editing
@@ -3143,9 +3810,12 @@ function bindStageEvents() {
 }
 
 function render() {
+  const scrollSnap = state.screen === "thread" ? captureThreadScroll() : null;
   updateSidebarChrome();
   const stage = $("#stage");
   if (state.screen === "inbox") stage.innerHTML = renderInboxScreen();
+  else if (state.screen === "new") stage.innerHTML = renderNewThreadScreen();
+  else if (state.screen === "thread") stage.innerHTML = renderThreadScreen();
   else if (state.screen === "runs") stage.innerHTML = renderRunsScreen();
   else if (state.screen === "room") stage.innerHTML = renderRoomScreen();
   else if (state.screen === "agent") {
@@ -3154,6 +3824,7 @@ function render() {
   } else if (state.screen === "settings") stage.innerHTML = renderSettingsScreen();
   else stage.innerHTML = renderDay1Screen();
   bindStageEvents();
+  if (state.screen === "thread") restoreThreadScroll(scrollSnap);
 }
 
 function init() {
@@ -3184,6 +3855,7 @@ function init() {
   applyTheme();
 
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
+  $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
   $("#btn-new-agent").addEventListener("click", openNewCompModal);
   $("#btn-mob-grid").addEventListener("click", () => navigateTo("room"));
   $("#sb-search-input").addEventListener("input", (e) => {
@@ -3258,7 +3930,7 @@ function init() {
       });
       $("#modal-new-comp").close();
       await refreshProfiles();
-      await openAgent(raw, "activity");
+      await openAgent(raw, "threads");
       toast(`Created ${raw}`);
     } catch (err) {
       toast(err.message);
@@ -3283,6 +3955,7 @@ function init() {
     if (e.key === "2") navigateTo("runs");
     if (e.key === "3") navigateTo("room");
     if (e.key === "4") navigateTo("settings");
+    if (e.key === "n" || e.key === "N") { e.preventDefault(); openNewTask(state.screen === "agent" ? state.selectedAgent : null); }
     if (e.key === "/") { e.preventDefault(); $("#sb-search-input")?.focus(); }
   });
 

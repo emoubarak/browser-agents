@@ -34,7 +34,20 @@ A fallback list: `models = "fast@engine,deepseek/deepseek-v4.1-flash@together:of
 ## Run with
 
 The built-in entries (Claude Code, opencode, pi on a local model, Antigravity) stay as they are; each is picked by
-hand and runs under this project's guard. Add your own agent:
+hand and runs under this project's guard. Add any model from a supported harness (`opencode`, `claude`, `agy`, `pi`)
+either from Settings -> Add engine or directly in `config.toml`:
+
+```toml
+[engines.muse-ember]
+type = "harness"
+harness = "opencode"
+provider = "opencode-go"
+model = "muse-ember-1.1"
+label = "Muse Ember 1.1"
+```
+
+A `type = "harness"` entry runs with the same Browsie tool guards and profile skills as the built-in entries. You can
+also add an arbitrary external command line agent:
 
 ```toml
 [engines.my-agent]

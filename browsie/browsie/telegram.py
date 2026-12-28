@@ -1819,7 +1819,7 @@ def handle(update: dict, stale: bool = False) -> None:
 
 
 # Names the instances had before the 22/11/2026 rename: buttons and chat states written then still carry them.
-OLD_NAMES = {"jev-administrator": "browsie"}
+OLD_NAMES = {"jev-administrator": "browsie", "browser-agents": "browsie"}
 
 
 def _current(name: str | None) -> str | None:

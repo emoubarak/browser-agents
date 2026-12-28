@@ -94,10 +94,12 @@ def isolated_shared(tmp_path, monkeypatch):
     from browsie import lanes
     monkeypatch.setattr(lanes, "_free_mb", lambda: 100_000)
     # nor this machine's remembered exit zone and Chrome versions (SHARED): a test that passes here must pass on a fresh copy
-    from browsie import worker_chrome
+    from browsie import worker_chrome, launcher as _launcher
     monkeypatch.setattr(runtime, "EXIT_TZ_FILE", tmp_path / "exit-tz.json")
     monkeypatch.setattr(worker_chrome, "STABLE_FILE", tmp_path / "chrome-stable.json")
     monkeypatch.setattr(worker_chrome, "IMAGE_FILE", tmp_path / "worker-chrome.json")
+    monkeypatch.setattr(_launcher, "_probe_cli_models", lambda *a, **k: "")
+    _launcher._catalog_cache.clear()
     # no reader of plain-words tasks (orchestrator.py) unless a test sets one: a key found in ~/.bashrc would send a
     # test's typed text to OpenRouter, and a fresh copy without it would behave differently
     from browsie import orchestrator

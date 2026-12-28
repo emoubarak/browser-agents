@@ -118,7 +118,7 @@ def check_uses() -> None:
 
 # Data folders the engine wrote under a former name (#105): a process started before a rename (a long `admin run`) recreates
 # one with its own copy of the machine-wide pauses and pacing, which nothing reads any more.
-LEGACY_DATA = ("jevadmin",)
+LEGACY_DATA = ("jevadmin", "browser-agents")
 
 
 def legacy_data(base: Path) -> list[Path]:

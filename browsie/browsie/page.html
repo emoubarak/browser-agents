@@ -45,9 +45,9 @@
             </button>
           </div>
         </div>
-        <button type="button" class="btn subtle sm sb-new-btn" id="btn-new-agent">
+        <button type="button" class="btn subtle sm sb-new-btn" id="btn-new-task">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          New agent
+          New task
         </button>
       </div>
 
@@ -72,10 +72,15 @@
       </nav>
 
       <div class="sb-search-wrap">
-        <label class="sb-search">
-          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input id="sb-search-input" type="search" placeholder="Filter agents">
-        </label>
+        <div class="sb-search-row">
+          <label class="sb-search">
+            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="sb-search-input" type="search" placeholder="Filter agents">
+          </label>
+          <button type="button" class="icon-btn sb-add-agent-btn" id="btn-new-agent" title="New agent" aria-label="New agent">
+            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          </button>
+        </div>
       </div>
 
       <div class="sb-list" id="sb-list"></div>
@@ -117,10 +122,10 @@
     </nav>
   </div>
 
-  <!-- MODAL: NEW BROWSER AGENT -->
+  <!-- MODAL: NEW AGENT -->
   <dialog class="modal" id="modal-new-comp" aria-labelledby="nc-title">
     <div class="modal-head">
-      <h2 id="nc-title">New browser agent</h2>
+      <h2 id="nc-title">New agent</h2>
       <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
@@ -195,17 +200,6 @@
         <button type="submit" class="btn pri" id="nc-submit">Create agent</button>
       </div>
     </form>
-  </dialog>
-
-  <!-- MODAL: MOBILE COMPOSER SHEET -->
-  <dialog class="modal modal-sheet" id="modal-composer" aria-labelledby="mc-title">
-    <div class="modal-head">
-      <h2 id="mc-title">New task</h2>
-      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-      </button>
-    </div>
-    <div class="modal-body" id="mc-body"></div>
   </dialog>
 
   <!-- MODAL: CONFIRM -->

@@ -59,6 +59,7 @@ ENGINES = {
 # request_launch() and the reconciler stay fast even with 400+ models.
 OPENROUTER_RX = re.compile(r"^openrouter/[\w.\-/:~]+$")
 OPENCODE_RX = re.compile(r"^opencode/[\w.\-]+$")
+OPENCODE_GO_RX = re.compile(r"^opencode-go/[\w.\-]+$")
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_TTL = 6 * 3600   # the public model list barely moves: 6 h of cache
 OPENCODE_TTL = 3600         # `opencode models` follows the stored login: 1 h of cache
@@ -208,16 +209,55 @@ def engines() -> dict:
 
 
 def own_engines() -> dict:
-    """The owner's command line agents from config.toml (engines.py), as « Run with » entries. This project has no guard
-    for an arbitrary program (bash_guard works with the harnesses it knows), so an entry is offered only when its table
-    says `unguarded = true`: the program's own sandbox is what protects this machine from the pages it reads."""
+    """The owner's configured agents from config.toml (engines.py), as « Run with » entries.
+
+    - type = "harness": runs through one of browsie's built-in guarded harnesses (opencode, claude, agy, pi) with the
+      chosen provider and model.
+    - type = "command": offered only when `unguarded = true` (the program's own sandbox protects this machine)."""
     from .engines import entries
     try:
         tables = entries()
     except ValueError:
         return {}   # `admin doctor` says why
-    return {key: {"label": f"{e.get('label') or key} (your own sandbox)", "harness": "command", "command": e["command"]}
-            for key, e in tables.items() if e["type"] == "command" and e.get("unguarded") is True}
+    out: dict = {}
+    for key, e in tables.items():
+        kind = e.get("type")
+        if kind == "harness":
+            h = str(e.get("harness") or "").strip().lower()
+            provider = str(e.get("provider") or "").strip()
+            model = str(e.get("model") or "").strip()
+            effort = str(e.get("effort") or "").strip().lower()
+            lbl = str(e.get("label") or "").strip() or _pretty_model_label(model)
+            if h == "opencode":
+                if provider == "openrouter":
+                    out[key] = {"label": lbl, "harness": "opencode", "openrouter": model,
+                                "provider": "openrouter", "model": model, "custom": True}
+                else:
+                    spec = f"{provider}/{model}" if provider and not model.startswith(f"{provider}/") else model
+                    row = {"label": lbl, "harness": "opencode", "opencode": spec,
+                           "provider": provider or spec.split("/", 1)[0], "model": model, "custom": True}
+                    if row["provider"] == "local":
+                        row.update({"local": True, "gpu": "rtx", "pool": "qwen", "max": 1})
+                    out[key] = row
+            elif h == "claude":
+                args = ["--model", model] + (["--effort", effort] if effort else [])
+                out[key] = {"label": lbl, "harness": "claude", "args": args,
+                            "provider": provider or "anthropic", "model": model, "custom": True}
+            elif h == "agy":
+                out[key] = {"label": lbl, "harness": "agy", "args": ["--model", model],
+                            "provider": provider or "antigravity", "model": model, "custom": True}
+            elif h == "pi":
+                spec = f"{provider}/{model}" if provider and not model.startswith(f"{provider}/") else model
+                row = {"label": lbl, "harness": "pi", "pi_model": spec,
+                       "provider": provider or (spec.split("/", 1)[0] if "/" in spec else ""),
+                       "model": model, "custom": True}
+                if row["provider"] in ("local-llm", "llama-swap", "jev-local"):
+                    row.update({"local": True, "gpu": "rtx", "pool": "qwen", "max": 1})
+                out[key] = row
+        elif kind == "command" and e.get("unguarded") is True:
+            out[key] = {"label": f"{e.get('label') or key} (your own sandbox)", "harness": "command",
+                        "command": e["command"], "custom": True}
+    return out
 
 
 def ask_command(argv: list[str], text: str, timeout: float) -> str:
@@ -254,13 +294,13 @@ def _catalog_path(name: str) -> Path:
     return DATA / f"{name}_models.json"
 
 
-def _read_catalog(name: str, ttl: float) -> dict:
+def _read_catalog(name: str, ttl: float):
     """The catalog as cached on disk (written by the last refresh), or {} when missing/stale/unreadable."""
     try:
         raw = json.loads(_catalog_path(name).read_text())
         if isinstance(raw, dict) and time.time() - float(raw.get("at", 0)) < ttl:
             models = raw.get("models")
-            return models if isinstance(models, dict) else {}
+            return models if isinstance(models, (dict, list)) else {}
     except (OSError, ValueError):
         pass
     return {}
@@ -335,7 +375,7 @@ def opencode_models(refresh: bool = False) -> dict:
         if p.returncode == 0:
             for line in (p.stdout or "").splitlines():
                 line = line.strip()
-                if OPENCODE_RX.match(line):
+                if OPENCODE_RX.match(line) or OPENCODE_GO_RX.match(line):
                     models[line] = {"label": line.split("/", 1)[1]}
         if not models:   # a failed or empty listing never replaces a good catalog (it was stored as {} on 2026-11-15)
             raise ValueError(f"opencode models: code {p.returncode}, no model")
@@ -349,6 +389,253 @@ def opencode_models(refresh: bool = False) -> dict:
 
 
 OPENCODE_LIST_TIMEOUT = 20   # s for `opencode models` (it answers in 1 to 4 s)
+
+_PROVIDER_LABELS = {
+    "opencode-go": "OpenCode Go",
+    "opencode": "OpenCode",
+    "openrouter": "OpenRouter",
+    "local": "Local (llama-swap)",
+    "llama-swap": "llama-swap (local)",
+    "jev-local": "Local (jev)",
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "google": "Google Gemini",
+    "huggingface": "Hugging Face",
+    "xai": "xAI",
+    "deepseek": "DeepSeek",
+}
+_MODEL_TOKENS = {
+    "gpt": "GPT", "glm": "GLM", "hy4": "HY4", "vl": "VL", "ai": "AI", "oss": "OSS",
+    "deepseek": "DeepSeek", "qwen": "Qwen", "qwen3": "Qwen 3", "qwen4": "Qwen 4",
+    "minimax": "MiniMax", "mimo": "MiMo", "longcat": "LongCat", "subq": "SubQ",
+    "claude": "Claude", "gemini": "Gemini", "grok": "Grok", "kimi": "Kimi",
+}
+
+
+def _pretty_provider_label(pid: str) -> str:
+    if pid in _PROVIDER_LABELS:
+        return _PROVIDER_LABELS[pid]
+    return " ".join(w.capitalize() for w in re.split(r"[-_]+", pid) if w) or pid
+
+
+def _pretty_model_label(mid: str) -> str:
+    raw = mid.split("/")[-1]
+    out = []
+    for part in raw.split("-"):
+        low = part.lower()
+        if low in _MODEL_TOKENS:
+            out.append(_MODEL_TOKENS[low])
+        elif re.match(r"^v\d", low):
+            out.append(part.upper())
+        elif re.match(r"^(qwen|glm|hy|gpt)\d", low):
+            m = re.match(r"^([a-z]+)(.+)$", low)
+            out.append(f"{_MODEL_TOKENS.get(m.group(1), m.group(1).capitalize())} {m.group(2)}")
+        elif re.match(r"^\d", part):
+            out.append(part)
+        else:
+            out.append(part.capitalize())
+    return " ".join(out) or mid
+
+
+def _probe_cli_models(cmd: list[str], timeout: float = 12) -> str:
+    """Run a CLI model-listing command safely in its own process group; return stdout or '' on failure."""
+    try:
+        p = run_group(cmd, timeout=timeout)
+        return p.stdout or "" if p.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _parse_opencode_providers(stdout: str, or_catalog: dict, local_only_mode: bool) -> list[dict]:
+    by_prov: dict[str, dict[str, str]] = {}
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line or "/" not in line or " " in line:
+            continue
+        prov, mid = line.split("/", 1)
+        if not prov or not mid or not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$", prov):
+            continue
+        if local_only_mode and prov != "local":
+            continue
+        by_prov.setdefault(prov, {})[mid] = _pretty_model_label(mid)
+    if not local_only_mode and or_catalog:
+        or_map = by_prov.setdefault("openrouter", {})
+        for mid, info in or_catalog.items():
+            lbl = (info or {}).get("label") if isinstance(info, dict) else ""
+            or_map[mid] = lbl or _pretty_model_label(mid)
+    order = {"opencode-go": 0, "opencode": 1, "openrouter": 2, "local": 3}
+    providers = []
+    for pid in sorted(by_prov, key=lambda k: (order.get(k, 50), k)):
+        items = [{"id": mid, "label": lbl} for mid, lbl in sorted(by_prov[pid].items(), key=lambda kv: kv[1].lower())]
+        providers.append({"id": pid, "label": _pretty_provider_label(pid), "models": items})
+    return providers
+
+
+def _parse_agy_providers(stdout: str) -> list[dict]:
+    by_prov: dict[str, list[dict]] = {}
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith("fetching"):
+            continue
+        parts = line.split("\t", 1) if "\t" in line else line.split(None, 1)
+        mid = parts[0].strip()
+        if not mid or not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]*$", mid):
+            continue
+        lbl = parts[1].strip() if len(parts) > 1 and parts[1].strip() else _pretty_model_label(mid)
+        pid = "anthropic" if mid.startswith("claude") else "google" if mid.startswith("gemini") else "other"
+        by_prov.setdefault(pid, []).append({"id": mid, "label": lbl})
+    if not by_prov:
+        by_prov["google"] = [
+            {"id": "gemini-4-carbon-medium", "label": "Gemini Carbon (Medium)"},
+            {"id": "gemini-4-neon-high", "label": "Gemini Neon (High)"},
+            {"id": "gemini-4-hydrogen-low", "label": "Gemini Hydrogen (Low)"},
+        ]
+    order = {"google": 0, "anthropic": 1, "other": 2}
+    return [{"id": pid, "label": _pretty_provider_label(pid), "models": by_prov[pid]}
+            for pid in sorted(by_prov, key=lambda k: (order.get(k, 50), k))]
+
+
+def _parse_pi_providers(stdout: str, local_only_mode: bool) -> list[dict]:
+    by_prov: dict[str, dict[str, str]] = {}
+    for line in (stdout or "").splitlines():
+        parts = line.strip().split()
+        if len(parts) < 2 or parts[0].lower() == "provider":
+            continue
+        prov, mid = parts[0], parts[1]
+        if not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$", prov):
+            continue
+        if local_only_mode and prov not in ("llama-swap", "jev-local", "local-llm"):
+            continue
+        by_prov.setdefault(prov, {})[mid] = _pretty_model_label(mid)
+    order = {"llama-swap": 0, "jev-local": 1, "local-llm": 2, "openrouter": 3, "huggingface": 4}
+    providers = []
+    for pid in sorted(by_prov, key=lambda k: (order.get(k, 50), k)):
+        items = [{"id": mid, "label": lbl} for mid, lbl in sorted(by_prov[pid].items(), key=lambda kv: kv[1].lower())]
+        providers.append({"id": pid, "label": _pretty_provider_label(pid), "models": items})
+    return providers
+
+
+def harness_catalog(refresh: bool = False) -> list[dict]:
+    """Structured catalog of harnesses -> providers -> models for Settings -> Add engine.
+
+    Discovers live providers and models from installed host CLIs (`opencode models --standalone`, `agy models`,
+    `pi --list-models`), OpenRouter's public catalog, and llama-swap, plus OpenAI-compatible and Custom CLI presets.
+    Cached on disk and in memory; never raises."""
+    from .runtime import local_only
+    now = time.time()
+    loc_only = local_only()
+    cache_key = "harnesses_local" if loc_only else "harnesses"
+    hit = _catalog_cache.get(cache_key)
+    if not refresh and hit and now - hit[0] < OPENCODE_TTL:
+        return hit[1]
+    if not refresh:
+        disk = _read_catalog(cache_key, OPENCODE_TTL)
+        if isinstance(disk, list) and disk:
+            _catalog_cache[cache_key] = (now, disk)
+            return disk
+
+    or_cat = {} if loc_only else openrouter_models(refresh=False)
+    oc_bin = opencode_bin()
+    oc_installed = bool(shutil.which(oc_bin))
+    oc_out = _probe_cli_models([oc_bin, "models", "--standalone"], timeout=OPENCODE_LIST_TIMEOUT) if oc_installed else ""
+    oc_providers = _parse_opencode_providers(oc_out, or_cat, loc_only)
+
+    cl_bin = claude_bin()
+    cl_installed = bool(shutil.which(cl_bin))
+    agy_bin_path = agy_bin()
+    agy_installed = bool(shutil.which(agy_bin_path))
+    agy_out = _probe_cli_models([agy_bin_path, "models"], timeout=10) if (agy_installed and not loc_only) else ""
+    pi_bin_path = pi_bin()
+    pi_installed = bool(shutil.which(pi_bin_path))
+    pi_out = _probe_cli_models([pi_bin_path, "--list-models"], timeout=10) if pi_installed else ""
+    pi_providers = _parse_pi_providers(pi_out, loc_only)
+
+    swap_base = _local_base()
+    swap_models = [{"id": mid, "label": info.get("label") or mid} for mid, info in (local_models() or {}).items()]
+
+    out: list[dict] = []
+    if not loc_only or oc_providers:
+        out.append({
+            "id": "opencode",
+            "label": "OpenCode",
+            "kind": "harness",
+            "installed": oc_installed,
+            "hint": "Runs via opencode CLI with Browsie tool guards",
+            "providers": oc_providers,
+        })
+    if not loc_only:
+        out.append({
+            "id": "claude",
+            "label": "Claude Code",
+            "kind": "harness",
+            "installed": cl_installed,
+            "hint": "Runs via claude -p with your Anthropic login",
+            "supports_effort": True,
+            "providers": [{
+                "id": "anthropic",
+                "label": "Anthropic",
+                "models": [
+                    {"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5"},
+                    {"id": "claude-opus-5-5", "label": "Claude Opus 5.5"},
+                    {"id": "claude-haiku-5-5", "label": "Claude Haiku 5.5"},
+                ],
+            }],
+        })
+        out.append({
+            "id": "agy",
+            "label": "Antigravity (agy)",
+            "kind": "harness",
+            "installed": agy_installed,
+            "hint": "Runs via agy CLI with Browsie workspace permissions",
+            "providers": _parse_agy_providers(agy_out),
+        })
+    out.append({
+        "id": "pi",
+        "label": "Pi",
+        "kind": "harness",
+        "installed": pi_installed,
+        "hint": "Runs via pi CLI with guard/pi.ts",
+        "providers": pi_providers,
+    })
+
+    openai_providers = [
+        {"id": "ollama", "label": "Ollama (local)", "base_url": "http://127.0.0.1:11434/v1", "api_key_env": "", "models": []},
+        {"id": "lmstudio", "label": "LM Studio (local)", "base_url": "http://127.0.0.1:1234/v1", "api_key_env": "", "models": []},
+        {"id": "llama-swap", "label": "llama-swap (local)", "base_url": f"{swap_base}/v1" if swap_base else "http://127.0.0.1:8080/v1",
+         "api_key_env": "", "models": swap_models},
+    ]
+    if not loc_only:
+        or_items = [{"id": mid, "label": (info or {}).get("label") or mid}
+                    for mid, info in sorted(or_cat.items(), key=lambda kv: ((kv[1] or {}).get("label") or kv[0]).lower())]
+        openai_providers.extend([
+            {"id": "openrouter", "label": "OpenRouter", "base_url": "https://openrouter.ai/api/v1",
+             "api_key_env": "OPENROUTER_API_KEY", "models": or_items},
+            {"id": "openai", "label": "OpenAI", "base_url": "https://api.openai.com/v1",
+             "api_key_env": "OPENAI_API_KEY", "models": []},
+        ])
+    openai_providers.append({"id": "custom", "label": "Custom endpoint URL", "base_url": "", "api_key_env": "", "models": []})
+    out.append({
+        "id": "openai",
+        "label": "OpenAI-compatible API",
+        "kind": "openai",
+        "installed": True,
+        "hint": "For Ollama, LM Studio, llama-swap, OpenRouter, or any /v1 endpoint",
+        "providers": openai_providers,
+    })
+    out.append({
+        "id": "command",
+        "label": "Custom CLI command",
+        "kind": "command",
+        "installed": True,
+        "hint": "Any external CLI agent (Codex, Aider, or custom script)",
+        "providers": [
+            {"id": "codex", "label": "OpenAI Codex CLI", "command": "codex exec {prompt}", "models": []},
+            {"id": "custom", "label": "Custom command", "command": "", "models": []},
+        ],
+    })
+    _catalog_cache[cache_key] = (now, out)
+    _write_catalog(cache_key, out)
+    return out
 
 
 def run_group(cmd: list[str], timeout: float, **kw) -> subprocess.CompletedProcess:
@@ -444,12 +731,13 @@ def dynamic_engine_entry(key: str) -> dict | None:
         hit = (_catalog_cache.get("openrouter") or (0, {}))[1].get(mid)
         label = (hit or {}).get("label") or mid
         return {"label": f"{label} (OpenRouter)", "harness": "opencode", "openrouter": mid}
-    if OPENCODE_RX.match(key):
+    if OPENCODE_RX.match(key) or OPENCODE_GO_RX.match(key):
         if not _harness_allowed(key, "opencode"):
             return None
         hit = (_catalog_cache.get("opencode") or (0, {}))[1].get(key)
-        label = (hit or {}).get("label") or key.split("/", 1)[1]
-        return {"label": f"{label} (Opencode)", "harness": "opencode", "opencode": key}
+        prov, raw_mid = key.split("/", 1)
+        label = (hit or {}).get("label") or _pretty_model_label(raw_mid)
+        return {"label": f"{label} ({_pretty_provider_label(prov)})", "harness": "opencode", "opencode": key}
     return None
 
 
@@ -710,6 +998,8 @@ def engine_args(key: str) -> tuple[list[str], dict]:
         if not api_key():
             raise ValueError("OPENROUTER_API_KEY is missing (.env or ~/.bashrc): opencode cannot call OpenRouter")
         return ["-m", f"openrouter/{model}"], {}
+    if e.get("pi_model"):
+        return ["--model", e["pi_model"]], {}
     if e.get("local"):
         model = local_chat_model()   # decided now, from what llama-swap has loaded: never unloads it
         url = os.environ.get("LOCAL_MODEL_URL", "").rstrip("/")
@@ -1310,7 +1600,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     tid = t["id"]
     engine = t["launch_engine"] or resume_engine()
     args, changes = engine_args(engine)   # a missing key or local server setting: the run fails with that reason
-    if harness(engine) == "pi":
+    pi_m = (engine_entry(engine) or {}).get("pi_model") or ""
+    if harness(engine) == "pi" and (not pi_m or pi_m.startswith("local-llm/")):
         ensure_pi_provider()
     level = t["depth"] if "depth" in t.keys() else "normal"
     rules = rules_for(engine, level)

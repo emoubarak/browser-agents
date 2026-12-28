@@ -644,7 +644,8 @@ def publish_harness_catalogs(con) -> None:
     cache on top): a pass only republishes a stale catalog, and the terminal keeps no extra log."""
     import time
     for meta_key, ttl, fetch in (("openrouter_models", launcher.OPENROUTER_TTL, launcher.openrouter_models),
-                                 ("opencode_models", launcher.OPENCODE_TTL, launcher.opencode_models)):
+                                 ("opencode_models", launcher.OPENCODE_TTL, launcher.opencode_models),
+                                 ("harnesses", launcher.OPENCODE_TTL, launcher.harness_catalog)):
         row = (db.get_meta(con).get(meta_key) or {})
         if row and time.time() - (row.get("updated") or 0) < ttl:
             continue
