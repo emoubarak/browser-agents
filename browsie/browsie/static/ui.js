@@ -2076,22 +2076,24 @@ function renderThreadScreen() {
     ? lastTurnStepRows[lastTurnStepRows.length - 1].msg
     : (lastTurn && !lastTurn.isInitial ? "Queued for next turn on host..." : (t.last_step?.text || ""));
   const workingTitle = eff.queued
-    ? (t.launch_waiting_until ? `Paused until ${t.launch_waiting_until}` : `Starting${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}...`)
-    : `Running${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}`;
+    ? (t.launch_waiting_until ? `Paused until ${t.launch_waiting_until}` : "Starting...")
+    : "Working...";
 
   return `
     <header class="view-head flat thread-head">
       <div class="vh-row">
         <div class="vh-left">
           <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
-          ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `th-${t.identity}-${t.id}`)}
+          ${renderOrb(getProfileOrb(t.identity), 22, eff.mood, `th-${t.identity}-${t.id}`)}
           <div class="thread-head-info">
             <div class="hc-who thread-head-who">
               <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
-              <span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>
+              <span class="thread-head-sep" aria-hidden="true">/</span>
+              <span class="thread-head-id">#${t.id}</span>
+              ${!isEnded ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
               ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
             </div>
-            <div class="vh-sub thread-head-meta">${esc(headMeta.join(" · "))}</div>
+            ${headMeta.length > 1 ? `<div class="vh-sub thread-head-meta">${esc(headMeta.slice(1).join(" · "))}</div>` : ""}
           </div>
         </div>
         <div class="vh-right">
@@ -2105,11 +2107,12 @@ function renderThreadScreen() {
           ${!isEnded ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
           ${isEnded ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
-          <button type="button" class="btn subtle sm" id="btn-thread-new">${icon("plus", "sm")} New</button>
+          <button type="button" class="btn ghost sm" id="btn-thread-new">${icon("plus", "sm")} New</button>
         </div>
       </div>
     </header>
 
+    <div class="thread-body">
     <div class="thread-scroll" id="thread-scroll">
       <div class="thread-inner">
         ${turns.map((turn, idx) => {
@@ -2237,8 +2240,8 @@ function renderThreadScreen() {
             </div>
           </div>
         ` : eff.running || (eff.queued && eff.key !== "waiting_cli") ? `
-          <div class="working-row">
-            ${renderOrb(getProfileOrb(t.identity), 24, "working", `wk-${t.id}`)}
+          <div class="working-row" role="status" aria-live="polite">
+            ${renderOrb({ color: getProfileOrb(t.identity).color, mode: "none" }, 24, "working", `wk-${t.id}`)}
             <div class="working-row-main">
               <span class="working-row-txt">${esc(workingTitle)}</span>
               ${liveStepLine ? `<span class="working-row-sub">${esc(liveStepLine)}</span>` : ""}
@@ -2257,34 +2260,29 @@ function renderThreadScreen() {
         ` : eff.key === "waiting_cli" ? `
           <div class="done-row">
             <span class="live-dot mut"></span>
-            <strong>Queued for terminal</strong>
-            <span>Run it from your CLI, or click Run now above.</span>
+            <span>Queued for terminal · Run from your CLI or click Run now</span>
           </div>
         ` : t.status === "termine" ? `
           <div class="done-row">
             <span class="live-dot ok"></span>
-            <strong>Done</strong>
-            ${t.duration_s ? `<span>in ${esc(dur(t.duration_s))}</span>` : ""}
-            ${t.launch_engine ? `<span>· ${esc(shortEngineLabel(t.launch_engine))}</span>` : ""}
-            ${t.cost_usd > 0 ? `<span>· ${esc(usd(t.cost_usd))}</span>` : ""}
+            <span>Done${t.duration_s ? ` in ${esc(dur(t.duration_s))}` : ""}${t.cost_usd > 0 ? ` · ${esc(usd(t.cost_usd))}` : ""}</span>
           </div>
         ` : t.status === "echec" ? `
-          <div class="done-row">
+          <div class="done-row bad">
             <span class="live-dot bad"></span>
-            <strong>Failed</strong>
-            ${t.detail ? `<span>· ${esc(t.detail)}</span>` : ""}
+            <span>Failed${t.detail ? ` · ${esc(t.detail)}` : ""}</span>
           </div>
         ` : t.status === "annulee" ? `
           <div class="done-row">
             <span class="live-dot mut"></span>
-            <strong>Cancelled</strong>
-            ${t.detail ? `<span>· ${esc(t.detail)}</span>` : ""}
+            <span>Cancelled${t.detail ? ` · ${esc(t.detail)}` : ""}</span>
           </div>
         ` : ""}
       </div>
     </div>
 
     ${renderThreadReplyComposer(t)}
+    </div>
   `;
 }
 

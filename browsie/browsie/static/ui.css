@@ -470,14 +470,16 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
   gap: 12px;
 }
 .view-head.flat { padding-bottom: 14px; }
-.view-head.thread-head { padding: 8px 24px; }
+.view-head.thread-head { padding: 8px 20px; border-bottom: 0; background: var(--bg-canvas); }
 .thread-head .vh-row { gap: 10px; }
-.thread-head .vh-left { gap: 10px; }
-.thread-head-info { display: flex; align-items: center; gap: 6px 10px; min-width: 0; flex-wrap: nowrap; }
+.thread-head .vh-left { gap: 8px; }
+.thread-head-info { display: flex; align-items: center; gap: 6px 8px; min-width: 0; flex-wrap: nowrap; }
 .thread-head-who { flex-wrap: nowrap; flex: none; gap: 7px; }
+.thread-head-sep { color: var(--fg-dim); font-size: 13px; user-select: none; }
+.thread-head-id { font-size: 13px; font-weight: 500; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .thread-head-meta { font-size: 12px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
-.thread-head-meta::before { content: "·"; margin-right: 10px; color: var(--fg-dim); opacity: 0.65; }
-.thread-head .vh-right { gap: 6px; }
+.thread-head-meta::before { content: "·"; margin-right: 8px; color: var(--fg-dim); opacity: 0.55; }
+.thread-head .vh-right { gap: 4px; }
 .thread-head .vh-right .btn.sm { height: 28px; padding: 0 9px; font-size: 12px; }
 .thread-head .icon-btn { width: 28px; height: 28px; }
 .thread-head .state-chip { padding: 1px 7px; font-size: 11.5px; }
@@ -673,7 +675,8 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .out-file-name { font-family: var(--font-mono); font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Thread Conversation Stream (chronological top -> bottom) */
-.thread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 24px 18px; display: flex; flex-direction: column; }
+.thread-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.thread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 24px 86px; display: flex; flex-direction: column; }
 .thread-inner { width: 100%; max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
 
 .turn-user {
@@ -752,34 +755,37 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .steps-disclosure-body { padding: 10px 12px; }
 
 .working-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  padding: 2px 0;
+  max-width: 100%;
   font-size: 13px;
-  color: var(--fg-2);
+  color: var(--fg-muted);
 }
-.working-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.working-row-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 500; }
-.working-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-muted); }
-.working-row-time { flex: none; font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.working-row .orb[data-mood="working"] .orb-body { animation: orb-work-bob 1.9s ease-in-out infinite; }
+.working-row .orb[data-mood="working"] .orb-eyes-g { animation: orb-think-gaze 2.8s var(--ease-orb) infinite; }
+.working-row .orb[data-mood="working"] .orb-ring { animation: orb-ripple 1.9s var(--ease-orb) infinite; }
+@keyframes orb-work-bob {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-2.5px) scale(1.05, 0.96); }
+}
+.working-row-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: nowrap; }
+.working-row-txt { flex: none; color: var(--fg-2); font-weight: 500; font-size: 13px; }
+.working-row-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-dim); }
+.working-row-time { flex: none; font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 
 .done-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  font-size: 12.5px;
-  color: var(--fg-muted);
+  gap: 6px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
 }
-.done-row strong { color: var(--fg-2); font-weight: 500; }
+.done-row.bad { color: var(--bad); }
+.done-row .live-dot { width: 5px; height: 5px; }
 
 .takeover-card {
   background: var(--bg-surface);
@@ -890,13 +896,37 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .send-btn:hover { background: var(--action-hover); }
 .send-btn:active { transform: scale(0.95); }
 
-/* Compact single-row composer for task threads */
-.composer-wrap.thread-composer-wrap { padding: 8px 24px 10px; }
-.composer.composer-compact { flex-direction: row; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 14px; }
+/* Compact borderless floating composer for task threads (t3-code style) */
+.composer-wrap.thread-composer-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 28px 24px 14px;
+  border-top: 0;
+  background: linear-gradient(to top, var(--bg-canvas) 62%, transparent);
+  pointer-events: none;
+  z-index: 10;
+}
+.composer.composer-compact {
+  pointer-events: auto;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 16px;
+  border-color: var(--border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+}
+[data-theme="light"] .composer.composer-compact {
+  box-shadow: 0 8px 24px rgba(20, 20, 24, 0.08);
+}
+.composer.composer-compact:focus-within { border-color: var(--border-strong); }
 .composer.composer-compact textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 120px; padding: 4px 0; font-size: 13.5px; line-height: 20px; }
 .composer.composer-compact .comp-bar { flex: none; align-items: center; gap: 6px; }
-.composer.composer-compact .comp-opts { flex: none; flex-wrap: nowrap; gap: 5px; }
-.composer.composer-compact .picker-btn { height: 28px; max-width: 190px; padding: 0 8px; font-size: 12px; }
+.composer.composer-compact .comp-opts { flex: none; flex-wrap: nowrap; gap: 4px; }
+.composer.composer-compact .picker-btn { height: 28px; max-width: 190px; padding: 0 8px; font-size: 12px; background: transparent; border-color: transparent; color: var(--fg-muted); }
+.composer.composer-compact .picker-btn:hover { background: var(--bg-raised); border-color: transparent; color: var(--fg); }
 .composer.composer-compact .picker-menu { left: auto; right: 0; }
 .composer.composer-compact .skill-chip { height: 28px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 .composer.composer-compact .send-btn { width: 28px; height: 28px; }
@@ -1139,14 +1169,14 @@ body.in-hub #btn-theme-set { display: none; }
 
   /* On mobile, keep composer inline cleanly at the bottom of Thread / New Thread / Agent */
   .composer-wrap { padding: 8px 12px 10px; }
-  .composer-wrap.thread-composer-wrap { padding: 6px 10px 8px; }
+  .composer-wrap.thread-composer-wrap { padding: 24px 10px 10px; }
   .composer { padding: 10px 12px 8px; border-radius: 14px; }
-  .composer.composer-compact { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px 6px 12px; border-radius: 13px; }
+  .composer.composer-compact { flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 10px 6px 12px; border-radius: 14px; }
   .composer.composer-compact textarea { min-height: 24px; padding: 2px 0; }
   .composer.composer-compact .comp-bar { width: 100%; justify-content: space-between; }
   .composer.composer-compact .comp-opts { flex: 1; flex-wrap: wrap; min-width: 0; }
   .composer.composer-compact .picker-menu { left: 0; right: auto; }
-  .thread-scroll { padding: 12px 14px 16px; }
+  .thread-scroll { padding: 10px 14px 116px; }
   .turn-agent-body { padding-left: 0; }
   .turn-user { max-width: 92%; }
   .new-wrap { padding: 20px 16px; justify-content: flex-start; }
