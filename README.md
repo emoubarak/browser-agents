@@ -12,9 +12,9 @@
 
 **Give any AI agent its own logged-in browsers, and take over from your phone whenever a site asks for a human.**
 
-- **Sign in once, stay signed in.** Each agent owns a persistent Chromium profile on your machine. Tasks run on throwaway copies and only renewed sessions come back.
+- **Sign in once, stay signed in.** Each agent owns a persistent Chromium profile on your machine. Tasks run on throwaway copies, and renewed cookies write back after a human hand-off (or on every run when `write-back` is set to `always`).
 - **Take over from your phone in one tap.** A login, captcha, 2FA code, or blocked page pauses the run and alerts you via Telegram, ntfy, or the web app.
-- **You keep the last click.** Post, Send, Buy, and Delete pause at the draft until you inspect the page and click the button yourself ([limits](#built-in-guardrails)).
+- **You keep the last click.** The agent is told to stop at the draft before Post, Send, Buy, or Delete, backed by word-list checks ([limits](#built-in-guardrails)).
 
 <p align="center">
   <a href="#demo">Demo</a> · <a href="#the-back-office">Features</a> · <a href="#how-it-works">How it works</a> · <a href="#install">Install</a> · <a href="#use">Any agent</a> · <a href="#how-it-compares">Compare</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
@@ -25,24 +25,24 @@
 ## Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Browsie live walkthrough: start a task on a logged-in profile, review the paused draft, confirm the final click, and configure engines in Settings" width="860">
-  <br><sub>Real back-office capture with sample tasks: create a thread, pause before Post, confirm the click, configure any Harness, Provider, and Model.</sub>
+  <img src="docs/assets/demo.gif" alt="Browsie walkthrough: start a task on a logged-in profile, review the paused draft, confirm the final click, and view Settings" width="860">
+  <br><sub>Real back-office capture with sample tasks: create a thread, pause before Post, mark it done, and view cascading Harness, Provider, and Model settings.</sub>
 </p>
 
 Most browser automation breaks the moment a session expires or a site asks for a human. Browsie runs persistent, isolated Chromium profiles on your own hardware and treats human hand-off as a first-class step instead of a crash.
 
 ## The back-office
 
-`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). Tasks waiting on you stay on top in Inbox, while each run keeps a chronological thread with collapsed steps, screenshots, **Full result**, **Task details**, duration, and cost.
+`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). Tasks waiting on you stay on top in Inbox, while each run keeps a chronological thread with collapsed steps, live status, duration, and cost.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/backoffice-phone.png">
-    <img src="docs/assets/backoffice.png" alt="Browsie back-office showing a multi-turn billing task thread on desktop and the mobile Inbox with Take over controls" width="860">
+    <img src="docs/assets/backoffice.png" alt="Browsie back-office showing a multi-turn billing task thread on desktop" width="860">
   </picture>
 </p>
 
-When a run hits a login, captcha, 2FA prompt, or final button, you open the live browser page directly from your phone (`/wake`), interact with the tab, and tap **Done**, **Skip**, **Log back in**, **Lift pause**, or **Hand back to the AI** with a follow-up instruction.
+When a run hits a login, captcha, 2FA prompt, or final button, tap **Take over** in the back-office (or open `/wake/<name>` to wake a profile browser) to control the live tab from your phone with **Task details**, **Done**, **Skip** (`Skip this step`), or **Hand back to the AI**. Expired sessions and blocked sites also expose **Log back in** in the back-office, plus **Full result** and **Lift pause** in Telegram alerts.
 
 ### Any harness, any provider, any model
 
@@ -112,7 +112,7 @@ It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and creates 
 | Claude Code | `~/.claude/skills/`, `.claude/skills/` | Built-in (sandboxed: `bin/admin` only) |
 | Antigravity | `~/.agents/skills/`, `.agents/skills/` | Built-in + model picker in Settings |
 | Pi | `~/.agents/skills/` | Built-in (local llama-swap / Ollama or API) |
-| Codex / Gemini CLI / custom CLI | `~/.agents/skills/`, `.agents/skills/` | Terminal via skill, or add as Custom CLI command in Settings |
+| Codex / Gemini CLI / custom CLI | `~/.agents/skills/`, `.agents/skills/` | Terminal via skill, or add as Custom CLI command in Settings (opt-in `unguarded = true`) |
 | OpenAI-compatible HTTP API | Direct autopilot (`admin run`) | Configured via Settings or `config.toml` |
 
 Inside this repository no skill install is needed. Any agent without native skills support can read [`SKILL.md`](.claude/skills/browsie/SKILL.md) directly: every action goes through `bin/admin`.
