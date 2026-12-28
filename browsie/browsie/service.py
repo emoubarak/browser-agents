@@ -869,15 +869,16 @@ def request_launch(con, task_id: int, engine: str = "", source: str = "the back-
         raise Refused("“My Claude” only exists for Anthropic models (Claude Code)")
     if depth:
         depth = _depth(depth)
-    t = con.execute("select status, launch, launch_at, decision_engine, updated_at from tasks where id=?", (task_id,)).fetchone()
+    t = con.execute("select status, launch, launch_at, decision_engine, updated_at, followup from tasks where id=?", (task_id,)).fetchone()
     if not t:
         raise Refused(f"unknown task: {task_id}")
     why = dec.conflict(entry, t["decision_engine"])
     if why:
         raise Refused(why)
-    if t["status"] in db.DONE:
+    has_failed_followup = bool((t["followup"] or "").strip()) and t["launch"] == "erreur"
+    if t["status"] in db.DONE and not has_failed_followup:
         raise Refused(f"task #{task_id} ({db.status_label(t['status'])}): create a new task")
-    if t["status"] not in db.LAUNCHABLE and not db.can_resume(t):   # en_cours: only once its pilot is gone (db.RESUME_AFTER)
+    if t["status"] not in db.LAUNCHABLE and not db.can_resume(t) and not has_failed_followup:   # en_cours: only once its pilot is gone (db.RESUME_AFTER)
         raise Refused(f"task #{task_id} ({db.status_label(t['status'])}): someone is already driving it, wait for it to stop"
                       + (f" ({db.RESUME_AFTER} s without activity)" if t["status"] == "en_cours" else ""))
     # a run asked for after Claude's usage limit resets (launch_at in the future) is not « already requested »: a manual

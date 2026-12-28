@@ -109,6 +109,16 @@ def refused(fn, *a, **kw):
 RESUME = re.compile(r"(?:cd \S+ && )?(?:claude --resume|agy --conversation) [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
+_LAUNCH_ERR_RX = re.compile(r"\berror\s*\(code\s+\d+\)|\brun failed\b|\bstopped after\b|\bfailed\b|\busage limit\b", re.I)
+
+
+def _is_launch_error_event(msg: str) -> bool:
+    first = (msg or "").strip().splitlines()[0] if (msg or "").strip() else ""
+    if re.match(r"^(?:Requested from|Started on|Follow-up retried)", first, re.I):
+        return False
+    return bool(_LAUNCH_ERR_RX.search(msg or ""))
+
+
 def _launch_error_text(msg: str) -> str:
     """Extract a clean human-readable failure reason from a `launch` event message."""
     raw = (msg or "").strip()
@@ -210,7 +220,8 @@ def _enrich_tasks(c, rows) -> list[dict]:
             else:
                 t["cost_usd"] = round(t["cost_usd"] + event_cost(e["kind"], e["message"]), 4)
                 if e["kind"] == "launch" and t["launch"] == "erreur":
-                    t["launch_error"] = _launch_error_text(e["message"])
+                    if _is_launch_error_event(e["message"]) or not t["launch_error"]:
+                        t["launch_error"] = _launch_error_text(e["message"])
                 txt = _step_preview(e["kind"], e["message"])
                 if txt:
                     t["last_step"] = {"kind": e["kind"], "text": txt, "ts": e["ts"]}

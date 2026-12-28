@@ -644,9 +644,10 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .out-kv { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 8px 14px; font-size: 13px; }
 .out-k { color: var(--fg-muted); }
 .out-v { color: var(--fg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.out-table-wrap { overflow-x: auto; max-width: 100%; scrollbar-width: thin; }
+.out-table-wrap { overflow-x: auto; max-width: 100%; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
 .out-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: normal; word-break: normal; }
 .out-table th, .out-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.out-table td.col-link { min-width: 170px; }
 .out-table td:last-child { white-space: nowrap; }
 .out-table th { font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
 .out-table tr:last-child td { border-bottom: 0; }

@@ -325,7 +325,9 @@ function shortEngineLabel(keyOrLabel, maxLen = 30) {
   let cleaned = found
     ? compactEngineLabel(found.label).split("(")[0].trim()
     : compactEngineLabel(String(keyOrLabel).replace(/^(openrouter|opencode-go|opencode)\//, "")).split("(")[0].trim();
-  cleaned = cleaned.replace(/\s+30B\s+uncensored$/i, "").trim();
+  if (cleaned.length > maxLen) {
+    cleaned = cleaned.replace(/\s+\d+[bBmM]\b.*$/, "").trim();
+  }
   if (cleaned.length > maxLen) return cleaned.slice(0, maxLen - 1).trimEnd();
   return cleaned;
 }
@@ -436,29 +438,29 @@ function isTaskWaiting(t) {
   return Boolean(t.needs_human || t.status === "a_verifier");
 }
 
-function effectiveTaskState(t) {
+export function effectiveTaskState(t) {
   if (!t) return { key: "idle", label: "Idle", tone: "mut", mood: "idle", active: false, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false };
   const tl = TASK_LABELS[t.status] || { label: t.status || "Idle", tone: "mut" };
   const isDone = t.status === "termine" || t.status === "echec" || t.status === "annulee";
   const hasFollowup = Boolean(t.followup && String(t.followup).trim());
 
-  // 1. Launch queued or follow-up waiting to start
+  // 1. Actively running on host (even if status is still en_attente or a 2nd follow-up is queued!)
+  if (t.launch === "en_cours" && t.status !== "termine") {
+    return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
+  }
+  // 2. Launch queued or follow-up waiting to start (including while a previous termine turn winds down)
   if (t.launch === "demandee" || (hasFollowup && t.launch !== "erreur")) {
     if (t.launch_waiting_until) {
-      return { key: "paused_limit", label: `Paused until ${t.launch_waiting_until}`, tone: "warn", mood: "needs", active: true, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
+      return { key: "paused_limit", label: `Paused until ${t.launch_waiting_until}`, tone: "warn", mood: "needs", active: true, queued: true, running: false, failed: false, waiting: false, paused: true, ended: false };
     }
     return { key: "starting", label: "Starting...", tone: "run", mood: "working", active: true, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
-  }
-  // 2. Actively running on host (even while status is still en_attente before first browser call!)
-  if (t.launch === "en_cours" && !(t.status === "termine" && !hasFollowup)) {
-    return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
   }
   // 3. Waiting on human (login, captcha, 2FA, Ready to send, Result to check, Site blocked)
   if (isTaskWaiting(t)) {
     return { key: t.status, label: tl.label, tone: tl.tone, mood: t.status === "bloque" ? "error" : "needs", active: true, queued: false, running: false, failed: false, waiting: true, paused: false, ended: false };
   }
-  // 4. Launch failed (crashed or refused) while task is not closed
-  if (t.launch === "erreur" && !isDone) {
+  // 4. Launch failed (crashed or refused) while task is open OR a follow-up failed before reopening status
+  if (t.launch === "erreur" && (!isDone || hasFollowup)) {
     return { key: "launch_error", label: "Run failed", tone: "bad", mood: "error", active: false, queued: false, running: false, failed: true, waiting: false, paused: false, ended: false };
   }
   // 5. Ended cleanly / failed / cancelled
@@ -1322,7 +1324,7 @@ function renderOutput(taskId, o) {
                 ${cols.map((c) => {
                   const val = esc(fmtOutVal(r[c]));
                   if (c === linkCol && r.url && val) {
-                    return `<td><a href="${esc(r.url)}" target="_blank" rel="noopener">${val}</a></td>`;
+                    return `<td class="col-link"><a href="${esc(r.url)}" target="_blank" rel="noopener">${val}</a></td>`;
                   }
                   return `<td>${val}</td>`;
                 }).join("")}
@@ -1370,7 +1372,7 @@ function renderInboxCard(t) {
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
-  const liveStart = eff.running || eff.queued ? (t.launch_at || t.updated_at || t.created_at) : 0;
+  const liveStart = (eff.running || (eff.queued && eff.key !== "paused_limit" && eff.key !== "waiting_cli")) ? (t.launch_at || t.updated_at || t.created_at) : 0;
 
   const metaParts = [ago(t.updated_at || t.created_at), `#${t.id}`];
   if (t.cost_usd > 0) metaParts.push(usd(t.cost_usd));
@@ -1381,7 +1383,7 @@ function renderInboxCard(t) {
       ? `I clicked "${t.final_click}"`
       : "Mark finished";
 
-  const canLaunch = !eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused);
+  const canLaunch = (!eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit";
   const cleanDetail = t.detail && t.detail !== "resumed: new instruction" ? t.detail : "";
   const liveLine = eff.running
     ? (t.last_step?.text || (t.launch_engine ? `Running with ${shortEngineLabel(t.launch_engine)}` : "Working..."))
@@ -1861,9 +1863,11 @@ function renderNewThreadScreen() {
 }
 
 // ---------- SCREEN 3: THREAD VIEW (CHRONOLOGICAL TOP -> BOTTOM CONVERSATION) ----------
-function parseConsigne(raw) {
+const CONSIGNE_HEAD_RX = /^(?:From|De|Depuis)\s+(the back-office|le back-office|backoffice|the take-over page|la page de reprise|Telegram|the terminal|le terminal|schedule|routine|API)\s*/i;
+
+export function parseConsigne(raw) {
   const s = String(raw || "");
-  const head = s.match(/^(?:From|De)\s+([^(:]+)/);
+  const head = s.match(CONSIGNE_HEAD_RX);
   if (!head) return { text: s, source: "", engine: "" };
   const source = head[1].trim();
   let i = head[0].length;
@@ -1880,31 +1884,44 @@ function parseConsigne(raw) {
       i += 1;
     }
   }
+  while (i < s.length && /\s/.test(s[i])) i += 1;
   if (s[i] === ":") {
-    return { text: s.slice(i + 1).trim(), source, engine: shortEngineLabel(engine, 34) };
+    return { text: s.slice(i + 1).trim(), source, engine: engine.trim() ? shortEngineLabel(engine.trim(), 34) : "" };
   }
   return { text: s, source: "", engine: "" };
 }
 
-function cleanResultText(raw) {
+export function cleanResultText(raw) {
   return String(raw || "")
-    .replace(/^\[(?:list|table|value|verdict|record|files|action)\]\s*/i, "")
-    .replace(/^\d+\s+file\(s\)\s+attached\s*·\s*/i, "")
+    .replace(/^\[(?:list|liste|table|tableau|value|valeur|verdict|record|fiche|files|fichiers|action)\]\s*/i, "")
+    .replace(/^\d+\s+(?:file\(s\)\s+attached|fichier\(s\)\s+joint\(s\))\s*·\s*/i, "")
     .replace(/^\((?:proposed by the pilot|proposé par le pilote)\)\s*/i, "")
     .trim();
 }
 
+const LAUNCH_ERR_RX = /\berror\s*\(code\s+\d+\)|\brun failed\b|\bstopped after\b|\bfailed\b|\busage limit\b/i;
+
+function isLaunchErrorEvent(msg) {
+  const first = String(msg || "").trim().split("\n")[0] || "";
+  if (/^(?:Requested from|Started on|Follow-up retried)/i.test(first)) return false;
+  return LAUNCH_ERR_RX.test(String(msg || ""));
+}
+
 function extractLaunchError(events, fallback = "") {
   if (fallback) return fallback;
+  let lastAny = "";
   for (let i = (events || []).length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.kind !== "launch") continue;
     const raw = String(e.message || "").trim();
     const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (lines.length > 1) return lines.slice(1, 3).join(" · ").slice(0, 280);
-    if (lines.length) return lines[0].replace(/\s*·\s*resume in the terminal:.*$/, "").slice(0, 240);
+    const cleaned = lines.length > 1
+      ? lines.slice(1, 3).join(" · ").slice(0, 280)
+      : (lines[0] || "").replace(/\s*·\s*resume in the terminal:.*$/, "").slice(0, 240);
+    if (!lastAny) lastAny = cleaned;
+    if (isLaunchErrorEvent(raw)) return cleaned;
   }
-  return "";
+  return lastAny;
 }
 
 function formatStepEvent(e, taskId) {
@@ -2022,7 +2039,7 @@ function renderThreadScreen() {
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
-  const canLaunch = !eff.running && !eff.queued && !isEnded && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused);
+  const canLaunch = (!eff.running && !eff.queued && !isEnded && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit";
   const turns = buildThreadTurns(t, state.threadEvents);
   let lastResultTurnIdx = -1;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -2209,6 +2226,15 @@ function renderThreadScreen() {
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
             </div>
             <div class="takeover-note">Pick a different engine in the bar below before clicking Retry, or send a new instruction.</div>
+          </div>
+        ` : eff.key === "paused_limit" ? `
+          <div class="takeover-card">
+            <div class="takeover-head"><span class="live-dot warn"></span><span>${esc(eff.label)}</span></div>
+            <div class="hc-detail">Usage limit reached. The run will resume automatically, or pick another engine below and click Run now.</div>
+            <div class="hc-acts">
+              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>
+              <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>
+            </div>
           </div>
         ` : eff.running || (eff.queued && eff.key !== "waiting_cli") ? `
           <div class="working-row">

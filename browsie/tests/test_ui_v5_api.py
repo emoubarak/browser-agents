@@ -488,5 +488,96 @@ def test_launcher_captures_stderr_on_nonzero_exit(tmpdb, monkeypatch):
     assert "OpenCode Go 5 hour usage limit reached" in ev["message"]
 
 
+def test_launch_error_not_overwritten_by_retry_note_and_failed_followup_retryable(tmpdb, monkeypatch):
+    from browsie import app, db, service
+
+    service.create_profile(tmpdb, "shop")
+    tid = service.add_task(tmpdb, "shop", "Check prices", quiet=True)
+    tmpdb.execute(
+        "update tasks set status='termine', launch='erreur', launch_engine='sonnet', followup='also check reviews' where id=?",
+        (tid,),
+    )
+    db.add_event(tmpdb, tid, "launch", "Muse Ember 1.1: error (code 1) in 4 s\nError: OpenCode Go 5 hour usage limit reached.")
+    db.add_event(tmpdb, tid, "launch", "Follow-up retried once after a run that ended in error")
+    tmpdb.commit()
+
+    monkeypatch.setattr(app, "con", lambda: db.connect())
+    enriched = app.get_task(tid)
+    assert "OpenCode Go 5 hour usage limit reached" in enriched["launch_error"]
+
+    # Retrying a failed follow-up on a `termine` task is allowed by service.request_launch
+    db.set_meta(tmpdb, "engines", {"sonnet": {"label": "Claude Sonnet 5.5", "harness": "claude"}})
+    tmpdb.commit()
+    service.request_launch(tmpdb, tid, "sonnet")
+    assert tmpdb.execute("select launch from tasks where id=?", (tid,)).fetchone()["launch"] == "demandee"
+
+
+def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
+    import shutil, subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    ui_path = Path(__file__).resolve().parents[1] / "browsie" / "static" / "ui.js"
+    # Extract pure helpers via node without executing DOM boot code
+    script = """
+    const fs = require('fs');
+    const src = fs.readFileSync(process.argv[1], 'utf8');
+    const cleanSrc = src
+      .replace(/^export /gm, '')
+      .replace(/\\ninit\\(\\);\\s*$/, '\\n');
+    const fn = new Function(
+      'window', 'document', 'localStorage', 'location', 'history', 'navigator', 'EventSource', 'fetch',
+      cleanSrc + '\\nreturn { parseConsigne, cleanResultText, effectiveTaskState, buildThreadTurns, shortEngineLabel };'
+    );
+    const noop = () => ({});
+    const stubDoc = { querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} }, addEventListener: noop };
+    const h = fn({ addEventListener: noop, matchMedia: () => ({ matches: true }) }, stubDoc, { getItem: () => null, setItem: noop }, { hash: '' }, {}, {}, function(){}, noop);
+
+    const assert = (c, m) => { if (!c) throw new Error(m); };
+    // 1. parseConsigne: English, nested parens, legacy French `Depuis ... :`, source-only, non-provenance
+    assert(h.parseConsigne('From the back-office (Muse Ember 1.1): keep SSD').text === 'keep SSD', 'EN consigne');
+    const nested = h.parseConsigne('From the back-office (Local model · Muse Glimmer 1.5 30B uncensored (UD-Q4, 262k): coding, agents): keep SSD');
+    assert(nested.text === 'keep SSD', 'nested parens text: ' + nested.text);
+    const fr = h.parseConsigne('Depuis le back-office (deepseek-v4.1-flash-free (Opencode)) : montre les annonces');
+    assert(fr.text === 'montre les annonces', 'FR Depuis consigne: ' + fr.text);
+    const srcOnly = h.parseConsigne('From Telegram: ping');
+    assert(srcOnly.text === 'ping' && srcOnly.engine === '', 'source-only must not become Queue for CLI: ' + JSON.stringify(srcOnly));
+    const plain = h.parseConsigne('From Lyon: bonjour');
+    assert(plain.text === 'From Lyon: bonjour' && plain.engine === '', 'non-provenance untouched: ' + JSON.stringify(plain));
+
+    // 2. cleanResultText: EN + FR labels
+    assert(h.cleanResultText('[list] Hello') === 'Hello', 'EN [list]');
+    assert(h.cleanResultText('[liste] # PC fixe') === '# PC fixe', 'FR [liste]');
+    assert(h.cleanResultText('2 fichier(s) joint(s) · Done') === 'Done', 'FR attached');
+
+    // 3. effectiveTaskState edge cases
+    assert(h.effectiveTaskState({ status: 'termine', launch: 'erreur', followup: 'retry me' }).key === 'launch_error', 'termine+followup+erreur -> Run failed');
+    assert(h.effectiveTaskState({ status: 'en_cours', launch: 'en_cours', followup: 'next msg' }).key === 'running', 'en_cours+launch=en_cours+followup -> Running');
+    assert(h.effectiveTaskState({ status: 'termine', launch: 'en_cours', followup: 'next msg' }).key === 'starting', 'termine+launch=en_cours+followup -> Starting');
+    assert(h.effectiveTaskState({ status: 'en_attente', launch: 'demandee', launch_waiting_until: '23:15' }).key === 'paused_limit', 'paused_limit');
+    assert(h.effectiveTaskState({ status: 'en_cours', launch: 'finie' }).key === 'paused', 'en_cours+finie -> Paused');
+
+    // 4. buildThreadTurns: no duplicate old result onto crashed follow-up turn
+    const turns = h.buildThreadTurns(
+      { id: 1, goal: 'first', created_at: 10, updated_at: 20, result: 'Turn 1 answer' },
+      [
+        { kind: 'result', message: '[liste] Turn 1 answer', ts: 15 },
+        { kind: 'consigne', message: 'Depuis le back-office (Muse) : second', ts: 18 },
+        { kind: 'launch', message: 'Muse: error (code 1) in 4 s', ts: 22 },
+      ]
+    );
+    assert(turns.length === 2, '2 turns');
+    assert(turns[0].results.length === 1 && turns[0].results[0].text === 'Turn 1 answer', 'turn 0 clean result');
+    assert(turns[1].userText === 'second' && turns[1].results.length === 0, 'turn 1 clean bubble & no stale result');
+    console.log('JS_HELPERS_OK');
+    """
+    res = subprocess.run([node, "-e", script, str(ui_path)], capture_output=True, text=True)
+    assert res.returncode == 0, f"node failed: {res.stderr}"
+    assert "JS_HELPERS_OK" in res.stdout
+
+
+
 
 
