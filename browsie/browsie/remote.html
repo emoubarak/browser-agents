@@ -7,20 +7,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
-<meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1a1a1c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
 <title>{{SITE_TITLE}} - take over</title>
 <style>
-:root{color-scheme:light;--font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
---bg:#f7f7f8;--zone:rgba(20,20,24,.06);--zone2:rgba(20,20,24,.11);--card:#ffffff;--fg:#141414;--mut:#6b6b70;--line:rgba(20,20,24,.09);
---acc:#1c1c1e;--accfg:#ffffff;--accsoft:rgba(20,20,24,.08);--warn:#c46b00;--warnb:rgba(240,138,0,.14);--ok:#187a41;--okb:rgba(24,122,65,.12);
---bad:#c0141d;--badb:rgba(232,34,45,.12);--glass:rgba(255,255,255,.88);--scrim:rgba(20,20,24,.36);
+@font-face{font-family:"Geist";src:url("/static/vendor/fonts/Geist.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+:root{color-scheme:light;--font:"Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+--bg:#fcfcfc;--zone:rgba(9,9,11,.06);--zone2:rgba(9,9,11,.10);--card:#f1f1f2;--fg:#09090b;--mut:#52525b;--line:rgba(9,9,11,.08);
+--acc:#09090b;--accfg:#fafafa;--accsoft:rgba(9,9,11,.085);--warn:#b45309;--warnb:rgba(180,83,9,.11);--ok:#15803d;--okb:rgba(21,128,61,.10);
+--bad:#dc2626;--badb:rgba(220,38,38,.10);--glass:rgba(252,252,252,.82);--scrim:rgba(9,9,11,.36);
 --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.06);--shadow2:0 2px 6px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.14);
---r:14px;--ease:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);--kb:0px;--bar:48px}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1a1a1c;--zone:rgba(255,255,255,.06);--zone2:rgba(255,255,255,.11);--card:#222224;
---fg:#f5f5f5;--mut:#8e8e93;--line:rgba(255,255,255,.08);--acc:#f0f0f0;--accfg:#141414;--accsoft:rgba(240,240,240,.14);--warn:#f59e0b;--warnb:rgba(245,158,11,.15);
---ok:#31cf76;--okb:rgba(49,207,118,.14);--bad:#ff6069;--badb:rgba(255,96,105,.15);--glass:rgba(34,34,36,.88);--scrim:rgba(16,16,18,.68);
---shadow:0 0 0 1px rgba(255,255,255,.07);--shadow2:0 0 0 1px rgba(255,255,255,.10),0 18px 44px rgba(0,0,0,.6)}}
+--r:12px;--ease:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);--kb:0px;--bar:48px}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#09090b;--zone:rgba(255,255,255,.06);--zone2:#1b1b1f;--card:#121215;
+--fg:#fafafa;--mut:#a1a1aa;--line:rgba(255,255,255,.08);--acc:#fafafa;--accfg:#09090b;--accsoft:rgba(255,255,255,.10);--warn:#f59e0b;--warnb:rgba(245,158,11,.13);
+--ok:#22c55e;--okb:rgba(34,197,94,.12);--bad:#ef4444;--badb:rgba(239,68,68,.13);--glass:rgba(18,18,21,.84);--scrim:rgba(0,0,0,.64);
+--shadow:0 0 0 1px rgba(255,255,255,.08);--shadow2:0 0 0 1px rgba(255,255,255,.12),0 18px 44px rgba(0,0,0,.6)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 var(--font);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
@@ -224,7 +225,7 @@ body.pc #view{cursor:default}
     <div id="pwhelp"><h3>Passwords</h3><p class="mut">The phone's password manager suggests the passwords saved for this page's address, not for the site itself. If it has nothing, open it from the keyboard, copy the password and paste it into the site's field.</p></div>
     <h3>Gestures</h3><p class="mut" id="gestures">Tap to click · swipe up or down to scroll · swipe sideways to drag a slider · pinch or double-tap to zoom, then one finger moves around (a slider still drags). Tap a field and the phone's keyboard types into it.</p>
     <div class="acts"><button class="second" id="i-back" type="button">Hand back to the AI</button><button class="second danger" id="i-skip" type="button">Skip this step</button></div>
-    <a href="{{OFFICE}}">See the task in the back-office →</a>
+    <a href="{{OFFICE}}">Open task in back-office</a>
   </div>
 </dialog>
 
@@ -289,7 +290,7 @@ note.addEventListener("pointerdown", e => e.stopPropagation());   // « Détails
 let toastTimer = null;
 function toast(t, ms) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), ms || 2600); }
 function say(t, ok, raw, link, pill) {
-  note.innerHTML = t ? esc(t) + (raw ? `<details><summary>Technical details</summary>${esc(raw)}</details>` : "") + (link ? `<br><a href="${esc(link)}">See the task in the back-office →</a>` : "") : "";
+  note.innerHTML = t ? esc(t) + (raw ? `<details><summary>Technical details</summary>${esc(raw)}</details>` : "") + (link ? `<br><a href="${esc(link)}">Open task in back-office</a>` : "") : "";
   note.style.display = t ? "block" : "none";
   if (ok !== undefined) { const s = $("state"); s.classList.toggle("ok", !!ok); s.textContent = ok ? (pill || (KEEP ? label("termine") : "Resumed")) : "{{STATE}}"; } }
 
