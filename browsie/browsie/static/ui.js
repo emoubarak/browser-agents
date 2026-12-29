@@ -1465,12 +1465,12 @@ function renderThreadRowList(list, showAgent = true) {
         return `
           <div class="hist-item">
             <button type="button" class="hist-row" data-open-thread="${t.id}">
-              <span class="live-dot ${eff.tone}" title="${esc(eff.label)}"></span>
+              ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`)}
               <div class="hist-main">
                 <div class="hist-goal">${esc(t.goal)}</div>
                 <div class="hist-sub">
-                  ${showAgent ? `<span>${esc(pname(t.identity))}</span>` : ""}
-                  <span>${esc(eff.label)}</span>
+                  ${showAgent ? `<span class="hist-agent">${esc(pname(t.identity))}</span>` : ""}
+                  <span class="hist-state"><span class="live-dot ${eff.tone}" title="${esc(eff.label)}"></span>${esc(eff.label)}</span>
                   <span>${esc(ago(t.updated_at || t.created_at))}</span>
                   <span>#${t.id}</span>
                   ${t.cost_usd > 0 ? `<span>${esc(usd(t.cost_usd))}</span>` : ""}
