@@ -107,6 +107,20 @@ def test_logout_makes_a_reconnect_task_closed_when_back(tmpdb, monkeypatch, tmp_
     assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "termine"
 
 
+def test_close_reconnects_leaves_a_task_with_a_pending_wish(tmpdb, monkeypatch):
+    """A stop request waiting on the host wins: watching must not end the task as done in the meantime."""
+    from browsie import db as _db, reconciler
+    monkeypatch.setattr(service, "close_task_tabs", lambda con, tid: 0)
+    service.create_profile(tmpdb, "p")
+    tid = service.add_task(tmpdb, "p", "Log back in to a.fr", shared=True)
+    _db.add_event(tmpdb, tid, "watch", "a.fr")
+    tmpdb.execute("update tasks set status='login', wish='stop' where id=?", (tid,))
+    tmpdb.commit()
+    assert reconciler.open_reconnect(tmpdb, "p", "a.fr") is None   # a pending stop is not an open reconnect
+    reconciler.close_reconnects(tmpdb, "p", ["a.fr"])
+    assert tuple(tmpdb.execute("select status, wish from tasks where id=?", (tid,)).fetchone()) == ("login", "stop")
+
+
 def test_reconnect_ignored_is_closed_after_grace(tmpdb, monkeypatch):
     from browsie import db as _db, reconciler
     monkeypatch.setattr(service, "close_task_tabs", lambda con, tid: 0)

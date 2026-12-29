@@ -48,6 +48,10 @@ def test_set_depth_is_noted_and_refuses_an_unknown_task(prof):
     tid = service.add_task(prof, "p", "g")
     assert service.set_depth(prof, tid, "rapide") == "rapide" and level(prof, tid) == "rapide"
     assert prof.execute("select message from events where task_id=? and kind='note'", (tid,)).fetchone()[0] == "Level: quick"
+    prof.execute("update tasks set updated_at=1 where id=?", (tid,))
+    prof.commit()
+    service.set_depth(prof, tid, "normal")
+    assert prof.execute("select updated_at from tasks where id=?", (tid,)).fetchone()[0] == 1   # not pilot activity
     with pytest.raises(service.Refused):
         service.set_depth(prof, 999, "fond")
 

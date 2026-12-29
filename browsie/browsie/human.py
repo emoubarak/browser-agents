@@ -94,6 +94,8 @@ def step_done(con, tid: int, source: str) -> str:
     """« C'est fait » on a login, captcha, 2FA or blocked page: the task goes on, a pilot with it. A blocked site the
     human got through has its pause lifted (else the next step would be refused)."""
     t = _task(con, tid)
+    if t["wish"]:
+        raise Refused(f"task #{tid}: a request is already in progress")
     if t["status"] not in HUMAN_STEPS:
         raise Refused(f"task #{tid}: nothing to resume ({_fr(t['status'])})")
     site = step_site(t)
@@ -114,9 +116,9 @@ def ignore(con, tid: int, source: str) -> str:
     a_valider: the final click will not be made (nothing is sent); the IA goes on with what is left of the goal (the
     next directory, the next post), else ends the task saying what was not done."""
     t = _task(con, tid)
+    if t["wish"]:
+        raise Refused(f"task #{tid}: a request is already in progress")
     if t["status"] == "a_valider":
-        if t["wish"]:
-            raise Refused(f"task #{tid}: a request is already in progress")
         click = final_click(t)
         why = f"{f'click “{click}”' if click else 'final click'} skipped by you: nothing is sent"
         note = (f"The user will not make the prepared {f'click “{click}”' if click else 'final click'} ({t['detail'] or 'to review'}): "

@@ -461,9 +461,15 @@ export function effectiveTaskState(t) {
   const tl = TASK_LABELS[t.status] || { label: t.status || "Idle", tone: "mut" };
   const isDone = t.status === "termine" || t.status === "echec" || t.status === "annulee";
   const hasFollowup = Boolean(t.followup && String(t.followup).trim());
+  // 0. A pending wish (stop, delete, end) wins over every derived state: the host has not acted on it yet.
+  if (t.wish && !isDone) {
+    const key = t.wish === "delete" ? "deleting" : t.wish === "termine" ? "finishing" : "stopping";
+    const label = t.wish === "delete" ? "Deleting..." : t.wish === "termine" ? "Finishing..." : "Stopping...";
+    return { key, label, tone: "mut", mood: "idle", active: true, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false, stopping: true };
+  }
 
   // 1. Actively running on host (even if status is still en_attente or a 2nd follow-up is queued!)
-  if (t.launch === "en_cours" && t.status !== "termine") {
+  if (t.launch === "en_cours" && !isDone) {
     return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
   }
   // 2. Launch queued or follow-up waiting to start (including while a previous termine turn winds down)
@@ -656,8 +662,14 @@ function applyTheme(persist = true) {
 }
 
 // ---------- LIVE DATA FETCHING ----------
+// Last request wins: a read that left before a click (or before a newer stream event) must never overwrite the
+// fresher snapshot with an older state.
+let profilesSeq = 0, inboxSeq = 0, runsSeq = 0, agentSeq = 0, threadSeq = 0;
+
 async function refreshProfiles() {
+  const seq = ++profilesSeq;
   const raw = await getJson("/api/profiles");
+  if (seq !== profilesSeq) return;
   state.profiles = raw.filter((p) => !p.parent);
   if (state.screen === "agent" && state.selectedAgent && !state.profiles.some((p) => p.name === state.selectedAgent)) {
     state.screen = "inbox";
@@ -666,11 +678,13 @@ async function refreshProfiles() {
 }
 
 async function refreshInboxData() {
+  const seq = ++inboxSeq;
   const [active, waiting, preview] = await Promise.all([
     getJson("/api/tasks?status=active&limit=100"),
     getJson("/api/tasks?status=en_attente&limit=50"),
     getJson("/api/tasks?quiet=0&limit=5"),
   ]);
+  if (seq !== inboxSeq) return;
   const seen = new Set();
   state.activeTasks = [...active, ...waiting].filter((t) => {
     if (seen.has(t.id)) return false;
@@ -688,13 +702,15 @@ async function refreshRuns(append = false) {
   if (f.identity) qs.set("identity", f.identity);
   if (!f.quiet) qs.set("quiet", "0");
   if (append && state.runs.length) qs.set("before_id", String(state.runs[state.runs.length - 1].id));
+  const seq = ++runsSeq;
   state.runsLoading = true;
   try {
     const rows = await getJson(`/api/tasks?${qs.toString()}`);
+    if (seq !== runsSeq) return;
     state.runs = append ? [...state.runs, ...rows] : rows;
     state.runsHasMore = rows.length === 30;
   } finally {
-    state.runsLoading = false;
+    if (seq === runsSeq) state.runsLoading = false;
   }
 }
 
@@ -703,28 +719,30 @@ async function refreshAgentTasks(name, append = false) {
   const qs = new URLSearchParams({ identity: name, limit: "30" });
   if (!state.agentShowQuiet) qs.set("quiet", "0");
   if (append && state.agentTasks.length) qs.set("before_id", String(state.agentTasks[state.agentTasks.length - 1].id));
+  const seq = ++agentSeq;
   state.agentLoading = true;
   try {
     const rows = await getJson(`/api/tasks?${qs.toString()}`);
-    if (state.selectedAgent !== name) return;
+    if (seq !== agentSeq || state.selectedAgent !== name) return;
     state.agentTasks = append ? [...state.agentTasks, ...rows] : rows;
     state.agentHasMore = rows.length === 30;
   } finally {
-    state.agentLoading = false;
+    if (seq === agentSeq) state.agentLoading = false;
   }
 }
 
 async function refreshThread(taskId, silent = false) {
   if (!taskId) return;
+  const seq = ++threadSeq;
   if (!silent) state.threadLoading = true;
   try {
     const [task, events] = await Promise.all([
       getJson(`/api/tasks/${taskId}`),
       getJson(`/api/tasks/${taskId}/events`).catch(() => []),
     ]);
-    if (state.selectedTaskId !== taskId) return;
+    if (seq !== threadSeq || state.selectedTaskId !== taskId) return;
     const output = task.output ? await getJson(`/api/tasks/${taskId}/output`).catch(() => null) : null;
-    if (state.selectedTaskId !== taskId) return;
+    if (seq !== threadSeq || state.selectedTaskId !== taskId) return;
     state.threadTask = task;
     state.threadEvents = Array.isArray(events) ? events : [];
     state.threadOutput = output;
@@ -733,9 +751,9 @@ async function refreshThread(taskId, silent = false) {
       if (consignes > state.optimisticFollowup.prevConsignes) state.optimisticFollowup = null;
     }
   } catch (err) {
-    if (!silent) toast(err.message || `Task #${taskId} not found`);
+    if (seq === threadSeq && !silent) toast(err.message || `Task #${taskId} not found`);
   } finally {
-    state.threadLoading = false;
+    if (seq === threadSeq) state.threadLoading = false;
   }
 }
 
@@ -1402,7 +1420,7 @@ function renderInboxCard(t) {
       ? `I clicked "${t.final_click}"`
       : "Mark finished";
 
-  const canLaunch = (!eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit";
+  const canLaunch = !t.wish && ((!eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit");
   const cleanDetail = t.detail && t.detail !== "resumed: new instruction" ? t.detail : "";
   const liveLine = eff.running
     ? (t.last_step?.text || (t.launch_engine ? `Running with ${shortEngineLabel(t.launch_engine)}` : "Working..."))
@@ -1459,7 +1477,7 @@ function renderInboxCard(t) {
               : ""
           }
           ${eff.waiting && t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
-          ${!eff.ended && !eff.waiting ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
+          ${!eff.ended && !eff.waiting && !eff.stopping ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
         </div>
         <button type="button" class="btn ghost sm" data-open-thread="${t.id}">
           Open thread ${icon("chevron-right", "sm")}
@@ -2058,7 +2076,7 @@ function renderThreadScreen() {
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
-  const canLaunch = (!eff.running && !eff.queued && !isEnded && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit";
+  const canLaunch = !t.wish && ((!eff.running && !eff.queued && !isEnded && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit");
   const turns = buildThreadTurns(t, state.threadEvents);
   let lastResultTurnIdx = -1;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -2123,9 +2141,9 @@ function renderThreadScreen() {
               : ""
           }
           ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.paused ? "Resume" : "Run now"}</button>` : ""}
-          ${!isEnded ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
+          ${!isEnded && !t.wish ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
-          ${isEnded ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
+          ${isEnded && t.wish !== "delete" ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
           <button type="button" class="btn ghost sm" id="btn-thread-new">${icon("plus", "sm")} New</button>
         </div>
       </div>
@@ -2219,7 +2237,15 @@ function renderThreadScreen() {
           `;
         }).join("")}
 
-        ${waiting ? `
+        ${eff.stopping ? `
+          <div class="takeover-card">
+            <div class="takeover-head">
+              <span class="live-dot mut"></span>
+              <span>${esc(eff.label)}</span>
+            </div>
+            <div class="hc-detail">Waiting for the host to finish this request.</div>
+          </div>
+        ` : waiting ? `
           <div class="takeover-card">
             <div class="takeover-head">
               <span class="live-dot ${eff.tone}"></span>
@@ -3825,17 +3851,19 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-task-launch]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.taskLaunch);
+      b.disabled = true;
       const task = state.threadTask?.id === id ? state.threadTask : state.activeTasks.find((x) => x.id === id);
       const eng = effectiveComposerEngine() || task?.launch_engine || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
       try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: eng }); toast(`Started #${id} with ${shortEngineLabel(eng, 24)}`); await reloadCurrentTasks(); }
-      catch (err) { toast(err.message); }
+      catch (err) { b.disabled = false; toast(err.message); }
     });
   });
   stage.querySelectorAll("[data-task-stop]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.taskStop);
+      b.disabled = true;
       try { await apiCall("POST", `/api/tasks/${id}/stop`); toast(`Stop requested for #${id}`); await reloadCurrentTasks(); }
-      catch (err) { toast(err.message); }
+      catch (err) { b.disabled = false; toast(err.message); }
     });
   });
   stage.querySelectorAll("[data-task-delete]").forEach((b) => {

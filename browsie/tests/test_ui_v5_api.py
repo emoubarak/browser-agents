@@ -512,6 +512,55 @@ def test_launch_error_not_overwritten_by_retry_note_and_failed_followup_retryabl
     assert tmpdb.execute("select launch from tasks where id=?", (tid,)).fetchone()["launch"] == "demandee"
 
 
+def test_stop_on_a_paused_task_does_not_make_it_running(tmpdb, monkeypatch):
+    """#9: a paused task (en_cours, no activity for RESUME_AFTER) stays Stopping once Stop is requested: the wish
+    itself is not activity, so can_resume never flips to false and the page never falls back to Running."""
+    from browsie import app, db, launcher, reconciler, service
+    service.create_profile(tmpdb, "shop")
+    tid = service.add_task(tmpdb, "shop", "Paused task", quiet=True)
+    tmpdb.execute("update tasks set status='en_cours', updated_at=? where id=?",
+                  (time.time() - db.RESUME_AFTER - 5, tid))
+    tmpdb.commit()
+    monkeypatch.setattr(app, "con", lambda: db.connect())
+    before = app.get_task(tid)
+    assert before["can_resume"] is True and before["wish"] == "" and before["status"] == "en_cours"
+
+    assert app.stop_task(tid) == {"id": tid, "wish": "stop"}
+    after = app.get_task(tid)
+    assert after["wish"] == "stop" and after["status"] == "en_cours" and after["launch"] == ""
+    assert after["can_resume"] is False   # a pending stop is not a resumable orphan
+    with pytest.raises(HTTPException) as exc:
+        app.launch_task(tid, None)
+    assert exc.value.status_code == 422 and "stop in progress" in exc.value.detail
+
+    monkeypatch.setattr(reconciler, "reconcile_once", lambda: None)
+    monkeypatch.setattr(launcher, "task_processes", lambda tid: [])
+    assert launcher.wishes(tmpdb) == [f"task {tid} stopped"]
+    done = tmpdb.execute("select status, wish from tasks where id=?", (tid,)).fetchone()
+    assert (done["status"], done["wish"]) == ("annulee", "")
+
+
+def test_actions_refuse_while_a_wish_is_pending(tmpdb, monkeypatch):
+    """Human steps and launches never overwrite a pending stop/end wish."""
+    from browsie import human, service
+    service.create_profile(tmpdb, "shop")
+    tid = service.add_task(tmpdb, "shop", "Waiting task", quiet=True)
+    tmpdb.execute("update tasks set status='login', detail='login needed on https://a.fr/login', wish='stop' where id=?",
+                  (tid,))
+    tmpdb.commit()
+    for fn, args in ((human.step_done, (tmpdb, tid, "the back-office")),
+                     (human.ignore, (tmpdb, tid, "the back-office")),
+                     (service.request_followup, (tmpdb, tid, "go", "sonnet"))):
+        with pytest.raises(service.Refused, match="in progress"):
+            fn(*args)
+    with pytest.raises(service.Refused, match="stop already requested"):
+        service.request_stop(tmpdb, tid)
+    tmpdb.execute("update tasks set wish='termine' where id=?", (tid,))
+    tmpdb.commit()
+    with pytest.raises(service.Refused, match="finishing already requested"):
+        service.request_stop(tmpdb, tid)
+
+
 def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
     import shutil, subprocess
     from pathlib import Path
@@ -558,6 +607,10 @@ def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
     assert(h.effectiveTaskState({ status: 'termine', launch: 'en_cours', followup: 'next msg' }).key === 'starting', 'termine+launch=en_cours+followup -> Starting');
     assert(h.effectiveTaskState({ status: 'en_attente', launch: 'demandee', launch_waiting_until: '23:15' }).key === 'paused_limit', 'paused_limit');
     assert(h.effectiveTaskState({ status: 'en_cours', launch: 'finie' }).key === 'paused', 'en_cours+finie -> Paused');
+    assert(h.effectiveTaskState({ status: 'en_cours', launch: '', can_resume: true, wish: 'stop' }).key === 'stopping', 'pending stop -> Stopping, never Running');
+    assert(h.effectiveTaskState({ status: 'en_cours', launch: 'en_cours', wish: 'stop' }).key === 'stopping', 'running+stop -> Stopping');
+    assert(h.effectiveTaskState({ status: 'a_valider', wish: 'termine' }).key === 'finishing', 'pending end -> Finishing');
+    assert(h.effectiveTaskState({ status: 'annulee', launch: 'en_cours' }).key === 'annulee', 'cancelled+launch=en_cours -> Cancelled, never Running');
 
     // 4. buildThreadTurns: no duplicate old result onto crashed follow-up turn
     const turns = h.buildThreadTurns(

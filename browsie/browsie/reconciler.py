@@ -548,7 +548,7 @@ def open_reconnect(con, name: str, site: str):
     """The reconnect task of this profile and site still open (not ended), if any."""
     done = ",".join("?" * len(db.DONE))
     return con.execute(f"select t.* from tasks t join events e on e.task_id=t.id and e.kind='watch' and e.message=? "
-                       f"where t.identity=? and t.status not in ({done}) order by t.id desc limit 1",
+                       f"where t.identity=? and t.status not in ({done}) and coalesce(t.wish, '') = '' order by t.id desc limit 1",
                        (site, name, *db.DONE)).fetchone()
 
 
@@ -561,7 +561,8 @@ def close_reconnects(con, name: str, now_sites: list[str]) -> None:
     from . import service
     done = ",".join("?" * len(db.DONE))
     for t in con.execute(f"select t.id, t.status, t.updated_at, e.message site from tasks t join events e "
-                         f"on e.task_id=t.id and e.kind='watch' where t.identity=? and t.status not in ({done})",
+                         f"on e.task_id=t.id and e.kind='watch' where t.identity=? and t.status not in ({done}) "
+                         "and coalesce(t.wish, '') = ''",
                          (name, *db.DONE)).fetchall():
         if t["site"] in now_sites:
             status, why = "termine", f"{t['site']} session is back"

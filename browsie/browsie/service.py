@@ -616,7 +616,7 @@ def set_depth(con, task_id: int, value: str) -> str:
     value = _depth(value)
     if not con.execute("update tasks set depth=? where id=?", (value, task_id)).rowcount:
         raise Refused(f"unknown task: {task_id}")
-    db.add_event(con, task_id, "note", f"Level: {depth.LABELS[value].lower()}")
+    db.add_event(con, task_id, "note", f"Level: {depth.LABELS[value].lower()}", touch=False)
     con.commit()
     return value
 
@@ -856,6 +856,14 @@ def _run_default(con, use_name: str = "run") -> str:
     return chosen
 
 
+WISH_WORDS = {"stop": "stop", "delete": "deletion", "termine": "finishing"}
+
+
+def wish_word(wish: str) -> str:
+    """What a pending wish is called in a sentence the user reads (never the stored key)."""
+    return WISH_WORDS.get(wish, wish)
+
+
 def request_launch(con, task_id: int, engine: str = "", source: str = "the back-office", depth: str = "") -> None:
     """Ask the host to run this task with `engine` (launcher.ENGINES), at `depth` when given (else the task's own).
     Only a wish: the back-office never runs it. Raises Refused for an unknown engine, an unknown or ended task, or one already asked for or running."""
@@ -869,9 +877,12 @@ def request_launch(con, task_id: int, engine: str = "", source: str = "the back-
         raise Refused("“My Claude” only exists for Anthropic models (Claude Code)")
     if depth:
         depth = _depth(depth)
-    t = con.execute("select status, launch, launch_at, decision_engine, updated_at, followup from tasks where id=?", (task_id,)).fetchone()
+    t = con.execute("select status, launch, launch_at, decision_engine, updated_at, followup, wish from tasks where id=?",
+                    (task_id,)).fetchone()
     if not t:
         raise Refused(f"unknown task: {task_id}")
+    if t["wish"]:
+        raise Refused(f"task #{task_id}: {wish_word(t['wish'])} in progress")
     why = dec.conflict(entry, t["decision_engine"])
     if why:
         raise Refused(why)
@@ -913,7 +924,7 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     if not t:
         raise Refused(f"unknown task: {task_id}")
     if t["wish"]:
-        raise Refused(f"task #{task_id}: {'stop' if t['wish'] == 'stop' else 'deletion'} in progress")
+        raise Refused(f"task #{task_id}: {wish_word(t['wish'])} in progress")
     from .launcher import local_key
     engine = local_key(engine or t["launch_engine"] or _run_default(con, "resume"))   # a legacy local id: the `local` entry
     entry = engine_lookup(con, engine)
@@ -960,7 +971,7 @@ def request_stop(con, task_id: int, source: str = "the back-office") -> None:
     if t["status"] in db.DONE:
         raise Refused(f"task #{task_id} is already {db.status_label(t['status'])}")
     if t["wish"]:
-        raise Refused(f"task #{task_id}: {'stop' if t['wish'] == 'stop' else 'deletion'} already requested")
+        raise Refused(f"task #{task_id}: {wish_word(t['wish'])} already requested")
     con.execute("update tasks set wish='stop', updated_at=? where id=?", (time.time(), task_id))
     db.add_event(con, task_id, "note", f"Stop requested from {source_label(source)}")
     con.commit()

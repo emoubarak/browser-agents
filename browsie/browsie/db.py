@@ -47,10 +47,12 @@ def waiting_text(at: float) -> str:
 
 
 def can_resume(t, now: float | None = None) -> bool:
-    """An `en_cours` task nobody drives any more: no Claude asked or running on it, and either its last harness run
-    already exited (`erreur` / `finie`) or nothing was written on it for RESUME_AFTER seconds (add_event bumps
-    updated_at: every step, read, decision and note counts). The one rule for « Reprendre » / Retry on such a task."""
-    if t["status"] != "en_cours" or t["launch"] in ("demandee", "en_cours"):
+    """An `en_cours` task nobody drives any more: no Claude asked or running on it, no stop/delete/end wish waiting on
+    the host, and either its last harness run already exited (`erreur` / `finie`) or nothing was written on it for
+    RESUME_AFTER seconds (add_event bumps updated_at: every step, read, decision and note counts). The one rule for
+    « Reprendre » / Retry on such a task; a pending wish is not activity, so asking to stop never makes it resumable."""
+    wish = t["wish"] if "wish" in t.keys() else ""
+    if t["status"] != "en_cours" or t["launch"] in ("demandee", "en_cours") or wish:
         return False
     if t["launch"] in ("erreur", "finie"):
         return True
@@ -300,11 +302,12 @@ def connect(readonly: bool = False) -> sqlite3.Connection:
     return con
 
 
-def add_event(con, task_id: int, kind: str, message: str) -> None:
+def add_event(con, task_id: int, kind: str, message: str, touch: bool = True) -> None:
     now = time.time()
     con.execute("insert into events (task_id, ts, kind, message) values (?,?,?,?)", (task_id, now, kind, message))
-    # every step, read, decision or note is a sign of life: can_resume() must never call a driven task orphan
-    con.execute("update tasks set updated_at=max(updated_at, ?) where id=?", (now, task_id))
+    if touch:   # every step, read, decision or note is a sign of life: can_resume() must never call a driven task orphan.
+        # A settings change or a wish request is not activity (touch=False): it must not turn a paused task back to running.
+        con.execute("update tasks set updated_at=max(updated_at, ?) where id=?", (now, task_id))
 
 
 def set_meta(con, key: str, value) -> None:

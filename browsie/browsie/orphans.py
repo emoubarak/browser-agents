@@ -153,6 +153,8 @@ def reap(con, now: float | None = None, boot: float | None = None, held: set[int
 
 def _reap_one(con, t, now, boot, held, alerts, out, set_status, states=None) -> None:
     from . import service
+    if t["wish"]:
+        return   # the host is acting on it (stop, delete, end): never race a pending wish
     if t["launch"] in ("demandee", "en_cours") or driven(t["identity"] if t["shared"] else t["worker"], held):   # a --shared task has no copy: cli locks the profile's name
         return
     idle = now - (t["updated_at"] or 0)

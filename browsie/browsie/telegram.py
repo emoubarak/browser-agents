@@ -659,9 +659,9 @@ def task(con, tid: int) -> tuple[str, list]:
     if t["status"] in db.NEEDS_HUMAN:   # what waits for you comes first: one link, phone or PC (remote.py)
         from . import remote
         rows.append([_url("📱 Take over", remote.link(tid))])
-        if t["status"] in HUMAN:   # done by hand, or skipped (the task goes on without that site)
+        if not t["wish"] and t["status"] in HUMAN:   # done by hand, or skipped (the task goes on without that site)
             rows.append([_btn("✅ Done", "tf", tid), _btn("Skip", "ti", tid)])
-        if t["status"] == "a_valider":   # the site's own button when the IA named it (human.actions)
+        if not t["wish"] and t["status"] == "a_valider":   # the site's own button when the IA named it (human.actions)
             rows.append([_btn(f"✅ {remote.actions(t)['done']}", "tV", tid), _btn("Skip", "ti", tid)])
         if not t["wish"]:
             rows.append([_btn(f"💬 {human.SEND_BACK}", "tc", tid)])   # the task « en cours » again, the IA takes it with the text
@@ -669,7 +669,7 @@ def task(con, tid: int) -> tuple[str, list]:
             site = _step_site(t)
             if site and any(c["domain"] == site for c in _cooldowns()):
                 rows.append([_btn(f"Lift pause: {site}", "cdc", _key(site))])
-    elif t["status"] == "a_verifier":
+    elif t["status"] == "a_verifier" and not t["wish"]:
         rows.append([_btn("✅ Approve result", "tV", tid)])
     orphan = db.can_resume(t)
     if orphan:
