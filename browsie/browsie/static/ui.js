@@ -130,6 +130,21 @@ function saveCollapsedGroups() {
   } catch (_) {}
 }
 
+function initialSidebarCollapsed() {
+  try {
+    const raw = localStorage.getItem("browsie_sidebar_collapsed");
+    return raw === "1" || raw === "true";
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed() {
+  try {
+    localStorage.setItem("browsie_sidebar_collapsed", state.sidebarCollapsed ? "1" : "0");
+  } catch (_) {}
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -152,6 +167,7 @@ const state = {
   agentTab: "threads",          // "threads" | "sites" | "customize"
   settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
+  sidebarCollapsed: initialSidebarCollapsed(),
   search: "",
   skillSearch: "",
   settingsSearch: "",
@@ -668,6 +684,24 @@ function syncThemeColor(dark) {
   if (!m || !m.dataset.dark) return;
   if (!m.dataset.brand) m.dataset.brand = m.content;
   m.content = matchMedia("(pointer: coarse)").matches ? (dark ? m.dataset.dark : m.dataset.light) : m.dataset.brand;
+}
+
+function applySidebarCollapsed() {
+  const shell = $("#shell");
+  if (shell) shell.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+  const btn = $("#btn-sidebar-toggle");
+  if (!btn) return;
+  const label = state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
+  btn.setAttribute("aria-expanded", String(!state.sidebarCollapsed));
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+  btn.innerHTML = icon(state.sidebarCollapsed ? "chevron-right" : "chevron-left");
+}
+
+function toggleSidebarCollapsed() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  saveSidebarCollapsed();
+  applySidebarCollapsed();
 }
 
 function applyTheme(persist = true) {
@@ -4553,6 +4587,8 @@ function init() {
 
   $("#brand-orb").innerHTML = renderOrb({ color: "tangerine", mode: "none" }, 26, "idle", "brand-mark");
   applyTheme();
+  applySidebarCollapsed();
+  $("#btn-sidebar-toggle").addEventListener("click", toggleSidebarCollapsed);
 
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));

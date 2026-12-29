@@ -33,7 +33,7 @@ Most browser automation breaks the moment a session expires or a site asks for a
 
 ## The back-office
 
-`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). Tasks waiting on you stay on top in Inbox, while each run keeps a chronological thread with collapsed steps, live status, duration, and cost.
+`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). Tasks waiting on you stay on top in Inbox, while each run keeps a chronological thread with collapsed steps, live status, duration, and cost. On desktop the sidebar collapses to a slim icon rail with one click and remembers the choice across reloads.
 
 <p align="center">
   <picture>
