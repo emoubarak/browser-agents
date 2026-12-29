@@ -112,6 +112,24 @@ function initialTheme() {
   return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+function initialCollapsedGroups() {
+  try {
+    const raw = localStorage.getItem("browsie_collapsed_groups");
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((g) => typeof g === "string"));
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveCollapsedGroups() {
+  try {
+    localStorage.setItem("browsie_collapsed_groups", JSON.stringify([...state.collapsedGroups]));
+  } catch (_) {}
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -140,7 +158,7 @@ const state = {
   engineCatalogSearch: "",
   decisionCatalogSearch: "",
   clickModelSearch: "",
-  collapsedGroups: new Set(),
+  collapsedGroups: initialCollapsedGroups(),
   roomFilter: "all",
   theme: initialTheme(),
   revealIp: false,
@@ -1249,6 +1267,7 @@ function renderSidebarAgents() {
       const g = b.dataset.toggleGroup;
       if (state.collapsedGroups.has(g)) state.collapsedGroups.delete(g);
       else state.collapsedGroups.add(g);
+      saveCollapsedGroups();
       renderSidebarAgents();
     });
   });
