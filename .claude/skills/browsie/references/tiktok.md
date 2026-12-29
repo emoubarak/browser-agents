@@ -28,7 +28,7 @@
   with the date and time in the detail. And when « Ta marque » is checked, the « Contenu généré par IA » row leaves the
   screen centred on « Qui peut voir cette publication »: `admin click N "Afficher moins"` then `admin click N
   "Afficher plus"` brings it back (tasks 327 and 330).
-  Scheduling a post the same way every week: `board/tiktok_prepare.py` of https://github.com/emoubarak/content-board runs
+  Scheduling a post the same way every week: `board/tiktok_prepare.py` of https://github.com/mahdidaemon/content-board runs
   this whole flow as one script; the final click stays yours.
   TikTok Studio video post, pitfalls seen 2026-11-15 (tasks 338-339): `admin upload` right after « Importer » can find
   no file field yet: wait a few seconds and retry. After the upload, an info dialog (« Nouvelles fonctionnalités

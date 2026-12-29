@@ -56,7 +56,7 @@ as 'command -v podman-compose >/dev/null || uv tool install -q podman-compose'
 as 'mkdir -p ~/.config/containers && printf "[containers]\nlog_driver = \"k8s-file\"\n[engine]\nevents_logger = \"file\"\n" > ~/.config/containers/containers.conf'
 
 say "engine and instance ($INST)"
-as "mkdir -p $INST/bin $INST/data/logs && { [ -d $INST/engine ] || git clone -q https://github.com/emoubarak/browsie.git $INST/engine; }"
+as "mkdir -p $INST/bin $INST/data/logs && { [ -d $INST/engine ] || git clone -q https://github.com/mahdidaemon/browsie.git $INST/engine; }"
 cat > "$INST/bin/admin" <<'EOF'
 #!/bin/sh
 # the private instance of the browsie engine (engine/: a read-only clone, kept up to date by its timer)

@@ -6,7 +6,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9bff"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3a9bff">
   <img alt="Chromium + Neko" src="https://img.shields.io/badge/browser-Chromium%20%2B%20Neko-7c5cff">
-  <a href="https://github.com/emoubarak/browsie/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/emoubarak/browsie/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://github.com/mahdidaemon/browsie/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/mahdidaemon/browsie/actions/workflows/tests.yml/badge.svg"></a>
   <a href="#use"><img alt="Works with any CLI coding agent or OpenAI-compatible API" src="https://img.shields.io/badge/agents-any%20CLI%20%C2%B7%20OpenAI%20API-30d158"></a>
 </p>
 
@@ -77,7 +77,7 @@ flowchart LR
 Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is bundled: pick any OpenAI-compatible API, local server (such as llama-swap or Ollama), or CLI agent in **Settings** or `config.toml` ([`docs/engines.md`](docs/engines.md)). Plain reads (`admin read`) need no model.
 
 ```bash
-git clone https://github.com/emoubarak/browsie.git
+git clone https://github.com/mahdidaemon/browsie.git
 cd browsie
 cp .env.example .env            # secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, API keys
 bin/admin install --enable      # once: creates config.toml and enables the user reconciler
