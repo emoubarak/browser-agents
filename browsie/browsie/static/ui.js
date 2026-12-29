@@ -130,6 +130,23 @@ function saveCollapsedGroups() {
   } catch (_) {}
 }
 
+const SIDEBAR_COLLAPSED_KEY = "browsie_sidebar_collapsed";
+
+function initialSidebarCollapsed() {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    return raw === "true" || raw === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed() {
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, state.sidebarCollapsed ? "true" : "false");
+  } catch (_) {}
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -152,6 +169,7 @@ const state = {
   agentTab: "threads",          // "threads" | "sites" | "customize"
   settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
+  sidebarCollapsed: initialSidebarCollapsed(),
   search: "",
   skillSearch: "",
   settingsSearch: "",
@@ -679,6 +697,30 @@ function applyTheme(persist = true) {
   const b1 = $("#btn-theme"); if (b1) b1.innerHTML = ic;
   const mobTheme = $("#btn-theme-mob"); if (mobTheme) mobTheme.innerHTML = icSm;
   const setTheme = $("#btn-theme-set"); if (setTheme) setTheme.innerHTML = icSm;
+}
+
+function applySidebarCollapsed(persist = false) {
+  const shell = $("#shell");
+  if (shell) shell.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+  const btn = $("#btn-sidebar-toggle");
+  if (btn) {
+    btn.setAttribute("aria-expanded", String(!state.sidebarCollapsed));
+    const label = state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+    btn.innerHTML = icon(state.sidebarCollapsed ? "chevron-right" : "chevron-left", "sm");
+  }
+  $$("[data-nav]").forEach((nav) => {
+    const name = nav.querySelector(".nav-row-txt")?.textContent.trim();
+    if (state.sidebarCollapsed && name) nav.setAttribute("aria-label", name);
+    else nav.removeAttribute("aria-label");
+  });
+  if (persist) saveSidebarCollapsed();
+}
+
+function toggleSidebarCollapsed() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  applySidebarCollapsed(true);
 }
 
 // ---------- LIVE DATA FETCHING ----------
@@ -4553,6 +4595,8 @@ function init() {
 
   $("#brand-orb").innerHTML = renderOrb({ color: "tangerine", mode: "none" }, 26, "idle", "brand-mark");
   applyTheme();
+  applySidebarCollapsed();
+  $("#btn-sidebar-toggle").addEventListener("click", toggleSidebarCollapsed);
 
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
