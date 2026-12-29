@@ -539,7 +539,7 @@ function profileMood(profileName) {
 function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
   const delay = stableDelay(seed);
   const rawMode = cfg.mode || "auto";
-  const effMode = rawMode === "auto" ? (cfg.img ? "photo" : "corner") : rawMode;
+  const effMode = rawMode === "auto" ? (cfg.img ? "shirt" : "corner") : rawMode;
   if (effMode === "photo" && cfg.img) {
     return `
       <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
@@ -549,11 +549,31 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
       </span>
     `;
   }
+  if (effMode === "shirt" && cfg.img && size >= 28) {
+    const shirtEyesSvg = mood === "asleep"
+      ? `<g class="orb-eyes-g"><path class="orb-eye-sleep" d="M 10 17 Q 14.5 22 19 17"/><path class="orb-eye-sleep" d="M 29 17 Q 33.5 22 38 17"/></g>`
+      : `<g class="orb-eyes-g"><ellipse class="orb-eye orb-eye-l" cx="15" cy="17" rx="3.8" ry="6.2"/><ellipse class="orb-eye orb-eye-r" cx="33" cy="17" rx="3.8" ry="6.2"/></g>`;
+    return `
+      <span class="orb orb-tshirt" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
+        <span class="orb-ring" aria-hidden="true"></span>
+        <span class="orb-body">
+          <svg class="orb-face" viewBox="0 0 48 32" aria-hidden="true">${shirtEyesSvg}</svg>
+          <span class="orb-shirt-layer" aria-hidden="true">
+            <svg class="orb-shirt-svg" viewBox="0 0 100 58" preserveAspectRatio="none">
+              <path d="M 0,10 Q 16,4 32,2 Q 50,15 68,2 Q 84,4 100,10 L 100,58 L 0,58 Z" fill="var(--orb-shirt-bg)"/>
+              <path d="M 0,10 Q 16,4 32,2 Q 50,15 68,2 Q 84,4 100,10" fill="none" stroke="var(--orb-shirt-rim)" stroke-width="2.5"/>
+            </svg>
+            <span class="orb-shirt-logo"><img src="${esc(cfg.img)}" alt=""></span>
+          </span>
+        </span>
+      </span>
+    `;
+  }
   const eyesSvg = mood === "asleep"
     ? `<g class="orb-eyes-g"><path class="orb-eye-sleep" d="M 10 21 Q 14.5 25.5 19 21"/><path class="orb-eye-sleep" d="M 29 21 Q 33.5 25.5 38 21"/></g>`
     : `<g class="orb-eyes-g"><ellipse class="orb-eye orb-eye-l" cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse class="orb-eye orb-eye-r" cx="33" cy="21" rx="3.4" ry="5.6"/></g>`;
   let badgeHtml = "";
-  if (effMode !== "none") {
+  if (effMode !== "none" && effMode !== "shirt") {
     if (cfg.text) badgeHtml = `<span class="orb-badge"><span class="orb-badge-txt">${esc(cfg.text)}</span></span>`;
     else if (cfg.mark && FLOCK_MAP[cfg.mark]) badgeHtml = `<span class="orb-badge"><svg viewBox="0 0 24 24" aria-hidden="true">${FLOCK_MAP[cfg.mark].svg}</svg></span>`;
     else if (cfg.img) badgeHtml = `<span class="orb-badge"><img src="${esc(cfg.img)}" alt=""></span>`;
@@ -2604,7 +2624,7 @@ function renderAgentScreen(profile) {
     `;
   } else {
     const mode = cfg.mode || "auto";
-    const effMode = mode === "auto" ? (cfg.img ? "photo" : "corner") : mode;
+    const effMode = mode === "auto" ? (cfg.img ? "shirt" : "corner") : mode;
     const hideColor = effMode === "photo" && Boolean(cfg.img);
     const allTags = [...new Set(state.profiles.flatMap((p) => p.tags || []))].sort();
     const skillQ = state.skillSearch.trim().toLowerCase();
@@ -2632,7 +2652,7 @@ function renderAgentScreen(profile) {
                   `).join("")}
                 </div>
               </div>
-              <p class="opt-note">${mode === "auto" ? "Auto shows your uploaded logo when present, or an animated orb otherwise." : ""}</p>
+              <p class="opt-note">${mode === "auto" ? "Auto puts your uploaded logo on the animated orb's shirt, or shows a corner badge otherwise." : ""}</p>
             </div>
 
             ${!hideColor ? `
@@ -2667,7 +2687,7 @@ function renderAgentScreen(profile) {
                   ${cfg.img && (cfg.mark || cfg.text) ? `<button type="button" class="btn ghost sm" id="ag-use-photo">Use uploaded photo</button>` : ""}
                 </div>
               </div>
-            ` : effMode === "photo" ? `
+            ` : (effMode === "photo" || effMode === "shirt") ? `
               <div class="flock-extra-row">
                 <label class="btn subtle sm upload-btn">
                   ${icon("upload", "sm")} ${cfg.img ? "Replace photo" : "Upload photo"}
@@ -3449,7 +3469,7 @@ function renderDay1Screen() {
 // ---------- NEW AGENT MODAL ----------
 function renderNewCompModal() {
   const nc = state.newComp;
-  const effMode = nc.mode === "auto" ? (nc.img ? "photo" : "corner") : nc.mode;
+  const effMode = nc.mode === "auto" ? (nc.img ? "shirt" : "corner") : nc.mode;
   const hideColor = effMode === "photo" && Boolean(nc.img);
   $("#nc-live-orb").innerHTML = renderOrb(nc, 54, "working", "nc-preview");
   $("#nc-preview-name").textContent = ($("#nc-name").value || "work").trim();
@@ -3481,14 +3501,16 @@ function renderNewCompModal() {
         <svg viewBox="0 0 24 24" aria-hidden="true">${m.svg}</svg>
       </button>
     `).join("");
-  } else if (effMode === "photo") {
+  } else if (effMode === "photo" || effMode === "shirt") {
     markGrid.hidden = true;
     extraRow.hidden = false;
     flockInput.hidden = true;
     uploadTxt.textContent = nc.img ? "Replace photo" : "Upload photo";
     clearBtn.hidden = !nc.img;
     hint.hidden = false;
-    hint.textContent = nc.img ? "Photo ready (saved to backend when created)." : "Upload any square PNG, JPG, WebP, or SVG.";
+    hint.textContent = nc.img
+      ? (effMode === "shirt" ? "Logo ready on orb shirt (saved when created)." : "Photo ready (saved to backend when created).")
+      : "Upload any square PNG, JPG, WebP, or SVG.";
   } else {
     markGrid.hidden = true;
     extraRow.hidden = true;

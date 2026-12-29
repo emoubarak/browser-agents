@@ -51,6 +51,9 @@
   --orb-eye: #141218;
   --orb-shine: rgba(255, 255, 255, 0.34);
   --orb-rim: rgba(0, 0, 0, 0.22);
+  --orb-shirt-bg: #f6f6f8;
+  --orb-shirt-rim: rgba(0, 0, 0, 0.16);
+  --orb-shirt-outline: transparent;
   --orb-tangerine-hi: #ffb066;
   --orb-tangerine-mid: #f47c24;
   --orb-tangerine-lo: #bd4c0a;
@@ -132,6 +135,9 @@
   --badge-fg: #09090b;
   --badge-ring: var(--bg-sidebar);
   --badge-border: rgba(9, 9, 11, 0.15);
+  --orb-shirt-bg: #ffffff;
+  --orb-shirt-rim: rgba(9, 9, 11, 0.14);
+  --orb-shirt-outline: rgba(9, 9, 11, 0.09);
 
   --shadow-modal: 0 20px 54px rgba(9, 9, 11, 0.16);
   --shadow-popover: 0 10px 28px rgba(9, 9, 11, 0.12);
@@ -384,7 +390,63 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
   display: grid;
   place-items: center;
   transform-origin: 50% 85%;
+  overflow: hidden;
   transition: transform 200ms var(--ease), filter 200ms var(--ease);
+}
+.orb-tshirt .orb-body {
+  box-shadow: 0 0 0 1px var(--orb-shirt-outline), inset 0 1.5px 2px var(--orb-shine), inset 0 -2px 4px var(--orb-rim);
+}
+.orb-tshirt .orb-body::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 1.5px 2px var(--orb-shine), inset 0 -3px 5px var(--orb-rim);
+  pointer-events: none;
+  z-index: 3;
+}
+.orb-tshirt .orb-face {
+  position: absolute;
+  top: 3%;
+  left: 16%;
+  width: 68%;
+  height: 46%;
+  z-index: 2;
+}
+.orb-shirt-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 58%;
+  z-index: 1;
+  pointer-events: none;
+}
+.orb-shirt-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.orb-shirt-logo {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  transform: translateX(-50%);
+  width: 48%;
+  height: 68%;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+.orb-shirt-logo img {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 20%;
 }
 .comp-row:hover .orb-body,
 .room-card:hover .orb-body,
