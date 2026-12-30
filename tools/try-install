@@ -6,7 +6,7 @@
 """After an install on another kind of computer (.github/workflows/platforms.yml): the app answers, the sample task reaches the
 last click, and its live screen plays in the take-over page. Also what a site can tell of this browser, to compare computers.
 
-  tools/try-install PASSWORD [--shot sample.png]"""
+  tools/try-install PASSWORD [--shot sample.png] [--patience MINUTES]"""
 import argparse
 import base64
 import json
@@ -20,6 +20,7 @@ import websocket
 ap = argparse.ArgumentParser()
 ap.add_argument("password")
 ap.add_argument("--shot")
+ap.add_argument("--patience", type=int, default=7, help="minutes given to each half, on a slow computer")
 a = ap.parse_args()
 BASE = "http://127.0.0.1:8090"
 AUTH = "Basic " + base64.b64encode(f"jev:{a.password}".encode()).decode()
@@ -27,7 +28,7 @@ AUTH = "Basic " + base64.b64encode(f"jev:{a.password}".encode()).decode()
 
 def call(path, method="GET", base=BASE):
     r = urllib.request.Request(base + path, method=method, headers={"Authorization": AUTH, "Content-Type": "application/json", "X-Requested-With": "browsie"})
-    with urllib.request.urlopen(r, timeout=20) as f:
+    with urllib.request.urlopen(r, timeout=60) as f:
         return f.read().decode("utf-8", "replace")
 
 
@@ -37,7 +38,7 @@ since = time.monotonic()
 task = json.loads(call("/api/sample", "POST"))
 tid = task["id"]
 status = ""
-while time.monotonic() - since < 400:
+while time.monotonic() - since < a.patience * 60:
     got = json.loads(call(f"/api/tasks/{tid}"))
     got = got.get("task", got)
     if got["status"] != status:
@@ -102,7 +103,7 @@ with sync_playwright() as p:
     if take.count() and take.is_visible():
         take.click()
     playing, last = 0, 0.0
-    for turn in range(100):
+    for turn in range(a.patience * 15):
         page.wait_for_timeout(2000)
         try:
             now = next((v for f in page.frames for v in f.evaluate(VIDEO) if v[0]), None)

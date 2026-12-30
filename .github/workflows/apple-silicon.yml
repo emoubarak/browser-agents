@@ -1,0 +1,74 @@
+# The one-command install on a real Apple silicon Mac. GitHub's are free for a public repository, but are virtual machines
+# themselves: macOS gives them no hardware virtualization (kern.hv_support), so the Linux inside is emulated by QEMU, several times
+# slower than on a Mac at home. What this proves is everything but Apple's own virtual machine (vz): the ARM download of Lima, the
+# script on this macOS, the ports, the ARM browser, the start at login.
+name: apple-silicon
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-cli]
+    paths: [install.sh, .github/workflows/apple-silicon.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-silicon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: macos-26
+    timeout-minutes: 350
+    env:
+      BROWSIE_YES: "1"
+      BROWSIE_BRANCH: ${{ github.ref_name }}
+      BROWSIE_INSTALL_SH: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: This Mac
+        run: |
+          sw_vers; uname -m; sysctl hw.memsize hw.ncpu machdep.cpu.brand_string kern.hv_support || true; df -h /
+      - name: A Linux emulated instead of virtualized
+        run: |
+          brew install --quiet qemu
+          mkdir -p ~/.lima/_config
+          printf 'vmType: qemu\nvideo:\n  display: none\n' > ~/.lima/_config/override.yaml
+          # this Mac has 7 GB, one less than Browsie asks for: it says 8, the virtual machine then gets 4
+          mkdir -p ~/shim
+          printf '#!/bin/sh\n[ "$2" = hw.memsize ] && { echo 8589934592; exit; }\nexec /usr/sbin/sysctl "$@"\n' > ~/shim/sysctl
+          chmod +x ~/shim/sysctl
+      - name: Install
+        run: |
+          curl -fsSL "$BROWSIE_INSTALL_SH" -o /tmp/install.sh
+          PATH=$HOME/shim:$PATH sh /tmp/install.sh
+      - name: The sample task and its live screen
+        run: |
+          uvx playwright install chromium
+          tools/try-install "$(~/.browsie/linux sh -c 'cat ~/browsie/.env' | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png --patience 40
+      - name: Log out and in again
+        if: "!cancelled()"
+        run: |
+          vm=$(echo ~/.browsie/lima-*/bin/limactl); $vm stop browsie
+          plist=$(ls ~/Library/LaunchAgents/*browsie*.plist)
+          launchctl unload "$plist" 2>/dev/null || true; launchctl load -w "$plist"
+          since=$(date +%s)
+          until curl -s -o /dev/null -m 5 http://127.0.0.1:8090/; do [ $(($(date +%s) - since)) -lt 1800 ] || exit 1; sleep 5; done
+          echo "the app answers $(($(date +%s) - since)) s after the login"
+      - name: What it says of itself
+        if: always()
+        run: |
+          ps aux | grep -m1 [q]emu-system | cut -c1-600 || true
+          tail -40 ~/.lima/browsie/ha.stderr.log || true
+          tail -40 ~/.lima/browsie/serial*.log || true
+          ~/.browsie/admin doctor || true
+          ~/.browsie/linux sh -c 'uname -m; uptime; free -m; df -h /; tail -40 ~/browsie/data/start.log' || true
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sample-apple-silicon
+          path: sample.png
+          if-no-files-found: ignore
