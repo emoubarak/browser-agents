@@ -12,7 +12,7 @@
 Browsie gives your AI its own browsers, signed in to the sites you choose, on your own computer. You ask in one sentence. When a site wants a login, a code or a captcha, you open the page on your phone, do that one step, and the AI carries on. The phone part takes [a short setup](docs/deploy.md).
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="A task typed in one sentence stops at a login page. The page opens on the phone, the user signs in and taps Done, and the AI finishes with a table of prices." width="100%">
+  <img src="docs/assets/demo.gif" alt="A task typed in one sentence. A small ball shows the agent at work on the page, until a login stops it. The page opens on the phone, the user signs in and taps Done, and the AI finishes with a table of prices." width="100%">
   <br><sub>A real run on a public demo shop, with Claude Sonnet. The waits are cut.</sub>
 </p>
 

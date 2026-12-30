@@ -693,6 +693,24 @@ def close_stray_blanks(base, name, keep):
             pass
 
 
+GESTURES = None   # this run's livefeed.Feed
+
+
+def note_gestures(a):
+    """« Watch live » shows what this run really does: its gestures go to data/live/<task>.jsonl (bin/livefeed.py)."""
+    if not a.task:
+        return
+    global GESTURES
+    import livefeed
+    from browser_harness import helpers
+    if hasattr(helpers.cdp, "__wrapped__"):
+        return
+    feed = GESTURES = livefeed.Feed(HOME_DIR / "data" / "live" / f"{a.task}.jsonl", away=bool(EGRESS))
+    if a.read:
+        feed.say("plan", n=len(a.read))
+    helpers.cdp = livefeed.wrap(helpers.cdp, feed)
+
+
 def start_daemon(a):
     """The browser-harness daemon of this worker (one per worker name), restarted if it lost its browser."""
     live = set(a.live_tasks) | {a.task}
@@ -704,6 +722,7 @@ def start_daemon(a):
     if admin.daemon_alive() and not admin.daemon_browser_ready():
         admin.restart_daemon()
     admin.ensure_daemon()
+    note_gestures(a)   # before anything takes its own reference to `cdp`
     # official jev-ultrafast + our additions (decision providers, freshness, observation): bin/upstream_check.py
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import upstream_check
@@ -2288,6 +2307,8 @@ def run_read(a):
                       refused=bool(rec.get("refused")) or needs in ("captcha", "blocked"))
             egress_ip = rec.get("ip") or egress_ip
             print(json.dumps(rec, ensure_ascii=False), flush=True)
+            if GESTURES:
+                GESTURES.say("page")
             count += 1
             empty += bool(rec.get("empty"))
             if needs:
@@ -2787,6 +2808,8 @@ def run_read_contexts(a):
                         c["origins"].add("{0.scheme}://{0.netloc}".format(urlparse(u)))
                 with out_lock:
                     print(json.dumps(rec, ensure_ascii=False), flush=True)
+                    if GESTURES:
+                        GESTURES.say("page")
                     state["count"] += 1
                     state["empty"] += bool(rec.get("empty"))
                     if needs and not stop.is_set():

@@ -1255,6 +1255,14 @@ def kept_page_open(con, tid: int) -> bool:
         return False
 
 
+def note_gestures(tid: int, away: bool = False) -> None:
+    """This process drives the page for the agent: « Watch live » shows its gestures (bin/livefeed.py)."""
+    from . import cdp
+    from .runtime import livefeed
+    if livefeed:
+        cdp.FEED = livefeed.Feed(DATA / "live" / f"{tid}.jsonl", away=away)
+
+
 def _kept_page(con, tid: int):
     """(task, worker row, the page the task's last `admin jev --keep` step left open). A --shared task's page is in its
     profile's own browser: click, type and page only drive that tab, no /files needed (#135: they were refused for it)."""
@@ -1277,6 +1285,7 @@ def _kept_page(con, tid: int):
         sys.exit(f"no page of task {tid} is open: prepare it first with `admin jev {tid} URL \"goal\" --keep`")
     os.environ["BROWSIE_IDENTITY"] = t["identity"]      # the pace of actions (bin/humanize.py) counts by profile, not by copy
     os.environ["BROWSIE_EGRESS"] = (t["egress_used"] or "")
+    note_gestures(tid, t["egress_used"] == "proxy")
     return t, ident, target
 
 

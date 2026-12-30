@@ -28,6 +28,8 @@ what it refuses to do; site terms and local law remain your responsibility.
    another decision model. A local model keeps the content on your machine
    when every one of these uses is local. Outside services also see this machine's (or the proxy's) public IP address, with
    no page content: api.ipify.org for the address and, with `STEALTH=1`, ipinfo.io or ipwho.is for the time zone.
+   « Watch live » keeps, on this machine only, what the ball needs: the kind of each gesture, the site and the position on
+   the page. Never the text typed nor the full address; the file is deleted an hour after the last gesture.
 5. **Optional modules are off by default.**
    - `STEALTH=1` turns on human-like gestures and pacing, per-profile screen/cores and exit-IP time zone, phone
      browser emulation in the take-over page, and IP rotation on refused pages. Off, the engine sends plain CDP

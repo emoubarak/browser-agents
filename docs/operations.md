@@ -253,7 +253,7 @@ told not to ask for the same step again (`human._cannot`), and on a final click 
 « Watch live », « Open screen » and « Wake screen » open a panel on the right of the app (70 % of the window, a button for the full
 window, remembered). Its header keeps the task's title and the sentence of what to do; the page is loaded with `?embed=<the app's origin>`
 and tells the panel when it is there and when the step is over (`postMessage`): the panel then closes on its own. While the AI works, the
-panel shows Neko; when the task stops for a human, « Take over » appears in the same header. « Log back in » opens the site's login page at
+panel shows **the agent at work** (`watch.py`, below); when the task stops for a human, « Take over » appears in the same header. « Log back in » opens the site's login page at
 once. **A browser that is off** (asleep, stopped, the machine restarted) is started by the take-over page itself, from any link (panel, phone,
 Telegram): it says « Starting the browser », then opens the step's address again. A draft waiting for its final click is the exception: what the AI had
 written went with the page, so it offers « Prepare it again » (back to the AI) or « Open the site ». « Full browser » and an agent's screen follow the same rule when the browser goes off under them; a watched
@@ -272,6 +272,15 @@ task and works only while the task waits for a human. The tab gets its desktop s
 (or after 2 min alone), and Neko resets it. Tried 2026-10-09 on an iPhone, in Telegram, on eBay's sign-in
 page; 2026-10-10 on a PC on an X composer; the 2026-11-21 page on a test task (Taobao mobile login) in a headless Chrome playing the Pixel 8 Pro
 (448 px, touch, the keyboard simulated by a viewport at 55 %) and a 1440 px PC, dark and light: not yet on the real phone.
+**Watch live** (`browsie/watch.py`, link `<take-over link>/watch`, also from Telegram; look only, it never presses anything) shows the tab the
+agent is in, wherever that tab is: a read opens its page in the background and closes it, which is why the browser's own screen often showed
+an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for the agent, in its colour: it goes to the button and squashes
+on the click, follows the typing, runs along the lines of a page being read, and sits on the field or button that waits for you. The gestures
+are the real ones, written by the process that sends them (`bin/livefeed.py`, `data/live/<task>.jsonl`): kind, tab, site, position; never the
+text typed nor the full address; deleted an hour after the last gesture (`sweep_leaks`), or with the task. Browsie's own errands in a
+tab (its address check, a slot of the proxy relay) are never shown. Several pages read together: the ball splits into one per page (pictures of the first 9), then gathers.
+**Undercover** is the app's word for a task that leaves through the proxy (`egress_used = proxy`): the ball wears a hat and dark glasses, and
+the page says « another internet address, not yours ». « Full browser » still opens Neko. With reduced motion the ball moves without bouncing.
 
 ## Back-office
 

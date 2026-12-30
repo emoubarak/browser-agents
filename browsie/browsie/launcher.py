@@ -963,7 +963,7 @@ def task_processes(tid: int) -> list[int]:
 def _task_files(tid: int) -> list[Path]:
     from .outputs import files_dir
     return [DATA / "shots" / str(tid), files_dir(DATA, tid), DATA / "pages" / f"{tid}.jsonl.gz",
-            LOGS / f"{tid}.log", LOGS / f"{tid}.pid", inbox(tid)]
+            DATA / "live" / f"{tid}.jsonl", LOGS / f"{tid}.log", LOGS / f"{tid}.pid", inbox(tid)]
 
 
 def wishes(con) -> list[str]:

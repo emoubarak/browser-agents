@@ -1067,16 +1067,16 @@ def test_every_screen_the_phone_shows_is_english(bot, tmpdb, monkeypatch):
     assert "cancelled" in shots["task annulee"] and "done" in shots["task termine"] and "waiting" in shots["task en_attente"]
 
 
-def test_watch_live_opens_the_agents_screen_or_the_task_of_a_copy(bot, tmpdb):
-    """The wake page knows agents only: a task on its own copy is watched from the task; no link carries a screen's password."""
+def test_watch_live_opens_the_agent_at_work(bot, tmpdb):
+    """The same page as in the app (watch.py), on the profile itself or on a copy; no link carries a screen's password."""
     service._insert(tmpdb, "pro")
     service._insert(tmpdb, "pro-t9", parent="pro")
     tid = service.add_task(tmpdb, "pro", "prices on ebay", ["ebay.de"])
     tmpdb.execute("update identities set observed='running'")
-    for shared, end in ((1, "/wake/pro"), (0, f"/#tasks/{tid}")):
+    for shared in (1, 0):
         tmpdb.execute("update tasks set status='en_cours', updated_at=?, shared=?, worker='pro-t9' where id=?", (telegram._now(), shared, tid))
         tmpdb.commit()
         bot.text("/taches")
         bot.tap(f"#{tid}")
         url = next(b["url"] for row in bot.last()[1] for b in row if b["text"].endswith("Watch live"))
-        assert url.endswith(end) and "pwd=" not in url
+        assert f"/h/{tid}/" in url and url.endswith("/watch") and "pwd=" not in url

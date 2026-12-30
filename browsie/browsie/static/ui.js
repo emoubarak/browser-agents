@@ -629,7 +629,11 @@ function profileMood(profileName) {
   return "idle";
 }
 
-function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
+// the agent goes out through another internet address (the proxy): hat and dark glasses, as on the live page (watch.html)
+const GEAR = `<svg class="orb-gear" viewBox="0 0 100 100" aria-hidden="true"><path d="M24 14C25-6 31-17 40-15q10 4 20 0c9-2 15 9 16 29z"/><path class="orb-band" d="M24.200 11q.4-5 1.400-9h48.800q1 4 1.400 9z"/><path d="M5 13q45 10 90 0c4 0 4 8-2 9q-43 9-86 0c-6-1-6-9-2-9z"/><path d="M20 36h27q3 0 3 3h0q0-3 3-3h27q4 0 3 5l-2 9q-2 9-12 9h-6q-9 0-11-9l-2-6-2 6q-2 9-11 9h-6q-10 0-12-9l-2-9q-1-5 3-5z"/></svg>`;
+const undercover = (t) => t?.egress_used === "proxy" && t.status === "en_cours";
+
+function renderOrb(cfg, size = 34, mood = "idle", seed = "orb", away = false) {
   const delay = stableDelay(seed);
   const rawMode = cfg.mode || "auto";
   const effMode = rawMode === "auto" ? (cfg.img ? "shirt" : "corner") : rawMode;
@@ -675,7 +679,7 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb") {
     <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
       <span class="orb-ring" aria-hidden="true"></span>
       <span class="orb-body"><svg class="orb-face" viewBox="0 0 48 48" aria-hidden="true">${eyesSvg}</svg></span>
-      ${badgeHtml}
+      ${away ? GEAR : badgeHtml}
     </span>
   `;
 }
@@ -1551,7 +1555,7 @@ const LIVE_READY_MS = 9000;      // the take-over page says when it is there; pa
 
 export function taskLive(t) {
   const takeover = Boolean(t.takeover_url) && !t.human?.nopage;
-  return { url: takeover ? t.takeover_url : t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`, takeover, task: t.id, agent: t.identity };
+  return { url: takeover ? t.takeover_url : t.watch_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`, takeover, task: t.id, agent: t.identity };
 }
 
 function liveAttrs(l) {   // a real link: a middle click, or a page the panel cannot hold, opens a tab as before
@@ -1574,15 +1578,23 @@ function frameable(l) {   // the wake page is ours, but it ends on the agent's o
   return canFrame(last || l.url, location.href);
 }
 
+const watching = (url) => /^\/h\/\d+\/[^/]+\/watch$/.test(new URL(url, location.href).pathname);   // our own page of the agent at work
+
+function lookOfLive(u, agent) {   // the page is on another address: it is told the theme and the agent's colour
+  u.searchParams.set("theme", state.theme);
+  u.searchParams.set("orb", getProfileOrb(agent || "").color);
+}
+
 function followLive(e) {
   const a = e.target.closest?.("a[data-live]");
   if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   const l = { url: a.href, takeover: a.dataset.live === "takeover", task: Number(a.dataset.liveTask) || null, agent: a.dataset.liveAgent };
   if (panelFits() && frameable(l)) { e.preventDefault(); openLive(l); return; }
-  if (l.takeover && !panelFits()) {   // a phone: the page takes the whole screen of this tab, its arrow comes back here
+  if ((l.takeover || watching(l.url)) && !panelFits()) {   // a phone: the page takes the whole screen of this tab, its arrow comes back here
     e.preventDefault();
     const u = new URL(l.url, location.href);
     u.searchParams.set("from", "app");
+    if (!l.takeover) lookOfLive(u, l.agent);
     location.assign(u.href);
   }
 }
@@ -1593,6 +1605,9 @@ function liveFrame() {
     u.searchParams.set("embed", location.origin);
     u.searchParams.set("theme", state.theme);
     if (!u.searchParams.has("mode")) u.searchParams.set("mode", "pc");
+  } else if (watching(u.href)) {
+    u.searchParams.set("embed", location.origin);
+    lookOfLive(u, live.agent);
   } else if (!/Firefox/.test(navigator.userAgent)) {   // the browser alone, no Neko button (Firefox needs its clipboard one)
     if (u.pathname.startsWith("/wake/")) u.searchParams.set("bare", "1");
     else if (u.searchParams.has("embed")) { u.searchParams.delete("embed"); u.searchParams.set("cast", "1"); }
@@ -1641,10 +1656,10 @@ function syncLive() {
   if (!live.url) return;
   const t = live.task ? findTaskById(live.task) : null;
   const eff = t ? effectiveTaskState(t) : null;
-  $("#live-orb").innerHTML = renderOrb(getProfileOrb(live.agent), 28, eff ? eff.mood : profileMood(live.agent), `live-${live.agent}`);
+  $("#live-orb").innerHTML = renderOrb(getProfileOrb(live.agent), 28, eff ? eff.mood : profileMood(live.agent), `live-${live.agent}`, undercover(t));
   $("#live-title").textContent = t ? taskTitle(t.goal) : pname(live.agent);
   $("#live-say").textContent = live.takeover ? t?.human?.todo || "The page this task is on"
-    : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "The AI is working on this page. Watch, or stop the task to act yourself." : eff.label) : "This agent's browser, with its tabs and address bar";
+    : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "Watch it work, or stop the task to act yourself." : eff.label) : "This agent's browser, with its tabs and address bar";
   setTimeout(watchedOff, 0, t, eff);   // after this drawing: it may close the panel or load another page
   $("#live-take").hidden = live.takeover || !t || !eff.waiting || !taskLive(t).takeover;
 }
@@ -1682,7 +1697,7 @@ function watchedOff(t, eff) {
     if (live.asked !== id) { live.asked = id; apiCall("GET", `/api/tasks/${id}`).then((x) => { if (live.task === id) watchedOff(x, effectiveTaskState(x)); }).catch(() => {}).finally(() => { live.asked = null; }); }
     return;
   }
-  if (t && !t.shared) {
+  if (t && (!t.shared || watching(live.url))) {
     if (!eff.ended && !eff.failed) return;
     const id = t.id;
     closeLive();
@@ -1700,7 +1715,7 @@ function parkLive() {
   if (document.hidden) live.park = setTimeout(() => { live.frame?.remove(); live.frame = null; }, LIVE_PARK_MS);
   else if (!live.frame) {   // it may have gone to sleep meanwhile
     const t = live.task ? findTaskById(live.task) : null;
-    if (!t || t.shared) live.url = `/wake/${encodeURIComponent(live.agent)}`;
+    if (!t || (t.shared && !watching(live.url))) live.url = `/wake/${encodeURIComponent(live.agent)}`;
     live.seen = false;
     mountLive();
   }
@@ -1729,7 +1744,7 @@ function renderInboxCard(t) {
     <article class="hcard" data-task-id="${t.id}">
       <div class="hc-top">
         <div class="hc-who">
-          ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`)}
+          ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`, undercover(t))}
           <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(taskAgent(t))}</button>
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
@@ -1766,7 +1781,7 @@ function renderThreadRowList(list, showAgent = true) {
         return `
           <div class="hist-item">
             <button type="button" class="hist-row" data-open-thread="${t.id}">
-              ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`)}
+              ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`, undercover(t))}
               <div class="hist-main">
                 <div class="hist-goal" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</div>
                 <div class="hist-sub">
@@ -1912,7 +1927,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
   if (state.composer.full && hasMyClaudeVariant(state.composer.engine)) activeChips.push({ key: "full", label: "My Claude" });
   if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
   if (!isAuto && state.composer.repeat !== "once") activeChips.push({ key: "repeat", label: state.composer.repeat === "daily" ? "Daily" : "Weekdays" });
-  if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Proxy" : "This computer's connection" });
+  if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Undercover" : "This computer's connection" });
   if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
   if (state.composer.quiet) activeChips.push({ key: "quiet", label: "No phone alert" });
   if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Agent's own browser" });
@@ -1993,10 +2008,11 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                       <div class="opt-block">
                         <span class="opt-lbl">Internet connection</span>
                         <div class="seg-group" role="radiogroup" aria-label="Internet connection">
-                          ${[["auto", "Auto"], ["home", "This computer"], ["proxy", "Proxy"]].map(([id, lbl]) => `
+                          ${[["auto", "Auto"], ["home", "This computer"], ["proxy", "Undercover"]].map(([id, lbl]) => `
                             <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
                           `).join("")}
                         </div>
+                        <p class="opt-note">${{ auto: "Your own address when an account is needed, undercover to read many pages.", home: "Sites see your own internet address.", proxy: "Sites see another internet address, not yours. Needs a proxy in Settings." }[state.composer.egress]}</p>
                       </div>
                     `}
                     <div class="hc-acts">
@@ -2365,7 +2381,7 @@ function renderThreadScreen() {
 
   const initOpts = [];
   if (Array.isArray(t.sites) && t.sites.length) initOpts.push(`Sites: ${t.sites.join(", ")}`);
-  if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Proxy" : "This computer's connection");
+  if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Undercover (proxy)" : "This computer's connection");
   if (t.decision_engine) initOpts.push(`Clicks: ${shortDecisionLabel(t.decision_engine)}`);
   if (t.quiet) initOpts.push("Quiet");
 
@@ -2385,7 +2401,7 @@ function renderThreadScreen() {
       <div class="vh-row">
         <div class="vh-left">
           <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
-          ${renderOrb(getProfileOrb(t.identity), 22, eff.mood, `th-${t.identity}-${t.id}`)}
+          ${renderOrb(getProfileOrb(t.identity), 22, eff.mood, `th-${t.identity}-${t.id}`, undercover(t))}
           <div class="thread-head-info">
             <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</h1>
             <div class="thread-head-who">
@@ -2534,7 +2550,7 @@ function renderThreadScreen() {
           </div>
         ` : eff.running || (eff.queued && eff.key !== "waiting_cli") ? `
           <div class="working-row" role="status" aria-live="polite">
-            ${renderOrb({ color: getProfileOrb(t.identity).color, mode: "none" }, 24, "working", `wk-${t.id}`)}
+            ${renderOrb({ color: getProfileOrb(t.identity).color, mode: "none" }, 24, "working", `wk-${t.id}`, undercover(t))}
             <div class="working-row-main">
               <span class="working-row-txt">${esc(workingTitle)}</span>
               ${liveStepLine ? `<span class="working-row-sub">${esc(liveStepLine)}</span>` : ""}

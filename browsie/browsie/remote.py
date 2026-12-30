@@ -185,6 +185,16 @@ def link_of(t) -> str | None:
         return None
 
 
+def watch_link(t) -> str | None:
+    """The page that shows the agent at work (watch.py), while it works; None otherwise."""
+    if not t or t["status"] != "en_cours":
+        return None
+    try:
+        return f"{link(t['id'])}/watch"
+    except OSError:
+        return None
+
+
 def step_site(t) -> str:
     """The site the human step is on: the URL of its detail (« connexion requise sur https://… »), else the first site
     the task is limited to, else "" (the page then says « le site »)."""
@@ -1025,6 +1035,7 @@ class ScreenCast:
         self.c.sock.settimeout(None)   # the reader waits for frames as long as needed; stop() closes the socket
         self.cond, self.send_lock = threading.Condition(), threading.Lock()
         self.frame, self.seq, self.stopped, self.used, self._id = None, 0, False, time.time(), 10_000
+        self.size = (0, 0)   # the page's own size, in the CSS pixels its gestures are given in
         self._send("Page.startScreencast", format="jpeg", quality=quality, maxWidth=w, maxHeight=h, everyNthFrame=1)
         threading.Thread(target=self._run, daemon=True, name="screencast").start()
 
@@ -1054,6 +1065,8 @@ class ScreenCast:
                     p = r["params"]
                     self._send("Page.screencastFrameAck", sessionId=p["sessionId"])
                     with self.cond:
+                        seen = p.get("metadata") or {}
+                        self.size = (seen.get("deviceWidth") or 0, seen.get("deviceHeight") or 0)
                         self.frame, self.seq = base64.b64decode(p["data"]), self.seq + 1
                         self.cond.notify_all()
         except Exception:
@@ -1261,7 +1274,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _gone(self, tid: int, t, action: str):
         """The task is over or deleted: the page in French, JSON (410) for the page's own calls."""
-        if action == "":
+        if action == "live":   # a phone unlocked after the end: the page that watched learns it is over
+            return self._send(200, b"event: over\ndata: {}\n\n", "text/event-stream")
+        if action in ("", "watch"):
             return self._send(410 if t is None else 200, gone_page(tid, t), "text/html; charset=utf-8")
         return self._json(410, {"gone": True, "status": t["status"] if t else "supprimee",
                                 "detail": (t["detail"] if t else "") or ""})
@@ -1282,6 +1297,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._gone(tid, t, action)
         if t is None or (action == "" and t["status"] not in HUMAN):
             return self._gone(tid, t, action)
+        if action in ("watch", "live"):   # the agent at work, look only
+            from . import watch
+            return watch.page(self, t) if action == "watch" else watch.stream(self, t)
         if action == "":
             from .service import novnc_url
             con = db.connect()

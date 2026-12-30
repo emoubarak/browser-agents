@@ -681,8 +681,8 @@ def task(con, tid: int) -> tuple[str, list]:
         i = con.execute("select name, observed from identities where name=?",
                         (t["identity"] if t["shared"] else t["worker"] or "",)).fetchone()
         if i and t["status"] in db.ACTIVE and i["observed"] == "running":
-            # a copy made for the task is no agent the wake page knows: its screen opens from the task
-            rows.append([_url("🖥 Watch live", service.screen_link(i["name"]) if t["shared"] else task_url(tid))])
+            from . import remote   # the agent at work (watch.py); not started yet: its screen, or the task for a copy
+            rows.append([_url("🖥 Watch live", remote.watch_link(t) or (service.screen_link(i["name"]) if t["shared"] else task_url(tid)))])
     if not t["wish"]:
         rows.append([None if t["status"] in db.NEEDS_HUMAN else _btn("💬 Instruction", "tc", tid),
                      _btn("🗑 Delete", "tD", tid) if t["status"] in db.DONE else _btn("⏹ Stop", "tS", tid)])

@@ -134,7 +134,7 @@ def sweep_leaks() -> dict:
     - the folder of a task's copy that never got its worker (a copy interrupted half-way, `tasks.worker` still null:
       #55, #61): `profiles/<profile>-t<N>` with no profile row and no container, its task over or gone, untouched
       for an hour;
-    - our small per-worker files (data/tabs, data/locks) of workers that are gone;
+    - our small per-worker files (data/tabs, data/locks) of workers that are gone, and the gestures (data/live) an hour old;
     - opencode servers of this instance whose client is gone (launcher.kill_opencode_orphans, #23);
     - the images our rebuilds replaced (`admin build`, `admin serve`), once no container runs them."""
     import shutil
@@ -175,6 +175,10 @@ def sweep_leaks() -> dict:
                 if f.stem not in rows and f.stat().st_mtime < old:
                     f.unlink(missing_ok=True)
                     out["files"].append(f.name)
+        for f in (DATA / "live").glob("*.jsonl"):   # the gestures « Watch live » showed: of no use an hour later
+            if f.stat().st_mtime < old:
+                f.unlink(missing_ok=True)
+                out["files"].append(f.name)
     try:
         out["daemons"] = sweep_daemons()
     except Exception as exc:

@@ -133,7 +133,7 @@ def backoffice_base() -> str:
 
 def novnc_url(port: int) -> str:
     # `port` = the worker's Neko web UI. The link logs in by itself with the browser's own random password (runtime.screen_env),
-    # so it is only shown inside the back-office, and the take-over page, never in a message or the terminal (screen_link);
+    # so it is only shown inside the back-office, the take-over page and « Watch live » (same token), never in a message or the terminal (screen_link);
     # with the user's own VNC_PASSWORD, Neko asks for it. No note: a browser created before those passwords ("jev").
     # embed=1: the browser alone, without Neko's own bars (chat, members, locks); the back-office's panel shows even less (cast=1).
     from .runtime import DATA

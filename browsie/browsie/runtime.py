@@ -27,9 +27,9 @@ from typing import Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin"))   # bin/humanize.py: the hand of the workers
 try:
-    import humanize
+    import humanize, livefeed
 except ModuleNotFoundError:   # the back-office image holds this package only: no bin/, and it never starts a worker
-    humanize = None
+    humanize = livefeed = None
 
 CODE = Path(__file__).resolve().parents[2]
 HOME = Path(os.environ.get("BROWSIE_HOME") or CODE).resolve()

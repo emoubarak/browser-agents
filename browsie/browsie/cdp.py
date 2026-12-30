@@ -8,6 +8,9 @@ import struct
 import urllib.request
 
 
+FEED = None   # a livefeed.Feed: the process drives the page for the agent, its gestures are shown in « Watch live »
+
+
 class CDP:
     def __init__(self, port: int, timeout: float = 15, target: str | None = None):
         """The browser, or with `target` one page of it (its own connection: what it sets, such as an emulated screen
@@ -30,7 +33,7 @@ class CDP:
             head += chunk
         if b" 101 " not in head.split(b"\r\n")[0]:
             raise OSError("CDP refused the WebSocket")
-        self._id = 0
+        self._id, self.target = 0, target
         self.events: list[dict] = []   # received events whose method is in `watch` (others are dropped: a screencast
         self.watch: set[str] = set()   # would pile up), for wait()
 
@@ -53,6 +56,8 @@ class CDP:
         return b1, self._read(n)
 
     def call(self, method: str, **params) -> dict:
+        if FEED and self.target:
+            FEED.saw(method, params, self.target)
         self._id += 1
         payload = json.dumps({"id": self._id, "method": method, "params": params}).encode()
         mask, n = os.urandom(4), len(payload)

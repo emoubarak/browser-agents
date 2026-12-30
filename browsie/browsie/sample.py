@@ -133,6 +133,10 @@ def run(tid: int) -> str:
         finally:
             browser.close()
         _own_tab(ident["name"], target, tid)
+        cli.note_gestures(tid)
+        from . import cdp
+        if cdp.FEED:
+            cdp.FEED.say("go", target, site=SITE)
         c = CDP(ident["cdp_port"], timeout=20, target=target)
         try:
             c.call("Page.bringToFront")
