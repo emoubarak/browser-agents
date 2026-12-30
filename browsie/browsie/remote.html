@@ -818,7 +818,7 @@ function streamOff(ms) {
   clearTimeout(streamEnd);
   streamEnd = setTimeout(() => { if (!streaming || DRAG) return; streaming = false; if (lastUrl) img.src = lastUrl; refresh(0); }, ms || 0);
 }
-let nekoRun = null, nekoWait = 0, nekoTries = 0, nekoBusy = false;   // which run of the browser is on screen; a retry is planned
+let nekoRun = null, nekoWait = 0, nekoTries = 0, nekoBusy = false, nekoMute = 0;   // which run of the browser is on screen; a retry is planned
 const nekoAgain = ms => { clearTimeout(nekoWait); $("neko").src = "about:blank"; nekoWait = setTimeout(() => { nekoWait = 0; if (alive && !held) openNeko(false); }, ms); };
 async function openNeko(take) {   // the task's tab to the front (and its desktop size back), then Neko in the page
   if (nekoBusy && !take) return;
@@ -855,7 +855,8 @@ setInterval(async () => {   // the task's state every 1.5 s where no frame says 
     if (r.status === 410) gone(j); else if (!j.waiting) stop("Nothing left to do here: " + (j.detail || label(j.status)));
     else if (j.held !== held) { setHeld(j.held); if (!j.held && NEKO) openNeko(false); }
     else if (NEKO && !held && !nekoWait && nekoPark !== -1 && j.run !== undefined) {   // the browser went off, or restarted, under this screen: back to the step's page
-      if (nekoRun === null && j.run) nekoRun = j.run; else if (j.run !== nekoRun) openNeko(false); } } catch (e) {}
+      nekoMute = j.run ? 0 : nekoMute + 1;   // one silence is a slow computer, not a browser that went off: reloading the screen then never lets it start
+      if (nekoRun === null && j.run) nekoRun = j.run; else if (j.run ? j.run !== nekoRun : nekoMute >= 3) { nekoMute = 0; openNeko(false); } } } catch (e) {}
 }, 1500);
 
 // ---- where a point of the view is in the PAGE: the capture may be letterboxed (a draft kept at its desktop size), zoomed or panned

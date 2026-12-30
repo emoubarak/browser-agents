@@ -2051,3 +2051,37 @@ def test_a_capture_lost_to_a_change_of_page_is_taken_again_at_once(page, monkeyp
     old = remote.SESSIONS[tid]
     remote.drop(tid, SimpleNamespace())   # one that was replaced never closes the one that took its place
     assert remote.SESSIONS[tid] is old
+
+
+def test_one_silence_of_a_slow_browser_does_not_reload_the_full_browser(page, chrome, monkeypatch):
+    """A macOS machine, 2026-12-31: Chrome took over 2 s to say who it is now and then, the page took it for a browser gone off and opened
+    the screen again, every 10 seconds: it never had the time to show a picture. Gone for good, or restarted, still opens it again."""
+    tid, base, fake = page
+    says, asked, opened = ["one"], [], []
+    monkeypatch.setattr(remote, "browser_run", lambda t: asked.append(1) or says[0])
+    monkeypatch.setattr(remote, "to_front", lambda t: opened.append(1) or {})
+    monkeypatch.setattr(remote, "screen", lambda t, wait=6: "about:blank#screen")
+
+    def polls(n):
+        end, limit = len(asked) + n, time.monotonic() + 15
+        while len(asked) < end and time.monotonic() < limit:
+            time.sleep(0.02)
+        time.sleep(0.3)
+    c = open_page(chrome, base + "?mode=neko")
+    try:
+        polls(2)
+        assert len(opened) == 1
+        says[0] = ""
+        polls(1)
+        says[0] = "one"
+        polls(2)
+        assert len(opened) == 1    # one silence: the screen stays
+        says[0] = "two"
+        polls(1)
+        assert len(opened) == 2    # another browser: at once
+        polls(1)
+        says[0] = ""
+        polls(3)
+        assert len(opened) == 3    # silent for good
+    finally:
+        close_page(chrome, c)

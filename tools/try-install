@@ -86,7 +86,16 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
     page = b.new_context(http_credentials={"username": "jev", "password": a.password}, viewport={"width": 1280, "height": 800}).new_page()
     page.add_init_script(SPY)
-    since = time.monotonic()
+    since, runs = time.monotonic(), []
+
+    def seen(r):   # when the page reopens the screen, and what it was told of the browser
+        try:
+            word = "reopened" if "/neko?" in r.url and ":8095" in r.url else f"browser {(r.json().get('run') or 'silent')[:8]}" if "/state?" in r.url else ""
+        except Exception:
+            return
+        if word and (word == "reopened" or not runs or runs[-1].split(" ", 1)[1] != word):
+            runs.append(f"{time.monotonic() - since:.0f}s {word}")
+    page.on("response", seen)
     page.goto(got["takeover_url"].split("?")[0] + "?mode=neko")
     page.wait_for_timeout(2000)
     take = page.get_by_role("button", name="Take over here")
@@ -106,6 +115,7 @@ with sync_playwright() as p:
             playing, last = playing + 1, now[2]
         if playing >= 3:
             break
+    print("screen:", ", ".join(runs))
     print(f"live screen after {time.monotonic() - since:.0f} s:", now, "playing" if playing >= 3 else "NOT PLAYING")
     if a.shot:
         page.screenshot(path=a.shot)
