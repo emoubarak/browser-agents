@@ -130,6 +130,27 @@ function saveCollapsedGroups() {
   } catch (_) {}
 }
 
+function initialSidebarCollapsed() {
+  try {
+    const raw = localStorage.getItem("browsie_sidebar_collapsed");
+    return raw === "1" || raw === "true";
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed() {
+  try {
+    localStorage.setItem("browsie_sidebar_collapsed", state.sidebarCollapsed ? "1" : "0");
+  } catch (_) {}
+}
+
+function toggleSidebarCollapsed() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  saveSidebarCollapsed();
+  updateSidebarChrome();
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -152,6 +173,7 @@ const state = {
   agentTab: "threads",          // "threads" | "sites" | "customize"
   settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
+  sidebarCollapsed: initialSidebarCollapsed(),
   search: "",
   skillSearch: "",
   settingsSearch: "",
@@ -1200,6 +1222,15 @@ function updateSidebarChrome() {
   updateHostLed();
 
   $("#shell").classList.toggle("mob-show-sidebar", state.mobShowSidebar);
+  const collapsed = state.sidebarCollapsed;
+  $("#shell").classList.toggle("sidebar-collapsed", collapsed);
+  const sidebarToggle = $("#btn-sidebar-toggle");
+  if (sidebarToggle) {
+    sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+    sidebarToggle.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+    sidebarToggle.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    sidebarToggle.innerHTML = icon(collapsed ? "chevron-right" : "chevron-left", "sm");
+  }
   $$("#mob-bar [data-mob]").forEach((b) => {
     const m = b.dataset.mob;
     const isAct = state.mobShowSidebar
@@ -4555,6 +4586,7 @@ function init() {
   applyTheme();
 
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
+  $("#btn-sidebar-toggle").addEventListener("click", toggleSidebarCollapsed);
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
   $("#btn-new-agent").addEventListener("click", openNewCompModal);
   $("#btn-mob-grid").addEventListener("click", () => navigateTo("room"));

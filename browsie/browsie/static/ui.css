@@ -215,6 +215,7 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .sb-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sb-brand { display: flex; align-items: center; gap: 9px; padding: 0 4px; }
 .sb-brand-name { font-size: 14.5px; font-weight: 600; letter-spacing: -0.015em; color: var(--fg); }
+.sb-header-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .sb-mob-tools { display: none; align-items: center; gap: 4px; }
 .sb-new-btn { width: 100%; height: 34px; }
 
@@ -1191,6 +1192,27 @@ dialog::backdrop { background: var(--bg-overlay); }
   #btn-theme-set, #btn-inbox-new { display: inline-flex; }
 }
 
+/* Collapsible desktop sidebar: a 64 px icon rail keeps the toggle, New task and the primary views reachable.
+   Mobile (<= 820 px) keeps its bottom bar and mob-show-sidebar layout untouched. */
+@media (min-width: 821px) {
+  .shell.sidebar-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
+  .shell.sidebar-collapsed .sb-header { padding: 10px 0; align-items: center; gap: 8px; }
+  .shell.sidebar-collapsed .sb-brand-row { justify-content: center; }
+  .shell.sidebar-collapsed .sb-header-tools { margin-left: 0; }
+  .shell.sidebar-collapsed .sb-brand,
+  .shell.sidebar-collapsed .sb-search-wrap,
+  .shell.sidebar-collapsed .sb-list,
+  .shell.sidebar-collapsed .nav-row-txt,
+  .shell.sidebar-collapsed .sb-count,
+  .shell.sidebar-collapsed .sb-new-label { display: none; }
+  .shell.sidebar-collapsed .sb-new-btn { width: 44px; height: 44px; padding: 0; gap: 0; flex: none; }
+  .shell.sidebar-collapsed .sb-primary { padding: 0 0 10px; align-items: center; }
+  .shell.sidebar-collapsed .sb-primary .nav-row { width: 44px; height: 44px; padding: 0; gap: 0; justify-content: center; flex: none; }
+  .shell.sidebar-collapsed .sb-footer { padding: 10px 0; flex-direction: column; align-items: center; gap: 6px; }
+  .shell.sidebar-collapsed .sb-foot-btn { width: 44px; height: 44px; flex: none; padding: 0; gap: 0; justify-content: center; }
+  .shell.sidebar-collapsed .sb-foot-btn .status-led { display: none; }
+}
+
 /* Hubdeck iframe mode */
 html.in-hub .sb-brand,
 html.in-hub #btn-theme,
@@ -1209,6 +1231,7 @@ body.in-hub #btn-theme-set { display: none; }
   .shell.mob-show-sidebar .stage { display: none; }
   .sb-primary, .sb-footer { display: none; }
   .sb-mob-tools { display: flex; }
+  .sb-toggle { display: none; }
 
   .mob-bar {
     grid-row: 2;
@@ -1286,7 +1309,7 @@ body.in-hub #btn-theme-set { display: none; }
   .sb-search { height: 46px; min-height: 46px; }
   .sb-search input { height: 44px; font-size: 16px; }
   .composer textarea, .composer.composer-compact textarea { min-height: 44px; padding: 10px 0; font-size: 16px; }
-  .icon-btn, .thread-head .icon-btn, .send-btn, .composer.composer-compact .send-btn, .seg-btn, .cli-row .btn { min-width: 44px; }
+  .icon-btn, .thread-head .icon-btn, .send-btn, .composer.composer-compact .send-btn, .seg-btn, .cli-row .btn, .sb-new-btn, .nav-row { min-width: 44px; }
   .set-input, .set-input.mono, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), input, textarea { font-size: 16px; }
 }
 
