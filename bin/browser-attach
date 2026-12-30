@@ -2847,7 +2847,7 @@ def run_read_contexts(a):
             front(hand["session"])   # the hand-off page stays open, in front, in its context (closed by the next run)
         elif ctxs and a.shot and not INTERRUPTED:
             shot = screenshot(ctxs[0]["session"], a.shot, False)
-        for c in ctxs:
+        def close_context(c):
             held = c is hand and not INTERRUPTED   # its tab stays for the human (closed by the next run)
             keep = held or (c["k"] < CONTEXTS_KEPT and not INTERRUPTED)
             if keep and not held:
@@ -2862,6 +2862,20 @@ def run_read_contexts(a):
                 except Exception:
                     if c["target"]:
                         close_own_tab(a.name, c["target"])
+            return keep
+
+        if INTERRUPTED or len(ctxs) < 2:
+            closing = [(c, close_context(c)) for c in ctxs]
+        else:
+            others = [c for c in ctxs if not (c is hand and not INTERRUPTED)]   # the hand-off tab is left alone
+            keeps = {}
+            if others:
+                with ThreadPoolExecutor(max_workers=min(16, len(others))) as pool:
+                    for c, keep in zip(others, pool.map(close_context, others)):
+                        keeps[id(c)] = keep
+            closing = [(c, True if c is hand else keeps[id(c)]) for c in ctxs]
+        for c, keep in closing:
+            held = c is hand and not INTERRUPTED
             if not held:
                 with _tabs_file(a.name) as owned:
                     owned.pop(c["target"], None)
