@@ -579,7 +579,7 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .tab-btn:hover { color: var(--fg); }
 .tab-btn.active { color: var(--fg); border-bottom-color: var(--fg); }
 
-.feed-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px 36px; }
+.feed-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 22px 28px 36px; }
 .feed-inner { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
 .feed-inner.wide { max-width: 1080px; }
 .feed-inner.padded-bottom { padding-bottom: 76px; }
