@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -383,6 +384,78 @@ def worker_tz(proxied: bool) -> str:
     return tz_name(os.environ.get("WORKER_TZ")) or tz_name(exit_tz_state().get("tz")) or DEFAULT_TZ
 
 
+# ---- the language of the browsers, and of the take-over page's translation ------------------------------
+LANG_RX = re.compile(r"[a-z]{2,3}(-[A-Z]{2})?")
+
+
+def user_lang(con=None) -> str:
+    """The user's language, "fr-FR": BROWSER_LANG, else the one an instance older than that setting always had, else this
+    machine's (LC_ALL, LC_MESSAGES, LANG), else American English. Host side: the back-office container has no locale."""
+    load_env()
+    asked = (os.environ.get("BROWSER_LANG") or "").strip()
+    if LANG_RX.fullmatch(asked):
+        return asked
+    from . import db
+    own = con is None
+    try:
+        con = con or db.connect(readonly=True)
+        r = con.execute("select value from meta where key=?", (db.LANG_KEPT,)).fetchone()
+        if r:
+            return json.loads(r[0])
+    except Exception:
+        pass   # no state yet
+    finally:
+        if own and con:
+            con.close()
+    said = next((v for v in (os.environ.get(k) for k in ("LC_ALL", "LC_MESSAGES", "LANG")) if v), "")
+    m = re.match(r"([a-z]{2,3})(?:_([A-Z]{2}))?(?=[.@]|$)", said)
+    return "-".join(p for p in m.groups() if p) if m else "en-US"
+
+
+def identity_lang(con, r) -> str:
+    """The language of this identity's browser: the one of its first start (keep_lang), before it the user's of today. A task's
+    copy speaks its profile's; a browser without a profile, today's."""
+    from .service import EPHEMERAL
+    if r["parent"]:
+        p = con.execute("select * from identities where name=?", (r["parent"],)).fetchone()
+        return identity_lang(con, p) if p else user_lang(con)
+    if r["name"] == EPHEMERAL:
+        return user_lang(con)
+    return r["lang"] if LANG_RX.fullmatch(r["lang"]) else user_lang(con)
+
+
+def keep_lang(con, name: str) -> None:
+    """At a start: the agent keeps this language from now on (a signed-in account must not see its browser change language)."""
+    from .service import EPHEMERAL
+    r = con.execute("select * from identities where name=?", (name,)).fetchone()
+    owner = r and (r["parent"] or r["name"])
+    if owner and owner != EPHEMERAL:
+        con.execute("update identities set lang=? where name=? and lang=''", (identity_lang(con, r), owner))
+        con.commit()
+
+
+# ---- the login of a browser's screen (Neko) -----------------------------------------------------------
+# Each browser has its own random password, made here. data/neko/PORT.env hands it to the container (never in the generated
+# compose file); data/neko/PORT holds what the container really runs with, which is what the links log in with
+# (service.novnc_url): a browser created before keeps its old login until it is created again.
+# VNC_PASSWORD (.env) replaces them all, and the page then asks for it.
+
+def _private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")   # 0600 from the start
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def screen_env(port: int) -> Path:
+    """The env file with the password of the browser on this port, made the first time."""
+    path = DATA / "neko" / f"{port}.env"
+    if not path.exists():
+        _private(path, f"VNC_PASSWORD={secrets.token_urlsafe(18)}\n")
+    return path
+
+
 # ---- the screen a worker is laid out on ---------------------------------------------------------------
 # Every browser on this machine had the same 1920x1080 desktop, the same GPU, the same Chrome, the same fonts:
 # fourteen identities reporting one screen is a fleet, not fourteen people. The screen comes from the identity's
@@ -452,6 +525,11 @@ class ComposeDriver:
         """compose.workers.yaml is derived from the DB: one service + one volume per live identity."""
         rows = con.execute("select * from identities where desired != 'deleted' order by name").fetchall()
         out = ["# GENERATED from the state DB by the reconciler. Do not edit.", "services:" if rows else "services: {}"]
+        load_env()
+        own_password = bool(os.environ.get("VNC_PASSWORD"))
+        for f in (DATA / "neko").glob("[0-9]*"):   # a browser that is gone takes its password with it
+            if f.name.split(".")[0] not in {str(r["novnc_port"]) for r in rows}:
+                f.unlink(missing_ok=True)
         for r in rows:
             # rootless podman: keep-id maps your host uid onto the container's uid 1000, so the profile folder
             # stays yours. Docker: Neko's uid 1000 is your uid when yours is 1000 (else build with WORKER_UID).
@@ -481,8 +559,9 @@ class ComposeDriver:
             relay = f", \"{relay_dir(r['name'])}:/relay:z\", \"{relay_dir(r['name']) / 'files'}:/files:z\"" if term else ""
             out += [f"    ports: [\"127.0.0.1:{r['cdp_port']}:9223\", \"127.0.0.1:{r['novnc_port']}:8080\", \"127.0.0.1:{mux}:{mux}\", \"127.0.0.1:{mux}:{mux}/udp\"]",
                     f"    volumes: [\"{PROFILES_DIR / r['name']}:/profile:Z\"{relay}]",
-                    "    environment: [VNC_PASSWORD, PUBLIC_BASE, \"PROFILE_NAME=" + r["name"] + "\", "
-                    f"\"TZ={tz}\", "
+                    *([] if own_password else [f"    env_file: [\"{screen_env(r['novnc_port'])}\"]"]),
+                    "    environment: [" + ("VNC_PASSWORD, " if own_password else "") + "PUBLIC_BASE, \"PROFILE_NAME=" + r["name"] + "\", "
+                    f"\"TZ={tz}\", \"WORKER_LANG={identity_lang(con, r)}\", "
                     f"\"NEKO_DESKTOP_SCREEN={worker_screen(r['name'])}\", "
                     f"\"NEKO_WEBRTC_TCPMUX={mux}\", \"NEKO_WEBRTC_UDPMUX={mux}\", \"NEKO_WEBRTC_NAT1TO1=${{NEKO_NAT1TO1:-127.0.0.1}}\""
                     # a proxied profile: the credentials pass by NAME (values stay in .env), the port is this worker's
@@ -557,7 +636,11 @@ class ComposeDriver:
         if row and has_terminal(row):
             self._terminal_dirs(name)
         term = bool(row) and has_terminal(row) and bool(self.terminal_id(name, running=False))   # started on first use
+        keep_lang(con, name)
         self.regenerate(con)
+        mine = os.environ.get("VNC_PASSWORD")
+        if mine and self._screen_password(name) not in (None, mine):   # compose does not see a value passed by name change
+            self.remove(name, purge=False)
         # build only when the image is missing: no network/rebuild delay on every restart (`admin build` refreshes it)
         have = subprocess.run([engine(), "image", "exists", WORKER_IMAGE]).returncode == 0
         if have and row and row["proxy"] and not image_knows_proxy():
@@ -574,6 +657,29 @@ class ComposeDriver:
             p = self._compose("up", "-d", *services)
         if p.returncode:
             raise RuntimeError((p.stderr or p.stdout).strip()[-400:] or "compose up failed")
+        self._note_password(con, name)
+
+    def _screen_password(self, name: str) -> str | None:
+        """The password this browser's container was made with: "" = none (the old fixed login), None = no container."""
+        ids = self._ids(name)
+        said = subprocess.run([engine(), "inspect", "--format", "{{json .Config.Env}}", *ids[:1]], capture_output=True, text=True).stdout if ids else ""
+        try:
+            return dict(e.split("=", 1) for e in json.loads(said) if "=" in e).get("VNC_PASSWORD") or ""
+        except (ValueError, TypeError):
+            return None
+
+    def _note_password(self, con, name: str) -> None:
+        """Write down the password this browser's screen really runs with (data/neko/PORT), empty when it is one the user chose
+        (today's or an earlier one: never in a link)."""
+        now = self._screen_password(name)
+        if now is None:
+            return
+        port = con.execute("select novnc_port from identities where name=?", (name,)).fetchone()["novnc_port"]
+        here, ours = DATA / "neko" / str(port), DATA / "neko" / f"{port}.env"
+        if not now:   # created before: still the old fixed login
+            here.unlink(missing_ok=True)
+        else:
+            _private(here, now if ours.exists() and ours.read_text().strip() == f"VNC_PASSWORD={now}" else "")
 
     def reachable(self, ports: list[int]) -> bool:
         """True when every published host port accepts a connection (a running container whose port

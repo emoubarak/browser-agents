@@ -2,7 +2,7 @@
 //
 // It runs in an ISOLATED world of the task's tab (Page.addScriptToEvaluateOnNewDocument worldName): the site's own
 // scripts see none of its variables, only the text it writes. While a human holds the tab it replaces the VISIBLE text
-// by its French translation, in place (node.nodeValue and a few attributes, never a node replaced or wrapped: that is
+// by its translation into the human's language (translate.user_target), in place (node.nodeValue and a few attributes, never a node replaced or wrapped: that is
 // what breaks React), and puts everything back when the take-over is over (restore()). The agent's reads (admin read,
 // admin jev) therefore see the original text: the host restores before it gives the tab back, and this script restores
 // by itself when the host stopped answering (WATCHDOG_MS), as a safety net.
@@ -36,12 +36,15 @@
   const STOPSETS = Object.fromEntries(Object.entries(STOP).map(([k, v]) => [k, new Set(v.split(" "))]));
   const LATIN_NAMES = new Set(["de", "es", "it", "pt", "nl", "pl", "tr", "vi", "id", "sv", "da", "no", "nb", "fi", "cs", "ro", "hu", "ms", "hr", "sk", "sl", "lt", "lv", "et", "ca", "eu", "gl", "sq", "af", "sw", "tl"]);
 
+  // what the human reads without help: their own language (put here by translate.script) and English
+  const MINE = "__JEVTR_LANG__", KNOWN = new Set(["en", /^[a-z]{2,3}$/.test(MINE) ? MINE : "fr"]);
+
   const primary = a => String(a || "").toLowerCase().split(/[-_]/)[0];
   const count = (s, rx) => (s.match(rx) || []).length;
 
   // The language of a page from its visible text (the writing system first, the lang attribute only to tell Latin
   // languages apart: Chinese sites declare lang="en" or nothing). → {lang, foreign, letters}; lang "unknown" when there
-  // is too little text to say, "en"/"fr" when the page needs no translation.
+  // is too little text to say, one of KNOWN when the page needs no translation.
   function detect(text, attr) {
     const letters = count(text, /\p{L}/gu);
     if (letters < 12) return {lang: "unknown", foreign: false, letters};
@@ -58,7 +61,7 @@
       let lang = top.name;
       if (lang === "cjk") lang = kana / letters >= 0.04 || a === "ja" ? "ja" : "zh";
       else if (NON_LATIN_SAME[lang] && NON_LATIN_SAME[lang].includes(a)) lang = a;
-      return {lang, foreign: true, letters};
+      return {lang, foreign: !KNOWN.has(lang), letters};
     }
     const words = text.toLowerCase().match(/\p{L}+/gu) || [];
     let best = null;
@@ -67,9 +70,9 @@
       if (!best || n > best.n) best = {lang, n};
     }
     const rate = best.n / Math.max(words.length, 1);
-    if (rate >= 0.1) return {lang: best.lang, foreign: best.lang !== "en" && best.lang !== "fr", letters};
-    if (a === "en" || a === "fr") return {lang: a, foreign: false, letters};
-    if (a && a !== "x") return {lang: LATIN_NAMES.has(a) ? a : "other", foreign: true, letters};
+    if (rate >= 0.1) return {lang: best.lang, foreign: !KNOWN.has(best.lang), letters};
+    if (KNOWN.has(a)) return {lang: a, foreign: false, letters};
+    if (a && a !== "x") return {lang: LATIN_NAMES.has(a) || a === "fr" ? a : "other", foreign: true, letters};
     return {lang: "unknown", foreign: false, letters};
   }
 

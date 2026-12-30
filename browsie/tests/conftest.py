@@ -74,6 +74,7 @@ def isolated_shared(tmp_path, monkeypatch):
     monkeypatch.setenv("BROWSIE_SHARED_DB", str(tmp_path / "shared.db"))
     # nor the real passwords file: test_mail_code.py left made-up x.com passwords in it at every run (seen 12/12/2026)
     monkeypatch.setenv("BROWSIE_CREDENTIALS", str(tmp_path / "credentials.json"))
+    monkeypatch.setenv("BROWSER_LANG", "fr-FR")   # never this machine's locale: the translator and the browsers speak French in the suite
     from browsie import egress
     monkeypatch.setattr(egress, "provider_refuses", lambda: "")   # never probe the real proxy provider
     for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "NTFY_URL"):   # set empty: load_env() never fills them from .env

@@ -17,7 +17,7 @@ from . import db, decision, depth, egress, lanes, net, outputs, provenance, reco
 from .runtime import (BACKOFFICE_IMAGE, BACKOFFICE_PORT, CODE, DATA, DRIVERS, HOME, INSTANCE, PROFILES_DIR, RECONCILER_UNIT,
                       SHARED, WORKER_IMAGE, compose_cmd, compose_files, engine, image_id, load_env, own_scope, project_filter,
                       prune_replaced, relay_dir, remember_replaced)
-from .service import novnc_url
+from .service import screen_link
 
 
 def _for_phone(text: str) -> str:
@@ -182,10 +182,10 @@ def cmd_profile(a) -> None:
             if not a.no_start:
                 reconciler.reconcile_once()
             p = next(x for x in service.list_profiles(db.connect()) if x["name"] == a.name)
-            print(f"profile {p['name']}: {p['observed']}  CDP 127.0.0.1:{p['cdp_port']}  noVNC {p['vnc_url']}")
+            print(f"profile {p['name']}: {p['observed']}  CDP 127.0.0.1:{p['cdp_port']}  screen {screen_link(p['name'])}")
             if p["observed"] == "error":
                 sys.exit(p["message"])
-            print("FIRST TIME: open the noVNC link and sign in to this identity's accounts by hand.")
+            print("FIRST TIME: open the screen link (the app must be running: `admin serve`) and sign in to this identity's accounts by hand.")
             return
         if a.action == "export":
             p = next((x for x in service.list_profiles(con) if x["name"] == a.name), None)
@@ -225,7 +225,7 @@ def cmd_profile(a) -> None:
             return
         if a.action == "list":
             for p in service.list_profiles(con):
-                print(f"{p['name']:<18} {p['desired']:<8}->{p['observed']:<9} tasks={p['tasks']:<3} {p['vnc_url']}"
+                print(f"{p['name']:<18} {p['desired']:<8}->{p['observed']:<9} tasks={p['tasks']:<3} {screen_link(p['name'])}"
                       f"{'  [' + ', '.join(p['tags']) + ']' if p['tags'] else ''}"
                       f"{'  write-back=always' if p.get('write_back') == 'always' else ''}")
             return

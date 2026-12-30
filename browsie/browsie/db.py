@@ -89,7 +89,8 @@ create table if not exists identities (
   avatar blob,                                 -- the profile's photo (PNG, JPEG or WebP, ~256 px square), NULL = its initials
   avatar_at real,                              -- when it was set: the back-office's ?v= (a new photo is a new URL)
   used_at real,                                -- last use of its own browser (a wake, a command on it, a viewer, a start)
-  sites_at real);                              -- when `sites` was last read from its browser (never while it sleeps)
+  sites_at real,                               -- when `sites` was last read from its browser (never while it sleeps)
+  lang text not null default '');              -- its browser's language, fr-FR (runtime.identity_lang), kept for its life
 create table if not exists tasks (
   id integer primary key autoincrement, identity text not null references identities(name),
   goal text not null, status text not null default 'en_attente', detail text not null default '',
@@ -161,6 +162,7 @@ MIGRATIONS = {
                    "watch": "text not null default '[]'", "skills": "text not null default '[]'",
                    "tags": "text not null default '[]'",   # JSON: the categories the user filed this profile under (Content, Agency...)
                    "avatar": "blob", "avatar_at": "real", "used_at": "real", "sites_at": "real",
+                   "lang": "text not null default ''",
                    "appearance": "text not null default '{}'",
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",
@@ -175,6 +177,7 @@ MIGRATIONS = {
 }
 
 
+LANG_KEPT = "lang"                  # meta key: the language of an instance older than BROWSER_LANG
 ENGINES_CHOSEN = "engines_chosen"   # meta key: this instance never relied, or no longer relies, on built-in models
 
 
@@ -183,7 +186,15 @@ def migrate(con) -> None:
         have = {r[1] for r in con.execute(f"pragma table_info({table})")}
         for col, ddl in cols.items():
             if col not in have:
+                spoke_french = (table, col) == ("identities", "lang") and con.execute("select 1 from identities limit 1").fetchone()
+                if spoke_french:   # said before the column is there: stopped in between, it is still known
+                    set_meta(con, LANG_KEPT, "fr-FR")
+                    con.commit()
                 con.execute(f"alter table {table} add column {col} {ddl}")
+                if spoke_french:
+                    # 2026-12-30: until now every browser spoke French. Accounts are signed in on them: they keep it, and
+                    # so does the instance until BROWSER_LANG says otherwise
+                    con.execute("update identities set lang='fr-FR'")
     # 2026-11-22 (#109): a task a schedule made names it, the one provenance every older row can be given for sure
     con.execute("update tasks set created_by='schedule:' || schedule where created_by='' and schedule is not null")
     # 2026-11-19: one local engine, `local` (launcher.local_chat_model); the keys tasks recorded before mean it

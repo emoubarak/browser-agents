@@ -195,6 +195,20 @@ def test_a_control_that_is_not_open_is_not_reported_open(tab):
     assert ctl(tab, "openActive()") is False
 
 
+# ---- 2026-12-30: the form the take-over page frames on a phone ----
+
+def test_the_form_to_frame_is_the_one_with_the_tasks_button(tab):
+    main(tab, """(() => { document.body.insertAdjacentHTML('beforeend', `<div id=fb><button style="position:absolute;left:10px;top:10px">Publish it</button>
+<div role=dialog style="position:absolute;left:300px;top:60px;width:400px;height:300px"><textarea style="width:360px;height:80px"></textarea><p>Everyone can reply</p>
+<button style="display:block">Publish it</button></div></div>`); scrollTo(0, 0); })()""")
+    x, y, w, h = ctl(tab, 'formBox("Publish it")')
+    assert 285 <= x <= 300 and 45 <= y <= 60 and 370 <= w <= 424 and h <= 330   # the dialog, not the menu's button of the same name
+    main(tab, "document.querySelector('#fb [role=dialog]').remove()")
+    x, y, w, h = ctl(tab, 'formBox("Publish it")')
+    assert x < 20 and y < 20
+    main(tab, "document.getElementById('fb').remove()")
+
+
 # ---- 2026-11-21: where the phone's keyboard goes (the take-over page's relay) ----
 
 FIELDS = """<input id=tel type=tel name="fm-sms-login-id" style="position:absolute;left:0;top:500px;width:200px;height:30px">

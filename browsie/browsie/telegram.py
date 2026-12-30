@@ -525,8 +525,7 @@ def profile(con, name: str) -> tuple[str, list]:
     asleep = p["desired"] == "sleeping"   # en veille: the back-office's wake page starts it and opens its screen
     live = p["observed"] == "running" and not asleep
     stopped = p["observed"] == "stopped" and p["desired"] == "stopped"
-    first = ([_url("🖥 Open browser", p["vnc_url"])] if live
-             else [_url("🖥 Open browser", f"{service.backoffice_base()}/wake/{name}")] if asleep
+    first = ([_url("🖥 Open browser", service.screen_link(name))] if live or asleep
              else [_btn("Starting…", "p", ref)] if p["desired"] == "running" else [_btn("▶️ Start", "ps", ref)])
     bells = [_btn(f"{'🔔' if a.get('watch') else '🔕'} {a['site']}", "pw", ref, i, _key(a["site"]))
              for i, a in enumerate(accs) if a["state"] not in ("unchecked", "extra")]
@@ -679,10 +678,11 @@ def task(con, tid: int) -> tuple[str, list]:
         k = _remembered_engine()
         rows.append([_btn(f"▶️ {verb} ({_short(k)})", "tL", tid, k) if k else None, _btn("Other model…", "tE", tid)])
     if t["status"] not in db.NEEDS_HUMAN:
-        i = con.execute("select novnc_port, observed from identities where name=?",
+        i = con.execute("select name, observed from identities where name=?",
                         (t["identity"] if t["shared"] else t["worker"] or "",)).fetchone()
         if i and t["status"] in db.ACTIVE and i["observed"] == "running":
-            rows.append([_url("🖥 Watch live", service.novnc_url(i["novnc_port"]))])
+            # a copy made for the task is no agent the wake page knows: its screen opens from the task
+            rows.append([_url("🖥 Watch live", service.screen_link(i["name"]) if t["shared"] else task_url(tid))])
     if not t["wish"]:
         rows.append([None if t["status"] in db.NEEDS_HUMAN else _btn("💬 Instruction", "tc", tid),
                      _btn("🗑 Delete", "tD", tid) if t["status"] in db.DONE else _btn("⏹ Stop", "tS", tid)])

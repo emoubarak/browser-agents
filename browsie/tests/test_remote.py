@@ -17,7 +17,7 @@ import urllib.request
 
 import pytest
 
-from browsie import phone, remote, service
+from browsie import human, phone, remote, service
 
 IDENT = phone.profile(*phone.brands_of('Chrome/158.0.8127.36'), '158')
 
@@ -59,12 +59,16 @@ class FakeCDP:
         self.closed = True
 
 
+REAL_SCREEN = remote.screen
+
+
 @pytest.fixture
 def page(tmpdb, tmp_path, monkeypatch):
     monkeypatch.setattr(remote, "TOKENS", tmp_path / "handoff")
     fake = FakeCDP()
     monkeypatch.setattr(remote, "CDP", lambda *a, **k: fake)
     monkeypatch.setattr(remote, "blocked_tab", lambda con, t, revive=True: (9301, "T1"))
+    monkeypatch.setattr(remote, "screen", lambda t: "http://127.0.0.1:1/?embed=1")   # nor its Neko
     monkeypatch.setattr(phone, "ua_profile", lambda c, port: IDENT)   # the worker's Chrome is not there: a fixed Android identity
     remote.SESSIONS.clear()
     remote.TR_MODE.clear()
@@ -188,7 +192,7 @@ def test_send_back_gives_the_page_to_the_ia_with_the_text(page, tmpdb):
     tid, base, _ = page
     set_status(tmpdb, tid, "a_valider", "annonce prête")
     html = call(base)[1].decode()
-    assert 'BACK = "1"' in html and "Hand back to the AI<small>" in html and 'id="m-back"' in html   # a row of the ⋯ menu
+    assert 'BACK = "1"' in html and html.count("Can't do it</button>") == 3   # beside « Done » (thumb, bar) and in the details
     assert call(base + "/back", {"text": "  "})[0] == 409   # an empty text is refused, nothing changes
     assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "a_valider"
     status, body = call(base + "/back", {"text": "mets la catégorie Maison"})
@@ -196,6 +200,66 @@ def test_send_back_gives_the_page_to_the_ia_with_the_text(page, tmpdb):
     t = tmpdb.execute("select status, detail, followup, launch from tasks where id=?", (tid,)).fetchone()
     assert t[0] == "en_cours" and "mets la catégorie Maison" in t[1] and t[2] == "mets la catégorie Maison" and t[3] == "demandee"
     assert call(base + "/done", {})[0] == 409   # nothing to finish any more: the IA has it
+
+
+def test_cant_do_it_tells_the_ai_why_and_not_to_ask_again(page, tmpdb):
+    tid, base, _ = page
+    html = call(base)[1].decode()
+    reasons = json.loads(re.search(r"const REASONS = (\[.*?\]);", html).group(1))
+    assert "I don't have the password" in reasons
+    room = int(re.search(r'id="backtext" maxlength="(\d+)"', html).group(1))
+    assert room + max(len(human._cannot({"status": s, "detail": "on https://signin.ebay.de/x", "final_click": "x" * 80, "sites": "[]", "identity": "pro"}, ""))
+                      for s in ("login", "a_valider")) <= service.FOLLOWUP_MAX   # the longest text still goes
+    assert call(base + "/back", {"text": " ", "cant": 1})[0] == 409
+    assert call(base + "/back", {"text": reasons[0], "cant": 1})[0] == 200
+    t = tmpdb.execute("select status, detail, followup from tasks where id=?", (tid,)).fetchone()
+    assert t[0] == "en_cours" and t[1] == "not done by you (login): I don't have the password"
+    assert "could not do this step (login on ebay.de). Their words: I don't have the password. " in t[2] and "Do not ask for the same step again" in t[2]
+
+
+def test_cant_do_it_on_a_final_click_never_claims_it_was_not_made(page, tmpdb):
+    tid, base, _ = page
+    set_status(tmpdb, tid, "a_valider", "annonce prête")
+    tmpdb.execute("update tasks set final_click='Post' where id=?", (tid,))
+    tmpdb.commit()
+    assert "<span>Check it, press “Post”, then tap Done</span>" in call(base)[1].decode()
+    assert call(base + "/back", {"text": "I don't want to send this", "cant": 1})[0] == 200
+    said = tmpdb.execute("select followup from tasks where id=?", (tid,)).fetchone()[0]
+    assert "stopped at the final click (“Post”)" in said and "I don't want to send this." in said
+    assert "may have been made all the same" in said and "nothing was sent" not in said   # it can be pressed, then « Can't do it »
+
+
+def test_the_full_browser_opens_once_neko_answers_with_the_password_of_now(page, tmpdb, tmp_path, monkeypatch):
+    """Neko comes up a second after the browser, and an older agent's first restart gives its screen a new password."""
+    import http.server
+    import threading
+    from browsie import runtime
+    monkeypatch.setattr(remote, "screen", REAL_SCREEN)
+    monkeypatch.setattr(runtime, "DATA", tmp_path)
+    tid, base, _ = page
+    sock = http.server.HTTPServer(("127.0.0.1", 0), type("H", (http.server.BaseHTTPRequestHandler,), {
+        "do_GET": lambda s: (s.send_response(200), s.end_headers()), "log_message": lambda *a: None}))
+    port = sock.server_address[1]
+    sock.server_close()
+    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    tmpdb.execute("update identities set novnc_port=? where name=?", (port, remote.worker_of(t)))
+    tmpdb.commit()
+    assert remote.screen(t, wait=0.3) == ""          # nothing answers: not opened on a dead address
+    seen = []
+    th = threading.Thread(target=lambda: seen.append(remote.screen(t, wait=5)))
+    th.start()
+    time.sleep(0.4)
+    folder = tmp_path / "neko"
+    folder.mkdir()
+    (folder / str(port)).write_text("fresh-one")
+    srv = http.server.HTTPServer(("127.0.0.1", port), sock.RequestHandlerClass)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        th.join(6)
+        assert "pwd=fresh-one&" in seen[0]
+        assert "pwd=fresh-one&" in json.loads(call(base + "/neko")[1])["url"]
+    finally:
+        srv.shutdown()
 
 
 def test_send_back_forgets_the_click_and_refuses_while_ending(page, tmpdb):
@@ -249,9 +313,9 @@ def test_the_page_says_what_to_do_and_where(page, tmpdb):
     assert "sur https://signin.ebay.de/x" in html                        # the detail, never shown before
     assert "password manager" in html and 'id="todo"' in html and '<div id="pwhelp"><h3>Passwords</h3>' in html   # R7: the login hint, in the task details sheet
     assert 'autocomplete="on" inputmode="text"' in html
-    # the bar of 2026-11-21: the site and the state in one word; one line of instruction that fades; the rest in the details
+    # the bar of 2026-11-21: the site and the state in one word; one line of instruction that stays; the rest in the details
     assert '<strong id="site">ebay.de</strong><span id="state">Login</span>' in html
-    assert '<div id="hint" role="status">Log in, then tap Done</div>' in html
+    assert 'title="Task details"><span>Log in, then tap Done</span></button>' in html   # above the page, for as long as it is open
     assert "interactive-widget=resizes-content" in html   # the keyboard shrinks the page: the sheets stay above it
     set_status(tmpdb, tid, "2fa", "code 2FA demandé sur https://www.ebay.de/2fa")
     html = call(base)[1].decode()
@@ -330,7 +394,7 @@ def test_the_main_button_stays_where_the_thumb_or_the_mouse_is_in_every_view(pag
     tid, base, fake = page
     html = call(base)[1].decode()
     assert 'B.classList.toggle("thumb", matchMedia("(pointer:coarse)").matches)' in html   # the device's pointer, never the view
-    assert "body:not(.thumb) #foot{display:none}" in html and "body:not(.thumb) #donetop{display:inline-flex}" in html
+    assert "body:not(.thumb) #foot{display:none}" in html and "body:not(.thumb) #donetop,body:not(.thumb) #canttop:not([hidden]){display:inline-flex}" in html
     assert "body.pc #foot" not in html and "body.pc #donetop" not in html
 
 
@@ -408,10 +472,10 @@ def test_the_served_page_is_english(page, tmpdb, monkeypatch):
     tmpdb.commit()
     html = call(base)[1].decode()
     words = served_words(html)
-    assert any("Hand back to the AI" in w for w in words) and any("Tap to click" in w for w in words)   # the scan does read the page
+    assert any("Can't do it" in w for w in words) and any("Tap to click" in w for w in words)   # the scan does read the page
     assert any("Sure? Tap again" in w for w in words) and any("No text in the task" in w for w in words)   # ...its script strings and CSS texts too
     assert any(w == "Open the keyboard" for w in words) and any(w == "More actions" for w in words)   # ...and the bar's aria-labels and titles
-    assert any("Pasted into the page" in w for w in words) and any("Translate into French" in w for w in words)
+    assert any("Pasted into the page" in w for w in words) and any("Translate into " in w for w in words)
     text = "\n".join(words)
     assert not re.search(r"[éèêàçùûôîœÉÀ«»]", text), re.findall(r".*[éèêàçùûôîœÉÀ«»].*", text)
     tokens = set(re.findall(r"[a-zà-ÿ_]+", text.lower()))   # a_valider, en_cours... are stored values, one token
@@ -428,16 +492,16 @@ def test_the_page_carries_the_status_words_for_the_statuses_it_hears_later(page)
     assert remote.STATUS_FR["termine"] == "Done" and remote.STATUS_FR["a_valider"] == "Ready to send"
 
 
-def test_the_bar_and_the_fading_line_speak_english_for_every_human_step(page, tmpdb, monkeypatch):
-    """The state word of the bar and the one line that fades come from remote.py (STATE_WORD, HINT): English for each step the page serves."""
+def test_the_bar_and_the_instruction_speak_english_for_every_human_step(page, tmpdb, monkeypatch):
+    """The state word of the bar and the line above the page come from remote.py (STATE_WORD, HINT): English for each step the page serves."""
     tid, base, _ = page
     monkeypatch.setattr(remote, "actions", lambda t, site="": {"todo": "Do it.", "done": "Done", "confirm": "", "skip": True, "back": True,
                         "skip_confirm": "The task goes on without this site.", "back_hint": "What is wrong", "nopage": False})
     for status in ("login", "captcha", "2fa", "bloque", "a_valider"):
         set_status(tmpdb, tid, status, "on https://signin.ebay.de/x")
         html = call(base)[1].decode()
-        assert f'<span id="state">{remote.STATE_WORD[status]}</span>' in html and f'role="status">{esc(remote.HINT[status])}</div>' in html
-        assert re.search(r"Done|Tap|Log in|Solve|Enter the code|Get through|Read it over", remote.HINT[status])
+        assert f'<span id="state">{remote.STATE_WORD[status]}</span>' in html and f'<span>{esc(remote.HINT[status])}</span></button>' in html
+        assert re.search(r"Done|Tap|Log in|Solve|Enter the code|Get through|Check it", remote.HINT[status])
     for word in list(remote.STATE_WORD.values()) + list(remote.HINT.values()) + list(remote.STATUS_FR.values()):
         assert not re.search(r"[éèêàçùûôîœÉÀ«»]", word) and not (set(re.findall(r"[a-z]+", word.lower())) & FRENCH_WORDS), word
 
@@ -743,7 +807,7 @@ def test_each_frame_says_whether_the_page_is_translated(translated):
     tid, base, _ = translated
     tr = header_tr(base + "/shot?w=390&h=700&dpr=2")
     assert tr["lang"] == "zh" and tr["lang_name"] == "Chinese" and tr["on"] and tr["mode"] == "auto"   # what the bar says
-    assert tr["lang_fr"] == "chinois"   # the old French name stays: a page open in a phone's browser during the deploy still reads it
+    assert tr["into"] == "French"
     assert len(FakeTranslator.made) == 1                       # one translator for the tab, started after the mobile version loaded
 
 

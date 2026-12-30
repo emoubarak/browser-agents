@@ -555,6 +555,34 @@ def test_the_language_is_named_in_english_for_the_page_and_in_french_for_the_mod
     assert translate.language_fr("zh") == "chinois" and translate.language_fr("other") == "une autre langue"   # the model's prompt keeps its French
 
 
+def test_another_language_gets_its_own_words_and_its_own_cache(monkeypatch, tmp_path):
+    """An English reader: French pages are foreign to them, English is the target; nothing of the French cache is served."""
+    monkeypatch.setenv("BROWSER_LANG", "en-US")
+    assert translate.user_target() == "en"
+    p = translate.system(translate.source_name("fr", "en"), "en")
+    assert "interface into English, for a reader who knows English only" in p and "The page is in French." in p
+    p = translate.system(translate.source_name("unknown", "de"), "de")
+    assert "into German" in p and "German and English only" in p and "a language other than German or English" in p
+    assert translate.system("chinois", "fr") == translate.SYSTEM.format(source="chinois")   # the measured French prompt, untouched
+    assert translate.cache("en") is not translate.cache("fr") and translate.cache("en").path.name == "translate-cache-en.jsonl"
+    assert "from French into English (" in translate.summary({"texts": 1, "calls": 1, "ms": 5, "cost": 0, "model": "m"}, "fr", "en")
+
+
+@NODE
+def test_what_is_foreign_depends_on_the_reader(tmp_path):
+    fr = "Bienvenue sur notre site, vous pouvez trouver les meilleurs prix pour vos produits et nous livrons partout."
+    de = "Willkommen in unserem Shop, hier finden Sie die besten Preise und eine große Auswahl für alle."
+    en = "Welcome to our shop, you can find the best prices for your products and we ship from France."
+    ja = "日本語のページです。商品を検索してください。ログインしてください。カートに入れる"
+    probe = f"console.log(JSON.stringify([{json.dumps(fr)}, {json.dumps(de)}, {json.dumps(en)}, {json.dumps(ja)}].map(t => detect(t, '').foreign)));"
+    source = translate.script
+    for lang, want in (("fr", [False, True, False, True]), ("en", [True, True, False, True]), ("de", [True, False, False, True]), ("ja", [True, True, False, False])):
+        pure = source(lang).split("// <pure>")[1].split("// </pure>")[0]
+        f = tmp_path / f"{lang}.cjs"
+        f.write_text(pure + probe)
+        assert json.loads(subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=20).stdout) == want, lang
+
+
 def test_only_label_like_strings_reach_the_disk(tmp_path):
     ok = ["登录", "Se connecter", "忘记密码", "免费注册 | 联系我们"]
     private = ["订单号 20261121", "张伟 13800138000", "me@example.com", "https://x.com/a", "收货地址：上海市浦东新区世纪大道一百号二十八层一室，请在工作日送货", "一 二 三 四 五 六"]

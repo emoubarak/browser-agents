@@ -97,6 +97,13 @@
 
   const known = id => { const ref = refs.get(id), el = ref && ref.deref(); return el && el.isConnected ? el : null; };
 
+  // which page this is, for the take-over page to frame each one once: this document and its address, as a number (nothing of it is told)
+  function pageKey() {
+    let h = 0;
+    for (const ch of performance.timeOrigin + location.href) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    return h >>> 0;
+  }
+
   // ---- text fields: where the phone's keyboard goes (the take-over page's relay, remote.html) ----
   // A field the human types in: what the relay must be (password, email, tel, numeric, plain text) and what the phone's password
   // manager or keyboard may offer (autocomplete). Read from the field itself first, then from its name, id and placeholder.
@@ -242,10 +249,68 @@
     return {f: out, a: focusedField(), w: vw, h: vh, z: self.visualViewport ? Math.round(visualViewport.scale * 100) / 100 : 1, cap: caps.length > 0, caps};
   }
 
+  // The form the human has to look at, in the tab's viewport ([x, y, w, h], or null when nothing stands out): the button the task named
+  // (`label`: « Publish »), else the focused field, else the biggest field, then the widest parent that is still one block of the page.
+  // The take-over page zooms on it when a desktop page is shown scaled down on a phone.
+  const seen = el => !el.checkVisibility || el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
+  function formBox(label) {
+    const vw = innerWidth, vh = innerHeight, want = clean(label, 60).toLowerCase(), fields = [];
+    const inside = b => b[2] >= 8 && b[3] >= 8 && b[0] < vw && b[1] < vh && b[0] + b[2] > 0 && b[1] + b[3] > 0;
+    let btn = null;
+    for (const [doc, ox, oy] of docs(document, 0, 0, 0, [])) {
+      if (want) for (const el of doc.querySelectorAll("button,[role=button],input[type=submit],input[type=button],a")) {
+        const said = clean(el.tagName === "INPUT" ? el.value : el.innerText || el.getAttribute("aria-label"), 60).toLowerCase();
+        if (said !== want && clean(el.getAttribute("aria-label"), 60).toLowerCase() !== want) continue;
+        const b = boxOf(el, ox, oy);
+        // two of the same name (X's « Post » in the menu and in the composer): the one in a dialog, or in the form that has the fields
+        const rank = (el.closest("dialog,[role=dialog],[aria-modal=true]") ? 2 : 0) + (el.closest("form") ? 1 : 0);
+        if (inside(b) && seen(el) && (!btn || rank > btn.rank)) btn = {el, ox, oy, b, rank};
+      }
+      for (const el of doc.querySelectorAll("input,textarea,[contenteditable]")) {
+        const b = boxOf(el, ox, oy);
+        if (editable(el) && b[2] >= 40 && b[3] >= 14 && inside(b) && seen(el) && (el.type || "") !== "search" && el.getAttribute("role") !== "searchbox" &&
+            !el.closest("[role=search]")) fields.push({el, ox, oy, b});
+      }
+    }
+    const [a] = activeDoc();
+    const from = btn || fields.find(f => f.el === a) || fields.sort((x, y) => y.b[2] * y.b[3] - x.b[2] * x.b[3])[0];
+    if (!from) return null;
+    const wide = Math.max(620, vw * 0.7);
+    let box = from.b, block = null;
+    for (let p = from.el.parentElement; p && p !== p.ownerDocument.body; p = p.parentElement) {
+      const b = boxOf(p, from.ox, from.oy);
+      if (b[2] > wide) break;
+      if (b[2] >= box[2] && b[3] >= box[3]) { box = b; block = p; }
+      if (p.matches("dialog,[role=dialog],[aria-modal=true],form") && b[2] >= 200) break;
+    }
+    if (block) {   // without the block's own margins: what it shows
+      let l = Infinity, t = Infinity, r = -Infinity, d = -Infinity, n = 0;
+      for (const el of block.querySelectorAll("*")) {
+        if (++n > 1500) break;
+        if (!editable(el) && !/^(BUTTON|SELECT|IMG|VIDEO|CANVAS|SVG|LABEL|H[1-6])$/i.test(el.tagName) && (el.childElementCount || !(el.textContent || "").trim())) continue;
+        const b = boxOf(el, from.ox, from.oy);
+        if (b[2] < 2 || b[3] < 2 || !inside(b) || !seen(el)) continue;
+        l = Math.min(l, b[0]); t = Math.min(t, b[1]); r = Math.max(r, b[0] + b[2]); d = Math.max(d, b[1] + b[3]);
+      }
+      l = Math.max(l, box[0]); t = Math.max(t, box[1]); r = Math.min(r, box[0] + box[2]); d = Math.min(d, box[1] + box[3]);
+      if (r - l >= from.b[2] && d - t >= from.b[3]) box = [l, t, r - l, d - t];
+    }
+    const near = fields.filter(f => f.ox === from.ox && f.oy === from.oy && f.b[2] <= wide);
+    if (btn && near.length && !near.some(f => f.b[1] >= box[1] - 4 && f.b[1] + f.b[3] <= box[1] + box[3] + 4)) {   // the button alone in its bar: with its fields
+      const all = [box, ...near.map(f => f.b)], l = Math.min(...all.map(b => b[0])), t = Math.min(...all.map(b => b[1])) - 28;
+      const u = [l, t, Math.max(...all.map(b => b[0] + b[2])) - l, Math.max(...all.map(b => b[1] + b[3])) - t];
+      if (u[2] <= wide) box = u;
+    }
+    const x = Math.max(0, box[0] - 12), y = Math.max(0, box[1] - 12);
+    const w = Math.min(vw, box[0] + box[2] + 12) - x, h = Math.min(vh, box[1] + box[3] + 12) - y;
+    return w > 60 && h > 20 ? [x, y, w, h].map(Math.round) : null;
+  }
+
   self.jevCtl = {
+    formBox: label => formBox(label),
     v: V,
     // the text fields and native controls on screen, and the focused field (the relay of the phone's keyboard)
-    fields: () => fieldMap(),
+    fields: () => Object.assign(fieldMap(), {pg: pageKey()}),
     // how much of the page the screen cuts, and whether the page follows the device's width
     layout: () => layout(),
     // the document in the tab (performance.timeOrigin): a drag is a touch only on a page loaded while the tab claimed to be a phone

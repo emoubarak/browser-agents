@@ -60,7 +60,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 /* in the back-office's panel, whose header already names the task and says what to do: a thinner bar */
 body.embed{--bar:44px}
 body.embed #site{font-size:14px}
-body.embed #donetop{min-height:34px;font-size:14px;border-radius:8px;padding:0 14px}
+body.embed #donetop,body.embed #canttop{min-height:34px;font-size:14px;border-radius:8px;padding:0 14px}
 
 /* ---- the tab ---- */
 #view{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--zone);touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
@@ -73,13 +73,16 @@ body.keep #shot{object-position:center}
 #shot.ready~#loading,body.neko #loading,body.held #loading,body.over #loading,body.nopage #loading{display:none}
 #tapdot{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:var(--acc);opacity:0;pointer-events:none;
   transition:opacity .35s var(--ease),transform .35s var(--ease)}
-/* one line of instruction over the top of the page, gone after a few seconds or at the first touch */
-#hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:calc(100% - 24px);min-height:44px;padding:12px 16px;border-radius:99px;box-sizing:border-box;
-  background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:var(--shadow);
-  font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
-  transition:opacity .4s var(--ease),transform .4s var(--ease)}
-#hint.gone{opacity:0;transform:translate(-50%,-8px);pointer-events:none}
-#hint:empty{display:none}
+/* the instruction: one line under the bar, always there; a touch opens the task's details */
+#hint{flex:none;width:100%;min-height:44px;padding:8px 14px;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--bg);color:var(--fg);
+  font:500 14px/1.35 var(--font);letter-spacing:-.01em;text-align:left;justify-content:flex-start;white-space:normal;cursor:pointer}
+#hint:active:not(:disabled){transform:none}
+#hint span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+body.over #hint,body.held #hint{display:none}
+/* the form and the whole page: one button to go from one to the other, when the page is shown scaled down */
+#zoom{position:absolute;right:10px;bottom:10px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);color:var(--fg);box-shadow:var(--shadow);border-radius:99px;font-size:14px}
+body.over #zoom,body.held #zoom,body.kb #zoom{display:none}
+#zoom:not([hidden])~#toast{bottom:64px}
 #suggest{position:absolute;right:10px;top:10px;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);color:var(--acc);box-shadow:var(--shadow);border-radius:99px}
 #toast{position:absolute;left:50%;bottom:14px;transform:translate(-50%,8px);width:max-content;max-width:calc(100% - 24px);padding:9px 14px;border-radius:12px;
   background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:var(--shadow2);
@@ -101,7 +104,7 @@ body.nopage #nopage{display:flex}
 body.nopage #view,body.held #view,body.neko #view{touch-action:auto}
 #neko{display:none;width:100%;height:100%;border:0;background:var(--void)}
 body.neko #neko{display:block}
-body.neko #shot,body.neko #tapdot,body.held #shot,body.held #neko,body.over #shot,body.over #neko,body.over #hint,body.held #hint{display:none}
+body.neko #shot,body.neko #tapdot,body.held #shot,body.held #neko,body.over #shot,body.over #neko{display:none}
 body.over #view{background:var(--bg)}
 body.over #note{inset:12px;display:block;height:max-content}
 /* the relay of the phone's keyboard: an invisible field; what is typed in it goes to the page's field (Input.insertText) */
@@ -109,13 +112,16 @@ body.over #note{inset:12px;display:block;height:max-content}
 
 /* ---- the main button: at the thumb on a touch screen, in the bar with a mouse; the same place in every view (phone, PC version, Neko) ---- */
 #foot{flex:none;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}
-#done{width:100%;min-height:50px;font-size:16px;border-radius:14px}
+#foot{display:flex;gap:8px}
+#done{flex:1;min-width:0;min-height:50px;font-size:16px;border-radius:14px}
+#cant{flex:none;min-height:50px;font-size:15px;border-radius:14px}
+#canttop{display:none}
 body.kb #foot,body.over #foot,body.held #foot{display:none}
 body:not(.thumb) #foot{display:none}
-body:not(.thumb) #donetop{display:inline-flex}
-body.over #donetop,body.held #donetop,body.over #kbd{display:none}
+body:not(.thumb) #donetop,body:not(.thumb) #canttop:not([hidden]){display:inline-flex}
+body.over #donetop,body.held #donetop,body.over #canttop,body.held #canttop,body.over #kbd{display:none}
 
-/* ---- sheets: the menu, the task's details, "Hand back to the AI", the list of a native control ----
+/* ---- sheets: the menu, the task's details, "Can't do it", the list of a native control ----
    a sheet sits above the keyboard (--kb, from visualViewport; 0 when the page itself shrinks); its search field stays on top */
 dialog.sheet{border:0;padding:0;margin:auto auto var(--kb);width:100%;max-width:560px;max-height:min(86dvh,calc(100dvh - var(--kb) - 12px));border-radius:16px 16px 0 0;
   background:var(--card);color:var(--fg);box-shadow:var(--shadow2);overflow:hidden;overscroll-behavior:contain}
@@ -151,11 +157,15 @@ dialog.sheet.typing{height:calc(100dvh - var(--kb) - 8px);max-height:none}
 #info .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 #info .acts button{flex:1 1 160px}
 .second.danger{color:var(--bad)}.second.danger.arm{background:var(--badb)}
-/* "Hand back to the AI" */
+/* "Can't do it" */
 #back .body{display:flex;flex-direction:column;gap:10px;padding:4px 16px calc(14px + env(safe-area-inset-bottom));min-height:0;flex:1}
 #back p{margin:0;color:var(--mut);font-size:14px}
 #back textarea{flex:1;min-height:96px;font:16px/1.4 var(--font);color:var(--fg);background:var(--zone);border:0;border-radius:12px;padding:11px 12px;outline:none;resize:none}
 #back textarea:focus{box-shadow:0 0 0 2px var(--acc)}
+#why{display:flex;flex-wrap:wrap;gap:8px}
+#why:empty{display:none}
+#why button{white-space:normal;text-align:left;font-weight:500;border-radius:12px}
+#why button[aria-pressed=true]{background:var(--acc);color:var(--accfg)}
 .row{display:flex;gap:8px}.row>*{flex:1}
 /* the list of a native control (issue #84) */
 #sheetsearch{flex:none;margin:4px 12px 8px;font:16px var(--font);color:var(--fg);background:var(--zone);border:0;border-radius:12px;padding:0 12px;min-height:44px;outline:none}
@@ -179,14 +189,14 @@ dialog.sheet.typing{height:calc(100dvh - var(--kb) - 8px);max-height:none}
 
 /* ---- the PC: the same page, a wider window; the menu drops from the bar, the sheets are centred cards ---- */
 body.pc dialog.sheet,body.neko dialog.sheet{margin:auto;border-radius:16px;max-width:440px;max-height:min(80dvh,720px)}
-body.pc dialog.sheet.typing,body.neko dialog.sheet.typing{height:auto;max-height:min(80dvh,720px)}
+body.pc dialog.sheet.typing,body.neko dialog.sheet.typing{height:fit-content;max-height:min(80dvh,720px)}
 body.pc #menu,body.neko #menu{margin:calc(var(--bar) + env(safe-area-inset-top)) 8px auto auto;width:320px;border-radius:14px}
 body.pc #menu::backdrop,body.neko #menu::backdrop{background:transparent}
 body.pc .grab,body.neko .grab{display:none}
 @media (prefers-reduced-motion:no-preference){body.pc #menu[open],body.neko #menu[open]{animation:drop .16s var(--ease);transform-origin:top right}
   @keyframes drop{from{transform:scale(.96);opacity:0}}}
 body.pc #view{cursor:default}
-@media (prefers-reduced-transparency:reduce){#hint,#toast,#suggest{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-transparency:reduce){#zoom,#toast,#suggest{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
 </style>
 </head>
 <body>
@@ -194,22 +204,24 @@ body.pc #view{cursor:default}
   <button id="goback" class="ib" type="button" hidden aria-label="Back to the app" title="Back to the app"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <div class="where"><strong id="site">{{SITE_TITLE}}</strong><span id="state">{{STATE}}</span></div>
   <button id="kbd" class="ib" type="button" hidden aria-label="Open the keyboard" title="Open the keyboard"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/></svg></button>
+  <button id="canttop" class="second" type="button">Can't do it</button>
   <button id="donetop" class="main" type="button">{{DONE}}</button>
   <button id="more" class="ib" type="button" aria-label="More actions" aria-haspopup="dialog" title="More actions"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/></svg></button>
 </header>
+<button id="hint" type="button" title="Task details"><span>{{HINT}}</span></button>
 <main id="view" tabindex="0" aria-label="The task's page: tap or click to act on it">
   <img id="shot" alt="The task's page">
   <div id="loading">Opening the page…</div>
   <iframe id="neko" data-src="{{NEKO}}" title="The task's full browser" allow="clipboard-read *; clipboard-write *; autoplay *; fullscreen *"></iframe>
   <div id="tapdot"></div>
-  <div id="hint" role="status">{{HINT}}</div>
   <button id="suggest" type="button" hidden>Suggestions</button>
   <div id="held"><p><strong>Page already open on another device</strong>Another phone or PC is driving this task right now. Nothing moves here until you take over.</p><button class="main" id="take" type="button">Take over here</button></div>
   <div id="nopage"><pre id="result">{{RESULT}}</pre><div class="row"><button class="second" id="copy" type="button">Copy the text</button><a class="btn second" href="{{OFFICE}}">View task</a></div></div>
+  <button id="zoom" type="button" hidden>Whole page</button>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="note" role="alert"></div>
 </main>
-<footer id="foot"><button class="main" id="done" type="button">{{DONE}}</button></footer>
+<footer id="foot"><button class="second" id="cant" type="button">Can't do it</button><button class="main" id="done" type="button">{{DONE}}</button></footer>
 <input id="relay" aria-label="Text sent to the page's field" tabindex="-1" autocomplete="{{AUTOCOMPLETE}}" inputmode="{{INPUTMODE}}" autocapitalize="off" autocorrect="off" spellcheck="false" data-gramm="false">
 
 <dialog id="menu" class="sheet" aria-label="More actions">
@@ -217,7 +229,6 @@ body.pc #view{cursor:default}
   <div class="rows">
     <button class="item" id="m-tr" type="button" hidden><svg viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M11 5c-1 4-3.5 7-7 9M6.5 9c1.2 2 3 3.6 5 4.6"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg><span><b id="m-tr-t">Show original</b><small id="m-tr-s"></small></span></button>
     <button class="item" id="m-info" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Task details<small>What to do, the address, help</small></span></button>
-    <button class="item" id="m-back" type="button"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg><span>Hand back to the AI<small>Tell it what is wrong; it picks the page up again</small></span></button>
     <div class="sep"></div>
     <button class="item" id="m-mode" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="m-mode-t">PC version</span></button>
     <a class="btn item" id="m-neko" href="?mode=neko"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M6.5 6h.01M9 6h.01"/></svg><span>Full browser<small>The browser's whole desktop: files, the site's windows</small></span></a>
@@ -237,16 +248,17 @@ body.pc #view{cursor:default}
     <h3>Task goal</h3><p id="goal">{{GOAL}}</p>
     <div id="pwhelp"><h3>Passwords</h3><p class="mut">The phone's password manager suggests the passwords saved for this page's address, not for the site itself. If it has nothing, open it from the keyboard, copy the password and paste it into the site's field.</p></div>
     <h3>Gestures</h3><p class="mut" id="gestures">Tap to click · swipe up or down to scroll · swipe sideways to drag a slider · pinch or double-tap to zoom, then one finger moves around (a slider still drags). Tap a field and the phone's keyboard types into it.</p>
-    <div class="acts"><button class="second" id="i-back" type="button">Hand back to the AI</button><button class="second danger" id="i-skip" type="button">Skip this step</button></div>
+    <div class="acts"><button class="second" id="i-back" type="button">Can't do it</button><button class="second danger" id="i-skip" type="button">Skip this step</button></div>
     <a href="{{OFFICE}}">Open task in back-office</a>
   </div>
 </dialog>
 
 <dialog id="back" class="sheet" aria-labelledby="backtitle">
   <div class="grab"></div>
-  <div class="shead"><strong id="backtitle">Hand back to the AI</strong><button class="close" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="body"><p>The task goes back to running and the AI picks the page up where it left off, with what you tell it.</p>
-    <textarea id="backtext" maxlength="4000" placeholder="{{BACKHINT}}" aria-label="Instructions for the AI"></textarea>
+  <div class="shead"><strong id="backtitle">What is the problem?</strong><button class="close" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="body"><p>The AI takes the page back and goes on with what you tell it.</p>
+    <div id="why" role="group" aria-label="Usual reasons"></div>
+    <textarea id="backtext" maxlength="3400" placeholder="{{BACKHINT}}" aria-label="Your own words"></textarea>
     <div class="row"><button class="second" id="backcancel" type="button">Cancel</button><button class="main" id="backsend" type="button">Send to the AI</button></div></div>
 </dialog>
 
@@ -283,7 +295,7 @@ B.classList.add(MODE); B.classList.toggle("embed", !!EMBED); B.classList.toggle(
 // the main button follows the device's own pointer, not the view: a touch screen keeps it at the thumb in the phone view, « PC version » and
 // Neko alike; a mouse keeps it in the bar, a narrow PC window's phone view included (audit of 2026-11-22: it jumped between views)
 B.classList.toggle("thumb", matchMedia("(pointer:coarse)").matches);
-$("m-back").hidden = $("i-back").hidden = !BACK; $("ignore").hidden = $("m-skip-sep").hidden = $("i-skip").hidden = !SKIP;
+$("cant").hidden = $("canttop").hidden = $("i-back").hidden = !BACK; $("ignore").hidden = $("m-skip-sep").hidden = $("i-skip").hidden = !SKIP;
 $("pwhelp").hidden = STATUS !== "login" || !TOUCH;
 if (!$("detail").textContent.trim()) $("detail").hidden = $("detailh").hidden = true;
 if (KEEP) { $("detailh").textContent = "What is left to do"; $("gestures").textContent = "The desktop as it is (the draft stays): pinch or double-tap to zoom, one finger to move around, tap to click."; }
@@ -302,12 +314,9 @@ $("copy").addEventListener("click", async e => { const t = $("result").textConte
   catch (x) { const r = document.createRange(); r.selectNodeContents($("result")); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = "Selected: copy it"; } });
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
-// ---- small feedback: the fading instruction, a toast, the error note ----
-const hint = $("hint"); if (EMBED) hint.textContent = "";   // the panel's own header says it, and keeps it
-let hintTimer = setTimeout(() => hint.classList.add("gone"), 5000);
-const hideHint = () => { clearTimeout(hintTimer); hint.classList.add("gone"); };
-hint.addEventListener("click", e => { e.stopPropagation(); openDialog($("info")); });
-hint.addEventListener("pointerdown", e => e.stopPropagation());
+// ---- small feedback: the instruction, a toast, the error note ----
+const hint = $("hint"); hint.hidden = !!EMBED || !hint.textContent.trim();   // in the panel, its own header says it
+hint.addEventListener("click", () => openDialog($("info")));
 note.addEventListener("pointerdown", e => e.stopPropagation());   // « Détails techniques », a link: never a touch on the site under it
 let toastTimer = null;
 function toast(t, ms) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), ms || 2600); }
@@ -318,7 +327,7 @@ function say(t, ok, raw, link, pill) {
 
 // ---- requests: buttons go grey while one runs (a double send is a double click on the page) and for good once over ----
 let pending = 0;
-const buttons = () => document.querySelectorAll("#done, #donetop, #take, #back button, #menu button, #info button, #sheet button");
+const buttons = () => document.querySelectorAll("#done, #donetop, #cant, #canttop, #take, #back button, #menu button, #info button, #sheet button");
 function lock(on) { pending += on ? 1 : -1; const b = pending > 0 || !alive; buttons().forEach(x => { x.disabled = b; }); }
 async function post(action, body, quiet) {
   if (!quiet) lock(true);
@@ -352,10 +361,10 @@ function lostPage(j) {
     act("Open the site", BACK ? "second" : "main", async () => { const r = await post("reopen", {}); if (r.ok) location.reload(); else refused(r); });
   } else {
     say(j.error + (j.nobrowser ? (BACK ? " The AI can take the task up again." : "") : BACK ? " Hand the task back to the AI, or open the full browser." : " Open the full browser to go on."), undefined, j.nobrowser ? j.raw : "From a terminal: admin task set N <status> --tab <targetId>");
-    if (j.nobrowser && BACK) act("Hand back to the AI", "main", () => { $("m-back").click(); note.querySelector("button").disabled = false; });
+    if (j.nobrowser && BACK) act("Hand back to the AI", "main", () => { openBack(); note.querySelector("button").disabled = false; });
     if (!j.nobrowser) act("Open the full browser", "main", () => location.replace(modeUrl("neko")));
   }
-  $("m-back").disabled = $("i-back").disabled = $("backsend").disabled = $("backcancel").disabled = false;
+  $("i-back").disabled = $("backsend").disabled = $("backcancel").disabled = false;
 }
 function waiting(j) {
   $("state").textContent = "Starting"; note.dataset.err = 1;
@@ -518,9 +527,14 @@ function onViewport() {
   placeKb();
 }
 function placeKb() {
-  if (document.activeElement !== relay || !KB.h || Z.z > 1) { if (KB.pan) { KB.pan = 0; apply(); } return; }   // zoomed in: the finger pans
-  const vis = view.clientHeight - Math.max(0, view.getBoundingClientRect().bottom - (vv ? vv.offsetTop + vv.height : innerHeight));
-  const f = FIELDS.a && FIELDS.a.rect;
+  const f = FIELDS.a && FIELDS.a.rect, vis = visH();
+  if (document.activeElement !== relay || !KB.h || Z.z > 1) {
+    if (KB.pan) { KB.pan = 0; apply(); }
+    // zoomed in, the finger moves the page; only a field the keyboard has just covered is brought back above it, once
+    const at = f && document.activeElement === relay && KB.h && vis < KB.h && FIELDS.h ? f.join() + "|" + vis : "";
+    if (at && at !== KB.at) { const k = box(), bot = Z.ty + (k.top + (f[1] + f[3]) * k.height / FIELDS.h) * Z.z, top = Z.ty + (k.top + f[1] * k.height / FIELDS.h) * Z.z;
+      if (bot + 16 > vis || top < 8) { Z.ty += Math.max(8 - top, vis - 16 - bot); clampZ(); } }
+    KB.at = at; return; }
   let pan = 0;
   if (f && vis < KB.h && FIELDS.h) { const k = box(); const top = k.top + f[1] * k.height / FIELDS.h, bot = top + f[3] * k.height / FIELDS.h;
     pan = Math.max(0, Math.min(KB.h - vis, bot + 20 - vis)); if (top - pan < 8) pan = Math.max(0, top - 8); }
@@ -552,7 +566,7 @@ addEventListener("pagehide", () => { if (!alive || held) return; try { navigator
 const GUARD_MS = 400;
 let opened = 0;
 function openDialog(d) {
-  cancelTap(); g = null; P.clear(); hideHint();
+  cancelTap(); g = null; P.clear();
   if (d !== $("sheet") && document.activeElement === relay) relay.blur();   // the menu closing must not give the focus back to the relay
   [$("menu"), $("info"), $("back")].forEach(x => { if (x !== d && x.open) x.close(); });
   if (!d.open) d.showModal();
@@ -583,15 +597,22 @@ document.querySelectorAll("dialog.sheet").forEach(d => {
 $("more").addEventListener("click", () => { if ($("menu").open) $("menu").close(); else openDialog($("menu")); });
 guarded($("menu"), "button.item, a.item", () => {});
 $("m-info").addEventListener("click", () => openDialog($("info")));
-$("m-back").addEventListener("click", () => { openDialog($("back")); setTimeout(() => $("backtext").focus(), 60); });
+// "Can't do it": the usual reasons, one tap each, and one's own words; the AI gets them and finds another way (human.send_back)
+const REASONS = {{REASONS}};
+REASONS.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.className = "second"; b.textContent = t; b.setAttribute("aria-pressed", "false"); $("why").append(b); });
+guarded($("why"), "button", b => { const on = b.getAttribute("aria-pressed") === "true"; $("why").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b && !on))); });
+$("why").addEventListener("mousedown", e => e.preventDefault());   // the text box keeps the focus: the sheet does not move under the finger
+function openBack() { openDialog($("back")); if (!TOUCH || !REASONS.length) setTimeout(() => $("backtext").focus(), 60); }   // on a phone the reasons first, not the keyboard over them
+[$("cant"), $("canttop"), $("i-back")].forEach(b => b.addEventListener("click", openBack));
 $("backcancel").addEventListener("click", () => $("back").close());
 $("backtext").addEventListener("focus", () => $("back").classList.add("typing"));
 $("backtext").addEventListener("blur", () => $("back").classList.remove("typing"));
 $("backsend").addEventListener("click", async () => {
-  const text = $("backtext").value.trim();
-  if (!text) { $("backtext").focus(); toast("First write what the AI should do."); return; }
+  const why = $("why").querySelector("[aria-pressed=true]"), own = $("backtext").value.trim();
+  const text = [why ? why.textContent : "", own].filter(Boolean).join(". ");
+  if (!text) { $("backtext").placeholder = "Pick a reason above, or write what is wrong"; $("backtext").focus(); return; }
   await drained();
-  const j = await post("back", {text}); if (!j.ok) return;
+  const j = await post("back", {text, cant: 1}); if (!j.ok) { $("back").close(); return; }
   $("back").close(); $("backtext").value = "";
   stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, "Handed back to the AI");
 });
@@ -625,9 +646,8 @@ function armed(btn, label, set, again) {
 }
 armed($("ignore"), $("ignore-t"), skipStep, "Skip? Tap again<small>{{SKIPHINT}}</small>");
 armed($("i-skip"), $("i-skip"), skipStep, "Skip? Tap again");
-$("i-back").addEventListener("click", () => { openDialog($("back")); setTimeout(() => $("backtext").focus(), 60); });
 
-// ---- the translation (translate.py): one row of the menu, a toast when the page arrives in French ----
+// ---- the translation (translate.py): one row of the menu, a toast when it arrives ----
 let trToasted = false;
 function showTr(tr) {
   TR = tr || null;
@@ -635,11 +655,11 @@ function showTr(tr) {
   if (!tr) { row.hidden = true; return; }
   row.hidden = false;
   const lang = tr.lang_name && tr.lang !== "unknown" ? tr.lang_name : "";
-  const page = lang ? "Page in " + lang : "Page";
+  const page = lang ? "Page in " + lang : "Page", into = tr.into || "French";
   if (tr.on && tr.error && !tr.applied) { $("m-tr-t").textContent = "Retry the translation"; $("m-tr-s").textContent = tr.error; row.dataset.mode = "on"; }
-  else if (tr.on) { $("m-tr-t").textContent = "Show original"; $("m-tr-s").textContent = tr.busy || !tr.applied ? page + " · translating…" : page + " · translated into French"; row.dataset.mode = "off"; }
-  else { $("m-tr-t").textContent = "Translate into French"; $("m-tr-s").textContent = tr.foreign ? page + " · original text" : "The page is already readable"; row.dataset.mode = "on"; }
-  if (tr.on && tr.applied && !tr.busy && tr.foreign && !trToasted) { trToasted = true; toast("Page translated into French" + (lang ? " · from " + lang : "")); }
+  else if (tr.on) { $("m-tr-t").textContent = "Show original"; $("m-tr-s").textContent = tr.busy || !tr.applied ? page + " · translating…" : page + " · translated into " + into; row.dataset.mode = "off"; }
+  else { $("m-tr-t").textContent = "Translate into " + into; $("m-tr-s").textContent = tr.foreign ? page + " · original text" : "The page is already readable"; row.dataset.mode = "on"; }
+  if (tr.on && tr.applied && !tr.busy && tr.foreign && !trToasted) { trToasted = true; toast("Page translated into " + into + (lang ? " · from " + lang : "")); }
 }
 $("m-tr").addEventListener("click", async () => { const j = await post("translate", {mode: $("m-tr").dataset.mode}); if (j && j.tr !== undefined) showTr(j.tr); $("menu").close(); });
 
@@ -774,7 +794,7 @@ async function shot(take) {
     else if (r.ok) {
       try { showTr(JSON.parse(r.headers.get("X-Tr") || "null")); } catch (e) {}
       LAYOUT = r.headers.get("X-Layout") || LAYOUT;   // the layout this frame shows: sent back with a tap or a drag
-      try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: f.w || 0, h: f.h || 0, z: f.z || 1, cap: !!f.cap, caps: f.caps || []}); kbdButton(); placeKb(); wholeToast(); } } catch (e) {}
+      try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: f.w || 0, h: f.h || 0, z: f.z || 1, cap: !!f.cap, caps: f.caps || [], box: f.box || null, pg: f.pg || 0}); kbdButton(); frame(); placeKb(); wholeToast(); } } catch (e) {}
       const u = URL.createObjectURL(await r.blob()); img.src = u; if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u;
       if (note.dataset.err) { say(""); delete note.dataset.err; $("state").textContent = "{{STATE}}"; }
     }
@@ -784,7 +804,7 @@ async function shot(take) {
   busy = false;
   if (later) { later = false; shot(); }   // a click answered while this capture was out: its frame was taken before it, take one more now
 }
-img.addEventListener("load", () => { img.classList.add("ready"); apply(); });
+img.addEventListener("load", () => { const first = !img.classList.contains("ready"); img.classList.add("ready"); apply(); if (first) frame(); });
 let later = false;
 function refresh(ms) { clearTimeout(wake); wake = setTimeout(() => { if (busy) later = true; else shot(); }, ms); }   // never lost to a capture already out (a click showed only on the next 450 ms frame)
 // a live drag (a captcha slider): the image follows the finger, from the frames Chrome pushes (/stream, MJPEG) instead of one capture per
@@ -811,7 +831,7 @@ async function openNeko(take) {   // the task's tab to the front (and its deskto
     if (j.starting) { waiting(j); nekoAgain(1500); return; }
     if (j.fatal && (j.draft || j.nobrowser)) { lostPage(j); return; }
     if (!j.ok && !j.fatal && nekoTries++ < 3) { say((j.error || "The page is not responding.") + " Retrying…", undefined, j.raw); note.dataset.err = 1; nekoAgain(2500); return; }
-    nekoTries = 0; nekoRun = null;
+    nekoTries = 0; nekoRun = null; if (j.url) $("neko").dataset.src = j.url;
     say(!j.ok && j.error ? j.error : ""); if (note.dataset.err) { delete note.dataset.err; $("state").textContent = "{{STATE}}"; }
   } catch (e) { say("The task's page did not answer: the full browser opens anyway.", undefined, String(e)); }
   finally { nekoBusy = false; }
@@ -844,8 +864,11 @@ let g = null, Z = {z: 1, tx: 0, ty: 0};
 const vrect = () => view.getBoundingClientRect();
 const apply = () => { const H = document.activeElement === relay && KB.h ? KB.h : 0; img.style.height = H ? H + "px" : "";
   img.style.transform = `translate(${Z.tx}px, ${Z.ty - KB.pan}px) scale(${Z.z})`; };
+// what the keyboard leaves of the view, and the height the capture is laid out at (KB.h while the keyboard is open)
+const visH = () => view.clientHeight - Math.max(0, view.getBoundingClientRect().bottom - (vv ? vv.offsetTop + vv.height : innerHeight));
+const layH = () => document.activeElement === relay && KB.h ? KB.h : view.clientHeight;
 const clampZ = () => { const b = vrect(); Z.z = Math.min(5, Math.max(1, Z.z));
-  Z.tx = Math.min(0, Math.max(b.width - b.width * Z.z, Z.tx)); Z.ty = Math.min(0, Math.max(b.height - b.height * Z.z, Z.ty)); apply(); };
+  Z.tx = Math.min(0, Math.max(b.width - b.width * Z.z, Z.tx)); Z.ty = Math.min(0, Math.max(Math.min(b.height, visH()) - layH() * Z.z, Z.ty)); apply(); };
 const zoomAt = (vx, vy, nz) => { const k = nz / Z.z; Z.tx = vx - (vx - Z.tx) * k; Z.ty = vy - (vy - Z.ty) * k; Z.z = nz; clampZ(); };
 const box = () => { const b = vrect(), H = document.activeElement === relay && KB.h ? KB.h : b.height;
   const nw = img.naturalWidth || b.width, nh = img.naturalHeight || H;
@@ -873,6 +896,31 @@ const shrunk = () => FIELDS.z < 0.95 || shown() < 0.9;
 const onCaptcha = p => !!FIELDS.w && (FIELDS.caps || []).some(r => inRect([p[0] * FIELDS.w, p[1] * FIELDS.h], r));
 let wholeSaid = false;
 function wholeToast() { if (wholeSaid || !TOUCH || KEEP || !img.classList.contains("ready") || shown() >= 0.9) return; wholeSaid = true; toast("Whole page shown · pinch or double-tap to zoom", 3500); }
+// a page shown scaled down opens on the form to look at (controls.js formBox), as wide as the screen; one button shows the whole page and
+// comes back. The human's own zoom or move wins: nothing moves by itself after it, until another page is there.
+let onPage = "", framed = "", framedAt = 0, framedBox = "", tapThen = null, mine = false;   // the page on screen, the one framed last; the human moved it since
+function frameZoom() {   // {z, tx, ty} that shows the form, or null: no form, or a page already readable
+  const f = FIELDS.box; if (!f || !FIELDS.w || !TOUCH || shown() >= 0.9) return null;
+  const b = vrect(), k = box(), s = k.width / FIELDS.w, z = Math.min(b.width / (f[2] * s), 1 / s, 5);
+  if (z < 1.15) return null;
+  const w = f[2] * s * z, h = f[3] * s * z;
+  return {z, tx: (b.width - w) / 2 - (k.left + f[0] * s) * z, ty: Math.max(8, (b.height - h) / 2) - (k.top + f[1] * s) * z};
+}
+function zoomButton() { const to = frameZoom(); $("zoom").hidden = !to && Z.z <= 1; $("zoom").textContent = Z.z > 1 ? "Whole page" : "Zoom on the form"; }
+function frame() {
+  if (!img.classList.contains("ready") || document.activeElement === relay) return;
+  if (!FIELDS.pg) return;   // between two pages
+  const page = LAYOUT + "/" + FIELDS.pg;   // a layout of a document at an address: the page after a click is another one
+  if (page !== onPage) { onPage = page; mine = false; tapThen = lastTap; if (Z.z > 1 && !frameZoom()) { Z.z = 1; clampZ(); } }   // whole until it has a form
+  // a page still settling (its form drawn after the first frame) is framed again, until a first touch
+  const settling = page === framed && !mine && lastTap === tapThen && Date.now() - framedAt < 4000 && String(FIELDS.box) !== framedBox;
+  if (!mine && (page !== framed || settling)) { const to = frameZoom();
+    if (to) { if (!settling) framedAt = Date.now(); framed = page; framedBox = String(FIELDS.box); wholeSaid = true; Object.assign(Z, to); clampZ(); } }
+  if (!mine && !FIELDS.box && Z.z > 1) { framed = ""; Z.z = 1; clampZ(); }   // the form went away in place (« Your post is online »): whole again
+  zoomButton();
+}
+$("zoom").addEventListener("pointerdown", e => e.stopPropagation());
+$("zoom").addEventListener("click", () => { mine = true; if (Z.z > 1) Z.z = 1; else Object.assign(Z, frameZoom() || {}); clampZ(); zoomButton(); });
 const P = new Map();
 let lastTap = null;   // where the last tap went, in the tab's CSS pixels (the field the site then says is focused must contain it)
 const tapAt = (p, n) => { lastTap = [p[0] * (FIELDS.w || 1), p[1] * (FIELDS.h || 1)]; const d = $("tapdot"); d.style.left = p[2] + "px"; d.style.top = p[3] + "px";
@@ -916,7 +964,6 @@ function flushTap() { if (!tapTimer) return; clearTimeout(tapTimer); tapTimer = 
 const busyDialog = () => !!document.querySelector("dialog[open]");
 view.addEventListener("pointerdown", e => {
   if (held || !alive || NEKO || NOPAGE || busyDialog()) return;
-  hideHint();
   if (e.pointerType === "mouse") return mouseDown(e);
   e.preventDefault();   // no mouse events after it: the relay keeps the focus, the phone's keyboard stays open while the page is touched
   view.setPointerCapture(e.pointerId); P.set(e.pointerId, e);
@@ -930,10 +977,10 @@ view.addEventListener("pointermove", e => {
   if (g.mode === "pinch") { if (P.size < 2) return; const [a, b] = [...P.values()]; const v = vrect();
     const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
     const nz = Math.min(5, Math.max(1, g.z0 * d / g.d0)), k = nz / g.z0;
-    Z.tx = (mx - v.left) - ((g.mx - v.left) - g.tx0) * k; Z.ty = (my - v.top) - ((g.my - v.top) - g.ty0) * k; Z.z = nz; clampZ(); return; }
+    Z.tx = (mx - v.left) - ((g.mx - v.left) - g.tx0) * k; Z.ty = (my - v.top) - ((g.my - v.top) - g.ty0) * k; Z.z = nz; mine = true; clampZ(); zoomButton(); return; }
   const dx = e.clientX - g.x, dy = e.clientY - g.y;
   if (!g.mode && Math.hypot(dx, dy) > 9) { cancelTap(); g.mode = gestureMode(dx, dy, Z.z, KEEP, !!FIELDS.cap, onCaptcha(g.pts[0])); if (g.mode === "drag") dragStart(g.pts[0]); }
-  if (g.mode === "pan") { const b = vrect(); const ny = Z.ty + (e.clientY - g.ly), lim = b.height - b.height * Z.z;
+  if (g.mode === "pan") { mine = true; const b = vrect(); const ny = Z.ty + (e.clientY - g.ly), lim = b.height - b.height * Z.z;
     const over = ny > 0 ? ny : ny < lim ? ny - lim : 0;
     Z.tx += e.clientX - g.lx; Z.ty = ny; clampZ(); g.lx = e.clientX; g.ly = e.clientY;
     if (over) { g.acc -= over * 1.2; if (Date.now() - g.t > 70 && Math.abs(g.acc) > 4) { send("scroll", {dy: g.acc}); g.acc = 0; g.t = Date.now(); } } }
@@ -965,7 +1012,7 @@ view.addEventListener("pointerup", e => {
     if (f && f.t === "t") relayOpen(f);
     else if (f && f.t === "c") relay.blur();
     else if (document.activeElement === relay) relayCut();   // a word being composed already went: a late correction must not erase elsewhere
-    const zoom = q => { if (document.activeElement === relay) relay.blur(); zoomAt(q[2], q[3], Z.z > 1 ? 1 : 2.5); };
+    const zoom = q => { if (document.activeElement === relay) relay.blur(); mine = true; zoomAt(q[2], q[3], Z.z > 1 ? 1 : 2.5); zoomButton(); };
     tapped(p, zoom, tapAt, KEEP || shrunk() ? TAP_MS : 0);
   }
   else if ((g.mode === "scroll" || g.mode === "pan") && Math.abs(g.acc) > 0) send("scroll", {dy: g.acc});
@@ -999,7 +1046,7 @@ function mouseUp(e) {
 }
 view.addEventListener("wheel", e => {
   if (held || !alive || NEKO || NOPAGE || busyDialog()) return;
-  e.preventDefault(); hideHint();
+  e.preventDefault();
   const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? view.clientHeight : 1, p = rel(e);
   if (!wheelAcc) { wheelAcc = {x: p[0], y: p[1], dx: 0, dy: 0}; requestAnimationFrame(() => { const w = wheelAcc; wheelAcc = null; send("wheel", w); }); }
   wheelAcc.dx += e.deltaX * k; wheelAcc.dy += e.deltaY * k;

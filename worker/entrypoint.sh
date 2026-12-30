@@ -72,9 +72,8 @@ else
   export CHROME_EXTRA="--disable-features=OverscrollHistoryNavigation"
 fi
 export CHROME_EXTRA="${CHROME_EXTRA:-}"
-# Neko login. No VNC_PASSWORD -> the fixed default "jev", which the back-office links log in with. Safe only
-# because ports are published on 127.0.0.1 (and reached over a private network such as Tailscale).
-# Set VNC_PASSWORD to require a real one (then the link asks for it).
+# Neko login: VNC_PASSWORD, a random one per browser made by the engine (runtime.screen_env) or the user's own (.env).
+# None given (an engine older than that) -> the login "jev" its links use.
 export NEKO_MEMBER_MULTIUSER_USER_PASSWORD="${VNC_PASSWORD:-jev}" NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD="${VNC_PASSWORD:-jev}"
 # WebGL: the host GPU through Vulkan when the render node is passed in and a real device answers, else SwiftShader
 # (gl-flags says why; run as `neko`, the user Chrome runs as, so the node's permissions are the ones that count).
@@ -85,4 +84,9 @@ echo "WebGL flags: $GL_FLAGS" >&2   # `podman logs` says which mode was picked: 
 # worker said navigator.language fr-FR but Intl en-US, 12 h clock, "1,234.5" (measured 2026-11-20, #49), a mismatch a
 # real French desktop never shows. fr-FR -> LANGUAGE=fr_FR:fr. Messages only: no glibc locale is needed for it.
 export LANGUAGE="${LANGUAGE:-$(printf %s "$WORKER_LANG" | tr - _):${WORKER_LANG%%-*}}"
+# what the browser tells sites it reads: fr-FR,fr,en-US,en; de-DE,de,en-US,en; en-US,en
+BASE_LANG="${WORKER_LANG%%-*}"; ACCEPT_LANGS="$WORKER_LANG"
+[ "$BASE_LANG" = "$WORKER_LANG" ] || ACCEPT_LANGS="$ACCEPT_LANGS,$BASE_LANG"
+[ "$BASE_LANG" = en ] || ACCEPT_LANGS="$ACCEPT_LANGS,en-US,en"
+export ACCEPT_LANGS
 exec "$@"

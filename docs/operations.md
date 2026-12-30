@@ -74,7 +74,7 @@ bin/admin task add acme "Post this text on X, stop before Publish" --sites x.com
 
 Requirements: `uv`, and `podman` (with `podman-compose`) **or** Docker with the compose plugin.
 Secrets live in `.env` at the instance's root (gitignored, chmod 600; see `.env.example`):
-`VNC_PASSWORD`, optional `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL` (phone notifications: a
+optional `VNC_PASSWORD` (your own password for the browser screens, below), `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL` (phone notifications: a
 human step with the worker's link, a result to check, a failed task; a task that ended well says nothing). `TYPESAFE_API_KEY` is read from your environment (jev's model).
 On Telegram a login, captcha, 2FA or blocked site comes with two buttons: « Open to log in » and
 « Skip » (asked « Yes, skip this step / No » first): the task goes on without that site (its pages are skipped, the autopilot leaves
@@ -104,7 +104,7 @@ never in a loop). **A task `en_cours` with nobody on it** (Claude died, the time
 « Done » on a login, captcha, 2FA or blocked page (a blocked site's pause is lifted), « Skip » (the task goes on
 without that site, blocked pages included; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (« Done »
 too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
-« Done » again on a result to check, « Hand back to the AI » with a text on any waiting task (`human.send_back`: an
+« Done » again on a result to check, « Hand back to the AI » (« Can't do it » on the take-over page) with a text on any waiting task (`human.send_back`: an
 instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page), « Lift pause » on
 a paused site. Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the
 task, whether it was launched from the back-office or driven from a terminal: Claude is asked again with the task's
@@ -121,10 +121,10 @@ reader per bot on the machine, long polling, only `TELEGRAM_CHAT_ID`) and, like 
 final click to validate, blocked site) opens the **take-over page** (`browsie/remote.py`), one link that adapts to
 what opens it. **The page** (redesigned 2026-11-21, the user on task 874: « trop d'info et de texte, ça fait vieux logiciel »): a thin bar
 with the site and the state in one word (« taobao.com · Login »), the tab under it, one main button (« Done », at the thumb on a
-touch screen, in the bar with a mouse, the same place in every view: on the phone it used to jump to the bar in « PC version ») and a ⋯ menu for the rest: « Show original » / « Translate into French » (with the page's language),
-« Task details » (the full sentence of what to do, the page's address, the task's goal, the password and gesture help, « Hand back to the AI », « Skip this step », the back-office link: nothing the page used to show is lost), « Hand back to the AI », « PC version » /
-« Phone version », « Full browser », the back-office, « Skip this step ». One line of instruction floats over the
-tab and fades after 5 s or at the first touch; toasts say what happened (« Page translated into French · from Chinese »,
+touch screen, in the bar with a mouse, the same place in every view: on the phone it used to jump to the bar in « PC version ») « Can't do it » beside it, and a ⋯ menu for the rest: « Show original » / « Translate into French » (your language, with the page's),
+« Task details » (the full sentence of what to do, the page's address, the task's goal, the password and gesture help, « Can't do it », « Skip this step », the back-office link: nothing the page used to show is lost), « PC version » /
+« Phone version », « Full browser », the back-office, « Skip this step ». The line under the bar says what to do
+for as long as the page is open (a tap opens « Task details »; in the back-office's panel the panel's header says it); toasts say what happened (« Page translated into French · from Chinese »,
 « Selected: +33 France »). On a **PC** (a window 900 px wide or more without a coarse pointer) the same page shows the same capture at the
 window's size with the desktop browser (no User-Agent, no touch: `Emulation.setDeviceMetricsOverride` with `mobile: false`; a page wider
 than the window is laid out at its own width and scaled down, as on a phone below):
@@ -194,7 +194,7 @@ here; the log keeps the Chrome version past the 80 characters of the User-Agent 
 alone, PC version, reconciler restarted (measured on Chrome 158: a connection cut without any reset leaves nothing behind).
 **What the site can still see** (measured 2026-11-21 on the worker, nothing falsified): the WebGL renderer is the worker's AMD
 GPU and `deviceMemory` is the PC's. Values of the real Pixel (architecture and bitness empty, platform string) are estimated, its
-screen was off when they were to be read. A page that is **not in French or English** is translated into French in the tab itself
+screen was off when they were to be read. A page that is **neither in your language nor in English** is translated into your language (French in the examples below) in the tab itself
 (`browsie/translate.py` + `translate.js`): the visible text nodes, `placeholder`, `aria-label` and the value of nameless buttons
 are replaced in place, in an isolated world the site cannot see (made with `Page.createIsolatedWorld`: `Runtime.enable`, a known
 way to see a driven tab, is never sent; `Page.enable` is, without it the browser does not put the script in the pages the tab loads later:
@@ -204,7 +204,7 @@ model that fails is skipped for 2 minutes, the batches go to the fallback), else
 texts on screen first; a portal of 460 texts, first screen in 3.4 s and all of it in 20 s for 0.006 USD). The language is told by the
 writing of the text first (Chinese sites declare `lang="en"` or nothing), the attribute only to tell Latin languages apart. A bar
 under the header says « Page in Chinese · translated into French » with « Show original » / « Translate into French » (the choice is kept for
-the task); on a French or English page only a quiet « Translate into French » is offered. Short label-like strings (24 characters, four words, no digit, no address) are cached on disk by hash, so
+the task); on a page in your language or in English only a quiet « Translate into French » is offered. Short label-like strings (24 characters, four words, no digit, no address) are cached on disk by hash, so
 the next page of a site is instant and free; a text already with a model is never sent twice, a refused key stops the calls. Never translated: anything of a captcha (Alibaba's `nc_` and baxia, geetest, anything named captcha, and a captcha's own frame such as
 Taobao's `/_____tmd_____/punish`: on task 874 a French label too long for its track went inside the slider; a captcha's frame is told by
 its host and path only, never its query string, and a box that holds a field to type in is the form a captcha sits in, not the captcha:
@@ -244,9 +244,13 @@ renderer process: a cached one can be the site's own world), and it carries the 
 same for every connection (measured 2026-11-21: a second `Page.createIsolatedWorld("jevctl")` returned the context that held the script of the
 service before), so an older version left in a tab is replaced, never kept. On the PC the same sheet opens as a card, its search field
 focused. In Neko nothing changes: Neko streams the whole screen, the native list shows in its video and is usable there (measured). A draft to validate keeps its desktop size (X drops its drafts when the layout turns mobile): the phone
-shows it scaled down, pinch or double-tap to zoom, one finger to pan, a swipe past the edge scrolls the page. Every view has
-the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; on a final click to validate, it ends the task; both ask a second tap), « Hand back to the AI » (a text, the IA takes the page back), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
-`?mode=pc`, `?mode=neko`). **Where it opens**: in the back-office on a computer (a window 900 px wide or more, no touch screen), « Take over »,
+shows it scaled down and opens on its form (« Framed on the form », below), pinch or double-tap to zoom, one finger to pan, a swipe past the edge scrolls the page. Every view has
+the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; on a final click to validate, it ends the task; both ask a second tap), « Can't do it » (below), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
+`?mode=pc`, `?mode=neko`). **Framed on the form** (phone): a page shown scaled down (a draft, a desktop page) opens zoomed on the block that holds the button the
+task names (`a_valider --click`), else the field in use, else the largest field (`controls.js` `formBox`), once per page; « Whole page » /
+« Zoom on the form » switches, and your own pinch or pan is never undone. **« Can't do it »** asks « What is the problem? » with one-tap reasons
+for the step (« I don't have the password », « The button does not work »…) and a free text; the AI gets the page back with the reason and is
+told not to ask for the same step again (`human._cannot`), and on a final click to check first whether it went through. **Where it opens**: in the back-office on a computer (a window 900 px wide or more, no touch screen), « Take over »,
 « Watch live », « Open screen » and « Wake screen » open a panel on the right of the app (70 % of the window, a button for the full
 window, remembered). Its header keeps the task's title and the sentence of what to do; the page is loaded with `?embed=<the app's origin>`
 and tells the panel when it is there and when the step is over (`postMessage`): the panel then closes on its own. While the AI works, the
@@ -439,7 +443,15 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
 - **Export from the back-office**: the profile card has an "Export" button (profile stopped only). The back-office cannot
   read profile folders, so it asks the reconciler to build the archive into `data/exports/`, then serves it once (password +
   single-use token) and deletes it; unserved archives expire after 15 min. Same `.tar.gz` as `admin profile export`.
-- Neko logs in as `jev` with a fixed default password (ports are loopback-only; session cookie is not sent cross-site). Set `VNC_PASSWORD` for a real one.
+- Each browser screen (Neko) has its own random password, made at its first start and kept in `data/neko/<port>.env` (mode 600), never in
+  `compose.workers.yaml`, a phone message or the terminal: the back-office's screens log in with it by themselves, and messages link to
+  `/wake/<name>`. `VNC_PASSWORD` in `.env` replaces it with yours, for every browser: Neko then asks for it. A browser created before
+  2026-12-30 keeps the old fixed password (`jev`) until its next start recreates its container (`data/neko/<port>` holds what the container
+  really runs with, so links follow it). Ports are loopback-only; the session cookie is not sent cross-site.
+- **Your language** (`runtime.user_lang`): « Your language » in Settings (`BROWSER_LANG`, e.g. `en-US`), else this computer's (`LANG`), else `en-US`;
+  an install that had agents before 2026-12-30 stays in French until you say otherwise. It sets what new browsers tell sites
+  (`navigator.languages`, `Intl`) and what the take-over page translates into. An agent keeps the language of its first start
+  (`identities.lang`), copies included: a logged-in account that changes language overnight looks stolen.
 - After editing `worker/`, run `bin/admin build`, then recreate the worker (stop, remove its container, start).
 - The Neko screen reconnects by itself (#164): when the media connection dies while the browser stays up (the viewer's
   `tailscaled` restarted, a Wi-Fi change), Neko's own client keeps the last frame and never reconnects. `worker/neko-watchdog.js`,

@@ -42,7 +42,7 @@ Most browser automation breaks the moment a session expires or a site asks for a
   </picture>
 </p>
 
-When a run hits a login, captcha, 2FA prompt, or final button, tap **Take over** in the back-office (or open `/wake/<name>` to wake a profile browser) to control the live tab, in a panel beside your tasks on a computer or full screen on your phone, with **Task details**, **Done**, **Skip** (`Skip this step`), or **Hand back to the AI**. Expired sessions and blocked sites also expose **Log back in** in the back-office, plus **Full result** and **Lift pause** in Telegram alerts.
+When a run hits a login, captcha, 2FA prompt, or final button, tap **Take over** in the back-office (or open `/wake/<name>` to wake a profile browser) to control the live tab, in a panel beside your tasks on a computer or full screen on your phone, with **Task details**, **Done**, **Skip** (`Skip this step`), or **Can't do it** (say why, the AI goes on from there). On a phone, the page opens zoomed on the form. Expired sessions and blocked sites also expose **Log back in** in the back-office, plus **Full result** and **Lift pause** in Telegram alerts.
 
 ### Any harness, any provider, any model
 

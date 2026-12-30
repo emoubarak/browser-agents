@@ -41,7 +41,11 @@ CATALOG = [
     ("NEKO_NAT1TO1", "links", "This machine's address for the browser screens", False,
      "The IP or host name your browser reaches this PC on for the live view (e.g. its LAN or VPN IP). "
      "Picked up by each browser at its next start."),
-    ("VNC_PASSWORD", "links", "Browser password (optional)", True, "Empty: the default login “jev”. Picked up by each browser at its next start."),
+    ("VNC_PASSWORD", "links", "Password of the browser screens (optional)", True,
+     "Empty: each browser gets its own random password, and the app logs you in. With one here, each screen asks for it. Picked up by each browser at its next start."),
+    ("BROWSER_LANG", "links", "Your language", False,
+     "The language of the browsers, and the one pages are translated into when you take over. E.g. en-US, fr-FR or de-DE. "
+     "An agent keeps the language it started with. Empty: this machine's language (French on an install older than this setting)."),
     ("CLAUDE_MAX_PARALLEL", "launch", "Most runs at the same time", False, "Empty: 3."),
     ("CLAUDE_MAX_MINUTES", "launch", "Longest run (minutes)", False, "Empty: 60."),
     ("ORCHESTRATOR_HARNESS", "orch", "Tool that reads typed requests", False,
@@ -101,14 +105,14 @@ CATALOG = [
     ("ACCOUNTS_PER_DAY", "mail", "Most accounts created on one site in a day", False, "Empty: 3."),
     ("ALIASES_PER_DAY", "mail", "Most aliases invented on one domain in a day", False, "Empty: 5."),
 ]
-GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links and access",
+GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links, access and language",
           "approvals": "Approvals", "launch": "Runs from the back-office", "local": "Local models (optional)",
           "orch": "One-sentence tasks (optional)", "proxy": "Proxy (optional)", "stealth": "Stealth (optional)",
           "mail": "Account creation (optional)"}
 GROUP_HELP = {
     "ai": "At least one model provider drives tasks: Jev (TypeSafe) or the model you name picks the clicks, OpenRouter runs the autopilot and the other models.",
     "phone": "Optional. Get a notification on Telegram or ntfy when a task needs you (login, captcha, final click).",
-    "links": "Addresses your phone opens: links in notifications and the live browser view.",
+    "links": "Addresses your phone opens (links in notifications, the live browser view), and your language.",
     "approvals": "Who makes the final click: you, or the agent.",
     "launch": "How many runs and how long they may last when started from the back-office.",
     "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
@@ -151,6 +155,7 @@ CHECK = {"CLAUDE_MAX_PARALLEL": _INT, "CLAUDE_MAX_MINUTES": _INT,
          "ORCHESTRATOR_MODEL": (r"[\w.\-/:@~]+(,[\w.\-/:@~]+)*", "a model identifier, or several separated by commas, without spaces"),
          "NTFY_URL": _URL, "TEXT_MODEL_BASE_URL": _URL, "LOCAL_MODEL_URL": _URL, "DECISION_LOCAL_URL": _URL,
          "PROXY_HOST": (r"[A-Za-z0-9.-]+(:[0-9]+)?", "a server name, e.g. proxy.example.com"),
+         "BROWSER_LANG": (r"[a-z]{2,3}(-[A-Z]{2})?", "a language, e.g. en-US or fr-FR"),
          "WORKER_TZ": _TZ, "PROXY_TZ": _TZ}
 
 

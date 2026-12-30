@@ -18,7 +18,7 @@ the rest (translation, the task's details in full, « Renvoyer à l'IA », the o
   clicks, drags and hovers, the wheel scrolls where the pointer is, the keyboard types (/input too). Neko (view "neko": the worker's real
   desktop) is one menu row away, with the task's tab brought to the front first and any emulated size cleared (/neko).
 A touch or a click on a native control (a select's list, a date, a colour…) is never sent: the page opens its own sheet (controls.py).
-In every view, a page that is not in French or English is translated into French in the tab itself (translate.py); the original text
+In every view, a page in neither the user's language nor English is translated into theirs in the tab itself (translate.py); the original text
 is back before the agent gets the tab again. The main button of human.actions (« C'est fait » on login/captcha/2FA/blocked: the task
 goes on; on a_valider « J'ai cliqué « Submit » », the site's own label, else « C'est fait »: the task is termine through the host) and
 « Ignorer » (human.ignore, where the task can go on without the site) ask a second tap; « Renvoyer à l'IA » sends a text
@@ -85,9 +85,9 @@ STATUS_FR = {"login": "Login needed", "captcha": "Captcha", "2fa": "2FA code", "
              "annulee": "Cancelled", "en_cours": "Running", "en_attente": "Waiting"}
 STATE_WORD = {"login": "Login", "captcha": "Captcha", "2fa": "Code", "a_valider": "Ready", "bloque": "Blocked",
               "a_verifier": "To check"}   # the take-over page's bar: the state in one word
-HINT = {"login": "Log in, then tap Done", "captcha": "Solve the captcha, then tap Done",
+HINT = {"a_verifier": "Read the result, then tap Done", "login": "Log in, then tap Done", "captcha": "Solve the captcha, then tap Done",
         "2fa": "Enter the code you received, then tap Done", "bloque": "Get through the check, then tap Done",
-        "a_valider": "Read it over, make the last click yourself, then tap Done"}   # the one line that fades (the full sentence is in "Task details")
+        "a_valider": "Check it, make the last click, then tap Done"}   # the line that stays above the page (the full sentence is in "Task details")
 TAKE_OVER = "the take-over page"   # the `source` given to human.*: it ends up in the journal ("… (from the take-over page)")
 
 
@@ -198,6 +198,15 @@ def instruction(t) -> str:
     return actions(t)["todo"]
 
 
+def hint(t, act: dict) -> str:
+    """The one line that stays on screen above the page: what to do, with the button's own name when the task said it."""
+    if act.get("nopage"):
+        return act["todo"]
+    if t["status"] == "a_valider" and act.get("click"):
+        return f"Check it, press “{act['click']}”, then tap Done"
+    return HINT.get(t["status"], "")
+
+
 def actions(t) -> dict:
     """The human step's sentence and buttons (human.actions), with the site the step is on."""
     from .human import actions as of
@@ -244,6 +253,28 @@ def browser_run(t) -> str:
         return json.load(urllib.request.urlopen(f"http://127.0.0.1:{r['cdp_port']}/json/version", timeout=2))["webSocketDebuggerUrl"].rsplit("/", 1)[-1]
     except (OSError, ValueError, KeyError, TypeError):
         return ""
+
+
+def screen(t, wait: float = 6) -> str:
+    """The address of the task's full browser once Neko answers ("" = not yet). Neko comes up about a second after the browser:
+    opened in between, its page stays on its login form. Read again at each opening: a restart can change the password."""
+    import urllib.request
+    from .service import novnc_url
+    con = db.connect()
+    try:
+        r = con.execute("select novnc_port from identities where name=?", (worker_of(t),)).fetchone()
+    finally:
+        con.close()
+    end = time.time() + wait
+    while r:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{r['novnc_port']}/health", timeout=2).close()
+            return novnc_url(r["novnc_port"])
+        except (OSError, ValueError):   # refused, reset, or cut while it starts
+            if time.time() > end:
+                break
+            time.sleep(0.15)
+    return ""
 
 
 def reopen(tid: int) -> None:
@@ -445,6 +476,7 @@ class Session:
         self.captcha = False      # a captcha is on screen (controls.js fields()): sharper frames
         self.cast: "ScreenCast | None" = None   # frames pushed by Chrome while a finger drags (/stream), on a connection of their own
         self.tr: translate.PageTranslator | None = None
+        self.tr_into = "fr"       # the language it writes, kept for the journal once it has stopped
         if self.cdp:
             self.cdp.call("Page.bringToFront")
         else:
@@ -525,6 +557,7 @@ class Session:
             return
         try:
             self.tr = translate.PageTranslator(self.port, self.target, TR_MODE.get(self.tid, "auto")).start()
+            self.tr_into = getattr(self.tr, "lang", "fr")
         except Exception as exc:
             print(f"take-over: translation not started: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
             self.tr = None
@@ -723,7 +756,7 @@ class Session:
         if self.base and self.widest > self.base[0]:
             parts.append(f"{'desktop ' if self.desktop else ''}page laid out {self.widest} px wide to show it whole on a {self.base[0]} px screen")
         if stats and stats["texts"]:
-            line = translate.summary(stats, lang)
+            line = translate.summary(stats, lang, self.tr_into)
             parts.append(line[0].lower() + line[1:])
         if self.device:
             parts.append(device_line(self.device))
@@ -913,12 +946,12 @@ class Undone(Exception):
     """A take-over action the task refused (already resumed, not waiting): the page says so, never « c'est noté »."""
 
 
-def send_back(con, tid: int, text: str) -> str:
+def send_back(con, tid: int, text: str, cant: bool = False) -> str:
     """« Renvoyer à l'IA »: what the human says goes to the IA, the task is « en cours » again (human.send_back)."""
     from . import human
     from .service import Refused
     try:
-        return human.send_back(con, tid, text, TAKE_OVER)
+        return human.send_back(con, tid, text, TAKE_OVER, cant=cant)
     except Refused as exc:
         raise Undone(str(exc)) from exc
 
@@ -947,7 +980,7 @@ def tr_info(s: "Session | None") -> dict | None:
         return None
     snap = tr.snapshot()
     snap["lang_name"] = translate.language_name(snap["lang"])   # the English name: the take-over page's menu row
-    snap["lang_fr"] = translate.language_fr(snap["lang"])      # the old French one: a page opened on a phone before the deploy still reads it
+    snap["into"] = translate.language_name(getattr(tr, "lang", "fr"))
     return snap
 
 
@@ -1252,12 +1285,12 @@ class Handler(BaseHTTPRequestHandler):
                     .replace("{{STATUS}}", _esc(t["status"])).replace("{{STATUS_FR}}", _esc(STATUS_FR.get(t["status"], t["status"])))
                     .replace("{{STATUS_LABELS}}", json.dumps(STATUS_FR).replace("<", "\\u003c"))
                     .replace("{{SKIP}}", "1" if act["skip"] else "").replace("{{DONE}}", _esc(act["done"] or "Done"))
-                    .replace("{{BACKHINT}}", _esc(act["back_hint"])).replace("{{BACK}}", "1" if act["back"] else "").replace("{{SKIPHINT}}", _esc(act["skip_confirm"]))
+                    .replace("{{BACKHINT}}", _esc(act["back_hint"])).replace("{{REASONS}}", json.dumps(act.get("reasons") or []).replace("<", "\\u003c")).replace("{{BACK}}", "1" if act["back"] else "").replace("{{SKIPHINT}}", _esc(act["skip_confirm"]))
                     .replace("{{NOPAGE}}", "1" if act.get("nopage") else "").replace("{{RESULT}}", _esc((t["result"] or "")[:6000]))
                     .replace("{{DETAIL}}", _esc((t["detail"] or "")[:600])).replace("{{SITE}}", _esc(step_site(t)))
                     .replace("{{TODO}}", _esc(act["todo"])).replace("{{OFFICE}}", _esc(office_link(tid)))
                     .replace("{{STATE}}", _esc(STATE_WORD.get(t["status"], STATUS_FR.get(t["status"], t["status"]))))
-                    .replace("{{HINT}}", _esc(HINT.get(t["status"], "") if not act.get("nopage") else ""))
+                    .replace("{{HINT}}", _esc(hint(t, act)))
                     .replace("{{CONFIRM}}", _esc(act["confirm"]))
                     .replace("{{AUTOCOMPLETE}}", "one-time-code" if t["status"] == "2fa" else "on")
                     .replace("{{INPUTMODE}}", "numeric" if t["status"] == "2fa" else "text"))
@@ -1270,13 +1303,16 @@ class Handler(BaseHTTPRequestHandler):
             if not hold(tid, client, take=q.get("take") == "1"):
                 return self._json(423, {"ok": False, "held": True})
             why = to_front(tid)
+            url = "" if why else screen(t)
+            if not why and not url:
+                why = {"error": "The full browser is not answering yet."}
             if not why and t["status"] != "a_valider" and translating():
                 try:
                     if not session(tid, view="neko").tr:   # Neko shows the tab: its text is translated here too (no emulation)
                         drop(tid)
                 except Exception as exc:
                     print(f"take-over: pc session not started: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
-            return self._json(200, {"ok": not why, "error": "", **why})
+            return self._json(200, {"ok": not why, "error": "", "url": url, **why})
         if action == "state":
             held = not hold(tid, client, take=q.get("take") == "1")
             s = SESSIONS.get(tid)
@@ -1329,6 +1365,9 @@ class Handler(BaseHTTPRequestHandler):
                     fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
                     if fields is not None:
                         s.captcha = bool(fields.get("cap"))
+                        if s.view == "phone" and (s.keep or s.desktop):   # shown scaled down: the page frames the form
+                            from .human import final_click
+                            fields["box"] = s.ctl(f"formBox({json.dumps(final_click(t))})")
             except Exception as exc:
                 drop(tid)
                 return self._json(503, _error(exc))
@@ -1364,7 +1403,7 @@ class Handler(BaseHTTPRequestHandler):
             con = db.connect()
             try:
                 msg = (resume(con, tid) if action == "done" else skip(con, tid) if action == "ignore"
-                       else send_back(con, tid, str(body.get("text") or "")[:4000]))
+                       else send_back(con, tid, str(body.get("text") or "")[:4000], cant=bool(body.get("cant"))))
             except Undone as exc:
                 why = str(exc).strip().rstrip(".")   # the refusal may end with a full stop already (human.Refused)
                 return self._json(409, {"ok": False, "error": f"{why[:1].upper()}{why[1:]}."})
@@ -1390,13 +1429,13 @@ class Handler(BaseHTTPRequestHandler):
             if s and s.tr:
                 s.tr.set_mode(mode)
             return self._json(200, {"ok": True, "tr": tr_info(s)})
-        if action == "labels":   # the sheet's option labels in French, when the page is translated
+        if action == "labels":   # the sheet's option labels in the user's language, when the page is translated
             s = SESSIONS.get(tid)
             tr = s.tr if s else None
             if not tr or not tr.key or not tr.info.get("on"):   # only while the page is translated (docs/policy.md)
                 return self._json(200, {"labels": {}})
             out, st = controls.translate_labels([str(x)[:200] for x in (body.get("texts") or [])], tr.info.get("lang", "unknown"), tr.key,
-                                                tr.asker, tr.stopping.is_set)
+                                                tr.asker, tr.stopping.is_set, into=getattr(tr, "lang", "fr"))
             for k in ("texts", "calls", "ms", "cost"):
                 tr.stats[k] += st[k]
             return self._json(200, {"labels": out, "error": translate.fr_reason(st["error"]) if st["error"] and not out else ""})

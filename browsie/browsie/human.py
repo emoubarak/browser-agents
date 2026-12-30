@@ -186,17 +186,29 @@ def final_click(t) -> str:
         return ""
 
 
+# why a human cannot do the step: what « Can't do it » offers, before a free text
+REASONS = {"login": ["I don't have the password", "The site refuses my login", "I don't have an account there"],
+           "captcha": ["The captcha keeps coming back", "The captcha does not load"],
+           "2fa": ["I did not get a code", "The code is refused"],
+           "bloque": ["The check never passes", "The page does not load"],
+           "a_valider": ["Something is wrong on the page", "The button does not work", "I don't want to send this"],
+           "a_verifier": ["The result is wrong", "Something is missing"]}
+
+
 def actions(t, site: str = "") -> dict:
     """What a waiting task asks of the human and what its buttons say: the one source the take-over page, the
     back-office and Telegram draw from (never « C'est posté » on a form, a listing or a cart).
     todo: the sentence above the page; done: the main button ("" = none); confirm: its question; skip: « Ignorer »
     applies (on a_valider too: the click is not made), skip_confirm: its question; back: « Renvoyer à l'IA » applies (any human step: the IA takes the page back with what the human says);
-    back_hint: the placeholder of that text; nopage: an a_valider with nothing in the browser (--no-page): the page
+    back_hint: the placeholder of that text; reasons: the usual ones, one tap each (« Can't do it »); click: the site's own
+    label of the final click; nopage: an a_valider with nothing in the browser (--no-page): the page
     shows the result to copy instead of the tab."""
     status, on = t["status"], f"on {site}" if site else "on the site"
     out = {"todo": "", "done": "", "confirm": "", "skip": status in db.NEEDS_HUMAN, "back": status in db.NEEDS_HUMAN,
            "skip_confirm": "The task goes on without this site: what was to be done there will not be done.",
            "back_hint": "What is wrong or what is left to do (e.g. “use the Google account instead”)"}
+    out["reasons"] = REASONS.get(status, [])
+    out["click"] = final_click(t) if status == "a_valider" else ""
     if status in HUMAN_STEPS:
         out["todo"] = {"login": f"Log in {on}, then tap “Done”.",
                        "captcha": f"Solve the captcha {on}, then tap “Done”.",
@@ -227,17 +239,38 @@ def actions(t, site: str = "") -> dict:
     return out
 
 
-def send_back(con, tid: int, text: str, source: str, engine: str = "") -> str:
+def _cannot(t, text: str) -> str:
+    """What the AI is told when the human answers « Can't do it »: why, and that asking for the same thing again is no answer."""
+    text = text.strip()
+    text += "" if text[-1:] in ".!?" else "."
+    if t["status"] == "a_valider":
+        click = final_click(t)
+        return (f"The user stopped at the final click{f' (“{click}”)' if click else ''} and did not confirm it. Their words: {text} "
+                "The click may have been made all the same: read the page first, and if it went through, never do it or ask for it "
+                "again. If something is to be put right, do it and stop at the same point; if they do not want it, or it cannot be put "
+                "right, carry on with what is left or end the task saying what was not done.")
+    if t["status"] == "a_verifier":
+        return f"The user does not accept the result. Their words: {text}"
+    site = step_site(t)
+    return (f"The user could not do this step ({STEP_FR.get(t['status'], t['status'])}{f' on {site}' if site else ''}). Their words: {text} "
+            "Do not ask for the same step again as it is: find another way, carry on with what does not need it, or end the "
+            "task saying what was not done.")
+
+
+def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: bool = False) -> str:
     """« Renvoyer à l'IA » on a waiting task: what the human says goes to the IA (a consigne) and the task is
     « en cours » again, so the page stops offering « C'est fait » while the IA works on it (task 114 was sent back
-    four times while still « à valider »). Returns the line said back."""
+    four times while still « à valider »). `cant`: the human answers « Can't do it », `text` is why. Returns the line said back."""
     t = _task(con, tid)
     if t["status"] not in db.NEEDS_HUMAN:
         raise Refused(f"task #{tid}: nothing to send back ({_fr(t['status'])}); an instruction is enough")
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
     from .service import request_followup
-    why = f"handed back to the AI ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}"
+    if cant and not text.strip():
+        raise Refused("say why first")
+    why = f"not done by you ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}" if cant else \
+        f"handed back to the AI ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}"
     _give_back(tid)
     # one transaction: the status first, then the consigne (request_followup commits both), so a run the launcher
     # starts on it never sees « a_valider » with its consigne; the click label goes (the next a_valider names its own)
@@ -245,7 +278,7 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "") -> str:
                 (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
     try:
-        request_followup(con, tid, text, engine, source)   # checks the text and the engine
+        request_followup(con, tid, _cannot(t, text) if cant else text, engine, source)   # checks the text and the engine
     except Exception:
         con.rollback()
         raise

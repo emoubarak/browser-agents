@@ -47,16 +47,16 @@ def call(expression: str) -> str:
     return f"self.jevCtl && jevCtl.v === {json.dumps(VERSION)} ? JSON.stringify(jevCtl.{expression}) : null"
 
 
-def translate_labels(texts: list[str], lang: str, key: str, asker=translate.ask, cancelled=lambda: False) -> tuple[dict[str, str], dict]:
-    """The French of a sheet's option labels → ({label: French}, stats). Asked of the model in parallel batches like a page's text;
+def translate_labels(texts: list[str], lang: str, key: str, asker=translate.ask, cancelled=lambda: False, into: str = "fr") -> tuple[dict[str, str], dict]:
+    """The translation of a sheet's option labels → ({label: translation}, stats). Asked of the model in parallel batches like a page's text;
     labels with a digit (« +33 法国 ») are never kept on disk (translate.Cache.label), so a long list is asked again each time."""
     uniq = [t for t in dict.fromkeys(texts) if t.strip()][:LABELS_MAX]
-    cache = translate.cache()
+    cache = translate.cache(into)
     out = {t: cache.get(t) for t in uniq if cache.get(t)}
     stats = {"texts": 0, "calls": 0, "ms": 0, "cost": 0.0, "error": ""}
     todo = [t for t in uniq if t not in out]
     if todo and key:
-        source = translate.language_fr(lang) if lang not in ("unknown", "other") else "a language other than French or English"
+        source = translate.source_name(lang, into)
         stats["texts"] = len(todo)
         with ThreadPoolExecutor(translate.PARALLEL) as pool:
             for done, failed, meta in pool.map(lambda part: translate.batch(part, source, key, asker, cancelled), translate.chunks(todo)):

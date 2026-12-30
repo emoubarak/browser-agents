@@ -82,10 +82,11 @@ Only `profiles/` (cookies/logins) and `data/state.db` (`data/shots/` and `data/p
 screenshots and the text of the pages read; both can show logged-in pages). Encrypt the backup: a profile is a set of
 live logins.
 
-## Neko has a default login
+## The browser screens' passwords
 
-The worker UI logs in as `jev` with the fixed password `jev` unless `VNC_PASSWORD` is set in `.env` (then recreate the
-workers; links ask for it). Keep Neko on `127.0.0.1` and your private network only.
+Each worker's screen (Neko) has its own random password, in `data/neko/` (mode 600); the back-office logs in with it. Set `VNC_PASSWORD`
+in `.env` to use yours for all of them (then restart the workers; links ask for it). Workers created before 2026-12-30 keep the password
+`jev` until their next start. Keep Neko on `127.0.0.1` and your private network only.
 
 ## Profile folders and user ids
 
