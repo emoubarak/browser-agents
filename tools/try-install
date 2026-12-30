@@ -74,23 +74,39 @@ else:
 VIDEO = "() => [...document.querySelectorAll('video')].map(v => [v.videoWidth, v.videoHeight, v.currentTime])"
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+# every connection of the page, to say why a screen stays black
+SPY = """(() => { const N = window.RTCPeerConnection; if (!N || window.__pcs) return; window.__pcs = [];
+window.RTCPeerConnection = new Proxy(N, {construct(t, a, n) { const pc = Reflect.construct(t, a, n); window.__pcs.push(pc); return pc; }}); })()"""
+WHY = """async () => { const out = [];
+for (const pc of window.__pcs || []) { const s = [...(await pc.getStats()).values()], c = Object.fromEntries(s.filter(x => /candidate$/.test(x.type)).map(x => [x.id, `${x.protocol} ${x.address}:${x.port}`]));
+out.push({ice: pc.iceConnectionState, state: pc.connectionState, pairs: s.filter(x => x.type == 'candidate-pair').map(x => `${c[x.localCandidateId]} > ${c[x.remoteCandidateId]} ${x.state} sent ${x.requestsSent} got ${x.responsesReceived}`),
+video: s.filter(x => x.type == 'inbound-rtp' && x.kind == 'video').map(x => `${x.packetsReceived} packets, ${x.framesDecoded} frames, ${x.framesPerSecond} fps`)}); }
+return out.length || window.__nekoWatchdog ? {peers: out, watchdog: window.__nekoWatchdog?.log, says: document.body.innerText.slice(0, 200)} : null; }"""
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
     page = b.new_context(http_credentials={"username": "jev", "password": a.password}, viewport={"width": 1280, "height": 800}).new_page()
+    page.add_init_script(SPY)
+    since = time.monotonic()
     page.goto(got["takeover_url"].split("?")[0] + "?mode=neko")
     page.wait_for_timeout(2000)
     take = page.get_by_role("button", name="Take over here")
     if take.count() and take.is_visible():
         take.click()
     playing, last = 0, 0.0
-    for _ in range(20):
+    for turn in range(100):
         page.wait_for_timeout(2000)
-        now = next((v for f in page.frames for v in f.evaluate(VIDEO) if v[0]), None)
+        try:
+            now = next((v for f in page.frames for v in f.evaluate(VIDEO) if v[0]), None)
+            if turn % 10 == 9:
+                print(f"{time.monotonic() - since:5.0f} s  no moving picture yet:", json.dumps([w for f in page.frames if (w := f.evaluate(WHY))]), flush=True)
+        except Exception as e:   # the page reloads itself while it waits for the picture
+            print("     ", str(e).splitlines()[0][:120])
+            continue
         if now and now[2] > last:
             playing, last = playing + 1, now[2]
         if playing >= 3:
             break
-    print("live screen:", now, "playing" if playing >= 3 else "NOT PLAYING")
+    print(f"live screen after {time.monotonic() - since:.0f} s:", now, "playing" if playing >= 3 else "NOT PLAYING")
     if a.shot:
         page.screenshot(path=a.shot)
     b.close()

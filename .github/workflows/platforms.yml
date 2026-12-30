@@ -36,9 +36,10 @@ jobs:
           uvx playwright install --with-deps chromium
           tools/try-install "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png
       - name: Run it again (update)
+        if: "!cancelled()"
         run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
       - name: On a Mac, log out and in again
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         run: |
           vm=$(echo ~/.browsie/lima-*/bin/limactl); $vm stop browsie
           plist=$(ls ~/Library/LaunchAgents/*browsie*.plist); cat "$plist"
@@ -51,6 +52,8 @@ jobs:
         run: |
           if [ -x ~/.browsie/admin ]; then ~/.browsie/admin doctor; ~/.browsie/linux free -m; else ~/browsie/bin/admin doctor; free -m; fi || true
           in_linux() { if [ -x ~/.browsie/linux ]; then ~/.browsie/linux "$@"; else "$@"; fi; }
+          in_linux sh -c 'uptime; for c in $(podman ps --format "{{.Names}}" | grep -v backoffice); do echo "== $c"; podman logs --tail 40 $c; done' || true
+          [ "$(uname)" = Linux ] || { lsof -nP -i | grep -i lima; tail -30 ~/.lima/browsie/ha.stderr.log; } || true
           in_linux systemctl --user status browsie-reconciler --no-pager || true
           in_linux journalctl --user -u browsie-reconciler --no-pager -n 60 || true
           tail -50 ~/.lima/browsie/serial*.log 2>/dev/null || true
