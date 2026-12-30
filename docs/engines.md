@@ -67,6 +67,26 @@ It receives the skill and the task on stdin (or as `"{prompt}"`), in the instanc
 shell and files are only as safe as its own sandbox, and it reads untrusted pages. `unguarded = true` says you know;
 without it the entry is not offered. `LAUNCH_ENGINES` filters it like the others.
 
+## From your own coding agent
+
+The bundled skill (`.claude/skills/browsie/`) follows the open [Agent Skills](https://agentskills.io) format.
+`bin/admin skill install` links it into `~/.claude/skills/` and `~/.agents/skills/`, and creates `~/.local/bin/browsie`, which
+points to this checkout's `bin/admin`. `bin/admin skill status` checks it, and `uninstall` removes only what it wrote.
+Inside this repository no install is needed. An agent without skills can read
+[`SKILL.md`](../.claude/skills/browsie/SKILL.md) directly: every action goes through `bin/admin`.
+
+| Agent | Finds the skill in | In the app |
+|---|---|---|
+| Claude Code | `~/.claude/skills/`, `.claude/skills/` | Built in, limited to `bin/admin`. The optional **My Claude** switch removes that limit: full access to your machine, with your own skills, MCP servers and keys |
+| OpenCode | `~/.claude/skills/`, `~/.agents/skills/` | Built in, with its providers and models in Settings |
+| Antigravity | `~/.agents/skills/`, `.agents/skills/` | Built in, with its models in Settings |
+| Pi | `~/.agents/skills/` | Built in (a local server or an API) |
+| Codex, Gemini CLI, others | `~/.agents/skills/`, `.agents/skills/` | As a command line program (`unguarded = true`, above) |
+| An OpenAI-compatible API | not needed | The autopilot, `admin run` |
+
+Two optional helpers are used when they are on the machine: `egpu` queues local model runs on the GPU, and
+`limite-claude` tells when a Claude subscription's limit resets, so that a capped run starts again by itself.
+
 ## Every other use
 
 No model is built in. Each use reads its environment setting, else its key under `[use]`, else what is said below.

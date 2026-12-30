@@ -390,6 +390,12 @@ def cmd_task(a) -> None:
         if a.status == "termine" and not t["result"] and not t["quiet"]:   # « terminé » = vérifié : with what was found
             sys.exit(f"termine refusé : la tâche #{a.id} n'a pas de résultat. D'abord `admin task result {a.id} \"<réponse + URL de "
                      "preuve>\"`, puis termine. Un essai sans résultat : `--quiet` à la création, ou `annulee`")
+        if a.status == "a_valider" and t["status"] in ("login", "captcha", "2fa", "bloque") \
+                and not (getattr(a, "click", None) or getattr(a, "no_page", False)):
+            # « make the last click » over a login page, and « Done » ended the task instead of resuming it (2026-12-30)
+            sys.exit(f"a_valider refused: task #{a.id} already waits for the user ({db.status_label(t['status'])}), and resumes by "
+                     "itself after it. Leave that status and stop here. A prepared final click: --click \"<button label>\"; a text to copy, "
+                     "without a page: --no-page")
         if a.status == "a_valider" and not kept_page_open(con, a.id):
             if not getattr(a, "no_page", False):
                 sys.exit("a_valider refusé : aucune page de cette tâche n'est ouverte dans son navigateur (prépare-la avec "

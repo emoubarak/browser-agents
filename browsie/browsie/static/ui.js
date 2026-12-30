@@ -1495,7 +1495,7 @@ function renderOutput(taskId, o) {
       </div>
       <div class="out-table-wrap">
         <table class="out-table">
-          <thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}${hasUrl ? "<th>Link</th>" : ""}</tr></thead>
+          <thead><tr>${cols.map((c) => `<th>${esc(String(c).charAt(0).toUpperCase() + String(c).slice(1).replace(/_/g, " "))}</th>`).join("")}${hasUrl ? "<th>Link</th>" : ""}</tr></thead>
           <tbody>
             ${items.slice(0, 50).map((r) => `
               <tr>
@@ -1827,11 +1827,11 @@ function renderAskCard() {
   return `
     <div class="ask-card">
       <div class="section-bar">
-        <strong>${a.status === "prete" ? "Planned by router" : a.status === "erreur" ? "Could not route request" : "Routing your sentence..."}</strong>
+        <strong>${a.status === "prete" ? "Ready to start" : a.status === "erreur" ? "Could not read your request" : "Choosing the agent..."}</strong>
         <button type="button" class="icon-btn" id="btn-ask-close" aria-label="Dismiss">${icon("x", "sm")}</button>
       </div>
       ${a.status === "demandee" || a.status === "en_cours" ? `<div class="hc-detail">"${esc(a.text)}"</div>` : ""}
-      ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Pick a specific agent instead of Auto-route.")}</div>` : ""}
+      ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Pick an agent yourself, then send it again.")}</div>` : ""}
       ${a.status === "prete" ? `
         ${items.map((it) => `
           <div class="ask-item">
@@ -1896,7 +1896,7 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
 
 function renderNewTaskComposer(targetProfileName, inline = false) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
-  const targetLabel = isAuto ? "Auto-route" : pname(targetProfileName || state.composer.target);
+  const targetLabel = isAuto ? "Any agent" : pname(targetProfileName || state.composer.target);
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
     : isAuto
@@ -1932,7 +1932,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                 </button>
                 <div class="picker-menu${inline ? " down" : ""}" role="listbox">
                   <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
-                    <span>Auto-route by sentence</span><span class="picker-hint">AI router</span>
+                    <span>Let Browsie choose</span><span class="picker-hint">from your sentence</span>
                   </button>
                   <button type="button" class="picker-opt${state.composer.target === "ephemere" ? " active" : ""}" role="option" data-pick-target="ephemere">
                     <span>Ephemeral</span><span class="picker-hint">one-shot browser</span>

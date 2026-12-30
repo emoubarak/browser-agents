@@ -152,6 +152,29 @@ def test_a_valider_without_a_prepared_page_goes_back_to_claude(tmpdb, wired, cap
     assert code == 2 and cli.get_task(tmpdb, tid)["status"] != "a_valider" and "prepared page" in lines[-1]["reason"]
 
 
+def test_a_task_waiting_for_a_login_is_not_turned_into_a_last_click(tmpdb, monkeypatch):
+    # 2026-12-30: the pilot replaced « login » by « a_valider »: the page asked for a last click over a login form
+    monkeypatch.setattr(cli, "kept_page_open", lambda con, tid: True)
+    tid = tmpdb.execute(
+        "insert into tasks (identity, goal, status, created_at, updated_at) values ('shop', 'x', 'login', 1, 1)").lastrowid
+    tmpdb.commit()
+    with pytest.raises(SystemExit, match="already waits for the user"):
+        cli.cmd_task(SimpleNamespace(action="set", id=tid, status="a_valider", detail="log in please", no_page=False, click=None))
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "login"
+    cli.cmd_task(SimpleNamespace(action="set", id=tid, status="a_valider", detail="ready", no_page=False, click="Post"))
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "a_valider"
+
+
+def test_a_blocked_task_can_still_hand_over_a_text(tmpdb, monkeypatch):
+    monkeypatch.setattr(cli, "kept_page_open", lambda con, tid: False)
+    tid = tmpdb.execute(
+        "insert into tasks (identity, goal, status, created_at, updated_at) values ('shop', 'x', 'bloque', 1, 1)").lastrowid
+    tmpdb.commit()
+    cli.cmd_task(SimpleNamespace(action="set", id=tid, status="a_valider", detail="the draft", no_page=True, click=None))
+    t = cli.get_task(tmpdb, tid)
+    assert t["status"] == "a_valider" and "text to copy: the draft" in t["detail"]
+
+
 def test_task_set_a_valider_needs_a_page_or_no_page(tmpdb, monkeypatch):
     monkeypatch.setattr(cli, "kept_page_open", lambda con, tid: False)
     tid = add_task(tmpdb)

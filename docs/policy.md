@@ -18,13 +18,16 @@ what it refuses to do; site terms and local law remain your responsibility.
 3. **Human steps stop and notify.** A login, captcha, 2FA code or blocked page pauses the step: you take over through
    the take-over page (login/captcha/2FA) or decide Skip. Browsie has no captcha solver: it waits a
    few seconds for a check that passes on its own, then hands over to you. Cookies from a hand-off you did may be
-   copied back to the profile; cookies from a step you skipped are not.
+   copied back to the profile; cookies from a step you skipped are not. A session the site renewed during a task goes back
+   too, only for sites the profile is already signed in to.
 4. **Data leaves the machine only where you configured it.** The autopilot (`admin run`) sends the task goal and the
    text of the pages it read (including logged-in pages) to the model provider you configured. `admin read` sends
    nothing to an LLM: it only loads the pages through the browser. The take-over page's translator sends the visible
    text of the tab you hold to the translation model, only while you hold it; the agent's reads always see the
    original page. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
-   another decision model. A local model keeps the content on your machine.
+   another decision model. A local model keeps the content on your machine
+   when every one of these uses is local. Outside services also see this machine's (or the proxy's) public IP address, with
+   no page content: api.ipify.org for the address and, with `STEALTH=1`, ipinfo.io or ipwho.is for the time zone.
 5. **Optional modules are off by default.**
    - `STEALTH=1` turns on human-like gestures and pacing, per-profile screen/cores and exit-IP time zone, phone
      browser emulation in the take-over page, and IP rotation on refused pages. Off, the engine sends plain CDP

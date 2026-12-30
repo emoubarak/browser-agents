@@ -141,3 +141,8 @@ def test_an_action_url_that_was_a_form_post_is_dropped():
     assert "url" not in o and o["file"] == "c.png"
     kept = outputs.check({"kind": "action", "done": "publiée", "url": "https://a.fr/annonce/1"}, posted=posted)
     assert kept["url"] == "https://a.fr/annonce/1"
+
+
+def test_what_was_not_done_reads_as_a_sentence():
+    o = outputs.check({"kind": "value", "value": "ok", "missing": ["no price on two items", "one page did not load"]})
+    assert o["missing"] == "no price on two items; one page did not load"

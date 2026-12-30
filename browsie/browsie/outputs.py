@@ -158,7 +158,8 @@ def check(out, attached=None, posted=()) -> dict:
         raise Invalid("\"sources\" is a list of URLs")
     o["sources"] = [_url(u, f"sources[{n}]") for n, u in enumerate(src)]
     if out.get("missing"):
-        o["missing"] = str(out["missing"])[:1000]
+        gaps = out["missing"]   # one sentence, or a list of them (never shown as Python writes a list)
+        o["missing"] = ("; ".join(str(g) for g in gaps) if isinstance(gaps, list) else str(gaps))[:1000]
     keep = {"value", "items", "columns"}   # an empty list is an answer (nothing found), not a missing field
     o = {k: v for k, v in o.items() if v not in (None, [], "") or k in keep}
     if len(json.dumps(o, ensure_ascii=False).encode()) > MAX_BYTES:

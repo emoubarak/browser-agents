@@ -830,7 +830,8 @@ QUICK = """- QUICK level: do what is asked and stop as soon as it is done. A sea
 TAIL = """- check before `termine`, as the skill says;
 - note the important decisions with `bin/admin task log {tid} "..."`.
 - every product, listing, offer or place named in the result carries its own link, as Markdown on its name
-  (`[Uisebrt folding bathtub L](https://…)`, in a table too): its page, else the page where it appears, and say which.
+  (`[Uisebrt folding bathtub L](https://…)`, in a table too): its page, else the page where it appears, and say which
+  in the text. `missing` holds only what the request asked for and did not get: a link nobody asked for is not one.
   The URL comes from the `links` of a page you read, never invented or rebuilt: read lists, comparisons and
   searches with `--links` (a page read without them: `--cached 60 --links` reads it again). Links without a name ("See
   the offer", "See the listing"): add `--link-cards`, the text of their card says which product they open (task 242:
