@@ -26,7 +26,7 @@ EVERY = {"type": 0.4, "scroll": 0.4}   # s: a text typed key by key is one gestu
 
 def ours(url) -> bool:
     """Browsie's own errand in a tab of the task, not a page of it: its address check, a slot of the proxy relay."""
-    return str(url or "").startswith(("https://api.ipify.org", "http://127.0.0.1:3128/"))
+    return str(url or "").startswith(("https://api.ipify.org", "http://api.ipify.org", "http://127.0.0.1:3128/"))
 
 
 def site_of(url) -> str:

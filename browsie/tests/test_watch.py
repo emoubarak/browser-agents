@@ -222,3 +222,30 @@ def test_a_tab_browsie_uses_for_itself_sends_no_picture_until_its_page_answers(t
     watch.stream(h, row)
     assert "A" in {t for t, _ in sent}
     assert len(set(sent)) == len(sent)   # the same picture is never sent twice
+
+
+def test_a_tab_still_on_browsies_own_page_is_not_photographed(monkeypatch):
+    """The task's page is asked, the site takes seconds to answer: until then the tab still shows the address check."""
+    urls, shots = ["https://api.ipify.org/?format=json", "http://127.0.0.1:3128/slot?k=1", "about:blank", "https://shop.example/"], []
+
+    class Tab:
+        def __init__(self, *a, **k): pass
+        def close(self): pass
+        def call(self, method, **k):
+            if method == "Runtime.evaluate":
+                self.url = urls.pop(0) if urls else ""
+                if not self.url:
+                    raise OSError("closed")
+                return {"result": {"value": self.url}}
+            if method == "Page.captureScreenshot":
+                shots.append(self.url)
+                return {"data": ""}
+            return {}
+
+    monkeypatch.setattr(watch, "CDP", Tab)
+    s = watch.Snaps(1, "A", 0, 50)
+    for _ in range(200):
+        if s.stopped:
+            break
+        time.sleep(.01)
+    assert shots == ["https://shop.example/"]

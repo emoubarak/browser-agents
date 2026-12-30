@@ -272,10 +272,13 @@ task and works only while the task waits for a human. The tab gets its desktop s
 (or after 2 min alone), and Neko resets it. Tried 2026-10-09 on an iPhone, in Telegram, on eBay's sign-in
 page; 2026-10-10 on a PC on an X composer; the 2026-11-21 page on a test task (Taobao mobile login) in a headless Chrome playing the Pixel 8 Pro
 (448 px, touch, the keyboard simulated by a viewport at 55 %) and a 1440 px PC, dark and light: not yet on the real phone.
+A capture asked while the page changes may never be answered by Chrome (measured 2026-12-30: 1 of 51 sign-ins, the phone frozen for 20 s and
+more). It is given 3 s (`SHOT_S`), then the connection is replaced and the picture taken again; a page that already lost one in the last
+minute gets the full 20 s.
 **Watch live** (`browsie/watch.py`, link `<take-over link>/watch`, also from Telegram; look only, it never presses anything) shows the tab the
 agent is in, wherever that tab is: a read opens its page in the background and closes it, which is why the browser's own screen often showed
 an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for the agent, in its colour: it goes to the button and squashes
-on the click, follows the typing, runs along the lines of a page being read, and sits on the field or button that waits for you. The gestures
+on the click, follows the typing, runs along the lines of a page being read, and waits beside the field or button that needs you, moving on with you. The gestures
 are the real ones, written by the process that sends them (`bin/livefeed.py`, `data/live/<task>.jsonl`): kind, tab, site, position; never the
 text typed nor the full address; deleted an hour after the last gesture (`sweep_leaks`), or with the task. Browsie's own errands in a
 tab (its address check, a slot of the proxy relay) are never shown. Several pages read together: the ball splits into one per page (pictures of the first 9), then gathers. A proxied tab pushes

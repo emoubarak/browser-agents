@@ -32,12 +32,12 @@ IDLE_S = 4         # a tab Browsie keeps for itself this long is not a page of t
 PING_S = 12
 STUCK_S = 20        # a page that watches and reads nothing any more is let go
 BLANK = ("", "about:blank", "chrome://newtab/", "chrome://new-tab-page/")
-# where a person is needed: the button of the last click, else the field to fill in, else nothing (the ball stays in the middle)
+# where a person is needed: the button of the last click, else the field to fill in, else nothing (the ball waits beside the page)
 SPOT = """(label => { const seen = e => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 && r.top >= 0 && r.bottom <= innerHeight; };
   const flat = v => (v || '').replace(/\\s+/g, ' ').trim().toLowerCase();
   const e = (label && [...document.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')].find(x => seen(x) && [x.innerText, x.value, x.getAttribute('aria-label')].some(v => flat(v) === flat(label))))
     || [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[type=email],input[type=text],input:not([type])')].filter(seen).sort((a, b) => !!a.value - !!b.value)[0];
-  if (!e) return null; const r = e.getBoundingClientRect(); return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight]; })"""
+  if (!e) return null; const r = e.getBoundingClientRect(); return [Math.min(1, r.right / innerWidth), (r.top + r.height / 2) / innerHeight]; })"""
 
 
 def page(h, t) -> None:
@@ -131,6 +131,10 @@ class Snaps:
         try:
             while not self.stopped:
                 began = time.time()
+                url = (self.c.call("Runtime.evaluate", expression="location.href", returnByValue=True).get("result") or {}).get("value")
+                if url == "about:blank" or livefeed.ours(url):   # its page is asked, not there yet: Browsie's own errand is still on screen
+                    time.sleep(self.gap)
+                    continue
                 v = self.c.call("Page.getLayoutMetrics").get("cssLayoutViewport") or {}
                 img = self.c.call("Page.captureScreenshot", format="jpeg", quality=self.quality, optimizeForSpeed=True)["data"]
                 with self.cond:
@@ -194,10 +198,10 @@ def stream(h, t) -> None:
                 w = con.execute("select cdp_port from identities where name=?", (_worker(t),)).fetchone()
                 port, known, tabs = (w["cdp_port"] if w else None), tabs, []
                 try:
-                    tabs = own_tabs(_worker(t), port, tid, known) if port else []
+                    tabs = own_tabs(_worker(t), port, tid, [x for x in known if now - mine.get(x, now) < IDLE_S]) if port else []
                 except (OSError, ValueError):
                     pass   # its browser is starting, or just went: the last picture stays
-                tabs = [x for x in tabs if now - mine.get(x, now) < IDLE_S and (x not in spent or t["status"] != "en_cours")]
+                tabs = [x for x in tabs if x not in spent or t["status"] != "en_cours"]
                 many = len(tabs) > 1
                 front = tabs[:TILES]
                 for x in [x for x, c in casts.items() if x not in front or c.stopped or c.many != many]:

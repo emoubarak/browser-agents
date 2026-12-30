@@ -58,6 +58,8 @@ HOLD_S = 8      # a device that asked for a frame or the state within this is st
 ENTER_OPENS = ("select", "color", "file")   # the controls on which Enter opens a widget; on others it submits a form
 CTL_RECHECK_S = 0.2   # a choice applied in the tab is read again after this: a site may put the old one back
 LOCK_S = 12     # how long closing a session waits for a /shot that holds it (a wedged capture is not waited for longer)
+SHOT_S = 3     # a capture that takes longer is lost, not slow: about 1 sign-in in 50 changed the page under it, and Chrome never answered
+SLOW_S = 60    # unless one was already lost this recently on the same task: a page really that slow gets the full time
 LAYOUT_S = 1.5  # how often the page of a held tab is measured again: another address, or a part grown wider than the screen
 TALL_MAX = 3200 # the tallest a page laid out wider than the screen is made (its height follows the screen's proportions)
 TOUCH_S = 0.04  # a tap's finger stays down this long (a shorter touch is not always taken for a tap)
@@ -463,6 +465,10 @@ def _error(exc: BaseException) -> dict:
 VIEWS = ("phone", "pc", "neko")
 
 
+class Wedged(OSError):
+    """The browser did not answer a capture: the session is closed, a new one works."""
+
+
 class Session:
     """One device on one blocked tab: the device's CDP connection (the emulated screen and browser live on it), the last size
     asked, and the tab's translator. `view` is "phone" (the touch page: the phone's screen and browser, screenshots, touches, the
@@ -543,6 +549,22 @@ class Session:
         except (KeyError, TypeError, ValueError, AttributeError):
             pass
         return None
+
+    def capture(self, **how) -> str:
+        """The page's picture (base64). Asked while the page changes, Chrome may never answer (measured 2026-12-30: 1 of 51 sign-ins, the
+        phone frozen for 20 s and more, « Done » included): after SHOT_S the connection is closed, which lets everyone waiting for it go,
+        and `Wedged` tells the caller to start again on a new one, which answers at once."""
+        c, again = self.cdp, time.time() - LOST.get(self.tid, 0) < SLOW_S
+        c.sock.settimeout(c._timeout if again else SHOT_S)
+        try:
+            data = c.call("Page.captureScreenshot", format="jpeg", optimizeForSpeed=True, **how)["data"]
+            c.sock.settimeout(c._timeout)
+            return data
+        except TimeoutError as exc:
+            LOST[self.tid] = time.time()
+            self.closed = True
+            c.close()
+            raise Wedged("the page changed while it was being photographed") from exc
 
     def escape_open_list(self) -> None:
         """Close the native list or picker that the focused control has open (the widget Chrome draws outside the page, which nobody could
@@ -859,6 +881,7 @@ def desktop(c: CDP) -> None:
 
 
 SESSIONS: dict[int, Session] = {}
+LOST: dict[int, float] = {}   # task -> when a capture of its page was last lost (Session.capture)
 TR_MODE: dict[int, str] = {}                 # task -> "auto" | "on" | "off": what the human chose for the translation, kept across devices
 HOLDERS: dict[int, tuple[str, float]] = {}   # task -> (the device driving its page, when it last showed up)
 _SLOCK = threading.Lock()
@@ -912,8 +935,11 @@ def session(tid: int, view: str = "phone") -> Session:
         stale.close()
 
 
-def drop(tid: int) -> None:
+def drop(tid: int, only: Session | None = None) -> None:
+    """Close the task's session; with `only`, that one and never the one that already took its place."""
     with _SLOCK:
+        if only is not None and SESSIONS.get(tid) is not only:
+            return
         s = SESSIONS.pop(tid, None)
     if s:
         s.close()
@@ -1381,29 +1407,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(409, {"status": t["status"], "detail": t["detail"]})
             if not hold(tid, client, take=q.get("take") == "1"):
                 return self._json(423, {"held": True})
-            try:
-                s = session(tid, view=_view(q.get("v")))
-                with s.lock:
-                    s.used = time.time()
-                    s.fit(int(float(q.get("w", 390))), int(float(q.get("h", 700))), float(q.get("dpr", 2)))
-                    sharp = s.captcha or s.drag   # a captcha's text is drawn to be hard to read: no compression noise on top
-                    # a page shown scaled down (a desktop page on a phone) has smaller letters: less compression on them
-                    data = s.cdp.call("Page.captureScreenshot", format="jpeg", quality=90 if sharp else 75 if s.keep or s.view == "pc" or s.desktop else 62,
-                                      optimizeForSpeed=True)["data"]
-                    if s.keep:   # a draft's page may be laid out smaller than its window (a jev step's 1120 x 780) while the capture is
-                        seen = jpeg_size(base64.b64decode(data))   # the whole window: a point of it is the window's
-                        s.size = (*seen, 1.0) if seen else s.size
-                    fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
-                    if fields is not None:
-                        if s.keep:   # the page places the fields on the image: by the image's size, like a touch
-                            fields["w"], fields["h"] = s.size[:2]
-                        s.captcha = bool(fields.get("cap"))
-                        if s.view == "phone" and (s.keep or s.desktop):   # shown scaled down: the page frames the form
-                            from .human import final_click
-                            fields["box"] = s.ctl(f"formBox({json.dumps(final_click(t))})")
-            except Exception as exc:
-                drop(tid)
-                return self._json(503, _error(exc))
+            for tries in (1, 2):   # a lost capture is taken again on a new connection: the phone only sees one slow frame
+                try:
+                    s = None
+                    s = session(tid, view=_view(q.get("v")))
+                    with s.lock:
+                        if s.closed:   # it went while this frame waited its turn
+                            raise Wedged("the page is reloading")
+                        s.used = time.time()
+                        s.fit(int(float(q.get("w", 390))), int(float(q.get("h", 700))), float(q.get("dpr", 2)))
+                        sharp = s.captcha or s.drag   # a captcha's text is drawn to be hard to read: no compression noise on top
+                        # a page shown scaled down (a desktop page on a phone) has smaller letters: less compression on them
+                        data = s.capture(quality=90 if sharp else 75 if s.keep or s.view == "pc" or s.desktop else 62)
+                        if s.keep:   # a draft's page may be laid out smaller than its window (a jev step's 1120 x 780) while the capture is
+                            seen = jpeg_size(base64.b64decode(data))   # the whole window: a point of it is the window's
+                            s.size = (*seen, 1.0) if seen else s.size
+                        fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
+                        if fields is not None:
+                            if s.keep:   # the page places the fields on the image: by the image's size, like a touch
+                                fields["w"], fields["h"] = s.size[:2]
+                            s.captcha = bool(fields.get("cap"))
+                            if s.view == "phone" and (s.keep or s.desktop):   # shown scaled down: the page frames the form
+                                from .human import final_click
+                                fields["box"] = s.ctl(f"formBox({json.dumps(final_click(t))})")
+                    break
+                except Exception as exc:
+                    drop(tid, s)
+                    if tries == 2 or not isinstance(exc, Wedged):
+                        return self._json(503, _error(exc))
             extra = {"X-Tr": json.dumps(tr_info(s)), "X-Layout": str(s.gen)}   # the page echoes it with a point (a layout changed since: refused)
             if fields is not None:
                 extra["X-Fields"] = json.dumps(fields, ensure_ascii=True, separators=(",", ":"))
@@ -1476,11 +1507,14 @@ class Handler(BaseHTTPRequestHandler):
             if s:
                 s.device.update({k: v for k, v in device_facts(body).items() if v is not None})
             return self._json(200, {"ok": True})
+        s = None
         try:
             s = session(tid, view=_view(body.get("v")))
             if action == "move":   # outside the session's lock between two points: the frames keep coming while the finger moves
                 return self._json(*drag_moves(s, body["pts"]))
             with s.lock:
+                if s.closed:   # its connection was lost while this waited its turn: nothing was sent to the page
+                    return self._json(503, {"error": "The page is reloading: tap again."})
                 s.used = time.time()
                 c, (w, h) = s.cdp, (s.size or (390, 700, 2))[:2]
                 if s.size is None and action in POINTER and not (action == "drag" and s.keep):   # a fresh session no frame has sized yet:
@@ -1592,7 +1626,7 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, ValueError, TypeError, IndexError) as exc:
             return self._json(400, {"error": "incomplete request", "raw": str(exc)[:200]})
         except Exception as exc:
-            drop(tid)
+            drop(tid, s)
             return self._json(503, _error(exc))
         return self._json(200, {"ok": True})
 

@@ -153,20 +153,20 @@ function draw(id, m) {
 const many = () => front.length > 1;
 const strip = () => Math.min(120, stage.clientHeight * .18);   // room under the pictures for the balls that have none
 function lay() {   // one page as large as it fits; several in the grid that makes them the largest
-  const W = stage.clientWidth, gap = 12, H = stage.clientHeight - (open_.size > front.length && many() ? strip() : 0), shown = front.filter((id) => tiles.get(id)?.seen);
+  const W = stage.clientWidth, gap = 12, H = stage.clientHeight - (open_.size > front.length && many() ? strip() : 0), shown = front.filter((id) => tiles.get(id)?.seen), grid = many() && shown.length > 0;   // until the first picture of the new pages, the last one keeps the whole room
   const ids = shown.length ? shown : past && tiles.has(past) ? [past] : [];
-  const n = many() ? front.length : 1, ratio = many() ? 1.6 : 0;
+  const n = grid ? front.length : 1, ratio = grid ? 1.6 : 0;
   let best = { s: 0, c: 1 };
   for (let c = 1; c <= n; c++) { const rows = Math.ceil(n / c), s = Math.min((W - gap * (c + 1)) / c, ((H - gap * (rows + 1)) / rows) * (ratio || 1.6)); if (s > best.s) best = { s, c }; }
   for (const [id, t] of tiles) t.el.style.visibility = ids.includes(id) ? "" : "hidden";
   ids.forEach((id) => {
-    const t = tiles.get(id), i = many() ? front.indexOf(id) : 0, rows = Math.ceil(n / best.c);
-    const cw = many() ? best.s : W - gap * 2, ch = many() ? best.s / ratio : H - gap * 2;
+    const t = tiles.get(id), i = grid ? front.indexOf(id) : 0, rows = Math.ceil(n / best.c);
+    const cw = grid ? best.s : W - gap * 2, ch = grid ? best.s / ratio : H - gap * 2;
     const s = Math.min(cw / t.w, ch / t.h), w = t.w * s, h = t.h * s, row = Math.floor(i / best.c), inRow = Math.min(best.c, n - row * best.c);
-    const x0 = many() ? (W - inRow * cw - (inRow - 1) * gap) / 2 + (i % best.c) * (cw + gap) : gap, y0 = many() ? (H - rows * ch - (rows - 1) * gap) / 2 + row * (ch + gap) : gap;
+    const x0 = grid ? (W - inRow * cw - (inRow - 1) * gap) / 2 + (i % best.c) * (cw + gap) : gap, y0 = grid ? (H - rows * ch - (rows - 1) * gap) / 2 + row * (ch + gap) : gap;
     t.box = { x: x0 + (cw - w) / 2, y: y0 + (ch - h) / 2, w, h };
     Object.assign(t.el.style, { width: w + "px", height: h + "px", transform: `translate(${t.box.x}px,${t.box.y}px)` });
-    t.el.classList.toggle("past", !front.length && !state?.waiting);
+    t.el.classList.toggle("past", !shown.length && (many() || !front.length) && !state?.waiting);
   });
 }
 const boxOf = (id) => (tiles.get(id)?.seen && tiles.get(id).box) || tiles.get(past)?.box || { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight };
@@ -238,7 +238,8 @@ function play(b, now) {
 function wander(b, now, i, n) {   // where a ball is between two gestures: at its page while it reads, thinking otherwise
   if (b.home || b.busy > now) return;
   const t = (now - b.since) / 1000, r = b.r, solo = b.id === "me";
-  if (state?.waiting && solo) { b.be("need"); const p = boxOf(state.tab), s = state.spot || [.5, .5]; return b.go(p.x + p.w * s[0], p.y + p.h * s[1] - r * 1.5 + Math.sin(now / 420) * 3); }
+  if (state?.waiting && solo) { b.be("need"); const p = boxOf(state.tab), s = state.spot || [1, .5];   // beside the field or the button to use, never over the words
+    return b.go(p.x + p.w * s[0] + r * 1.4, p.y + p.h * s[1] + Math.sin(now / 420) * 3); }
   if (b.mood === "need") b.be("think");
   if (b.mood === "do" && now - b.busy > 1500) b.be("think");
   const p = tiles.get(b.id)?.seen && front.includes(b.id) ? boxOf(b.id) : solo ? boxOf(front[0]) : null;

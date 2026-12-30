@@ -12,8 +12,8 @@
 Browsie gives your AI its own browsers, signed in to the sites you choose, on your own computer. You ask in one sentence. When a site wants a login, a code or a captcha, you open the page on your phone, do that one step, and the AI carries on. The phone part takes [a short setup](docs/deploy.md).
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="A task typed in one sentence. A small ball shows the agent at work on the page, until a login stops it. The page opens on the phone, the user signs in and taps Done, and the AI finishes with a table of prices." width="100%">
-  <br><sub>A real run on a public demo shop, with Claude Sonnet. The waits are cut.</sub>
+  <img src="docs/assets/demo.webp" alt="A task typed in one sentence. A small ball shows the agent at work on the page, until a login stops it. The page opens on the phone, the user signs in and taps Done, and the AI finishes with a table of prices." width="100%">
+  <br><sub>A real run with Claude Sonnet, on a shop made up for this film. The waits are cut.</sub>
 </p>
 
 ## Install
@@ -52,8 +52,8 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 **Watch it work.** A ball shows where the agent clicks, types and reads. Many pages at once? It splits, one ball per page. With a [proxy](docs/proxy.md) it goes undercover: sites see another internet address, not yours.
 
-<img src="docs/assets/swarm.webp" alt="A ball in a hat and dark glasses splits into fifty, reads 90 pages of a demo bookshop, nine of them on screen, and gathers back into one" width="100%">
-<sub>A real read of 90 pages of a public demo shop. The middle is sped up.</sub>
+<img src="docs/assets/swarm.webp" alt="A ball in a hat and dark glasses splits into fifty, reads 90 pages of a design shop, nine of them on screen, and gathers back into one" width="100%">
+<sub>A real read of 90 pages, on a shop and a proxy set up for this film. Parts are sped up.</sub>
 
 **A receipt for every task.** The answer, the files, the last page, the time and the cost.
 

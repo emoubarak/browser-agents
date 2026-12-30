@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
+from types import SimpleNamespace
 import urllib.error
 import urllib.request
 
@@ -32,6 +33,7 @@ def stealth_on(monkeypatch):
 class FakeCDP:
     def __init__(self, *a, **k):
         self.calls, self.closed = [], False
+        self.sock, self._timeout = SimpleNamespace(settimeout=lambda t: None), 20
         self.watch, self.events = set(), []
         self.ctl = {}   # a piece of a jevCtl call → the JSON text it answers ("null": no control); an unlisted call answers "null"
 
@@ -2022,3 +2024,30 @@ def test_the_page_knows_when_the_app_shows_it():
     assert 'tell("ready")' in html and 'tell("over", msg)' in html and 'tell("close")' in html
     assert "postMessage({browsie: what, text: text || \"\"}, EMBED)" in html   # only to the page that asked, never "*"
     assert 'location.search = "?mode=' not in html and 'href="?mode=neko\\"' not in html   # a view switch keeps the panel and its theme
+
+
+def test_a_capture_lost_to_a_change_of_page_is_taken_again_at_once(page, monkeypatch):
+    """The page changes under a capture: Chrome never answers it. The phone gets its frame from a new connection, and what was waiting
+    for the lost one (« Done », a tap) is let go."""
+    tid, base, _ = page
+    made, waits = [], []
+
+    class Lost(FakeCDP):
+        def __init__(self, *a, **k):
+            super().__init__()
+            self.sock = SimpleNamespace(settimeout=waits.append)
+            made.append(self)
+
+        def call(self, method, **params):
+            if method == "Page.captureScreenshot" and self is made[0]:
+                raise TimeoutError("timed out")
+            return super().call(method, **params)
+
+    monkeypatch.setattr(remote, "CDP", Lost)
+    remote.LOST.clear()
+    assert call(base + "/shot?w=390&h=700&dpr=2")[0] == 200
+    assert len(made) == 2 and made[0].closed and not made[1].closed
+    assert waits[0] == remote.SHOT_S and remote.SHOT_S not in waits[1:]   # lost once just now: a page really this slow gets the full time
+    old = remote.SESSIONS[tid]
+    remote.drop(tid, SimpleNamespace())   # one that was replaced never closes the one that took its place
+    assert remote.SESSIONS[tid] is old
