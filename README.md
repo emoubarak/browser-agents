@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9bff"></a>
   <a href="https://github.com/mahdidaemon/browsie/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/mahdidaemon/browsie/actions/workflows/tests.yml/badge.svg"></a>
-  <img alt="Runs on Linux and Windows" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows-7c5cff">
+  <img alt="Runs on Linux, macOS and Windows" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-7c5cff">
   <a href="docs/engines.md"><img alt="Works with Claude Code, OpenCode, Antigravity, Pi or any API" src="https://img.shields.io/badge/AI-bring%20your%20own-30d158"></a>
 </p>
 
@@ -18,7 +18,7 @@ Browsie gives your AI its own browsers, signed in to the sites you choose, on yo
 
 ## Install
 
-On Linux (x86-64), one command:
+On Linux or a Mac, one command:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh | sh
@@ -38,6 +38,8 @@ The app opens on **a sample task you can run right away**, before connecting any
 It needs git, and podman or Docker: if one is missing, it asks before using `sudo`. It adds [`uv`](https://docs.astral.sh/uv/) to your account if you do not have it, puts Browsie in `~/browsie`, and downloads its browser (about 2.4 GB, once). Run it again to update.
 
 On Windows, it first sets up WSL 2 with Ubuntu, the Linux that comes with Windows: Windows asks for your permission, and wants one restart if WSL was never on. Run the same command again after it. Details: [`docs/deploy.md`](docs/deploy.md#windows-wsl-2).
+
+On a Mac (macOS 14 or later, 8 GB of memory), it sets up a small Linux virtual machine that runs in the background, and opens the app in your browser. Details: [Mac](docs/deploy.md#mac-a-linux-virtual-machine). Tried on an Intel Mac; not yet from start to end on Apple silicon.
 
 Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then `bin/admin start` does the same.
 
@@ -126,7 +128,7 @@ Browsie is for tasks you repeat on your own accounts, with you in control of the
 
 What to know before you start:
 
-- **Linux, and Windows through WSL 2.** Not on a Mac yet.
+- **Linux, and a Mac or Windows through a small Linux inside.** There the browsers draw 3D without the graphics card, which a site can see.
 - **The last-click guard is a word list** in English and French. An unusual label or a bare icon can get past it: it is a guardrail, not a sandbox.
 - **A site can object.** Automating an account can break its terms. Read [`docs/policy.md`](docs/policy.md), and use the site's own API when it has one.
 
