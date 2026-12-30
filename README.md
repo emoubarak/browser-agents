@@ -50,6 +50,10 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 <img src="docs/assets/all-agents.png" alt="Six agents, each with its own browser: running, waiting, active or asleep" width="100%">
 
+**Watch it work.** A ball shows where the agent clicks, types and reads. Many pages at once? It splits, one ball per page. With a [proxy](docs/proxy.md) it goes undercover: sites see another internet address, not yours.
+
+<img src="docs/assets/swarm.jpg" alt="46 pages read at once: nine of them on screen, a small ball in a hat and dark glasses on each, the other balls below" width="100%">
+
 **A receipt for every task.** The answer, the files, the last page, the time and the cost.
 
 <img src="docs/assets/receipt.png" alt="A finished task: the amount of an invoice, the PDF, a picture of the last page, 4 min 12 s and $0.021" width="100%">
