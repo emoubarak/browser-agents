@@ -78,14 +78,14 @@ def page_html() -> str:
 
 PAGE = page_html()
 
-STATUS_FR = {"login": "Login needed", "captcha": "Captcha", "2fa": "2FA code", "a_valider": "To review",   # what the page says (English since 2026-11-21)
+STATUS_FR = {"login": "Login needed", "captcha": "Captcha", "2fa": "2FA code", "a_valider": "Ready to send",   # what the page says (English since 2026-11-21)
              "bloque": "Site blocked", "a_verifier": "Result to check", "termine": "Done", "echec": "Failed",
              "annulee": "Cancelled", "en_cours": "Running", "en_attente": "Waiting"}
-STATE_WORD = {"login": "Login", "captcha": "Captcha", "2fa": "Code", "a_valider": "To review", "bloque": "Blocked",
+STATE_WORD = {"login": "Login", "captcha": "Captcha", "2fa": "Code", "a_valider": "Ready", "bloque": "Blocked",
               "a_verifier": "To check"}   # the take-over page's bar: the state in one word
 HINT = {"login": "Log in, then tap Done", "captcha": "Solve the captcha, then tap Done",
         "2fa": "Enter the code you received, then tap Done", "bloque": "Get through the check, then tap Done",
-        "a_valider": "Read it over, then make the last click yourself"}   # the one line that fades (the full sentence is in "Task details")
+        "a_valider": "Read it over, make the last click yourself, then tap Done"}   # the one line that fades (the full sentence is in "Task details")
 TAKE_OVER = "the take-over page"   # the `source` given to human.*: it ends up in the journal ("… (from the take-over page)")
 
 

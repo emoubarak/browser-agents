@@ -561,6 +561,26 @@ def test_actions_refuse_while_a_wish_is_pending(tmpdb, monkeypatch):
         service.request_stop(tmpdb, tid)
 
 
+def test_the_app_says_task_and_done_and_keeps_every_setting():
+    """One word for a task, one word for its end, and the settings folded under Advanced are all still drawn."""
+    import re
+    from pathlib import Path
+    pkg = Path(__file__).resolve().parents[1] / "browsie"
+    ui, page = (pkg / "static" / "ui.js").read_text(), (pkg / "page.html").read_text()
+    for old in (">Inbox<", ">Runs<", ">Threads<", "Approve result", "I clicked", "Mark finished", "Mark done", "Run failed"):
+        assert old not in ui and old not in page, old
+    for new in (">To do<", ">History<", ">Agents<", ">New task<"):
+        assert new in page, new
+    for status in ("needs", "failed", "termine", "annulee"):   # History can show each way a task ends
+        assert re.search(rf'\["{status}", "[A-Z]', ui), status
+    card = ui.split("function renderInboxCard(t) {")[1].split("function renderThreadRowList(")[0]
+    assert "data-task-act" not in card and "data-task-stop" not in card   # one button: the rest is on the task's page
+    screen = ui.split("function renderSettingsScreen() {")[1]
+    advanced = screen.split('id="btn-toggle-opt-groups"')[1]
+    for kept in ("data-set-click-model", "data-clear-cool", "in-set-filter", "visibleGroups.map", "btn-toggle-add-eng", "data-restore-eng"):
+        assert kept in advanced, kept
+
+
 def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
     import shutil, subprocess
     from pathlib import Path
@@ -578,7 +598,7 @@ def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
       .replace(/\\ninit\\(\\);\\s*$/, '\\n');
     const fn = new Function(
       'window', 'document', 'localStorage', 'location', 'history', 'navigator', 'EventSource', 'fetch',
-      cleanSrc + '\\nreturn { parseConsigne, cleanResultText, effectiveTaskState, buildThreadTurns, shortEngineLabel };'
+      cleanSrc + '\\nreturn { parseConsigne, cleanResultText, effectiveTaskState, buildThreadTurns, shortEngineLabel, taskTitle, cardLine };'
     );
     const noop = () => ({});
     const stubDoc = { querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} }, addEventListener: noop };
@@ -624,6 +644,29 @@ def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
     assert(turns.length === 2, '2 turns');
     assert(turns[0].results.length === 1 && turns[0].results[0].text === 'Turn 1 answer', 'turn 0 clean result');
     assert(turns[1].userText === 'second' && turns[1].results.length === 0, 'turn 1 clean bubble & no stale result');
+
+    // 5. taskTitle: one short line, no [tag], the first sentence only, never cut inside a price or an address
+    const title = (g, want) => assert(h.taskTitle(g) === want, 'title: ' + h.taskTitle(g) + ' != ' + want);
+    title('[shop] list the three chairs at 25.50 EUR. Stop before publishing.', 'List the three chairs at 25.50 EUR');
+    title('open https://example.com/a and read the price\\nthen report it', 'Open https://example.com/a and read the price');
+    title('', 'Untitled task');
+    title('Contacter le cabinet de M. Dupont pour le devis. Puis attendre.', 'Contacter le cabinet de M. Dupont pour le devis');
+    title('Find a flat approx. 50 m2 in Lyon', 'Find a flat approx. 50 m2 in Lyon');
+    title('Set the price (e.g. 25 EUR) on the listing', 'Set the price (e.g. 25 EUR) on the listing');
+    title('https://example.com/a: read it', 'https://example.com/a: read it');
+    title('iPhone 12 prices on three sites', 'iPhone 12 prices on three sites');
+    title('Is the renewal paid? Report the amount.', 'Is the renewal paid?');
+    title('Schedule the video « Potato Merge Studio demo, episode 39, the long one » for tomorrow at noon', 'Schedule the video « Potato Merge Studio demo, episode 39, the long one…');
+    title('[tag]', '[tag]');
+    const long = h.taskTitle('word '.repeat(60));
+    assert(long.length <= 73 && long.endsWith('…'), 'long title: ' + long);
+
+    // 6. cardLine: one sentence, what the human has to do first
+    const line = (t) => h.cardLine(t, h.effectiveTaskState(t));
+    assert(line({ status: 'login', needs_human: true, detail: 'login on https://a.fr/login', human: { todo: 'Log in on a.fr, then tap “Done”.' } }) === 'Log in on a.fr, then tap “Done”.', 'login line');
+    assert(line({ status: 'a_verifier', result: '**Paid** 12 EUR' }) === 'Check the result: Paid 12 EUR', 'result line');
+    assert(h.effectiveTaskState({ status: 'annulee' }).label === 'Cancelled', 'cancelled label');
+    assert(line({ status: 'en_cours', launch: 'erreur', launch_error: 'key refused (401)' }) === 'key refused (401)', 'failed line');
     console.log('JS_HELPERS_OK');
     """
     res = subprocess.run([node, "-e", script, str(ui_path)], capture_output=True, text=True)

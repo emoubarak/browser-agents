@@ -17,7 +17,7 @@ ACTIVE = ("en_cours", "login", "captcha", "2fa", "a_valider", "a_verifier", "blo
 DONE = ("termine", "echec", "annulee")
 # What a status is called when a sentence says it (never the stored key): the same words as the page.
 STATUS_LABELS = {"en_attente": "waiting", "en_cours": "running", "login": "login needed", "captcha": "captcha",
-                 "2fa": "2FA code", "a_valider": "to review", "a_verifier": "result to check", "bloque": "site blocked",
+                 "2fa": "2FA code", "a_valider": "ready to send", "a_verifier": "result to check", "bloque": "site blocked",
                  "termine": "done", "echec": "failed", "annulee": "cancelled"}
 
 

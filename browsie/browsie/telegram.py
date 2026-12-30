@@ -3,7 +3,7 @@
 /menu (or any button) shows one message that changes in place, like the page: the profiles (create, start, stop,
 rename, accounts site by site and their bell, delete, give a task) and the tasks (status, duration, result, one
 « Run (<remembered engine>) » plus « Other model… », take over a blocked page, « Done », « Skip »,
-« Approve » / « I clicked “…” » (human.actions), « Hand back to the AI » or « Instruction », « Stop », « Delete »). A new task is the page's form: profile or
+« Done » (human.actions), « Hand back to the AI » or « Instruction », « Stop », « Delete »). A new task is the page's form: profile or
 Ephemeral, what to do, the engine or « Don't run », « When » (now, a date, a repeat: a schedule), the connection
 (automatic, my connection, masked IP), who picks the clicks, allowed sites, « In the profile's own browser », « Test, no
 notification »; the last engine and profile are remembered. The phone speaks English; typed words still accept the old
@@ -80,7 +80,7 @@ COMMANDS = [{"command": "menu", "description": "The menu: profiles and tasks"},
             {"command": "clear", "description": "Delete the other messages, keep the menu"}]
 COMMAND_ALIASES = {"/task": "/tache", "/new": "/tache", "/nouvelle": "/tache", "/tasks": "/taches", "/profiles": "/profils"}
 TASK_FR = {"en_attente": "waiting", "en_cours": "running", "login": "login needed", "captcha": "captcha",
-           "2fa": "2FA code", "a_valider": "to review", "a_verifier": "result to check", "bloque": "site blocked",
+           "2fa": "2FA code", "a_valider": "ready to send", "a_verifier": "result to check", "bloque": "site blocked",
            "termine": "done", "echec": "failed", "annulee": "cancelled"}   # human.py imports it: keep the name
 PROF_FR = {"pending": "waiting", "starting": "starting…", "running": "running", "stopped": "stopped", "sleeping": "asleep",
            "error": "error"}
@@ -670,7 +670,7 @@ def task(con, tid: int) -> tuple[str, list]:
             if site and any(c["domain"] == site for c in _cooldowns()):
                 rows.append([_btn(f"Lift pause: {site}", "cdc", _key(site))])
     elif t["status"] == "a_verifier" and not t["wish"]:
-        rows.append([_btn("✅ Approve result", "tV", tid)])
+        rows.append([_btn("✅ Done", "tV", tid)])
     orphan = db.can_resume(t)
     if orphan:
         lines.insert(2, f"⚠️ Nobody is driving this task: no activity for {_dur(now - t['updated_at'])}. “Resume” restarts the AI where it left off.")
@@ -916,10 +916,10 @@ def task_finish_confirm(con, tid: int) -> tuple[str, list]:
     if t["status"] == "a_valider":
         from . import remote
         q = f"Task #{tid}: {_esc(remote.actions(t)['confirm'])}"
-        yes = "✅ Yes, finish it"
+        yes = "✅ Yes, done"
     elif t["status"] == "a_verifier":
-        q = f"Approve the result of task #{tid}?\nIt ends as “done” with no check by Claude."
-        yes = "✅ Yes, approve"
+        q = f"Is the result of task #{tid} right?\nIt ends as “done” with no check by the AI."
+        yes = "✅ Yes, done"
     else:
         raise Refused(f"Task #{tid}: nothing to approve ({TASK_FR.get(t['status'], t['status'])})")
     return confirm(q, ("tVx", tid), ("t", tid), yes)

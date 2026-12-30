@@ -163,19 +163,19 @@ def test_a_valider_waits_here_too_and_done_ends_it(page, tmpdb):
 
 
 def test_a_valider_names_the_sites_own_button_never_posted(page, tmpdb):
-    """A form, a listing or a cart is not a post: the button says the click the IA left (`--click`), else « C'est fait »."""
+    """A form, a listing or a cart is not a post: the button says « Done », the sentence and the question name the click the IA left (`--click`)."""
     tid, base, _ = page
     set_status(tmpdb, tid, "a_valider", "Formulaire rempli. Reste : cocher I AGREE, puis Submit.")
     html = call(base)[1].decode()
     assert "posté" not in html.lower() and "posted" not in html.lower() and "publie-le" not in html
     plain = acts(tmpdb, tid)
-    assert f">{esc(plain['done'])}</button>" in html and esc(plain["todo"]) in html and "Add my Site" not in plain["done"]
+    assert f">{esc(plain['done'])}</button>" in html and esc(plain["todo"]) in html and "Add my Site" not in plain["todo"]
     assert "Reste : cocher I AGREE, puis Submit." in html   # the IA's list of what is left, in full
     tmpdb.execute("update tasks set final_click='Add my Site' where id=?", (tid,))
     tmpdb.commit()
     html = call(base)[1].decode()
     named = acts(tmpdb, tid)
-    assert "Add my Site" in named["done"] and "Add my Site" in named["todo"]   # the site's own label, on the button and in the sentence
+    assert named["done"] == "Done" and "Add my Site" in named["todo"] and "Add my Site" in named["confirm"]   # the site's own label
     assert f">{esc(named['done'])}</button>" in html and esc(named["todo"]) in html
     status, body = call(base + "/done", {})
     assert status == 200 and "add my site" in json.loads(body)["message"].lower()
@@ -260,7 +260,7 @@ def test_the_page_says_what_to_do_and_where(page, tmpdb):
     tmpdb.execute("update tasks set sites='[\"x.com\"]' where id=?", (tid,))
     tmpdb.commit()
     html = call(base)[1].decode()
-    assert esc(acts(tmpdb, tid)["todo"]) in html and 'id="statusfr">To review</span>' in html
+    assert esc(acts(tmpdb, tid)["todo"]) in html and 'id="statusfr">Ready to send</span>' in html
     set_status(tmpdb, tid, "bloque", "site bloqué sur https://www.leboncoin.fr/x")
     html = call(base)[1].decode()
     blocked = acts(tmpdb, tid)
@@ -424,7 +424,7 @@ def test_the_page_carries_the_status_words_for_the_statuses_it_hears_later(page)
     html = call(base)[1].decode()
     m = re.search(r"const LABELS = (\{.*?\});", html)
     assert m and json.loads(m.group(1)) == remote.STATUS_FR
-    assert remote.STATUS_FR["termine"] == "Done" and remote.STATUS_FR["a_valider"] == "To review"
+    assert remote.STATUS_FR["termine"] == "Done" and remote.STATUS_FR["a_valider"] == "Ready to send"
 
 
 def test_the_bar_and_the_fading_line_speak_english_for_every_human_step(page, tmpdb, monkeypatch):

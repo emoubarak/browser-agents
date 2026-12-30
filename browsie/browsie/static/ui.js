@@ -338,7 +338,7 @@ function effectiveComposerEngine() {
 }
 
 function shortEngineLabel(keyOrLabel, maxLen = 30) {
-  if (!keyOrLabel) return "Queue for CLI";
+  if (!keyOrLabel) return "Don't run yet";
   const found = state.engines.find((e) => e.key === keyOrLabel);
   let cleaned = found
     ? compactEngineLabel(found.label).split("(")[0].trim()
@@ -485,7 +485,7 @@ export function effectiveTaskState(t) {
   }
   // 4. Launch failed (crashed or refused) while task is open OR a follow-up failed before reopening status
   if (t.launch === "erreur" && (!isDone || hasFollowup)) {
-    return { key: "launch_error", label: "Run failed", tone: "bad", mood: "error", active: false, queued: false, running: false, failed: true, waiting: false, paused: false, ended: false };
+    return { key: "launch_error", label: "Failed", tone: "bad", mood: "error", active: false, queued: false, running: false, failed: true, waiting: false, paused: false, ended: false };
   }
   // 5. Ended cleanly / failed / cancelled
   if (isDone) {
@@ -500,6 +500,53 @@ export function effectiveTaskState(t) {
   }
   // 7. Queued for CLI (en_attente, never launched)
   return { key: "waiting_cli", label: "Waiting", tone: "mut", mood: "idle", active: false, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
+}
+
+// The first sentence of the instruction, short enough for one line: the whole of it opens the task's page.
+export function taskTitle(goal, max = 72) {
+  const raw = String(goal || "").trim();
+  let t = raw.replace(/^(?:\[[^\]\n]{1,40}\]\s*)+/, "").split("\n")[0].trim() || raw.split("\n")[0];
+  // the end of the first sentence: a mark, then a capital; "M. Dupont" or "approx. 50" is not one
+  for (const m of t.matchAll(/[.!?…](?=\s+[A-ZÀ-Þ"«“(]|$)/g)) {
+    const before = t.slice(0, m.index);
+    if (m.index < 11 || (m[0] === "." && /(^|[\s(])(\p{L}|\p{L}\.\p{L}|mme|mlle|mr|mrs|ms|dr|st|ste|no|vs|cf|ex|env|approx|etc|min|max|inc|ltd)$/iu.test(before))) continue;
+    t = m[0] === "." || m[0] === "…" ? before : before + m[0];
+    break;
+  }
+  if (t.length > max) {
+    const head = t.slice(0, max + 1);
+    const closed = (x) => [["«", "»"], ["(", ")"], ["“", "”"]].every(([o, c]) => x.split(o).length === x.split(c).length);   // never cut inside a quote
+    const cut = Math.max(-1, ...[...head.matchAll(/[:,;] | \(| - /g)].map((m) => m.index).filter((i) => closed(head.slice(0, i))));
+    t = cut >= 28 ? head.slice(0, cut) : `${head.slice(0, Math.max(head.lastIndexOf(" "), 40)).trimEnd()}…`;
+  }
+  if (/^[a-zà-ÿ]+(?=[\s,]|:\s|$)/.test(t)) t = t[0].toUpperCase() + t.slice(1);   // not "iPhone", not an address
+  return t || "Untitled task";
+}
+
+// What the AI added to the state, without the words that repeat it ("Ready to send: ...", "login on https://...")
+function ownDetail(t, label = "") {
+  const d = String(t.detail || "").trim();
+  if (!d || d === "resumed: new instruction") return "";
+  if (/^(login|captcha|2fa|code|blocked)\b[^:]{0,40}https?:\/\/\S+$/i.test(d)) return "";
+  const rest = label && d.toLowerCase().startsWith(label.toLowerCase()) ? d.slice(label.length).replace(/^[\s:.,-]+/, "") : d;
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : "";
+}
+
+// The one sentence of a card: what you have to do, else what is going on
+export function cardLine(t, eff) {
+  if (eff.stopping) return eff.label;
+  if (eff.failed) return t.launch_error || ownDetail(t, eff.label) || "It stopped with an error.";
+  if (eff.key === "paused_limit") return `Usage limit reached. It resumes at ${t.launch_waiting_until}.`;
+  if (eff.running) return t.last_step?.text || "Working...";
+  if (eff.key === "starting") return "Starting...";
+  if (eff.key === "waiting_cli") return "Not started yet.";
+  if (eff.paused) return "Paused: no AI is working on it.";
+  if (t.status === "a_verifier" && t.result) return `Check the result: ${plainPreview(cleanResultText(t.result), 150)}`;
+  return t.human?.todo || ownDetail(t, eff.label) || eff.label;
+}
+
+function canLaunchTask(t, eff) {
+  return !t.wish && ((!eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit" || (eff.key === "waiting_cli" && t.status === "en_attente"));
 }
 
 // quiet tests are hidden from every list, so the counts leave them out too, unless the list shows them
@@ -518,7 +565,7 @@ function lostSessions() {
 async function openReconnect(profileName, site, back) {
   try {
     const r = await apiCall("POST", `/api/profiles/${encodeURIComponent(profileName)}/reconnect`, { site });
-    toast(r.existing ? `Reconnect thread #${r.id} already open` : `Reconnect thread #${r.id} opened for ${r.site}`);
+    toast(r.existing ? `Login task #${r.id} is already open` : `Login task #${r.id} opened for ${r.site}`);
     await refreshInboxData();
     await openThread(r.id, back);
   } catch (err) { toast(err.message); }
@@ -673,13 +720,14 @@ function showModalClean(dlg) {
   dlg.showModal();
 }
 
-function confirmAction(title, msg, onConfirm, okLabel = "Confirm") {
+function confirmAction(title, msg, onConfirm, okLabel = "Confirm", tone = "danger") {
   $("#cf-title").textContent = title;
   $("#cf-msg").textContent = msg;
   const dlg = $("#modal-confirm");
   const okBtn = $("#cf-ok");
   const next = okBtn.cloneNode(true);
   next.textContent = okLabel;
+  next.className = `btn ${tone}`;
   okBtn.replaceWith(next);
   next.addEventListener("click", () => { dlg.close(); onConfirm(); });
   showModalClean(dlg);
@@ -1226,7 +1274,7 @@ function updateSidebarChrome() {
     const m = b.dataset.mob;
     const isAct = state.mobShowSidebar
       ? m === "agents"
-      : (m === "inbox" && (state.screen === "inbox" || state.screen === "new")) ||
+      : (m === "inbox" && state.screen === "inbox") || (m === "new" && state.screen === "new") ||
         (m === "runs" && (state.screen === "runs" || state.screen === "thread")) ||
         (m === "agents" && (state.screen === "room" || state.screen === "agent")) ||
         (m === "settings" && (state.screen === "settings" || state.screen === "day1"));
@@ -1288,7 +1336,7 @@ function renderSidebarAgents() {
         const isActiveRow = activeAgent === p.name;
         const sites = (p.account_status || []).slice(0, 2).map((a) => a.site.replace(/\.(com|fr|org|ai|so|app|net|io)$/, "")).join(", ");
         const sub = err
-          ? (p.message || (failedRun ? "Run failed" : "Blocked"))
+          ? (p.message || (failedRun ? "Failed" : "Blocked"))
           : n > 0
             ? `${n} waiting on you`
             : liveRunN > 0
@@ -1451,108 +1499,68 @@ function renderInboxCard(t) {
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
-  const liveStart = (eff.running || (eff.queued && eff.key !== "paused_limit" && eff.key !== "waiting_cli")) ? (t.launch_at || t.updated_at || t.created_at) : 0;
-
-  const metaParts = [ago(t.updated_at || t.created_at), `#${t.id}`];
-  if (t.cost_usd > 0) metaParts.push(usd(t.cost_usd));
-
-  const finishLabel = t.status === "a_verifier"
-    ? "Approve result"
-    : t.final_click
-      ? `I clicked "${t.final_click}"`
-      : "Mark finished";
-
-  const canLaunch = !t.wish && ((!eff.running && !eff.queued && !eff.ended && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit");
-  const cleanDetail = t.detail && t.detail !== "resumed: new instruction" ? t.detail : "";
-  const liveLine = eff.running
-    ? (t.last_step?.text || (t.launch_engine ? `Running with ${shortEngineLabel(t.launch_engine)}` : "Working..."))
-    : eff.queued
-      ? (t.launch_waiting_until ? `Waiting until ${t.launch_waiting_until}` : `Starting${t.launch_engine ? ` with ${shortEngineLabel(t.launch_engine)}` : ""}...`)
-      : cleanDetail;
+  const liveStart = (eff.running || eff.key === "starting") ? (t.launch_at || t.updated_at || t.created_at) : 0;
+  const btn = eff.waiting && t.human?.nopage
+    ? `<button type="button" class="btn pri sm" data-open-thread="${t.id}">See the text</button>`
+    : eff.waiting && t.needs_human
+    ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>`
+    : eff.waiting
+      ? `<button type="button" class="btn pri sm" data-open-thread="${t.id}">See the result</button>`
+      : canLaunchTask(t, eff)
+        ? `<button type="button" class="btn ${eff.failed || eff.paused ? "pri" : "subtle"} sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.key === "paused" ? "Resume" : "Run now"}</button>`
+        : eff.running
+          ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Watch live</a>`
+          : "";
 
   return `
     <article class="hcard" data-task-id="${t.id}">
       <div class="hc-top">
         <div class="hc-who">
-          ${renderOrb(getProfileOrb(t.identity), 34, eff.mood, `${t.identity}-${t.id}`)}
+          ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`)}
           <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
-          <span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>
-          ${eff.running && t.launch_engine ? `<span class="state-chip mut">${esc(shortEngineLabel(t.launch_engine, 22))}</span>` : ""}
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
         <div class="hc-meta">
-          ${liveStart ? `<span data-live-elapsed="${Math.floor(liveStart)}">${esc(dur(Math.max(0, Date.now() / 1000 - liveStart)))}</span>` : ""}
-          ${metaParts.map((m) => `<span>${esc(m)}</span>`).join("")}
+          ${liveStart ? `<span data-live-elapsed="${Math.floor(liveStart)}">${esc(dur(Math.max(0, Date.now() / 1000 - liveStart)))}</span>` : `<span>${esc(ago(t.updated_at || t.created_at))}</span>`}
         </div>
       </div>
 
-      <button type="button" class="hc-open-body" data-open-thread="${t.id}">
-        <span class="hc-goal">${esc(t.goal)}</span>
-        ${eff.failed && t.launch_error ? `<span class="hc-detail" style="color:var(--bad)">${esc(t.launch_error)}</span>` : ""}
-        ${!eff.failed && liveLine ? `<span class="hc-detail">${esc(liveLine)}</span>` : ""}
-        ${!eff.running && !eff.queued && !eff.failed && t.result ? `<span class="hc-detail">${esc(plainPreview(t.result, 180))}</span>` : ""}
+      <button type="button" class="hc-open-body" data-open-thread="${t.id}" title="Open this task">
+        <span class="hc-goal">${esc(taskTitle(t.goal))}</span>
+        <span class="hc-detail${eff.failed ? " bad" : ""}">${esc(cardLine(t, eff))}</span>
+        ${shotUrl && (eff.running || eff.waiting) ? `
+          <span class="shot-frame"><img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Page this task is on"></span>
+        ` : ""}
       </button>
 
-      ${shotUrl && (eff.running || eff.waiting) ? `
-        <figure class="shot-frame">
-          <div class="shot-bar">
-            <span class="shot-url">${eff.running || eff.waiting ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
-            ${eff.running || eff.waiting
-              ? `<a class="shot-cta" href="${esc(liveHref)}" target="_blank" rel="noopener">Open live browser</a>`
-              : `<a class="shot-cta" href="${esc(shotBase)}" target="_blank" rel="noopener">View full capture</a>`
-            }
-          </div>
-          <a href="${esc(eff.running || eff.waiting ? liveHref : shotBase)}" target="_blank" rel="noopener">
-            <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
-          </a>
-        </figure>
-      ` : ""}
-
-      <div class="hc-foot">
-        <div class="hc-acts">
-          ${eff.waiting && t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
-          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.paused ? "Resume" : "Run now"}</button>` : ""}
-          ${eff.waiting && (t.status === "a_verifier" || t.status === "a_valider")
-            ? `<button type="button" class="btn ${t.status === "a_verifier" ? "pri" : "subtle"} sm" data-task-act="finish" data-id="${t.id}">${esc(finishLabel)}</button>`
-            : eff.waiting && t.needs_human
-              ? `<button type="button" class="btn subtle sm" data-task-act="done" data-id="${t.id}">Mark done</button>`
-              : ""
-          }
-          ${eff.waiting && t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
-          ${!eff.ended && !eff.waiting && !eff.stopping ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
-        </div>
-        <button type="button" class="btn ghost sm" data-open-thread="${t.id}">
-          Open thread ${icon("chevron-right", "sm")}
-        </button>
-      </div>
+      ${btn ? `<div class="hc-acts">${btn}</div>` : ""}
     </article>
   `;
 }
 
 function renderThreadRowList(list, showAgent = true) {
-  if (!list.length) return `<p class="hc-detail">No matching runs.</p>`;
+  if (!list.length) return `<p class="hc-detail">No matching tasks.</p>`;
   return `
     <div class="hist-list">
       ${list.map((t) => {
         const eff = effectiveTaskState(t);
-        const cleanDetail = t.detail && t.detail !== "resumed: new instruction" ? t.detail : "";
+        const cleanDetail = ownDetail(t, eff.label);
         const preview = eff.failed && t.launch_error
           ? t.launch_error
           : (eff.running && t.last_step?.text)
             ? t.last_step.text
-            : (cleanDetail || (t.result ? plainPreview(t.result, 110) : ""));
+            : t.result ? plainPreview(cleanResultText(t.result), 110) : cleanDetail;
         return `
           <div class="hist-item">
             <button type="button" class="hist-row" data-open-thread="${t.id}">
               ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`)}
               <div class="hist-main">
-                <div class="hist-goal">${esc(t.goal)}</div>
+                <div class="hist-goal" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</div>
                 <div class="hist-sub">
                   ${showAgent ? `<span class="hist-agent">${esc(pname(t.identity))}</span>` : ""}
                   <span class="hist-state"><span class="live-dot ${eff.tone}" title="${esc(eff.label)}"></span>${esc(eff.label)}</span>
                   <span>${esc(ago(t.updated_at || t.created_at))}</span>
                   <span>#${t.id}</span>
-                  ${t.cost_usd > 0 ? `<span>${esc(usd(t.cost_usd))}</span>` : ""}
                   ${t.quiet ? `<span>Quiet</span>` : ""}
                 </div>
                 ${preview ? `<div class="hist-preview">${esc(preview)}</div>` : ""}
@@ -1666,7 +1674,7 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
         `).join("")}
         <div class="picker-sep"></div>
         <button type="button" class="picker-opt${currentEngine === "" ? " active" : ""}" role="option" data-pick-engine="">
-          <span>Don't run (queue for CLI)</span><span class="picker-hint">browsie</span>
+          <span>Don't run it yet</span><span class="picker-hint">for the terminal</span>
         </button>
       </div>
     </div>
@@ -1677,10 +1685,10 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
   const targetLabel = isAuto ? "Auto-route" : pname(targetProfileName || state.composer.target);
   const placeholder = targetProfileName
-    ? `Ask ${pname(targetProfileName)} to start a new thread`
+    ? `What should ${pname(targetProfileName)} do?`
     : isAuto
       ? "Describe a task for any agent"
-      : `Ask ${pname(state.composer.target)} to run a task`;
+      : `What should ${pname(state.composer.target)} do?`;
 
   const decQ = state.decisionCatalogSearch.trim().toLowerCase();
   const filteredDecOr = decQ
@@ -1691,10 +1699,10 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
   if (state.composer.full && hasMyClaudeVariant(state.composer.engine)) activeChips.push({ key: "full", label: "My Claude" });
   if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
   if (!isAuto && state.composer.repeat !== "once") activeChips.push({ key: "repeat", label: state.composer.repeat === "daily" ? "Daily" : "Weekdays" });
-  if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Proxy" : "Direct IP" });
+  if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Proxy" : "This computer's connection" });
   if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
-  if (state.composer.quiet) activeChips.push({ key: "quiet", label: "Quiet" });
-  if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Shared" });
+  if (state.composer.quiet) activeChips.push({ key: "quiet", label: "No phone alert" });
+  if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Agent's own browser" });
 
   return `
     <div class="${inline ? "composer-inline" : "composer-wrap"}" data-composer-host>
@@ -1733,34 +1741,8 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
               </button>
               <div class="picker-menu opts-panel${inline ? " down" : ""}" data-keep-open>
                 ${isAuto ? `
-                  <div class="opt-block">
-                    <span class="opt-lbl">Auto-route mode</span>
-                    <span class="opt-note">Pick a specific agent to configure click model, schedule, proxy exit, or allowed sites.</span>
-                  </div>
-                  <div class="opt-block">
-                    <span class="opt-lbl">Flags</span>
-                    <div class="hc-acts">
-                      <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
-                      ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full host access)</button>` : ""}
-                    </div>
-                  </div>
+                  <p class="opt-note">Choose an agent to set a schedule or the sites it may use.</p>
                 ` : `
-                  <div class="opt-block">
-                    <span class="opt-lbl">Click decision model</span>
-                    <div class="seg-group" role="radiogroup" aria-label="Click decision model">
-                      <button type="button" class="seg-btn${state.composer.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.configData?.use?.click || state.decisionDefault || "jev"))})</button>
-                      <button type="button" class="seg-btn${state.composer.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
-                      ${state.composer.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(state.composer.decision)}">${esc(shortDecisionLabel(state.composer.decision))}</button>` : ""}
-                    </div>
-                    ${state.decisionOpenRouter && state.orModels.length ? `
-                      <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search OpenRouter click model...">
-                      ${filteredDecOr.map((m) => `
-                        <button type="button" class="picker-opt${state.composer.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
-                          <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
-                        </button>
-                      `).join("")}
-                    ` : ""}
-                  </div>
                   <div class="opt-block">
                     <span class="opt-lbl">Schedule</span>
                     <div class="seg-group" role="radiogroup" aria-label="Schedule">
@@ -1770,26 +1752,46 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                     </div>
                   </div>
                   <div class="opt-block">
-                    <span class="opt-lbl">Network exit</span>
-                    <div class="seg-group" role="radiogroup" aria-label="Network exit">
-                      ${[["auto", "Auto"], ["home", "Direct IP"], ["proxy", "Proxy"]].map(([id, lbl]) => `
-                        <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
-                      `).join("")}
-                    </div>
-                  </div>
-                  <div class="opt-block">
                     <span class="opt-lbl">Allowed sites (optional)</span>
-                    <input class="set-input mono" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
-                  </div>
-                  <div class="opt-block">
-                    <span class="opt-lbl">Flags</span>
-                    <div class="hc-acts">
-                      <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>Quiet (no phone alert)</button>
-                      <button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag>Shared browser</button>
-                      ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full host access)</button>` : ""}
-                    </div>
+                    <input class="set-input" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
                   </div>
                 `}
+                ${isAuto ? `<div>` : `<details class="opt-adv" data-det-key="opts-adv">
+                  <summary>${icon("chevron-right", "sm")}<span>Advanced</span></summary>`}
+                  <div class="opt-adv-body">
+                    ${isAuto ? "" : `
+                      <div class="opt-block">
+                        <span class="opt-lbl">Model that picks the clicks</span>
+                        <div class="seg-group" role="radiogroup" aria-label="Model that picks the clicks">
+                          <button type="button" class="seg-btn${state.composer.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.configData?.use?.click || state.decisionDefault || "jev"))})</button>
+                          <button type="button" class="seg-btn${state.composer.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
+                          ${state.composer.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(state.composer.decision)}">${esc(shortDecisionLabel(state.composer.decision))}</button>` : ""}
+                        </div>
+                        ${state.decisionOpenRouter && state.orModels.length ? `
+                          <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search an OpenRouter model...">
+                          ${filteredDecOr.map((m) => `
+                            <button type="button" class="picker-opt${state.composer.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
+                              <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
+                            </button>
+                          `).join("")}
+                        ` : ""}
+                      </div>
+                      <div class="opt-block">
+                        <span class="opt-lbl">Internet connection</span>
+                        <div class="seg-group" role="radiogroup" aria-label="Internet connection">
+                          ${[["auto", "Auto"], ["home", "This computer"], ["proxy", "Proxy"]].map(([id, lbl]) => `
+                            <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
+                          `).join("")}
+                        </div>
+                      </div>
+                    `}
+                    <div class="hc-acts">
+                      <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>No phone alert</button>
+                      ${isAuto ? "" : `<button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag title="Work in the agent's own browser instead of a throwaway copy">Agent's own browser</button>`}
+                      ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full access to this computer)</button>` : ""}
+                    </div>
+                  </div>
+                ${isAuto ? `</div>` : `</details>`}
                 <div class="opts-foot"><button type="button" class="btn subtle sm" data-close-pickers>Done</button></div>
               </div>
             </div>
@@ -1799,7 +1801,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                 <span>${esc(c.label)}</span>${icon("x", "sm")}
               </button>
             `).join("")}
-            ${state.health?.bypass ? `<span class="state-chip warn" title="The agent makes final clicks without asking. Change it in Settings, Approvals.">Bypass on</span>` : ""}
+            ${state.health?.bypass ? `<button type="button" class="opt-chip warn" data-open-approvals title="The agent makes final clicks without asking. Open the setting.">Bypass on</button>` : ""}
           </div>
           <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
         </div>
@@ -1818,7 +1820,7 @@ function renderThreadReplyComposer(t) {
     : running
       ? "Queue a follow-up instruction for after this turn..."
       : eff.failed
-        ? "Pick another engine below and click Retry, or type a new instruction..."
+        ? "What should it do differently?"
         : "Reply to continue this task...";
 
   return `
@@ -1855,12 +1857,9 @@ function renderInboxScreen() {
       <div class="vh-row">
         <div class="vh-left">
           <div>
-            <h1 class="vh-title">Inbox</h1>
-            <div class="vh-sub">${needs.length ? `${needs.length} waiting on your action` : lost.length ? `${lost.length} expired ${lost.length === 1 ? "session" : "sessions"}` : running.length ? `${running.length} active right now` : "Nothing waiting on you"}</div>
+            <h1 class="vh-title">To do</h1>
+            <div class="vh-sub">${!state.loaded ? "Loading..." : needs.length ? `${needs.length} ${needs.length === 1 ? "task needs" : "tasks need"} you` : lost.length ? `${lost.length} expired ${lost.length === 1 ? "session" : "sessions"}` : running.length ? `Nothing needs you, ${running.length} in progress` : "Nothing needs you"}</div>
           </div>
-        </div>
-        <div class="vh-right">
-          <button type="button" class="btn pri sm" id="btn-inbox-new">${icon("plus", "sm")} New task</button>
         </div>
       </div>
     </header>
@@ -1869,10 +1868,7 @@ function renderInboxScreen() {
       <div class="feed-inner">
         ${!state.loaded ? `<div class="calm-strip"><span>Connecting to host...</span></div>`
           : needs.length
-            ? `
-              <div class="section-bar"><span class="section-title">Needs your action</span><span class="section-meta">${needs.length} waiting</span></div>
-              ${needs.map((t) => renderInboxCard(t)).join("")}
-            `
+            ? needs.map((t) => renderInboxCard(t)).join("")
             : !running.length && !lost.length
               ? `<div class="calm-strip">
                    <div class="calm-strip-left">
@@ -1880,7 +1876,7 @@ function renderInboxScreen() {
                      <strong>All clear</strong>
                      <span>${state.profiles.length} agents (${activeCount} active, ${asleepCount} asleep)</span>
                    </div>
-                   <button type="button" class="btn ghost sm" id="btn-jump-runs">All runs</button>
+                   <button type="button" class="btn ghost sm" id="btn-jump-runs">History</button>
                  </div>`
               : ""
         }
@@ -1902,14 +1898,14 @@ function renderInboxScreen() {
         ` : ""}
 
         ${running.length ? `
-          <div class="section-bar"><span class="section-title">Running and queued</span><span class="section-meta">${running.length} active</span></div>
+          <div class="section-bar"><span class="section-title">In progress</span><span class="section-meta">${running.length}</span></div>
           ${running.map((t) => renderInboxCard(t)).join("")}
         ` : ""}
 
         ${!needs.length && state.inboxPreview.length ? `
           <div class="section-bar">
-            <span class="section-title">Recent threads</span>
-            <button type="button" class="btn ghost sm" id="btn-jump-runs-2">All ${fmtCount(runCount())} runs</button>
+            <span class="section-title">Recent tasks</span>
+            <button type="button" class="btn ghost sm" id="btn-jump-runs-2">History</button>
           </div>
           ${renderThreadRowList(state.inboxPreview, true)}
         ` : ""}
@@ -1935,7 +1931,6 @@ function renderNewThreadScreen() {
           <button type="button" class="icon-btn thread-back" id="btn-new-back" aria-label="Back">${icon("chevron-left")}</button>
           <div>
             <h1 class="vh-title">New task</h1>
-            <div class="vh-sub">${target ? `Starts a new thread on ${pname(target.name)}` : isEph ? "Starts a new thread on a clean one-shot browser" : "Starts a new thread on any agent"}</div>
           </div>
         </div>
       </div>
@@ -1944,11 +1939,11 @@ function renderNewThreadScreen() {
     <div class="new-wrap">
       <div class="new-hero">
         ${renderOrb(orb, 56, mood, target ? `new-${target.name}` : isEph ? "new-eph" : "new-auto")}
-        <h1>${target ? `Ask ${esc(pname(target.name))}` : isEph ? "Run in an ephemeral browser" : "What should Browsie do?"}</h1>
-        <p>${target ? (esc(target.notes) || "Type a task below. Its thread opens right away so you can watch live and reply.") : isEph ? "Starts a fresh Chromium session with no saved logins and discards it once done." : "Pick an agent below or keep Auto-route. Each task opens as its own thread."}</p>
+        <h1>${target ? `Ask ${esc(pname(target.name))}` : isEph ? "Use a throwaway browser" : "What should Browsie do?"}</h1>
+        <p>${target ? (esc(target.notes) || "Say what you want in plain words. You can watch and reply while it works.") : isEph ? "It starts with no saved login and is deleted once the task is done." : "Say it in plain words. Browsie picks the agent, or choose one below."}</p>
         ${recent.length ? `
           <div class="new-recent">
-            <span class="section-meta">Or resume a recent thread</span>
+            <span class="section-meta">Or continue a recent task</span>
             ${renderThreadRowList(recent, !target)}
           </div>
         ` : ""}
@@ -2121,11 +2116,11 @@ function renderThreadScreen() {
         <div class="vh-row">
           <div class="vh-left">
             <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
-            <div><h1 class="vh-title">Thread #${state.selectedTaskId || ""}</h1></div>
+            <div><h1 class="vh-title">Task #${state.selectedTaskId || ""}</h1></div>
           </div>
         </div>
       </header>
-      <div class="thread-scroll"><div class="thread-inner"><div class="calm-strip"><span>${state.threadLoading ? "Loading thread..." : "Task not found."}</span></div></div></div>
+      <div class="thread-scroll"><div class="thread-inner"><div class="calm-strip"><span>${state.threadLoading ? "Loading..." : "Task not found."}</span></div></div></div>
     `;
   }
 
@@ -2136,7 +2131,7 @@ function renderThreadScreen() {
   const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
-  const canLaunch = !t.wish && ((!eff.running && !eff.queued && !isEnded && (t.status === "en_attente" || t.can_resume || eff.failed || eff.paused)) || eff.key === "paused_limit");
+  const canLaunch = canLaunchTask(t, eff);
   const turns = buildThreadTurns(t, state.threadEvents);
   let lastResultTurnIdx = -1;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -2148,20 +2143,17 @@ function renderThreadScreen() {
   const usedFiles = new Set([state.threadOutput?.file, ...((state.threadOutput?.items || []).map((i) => i.file))].filter(Boolean));
   const extraFiles = (t.files || []).filter((f) => !usedFiles.has(f));
 
-  const finishLabel = t.status === "a_verifier"
-    ? "Approve result"
-    : t.final_click
-      ? `I clicked "${t.final_click}"`
-      : "Mark finished";
-
+  // a finished task ends on its receipt: result, proof, files, time and cost in one place
+  const receiptIdx = eff.ended && t.status === "termine" && outputTurnIdx === turns.length - 1 ? outputTurnIdx : -1;
+  const spent = [t.duration_s ? dur(t.duration_s) : "", t.cost_usd > 0 ? usd(t.cost_usd) : ""].filter(Boolean);
+  const inCard = waiting || eff.failed || eff.paused || eff.key === "paused_limit";   // the card below holds the buttons
+  const hasPage = t.needs_human && !t.human?.nopage;   // a task set with --no-page has only a text to use
   const headMeta = [`#${t.id}`];
-  if (isEnded && t.duration_s) headMeta.push(dur(t.duration_s));
-  if (t.cost_usd > 0) headMeta.push(usd(t.cost_usd));
-  if (t.created_by) headMeta.push(byLabel(t.created_by));
+  if (!isEnded && t.cost_usd > 0) headMeta.push(usd(t.cost_usd));
 
   const initOpts = [];
   if (Array.isArray(t.sites) && t.sites.length) initOpts.push(`Sites: ${t.sites.join(", ")}`);
-  if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Proxy" : "Direct IP");
+  if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Proxy" : "This computer's connection");
   if (t.decision_engine) initOpts.push(`Clicks: ${shortDecisionLabel(t.decision_engine)}`);
   if (t.quiet) initOpts.push("Quiet");
 
@@ -2171,7 +2163,7 @@ function renderThreadScreen() {
   const errReason = eff.failed ? extractLaunchError(state.threadEvents, t.launch_error) : "";
   const liveStepLine = lastTurnStepRows.length
     ? lastTurnStepRows[lastTurnStepRows.length - 1].msg
-    : (lastTurn && !lastTurn.isInitial ? "Queued for next turn on host..." : (t.last_step?.text || ""));
+    : (lastTurn && !lastTurn.isInitial ? "Your instruction is waiting for the AI..." : (t.last_step?.text || ""));
   const workingTitle = eff.queued
     ? (t.launch_waiting_until ? `Paused until ${t.launch_waiting_until}` : "Starting...")
     : "Working...";
@@ -2183,28 +2175,20 @@ function renderThreadScreen() {
           <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
           ${renderOrb(getProfileOrb(t.identity), 22, eff.mood, `th-${t.identity}-${t.id}`)}
           <div class="thread-head-info">
-            <div class="hc-who thread-head-who">
+            <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</h1>
+            <div class="thread-head-who">
+              ${receiptIdx < 0 ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
               <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
-              <span class="thread-head-sep" aria-hidden="true">/</span>
-              <span class="thread-head-id">#${t.id}</span>
-              ${!isEnded ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
-              ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
+              <span class="thread-head-meta">${esc(headMeta.join(" · "))}</span>
             </div>
-            ${headMeta.length > 1 ? `<div class="vh-sub thread-head-meta">${esc(headMeta.slice(1).join(" · "))}</div>` : ""}
           </div>
         </div>
         <div class="vh-right">
-          ${waiting && t.needs_human
-            ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>`
-            : (eff.running || waiting)
-              ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Live browser</a>`
-              : ""
-          }
-          ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.paused ? "Resume" : "Run now"}</button>` : ""}
-          ${!isEnded && !t.wish ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}" aria-label="Stop">${icon("square", "sm")} <span class="btn-lbl">Stop</span></button>` : ""}
-          ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
-          ${isEnded && t.wish !== "delete" ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
-          <button type="button" class="btn ghost sm" id="btn-thread-new" aria-label="New task">${icon("plus", "sm")} <span class="btn-lbl">New</span></button>
+          ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener" aria-label="Watch live">${icon("monitor", "sm")} <span class="btn-lbl">Watch live</span></a>` : ""}
+          ${canLaunch && !inCard ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
+          ${!isEnded && !t.wish && (waiting || !inCard) ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}" aria-label="Stop">${icon("square", "sm")} <span class="btn-lbl">Stop</span></button>` : ""}
+          ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy the command that reopens this session in a terminal" aria-label="Copy session command">${icon("copy", "sm")}</button>` : ""}
+          ${isEnded && t.wish !== "delete" ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete task" aria-label="Delete task">${icon("trash", "sm")}</button>` : ""}
         </div>
       </div>
     </header>
@@ -2217,9 +2201,10 @@ function renderThreadScreen() {
           const isOutTurn = idx === outputTurnIdx;
           const stepRows = turn.steps.map((e) => formatStepEvent(e, t.id));
           const lastStepMsg = stepRows.length ? stepRows[stepRows.length - 1].msg : "";
-          const showShotHere = isLast && shotUrl && (turn.hasShot || turn.isInitial) && (eff.running || waiting || (!turn.results.length && !eff.failed));
-          const cleanDetail = isLast && !turn.results.length && t.detail && t.detail !== "resumed: new instruction" && !waiting && !eff.failed && !eff.running && !eff.queued ? t.detail : "";
-          const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || showShotHere || (isOutTurn && (state.threadOutput || extraFiles.length)) || Boolean(cleanDetail);
+          const isReceipt = idx === receiptIdx;
+          const showShotHere = isLast && shotUrl && (turn.hasShot || turn.isInitial) && (eff.running || waiting || isReceipt || (!turn.results.length && !eff.failed));
+          const cleanDetail = isLast && !turn.results.length && t.detail && t.detail !== "resumed: new instruction" && !waiting && !eff.failed && !eff.running && !eff.queued && !isEnded ? t.detail : "";
+          const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || showShotHere || (isOutTurn && (state.threadOutput || extraFiles.length)) || Boolean(cleanDetail) || isReceipt;
           const agentEngine = turn.engineLabel || (isLast && t.launch_engine ? shortEngineLabel(t.launch_engine) : "");
 
           return `
@@ -2227,6 +2212,7 @@ function renderThreadScreen() {
               <div class="turn-user-bubble">${esc(turn.userText)}</div>
               <div class="turn-user-meta">
                 <span>${turn.pending ? "Sending..." : ago(turn.userTs)}</span>
+                ${turn.isInitial && t.created_by ? `<span>${esc(byLabel(t.created_by))}</span>` : ""}
                 ${turn.isInitial && initOpts.length ? `<span>${esc(initOpts.join(", "))}</span>` : ""}
               </div>
             </div>
@@ -2262,35 +2248,34 @@ function renderThreadScreen() {
                     </details>
                   ` : ""}
 
-                  ${showShotHere ? `
-                    <figure class="shot-frame">
-                      <div class="shot-bar">
-                        <span class="shot-url">${eff.running || waiting ? `${esc(pname(t.identity))} live capture` : `${esc(pname(t.identity))} capture`}</span>
-                        ${eff.running || waiting
-                          ? `<a class="shot-cta" href="${esc(liveHref)}" target="_blank" rel="noopener">Open live browser</a>`
-                          : `<a class="shot-cta" href="${esc(shotBase)}" target="_blank" rel="noopener">View full capture</a>`
-                        }
-                      </div>
-                      <a href="${esc(eff.running || waiting ? liveHref : shotBase)}" target="_blank" rel="noopener">
-                        <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Browser capture for task ${t.id}">
-                      </a>
-                    </figure>
-                  ` : ""}
-
                   ${turn.results.length > 1 ? `
                     <details class="steps-disclosure" data-det-key="prev-${t.id}-${idx}">
                       <summary>${icon("chevron-right", "sm")}<span>Previous results (${turn.results.length - 1})</span></summary>
                       <div class="steps-disclosure-body">${turn.results.slice(0, -1).map((r) => renderMarkdown(r.text)).join("")}</div>
                     </details>
                   ` : ""}
-                  ${turn.results.length ? renderMarkdown(turn.results[turn.results.length - 1].text) : ""}
+                  ${isReceipt ? `
+                    <section class="receipt" aria-label="Receipt">
+                      <div class="receipt-head"><span>${icon("check", "sm")} Done</span><span class="section-meta">${esc(spent.join(" · "))}</span></div>
+                  ` : ""}
+                  ${turn.results.length ? renderMarkdown(turn.results[turn.results.length - 1].text) : isReceipt ? `<div class="hc-detail">No written result.</div>` : ""}
                   ${cleanDetail ? `<div class="hc-detail">${esc(cleanDetail)}</div>` : ""}
                   ${isOutTurn && state.threadOutput ? renderOutput(t.id, state.threadOutput) : ""}
                   ${isOutTurn && extraFiles.length ? `
                     <div class="out-files">
+                      ${isReceipt ? `<div class="section-title">Files</div>` : ""}
                       ${extraFiles.map((f) => `<a class="out-file" href="${esc(fUrl(f))}" target="_blank" rel="noopener" ${IMG_RX.test(f) ? "" : "download"}><div class="out-file-left">${icon("file", "sm")}<span class="out-file-name">${esc(f)}</span></div>${icon("download", "sm")}</a>`).join("")}
                     </div>
                   ` : ""}
+                  ${showShotHere ? `
+                    <figure class="shot-frame${isReceipt ? " proof" : ""}">
+                      <a href="${esc(eff.running || waiting ? liveHref : shotBase)}" target="_blank" rel="noopener" aria-label="${isReceipt ? "Open the last screenshot" : "Open the page"}">
+                        <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="${isReceipt ? "Page at the end of the task" : "Page this task is on"}">
+                      </a>
+                      ${isReceipt ? `<figcaption>Page at the end of the task</figcaption>` : ""}
+                    </figure>
+                  ` : ""}
+                  ${isReceipt ? `</section>` : ""}
                 </div>
               </div>
             ` : ""}
@@ -2307,38 +2292,29 @@ function renderThreadScreen() {
           </div>
         ` : waiting ? `
           <div class="takeover-card">
-            <div class="takeover-head">
-              <span class="live-dot ${eff.tone}"></span>
-              <span>${esc(eff.label)}</span>
-            </div>
-            ${t.detail ? `<div class="hc-detail">${esc(t.detail)}</div>` : ""}
+            <p class="takeover-say">${esc(t.status === "a_verifier" ? "Read the result, then tap Done." : t.human?.todo || eff.label)}</p>
+            ${ownDetail(t, eff.label) ? `<div class="hc-detail">${esc(ownDetail(t, eff.label))}</div>` : ""}
             <div class="hc-acts">
-              ${t.needs_human ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
-              ${(t.status === "a_verifier" || t.status === "a_valider")
-                ? `<button type="button" class="btn ${t.status === "a_verifier" ? "pri" : "subtle"} sm" data-task-act="finish" data-id="${t.id}">${esc(finishLabel)}</button>`
-                : `<button type="button" class="btn subtle sm" data-task-act="done" data-id="${t.id}">Mark done</button>`
-              }
+              ${hasPage ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
+              <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">Done</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
             </div>
-            <div class="takeover-note">Or write an instruction below to hand this task back to the AI.</div>
+            <div class="takeover-note">Something to change? Write it below.</div>
           </div>
         ` : eff.failed && !isEnded ? `
           <div class="takeover-card error-card">
-            <div class="takeover-head">
-              <span class="live-dot bad"></span>
-              <span>Run failed${t.launch_engine ? ` · ${esc(shortEngineLabel(t.launch_engine))}` : ""}</span>
-            </div>
-            ${errReason ? `<div class="error-reason">${esc(errReason)}</div>` : `<div class="hc-detail">The run exited with an error. Check the steps above for details.</div>`}
+            <p class="takeover-say">It stopped with an error.</p>
+            ${errReason ? `<div class="error-reason">${esc(errReason)}</div>` : `<div class="hc-detail">The steps above show how far it went.</div>`}
             <div class="hc-acts">
-              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry with ${esc(shortEngineLabel(effectiveComposerEngine() || t.launch_engine, 22))}</button>
+              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button>
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
             </div>
-            <div class="takeover-note">Pick a different engine in the bar below before clicking Retry, or send a new instruction.</div>
+            <div class="takeover-note">You can pick another AI below before you retry, or write a new instruction.</div>
           </div>
         ` : eff.key === "paused_limit" ? `
           <div class="takeover-card">
-            <div class="takeover-head"><span class="live-dot warn"></span><span>${esc(eff.label)}</span></div>
-            <div class="hc-detail">Usage limit reached. The run will resume automatically, or pick another engine below and click Run now.</div>
+            <p class="takeover-say">Usage limit reached. It resumes by itself at ${esc(t.launch_waiting_until || "the next reset")}.</p>
+            <div class="hc-detail">To go on now, pick another AI below and tap Run now.</div>
             <div class="hc-acts">
               <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>
@@ -2355,8 +2331,7 @@ function renderThreadScreen() {
           </div>
         ` : eff.paused ? `
           <div class="takeover-card">
-            <div class="takeover-head"><span class="live-dot warn"></span><span>Run paused</span></div>
-            <div class="hc-detail">No agent is currently running on this task. Resume it with an engine or reply below.</div>
+            <p class="takeover-say">No AI is working on this task. Resume it, or write below what to do next.</p>
             <div class="hc-acts">
               <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Resume</button>
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
@@ -2365,22 +2340,22 @@ function renderThreadScreen() {
         ` : eff.key === "waiting_cli" ? `
           <div class="done-row">
             <span class="live-dot mut"></span>
-            <span>Queued for terminal · Run from your CLI or click Run now</span>
+            <span>Not started yet. Tap Run now, or run it from a terminal.</span>
           </div>
-        ` : t.status === "termine" ? `
+        ` : t.status === "termine" ? (receiptIdx >= 0 ? "" : `
           <div class="done-row">
             <span class="live-dot ok"></span>
-            <span>Done${t.duration_s ? ` in ${esc(dur(t.duration_s))}` : ""}${t.cost_usd > 0 ? ` · ${esc(usd(t.cost_usd))}` : ""}</span>
+            <span>Done${spent.length ? ` · ${esc(spent.join(" · "))}` : ""}</span>
           </div>
-        ` : t.status === "echec" ? `
+        `) : t.status === "echec" ? `
           <div class="done-row bad">
             <span class="live-dot bad"></span>
-            <span>Failed${t.detail ? ` · ${esc(t.detail)}` : ""}</span>
+            <span>${esc([ownDetail(t, "Failed") || "It stopped with an error.", ...spent].join(" · "))}</span>
           </div>
         ` : t.status === "annulee" ? `
           <div class="done-row">
             <span class="live-dot mut"></span>
-            <span>Cancelled${t.detail ? ` · ${esc(t.detail)}` : ""}</span>
+            <span>${esc([ownDetail(t, "Cancelled") || "You cancelled this task.", ...spent].join(" · "))}</span>
           </div>
         ` : ""}
       </div>
@@ -2401,8 +2376,8 @@ function renderRunsScreen() {
       <div class="vh-row">
         <div class="vh-left">
           <div>
-            <h1 class="vh-title">Runs</h1>
-            <div class="vh-sub">${runCount(f.quiet) ? `${fmtCount(runCount(f.quiet))} recorded threads across ${state.profiles.length} agents` : "Search and inspect task history"}</div>
+            <h1 class="vh-title">History</h1>
+            <div class="vh-sub">${runCount(f.quiet) ? `${fmtCount(runCount(f.quiet))} tasks` : "No task yet"}</div>
           </div>
         </div>
       </div>
@@ -2411,7 +2386,7 @@ function renderRunsScreen() {
     <div class="feed-scroll">
       <div class="feed-inner">
         <div class="runs-toolbar">
-          <input type="search" class="set-input runs-search" id="in-runs-search" value="${esc(f.q)}" placeholder="Search threads...">
+          <input type="search" class="set-input runs-search" id="in-runs-search" value="${esc(f.q)}" placeholder="Search tasks...">
           <div class="picker" id="picker-runs-agent">
             <button type="button" class="picker-btn" data-picker-toggle="picker-runs-agent" aria-haspopup="listbox" aria-expanded="false">
               ${icon("globe", "sm")}<span>${esc(agLabel)}</span>${icon("chevron-down", "sm")}
@@ -2428,8 +2403,8 @@ function renderRunsScreen() {
         </div>
 
         <div class="section-bar">
-          <div class="seg-group" role="radiogroup" aria-label="Filter runs by status">
-            ${[["all", "All"], ["needs", "Needs you"], ["active", "Running"], ["failed", "Failed"], ["done", "Finished"]].map(([id, lbl]) => `
+          <div class="seg-group" role="radiogroup" aria-label="Filter tasks by status">
+            ${[["all", "All"], ["needs", "Needs you"], ["active", "Running"], ["failed", "Failed"], ["termine", "Done"], ["annulee", "Cancelled"]].map(([id, lbl]) => `
               <button type="button" class="seg-btn${f.status === id ? " active" : ""}" data-runs-status="${id}">${lbl}</button>
             `).join("")}
           </div>
@@ -2437,7 +2412,7 @@ function renderRunsScreen() {
         </div>
 
         ${state.runsLoading && !state.runs.length
-          ? `<div class="calm-strip"><span>Searching threads...</span></div>`
+          ? `<div class="calm-strip"><span>Searching...</span></div>`
           : renderThreadRowList(state.runs, true)
         }
 
@@ -2469,7 +2444,7 @@ function renderRoomScreen() {
         <div class="vh-left">
           <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
           <div>
-            <h1 class="vh-title">All agents</h1>
+            <h1 class="vh-title">Agents</h1>
             <div class="vh-sub">${state.profiles.length} agents, sorted by recent activity</div>
           </div>
         </div>
@@ -2492,7 +2467,7 @@ function renderRoomScreen() {
               const n = needsTasks(p.name).length;
               const err = isProfileErrored(p.name);
               const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
-              const runsN = p.tasks || 0;
+              const runsN = Math.max(0, (p.tasks || 0) - (p.tasks_quiet || 0));
               return `
                 <button type="button" class="room-card" data-jump-agent="${esc(p.name)}">
                   <div class="rc-top">
@@ -2512,7 +2487,7 @@ function renderRoomScreen() {
                   </div>
                   <div class="rc-foot">
                     <span>${esc((p.tags && p.tags[0]) || "Other")}</span>
-                    <span>${runsN} ${runsN === 1 ? "run" : "runs"}</span>
+                    <span>${runsN} ${runsN === 1 ? "task" : "tasks"}</span>
                   </div>
                 </button>
               `;
@@ -2555,42 +2530,42 @@ function renderAgentScreen(profile) {
     bodyHtml = `
       <div class="feed-scroll">
         <div class="feed-inner">
-          ${renderNewTaskComposer(profile.name, true)}
+          <div class="section-bar">
+            <div class="site-strip" aria-label="Connected sites">
+              ${accs.length ? [...lostAccts, ...accs.filter((a) => a.state !== "lost")].slice(0, 6).map((a) => `
+                <span class="site-chip"><span class="live-dot ${a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut"}"></span>${esc(a.site)}${a.state === "lost" ? " (signed out)" : ""}</span>
+              `).join("") + (accs.length > 6 ? `<span class="site-chip">+${accs.length - 6}</span>` : "") : `<span class="hc-detail">No site connected yet. Open its screen and sign in once.</span>`}
+            </div>
+            <button type="button" class="btn ghost sm" data-agent-tab="sites">Manage sites</button>
+          </div>
 
           ${lostAccts.length ? `
-            <div class="run-row">
-              <div class="run-top">
-                <span class="live-dot warn"></span>
-                <div class="run-info">
-                  <div class="run-goal">Session expired on ${esc(lostAccts.map((a) => a.site).join(", "))}</div>
-                  <div class="run-sub">Open a reconnect thread to sign back in and keep routines running.</div>
-                </div>
-                <div class="acct-acts">
-                  ${lostAccts.slice(0, 3).map((a) => `
-                    <button type="button" class="btn ${a === lostAccts[0] ? "pri" : "subtle"} sm" data-reconnect-site="${esc(a.site)}">${lostAccts.length > 1 ? `Log in: ${esc(a.site)}` : "Log back in"}</button>
-                  `).join("")}
-                </div>
-              </div>
+            <div class="hc-acts">
+              ${lostAccts.slice(0, 3).map((a) => `
+                <button type="button" class="btn ${a === lostAccts[0] ? "pri" : "subtle"} sm" data-reconnect-site="${esc(a.site)}">Log back in to ${esc(a.site)}</button>
+              `).join("")}
             </div>
           ` : ""}
 
+          ${renderNewTaskComposer(profile.name, true)}
+
           ${activeList.length ? `
-            <div class="section-bar"><span class="section-title">Active right now</span><span class="section-meta">${activeList.length}</span></div>
+            <div class="section-bar"><span class="section-title">In progress</span><span class="section-meta">${activeList.length}</span></div>
             ${renderThreadRowList(activeList, false)}
           ` : ""}
 
           <div class="section-bar">
-            <span class="section-title">Threads (${Math.max(0, (profile.tasks || 0) - (state.agentShowQuiet ? 0 : (profile.tasks_quiet || 0)))})</span>
+            <span class="section-title">History (${Math.max(0, (profile.tasks || 0) - (state.agentShowQuiet ? 0 : (profile.tasks_quiet || 0)) - activeList.filter((t) => state.agentShowQuiet || !t.quiet).length)})</span>
             <button type="button" class="skill-chip${state.agentShowQuiet ? " active" : ""}" id="btn-ag-quiet">Include quiet tests</button>
           </div>
 
-          ${state.agentLoading && !historyRows.length ? `<div class="calm-strip"><span>Loading threads for ${esc(pname(profile.name))}...</span></div>`
+          ${state.agentLoading && !historyRows.length ? `<div class="calm-strip"><span>Loading...</span></div>`
             : historyRows.length ? renderThreadRowList(historyRows, false)
             : !activeList.length ? `
               <div class="calm-empty">
                 ${renderOrb(cfg, 56, "idle", `empty-${profile.name}`)}
                 <h3>${esc(pname(profile.name))} is ready</h3>
-                <p>${profile.tasks && !state.agentShowQuiet ? `All ${profile.tasks} runs on this profile are quiet background runs.` : "Start a new thread below or open its browser screen to sign in."}</p>
+                <p>${profile.tasks && !state.agentShowQuiet ? `Its ${profile.tasks} past tasks are all quiet tests.` : "Give it a task above, or open its screen to sign in."}</p>
               </div>
             ` : ""
           }
@@ -2605,7 +2580,7 @@ function renderAgentScreen(profile) {
         <div class="feed-inner">
           <section class="set-card">
             <div class="set-card-head">
-              <div><h2>Linked sites (${accs.length})</h2><p>Toggle login alerts per site or open a reconnect thread when a session expires.</p></div>
+              <div><h2>Linked sites (${accs.length})</h2><p>The bell warns you when a login expires.</p></div>
             </div>
             ${accs.length ? `<div class="flat-list">${accs.map((a) => {
               const stLabel = a.state === "ok" ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : "Unchecked";
@@ -2630,12 +2605,12 @@ function renderAgentScreen(profile) {
           </section>
 
           <section class="set-card">
-            <div class="set-card-head"><div><h2>Scheduled routines (${routines.length})</h2><p>Recurring tasks fired automatically by the host.</p></div></div>
+            <div class="set-card-head"><div><h2>Scheduled tasks (${routines.length})</h2><p>They start by themselves while this computer is on.</p></div></div>
             ${routines.length ? `<div class="flat-list">${routines.map((r) => `
               <div class="flat-row">
                 <div class="flat-row-info">
-                  <div class="set-row-lbl">${esc(r.goal)}</div>
-                  <div class="hc-detail">${esc(r.when)}${r.engine ? `, ${esc(shortEngineLabel(r.engine))}` : ""}${r.runs ? `, ${r.runs} ${r.runs === 1 ? "run" : "runs"}` : ""}</div>
+                  <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
+                  <div class="hc-detail">${esc(r.when)}${r.engine ? `, ${esc(shortEngineLabel(r.engine))}` : ""}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}</div>
                 </div>
                 <div class="acct-acts">
                   <button type="button" class="btn subtle sm" data-run-sched="${r.id}">Run now</button>
@@ -2643,7 +2618,7 @@ function renderAgentScreen(profile) {
                   <button type="button" class="icon-btn" data-del-sched="${r.id}" title="Delete schedule" aria-label="Delete schedule">${icon("trash", "sm")}</button>
                 </div>
               </div>
-            `).join("")}</div>` : `<p class="hc-detail">No scheduled routines yet. Set Schedule inside composer Options to add one.</p>`}
+            `).join("")}</div>` : `<p class="hc-detail">No scheduled task yet. Set a schedule in the Options of a new task.</p>`}
           </section>
 
           <section class="set-card">
@@ -2675,6 +2650,37 @@ function renderAgentScreen(profile) {
       <div class="feed-scroll">
         <div class="feed-inner">
           <section class="set-card">
+            <div class="set-card-head"><div><h2>Name and group</h2><p>Groups sort the agents in the sidebar. Renaming needs the browser stopped.</p></div></div>
+            <div class="skill-tags">
+              ${(profile.tags || []).map((t) => `<button type="button" class="skill-chip active" data-rm-tag="${esc(t)}">${esc(t)} ${icon("x", "sm")}</button>`).join("")}
+              ${allTags.filter((t) => !(profile.tags || []).includes(t)).map((t) => `<button type="button" class="skill-chip" data-add-tag="${esc(t)}">+ ${esc(t)}</button>`).join("")}
+            </div>
+            <form class="inline-add-form" id="form-add-tag">
+              <input class="set-input" id="in-add-tag" value="${esc(state.agentTagDraft)}" placeholder="New group (e.g. Agency, Research)">
+              <button type="submit" class="btn subtle sm">Add group</button>
+            </form>
+            <form class="inline-add-form" id="form-rename-prof">
+              <input class="set-input mono" id="in-rename-prof" value="${esc(state.agentRenameDraft || profile.name)}" placeholder="New profile name">
+              <button type="submit" class="btn subtle sm">Rename</button>
+            </form>
+          </section>
+
+          <section class="set-card">
+            <div class="section-bar">
+              <div><h2 style="font-size:15px;font-weight:500">Agent skills (${(profile.skills || []).length} of ${state.skills.length})</h2></div>
+              ${filteredSkills.length > 12 && !skillQ ? `<button type="button" class="btn ghost sm" id="ag-toggle-skills">${state.showAllSkills ? "Show fewer" : `Show all ${filteredSkills.length}`}</button>` : ""}
+            </div>
+            <input class="set-input" id="in-skill-filter" value="${esc(state.skillSearch)}" placeholder="Filter skills">
+            <div class="skill-tags">
+              ${shownSkills.map((sk) => `
+                <button type="button" class="skill-chip${(profile.skills || []).includes(sk.name) ? " active" : ""}" data-ag-skill="${esc(sk.name)}" title="${esc(sk.description || "")}">${esc(sk.name)}</button>
+              `).join("")}
+            </div>
+          </section>
+
+          <details class="set-card look-details" data-det-key="ag-look">
+            <summary>${icon("chevron-right", "sm")}<span>Appearance</span></summary>
+            <div class="look-body">
             <div class="nc-preview-row">
               <div id="ag-live-orb">${renderOrb(cfg, 62, profileMood(profile.name), `cust-${profile.name}`)}</div>
               <div class="nc-preview-meta">
@@ -2736,39 +2742,11 @@ function renderAgentScreen(profile) {
                 ${cfg.img ? `<button type="button" class="btn ghost sm" id="ag-remove-photo">Remove photo</button>` : ""}
               </div>
             ` : ``}
-          </section>
-
-          <section class="set-card">
-            <div class="set-card-head"><div><h2>Folder tags and identity</h2><p>Group this profile in the sidebar or rename it while stopped.</p></div></div>
-            <div class="skill-tags">
-              ${(profile.tags || []).map((t) => `<button type="button" class="skill-chip active" data-rm-tag="${esc(t)}">${esc(t)} ${icon("x", "sm")}</button>`).join("")}
-              ${allTags.filter((t) => !(profile.tags || []).includes(t)).map((t) => `<button type="button" class="skill-chip" data-add-tag="${esc(t)}">+ ${esc(t)}</button>`).join("")}
             </div>
-            <form class="inline-add-form" id="form-add-tag">
-              <input class="set-input" id="in-add-tag" value="${esc(state.agentTagDraft)}" placeholder="New tag (e.g. Agency, Research)">
-              <button type="submit" class="btn subtle sm">Add tag</button>
-            </form>
-            <form class="inline-add-form" id="form-rename-prof">
-              <input class="set-input mono" id="in-rename-prof" value="${esc(state.agentRenameDraft || profile.name)}" placeholder="New profile name">
-              <button type="submit" class="btn subtle sm">Rename</button>
-            </form>
-          </section>
-
-          <section class="set-card">
-            <div class="section-bar">
-              <div><h2 style="font-size:15px;font-weight:500">Agent skills (${(profile.skills || []).length} of ${state.skills.length})</h2></div>
-              ${filteredSkills.length > 12 && !skillQ ? `<button type="button" class="btn ghost sm" id="ag-toggle-skills">${state.showAllSkills ? "Show fewer" : `Show all ${filteredSkills.length}`}</button>` : ""}
-            </div>
-            <input class="set-input" id="in-skill-filter" value="${esc(state.skillSearch)}" placeholder="Filter skills">
-            <div class="skill-tags">
-              ${shownSkills.map((sk) => `
-                <button type="button" class="skill-chip${(profile.skills || []).includes(sk.name) ? " active" : ""}" data-ag-skill="${esc(sk.name)}" title="${esc(sk.description || "")}">${esc(sk.name)}</button>
-              `).join("")}
-            </div>
-          </section>
+          </details>
 
           <div class="section-bar">
-            <button type="button" class="btn subtle sm" id="ag-export">${icon("download", "sm")} Export profile archive</button>
+            <button type="button" class="btn subtle sm" id="ag-export">${icon("download", "sm")} Export this agent</button>
             <button type="button" class="btn danger sm" id="ag-delete">${icon("trash", "sm")} Delete agent</button>
           </div>
         </div>
@@ -2784,7 +2762,7 @@ function renderAgentScreen(profile) {
           ${renderOrb(cfg, 38, profileMood(profile.name), `head-${profile.name}`)}
           <div style="min-width:0">
             <h1 class="vh-title">${esc(pname(profile.name))}</h1>
-            <div class="vh-sub">${esc(profile.active_tasks > 0 ? `${profile.active_tasks} running` : pl.label)}${profile.notes ? `, ${esc(profile.notes)}` : ""}</div>
+            <div class="vh-sub">${esc(needs.length ? `${needs.length} waiting on you` : profile.active_tasks > 0 ? `${profile.active_tasks} running` : pl.label)}${profile.notes ? `, ${esc(profile.notes)}` : ""}</div>
           </div>
         </div>
         <div class="vh-right">
@@ -2794,9 +2772,9 @@ function renderAgentScreen(profile) {
       </div>
 
       <div class="tab-strip" role="tablist" aria-label="Agent sections">
-        <button type="button" class="tab-btn${state.agentTab === "threads" ? " active" : ""}" role="tab" data-agent-tab="threads">Threads</button>
-        <button type="button" class="tab-btn${state.agentTab === "sites" ? " active" : ""}" role="tab" data-agent-tab="sites">Sites and routines</button>
-        <button type="button" class="tab-btn${state.agentTab === "customize" ? " active" : ""}" role="tab" data-agent-tab="customize">Customize</button>
+        <button type="button" class="tab-btn${state.agentTab === "threads" ? " active" : ""}" role="tab" data-agent-tab="threads">Tasks</button>
+        <button type="button" class="tab-btn${state.agentTab === "sites" ? " active" : ""}" role="tab" data-agent-tab="sites">Sites and schedules</button>
+        <button type="button" class="tab-btn${state.agentTab === "customize" ? " active" : ""}" role="tab" data-agent-tab="customize">Settings</button>
       </div>
     </header>
     ${bodyHtml}
@@ -3108,7 +3086,7 @@ function settingPreValue(it) {
 
 function settingStateChip(it, pending) {
   if (pending.includes(it.key)) return `<span class="state-chip warn">Saving...</span>`;
-  if (!it.set) return `<span class="state-chip mut">Empty</span>`;
+  if (!it.set) return "";
   const from = it.from && it.from !== ".env" ? ` (${it.from})` : "";
   if (it.secret) {
     const suffix = /^…/.test(it.hint || "") ? ` ${it.hint}` : "";
@@ -3152,7 +3130,7 @@ function renderSettingControl(item) {
       </div>
     `;
   } else {
-    const ph = locked ? "Set in instance.env" : item.secret ? (item.set ? "Leave empty to keep current key" : "Paste secret value") : "Empty";
+    const ph = locked ? "Set in instance.env" : item.secret ? (item.set ? "Leave empty to keep the current one" : "Paste it here") : "Not set";
     const listId = item.suggest?.length ? `sg-${item.key}` : "";
     ctrl = `
       <input type="text" class="set-input mono${item.secret ? " secret" : ""}"
@@ -3167,6 +3145,20 @@ function renderSettingControl(item) {
   }
 
   return `${ctrl}${canClear ? `<button type="button" class="btn ghost sm" data-set-erase="${esc(item.key)}">${isErase ? "Undo" : "Clear"}</button>` : ""}`;
+}
+
+function renderSettingRow(item, pending) {
+  const isErase = state.settingsErase.has(item.key);
+  const isDirty = item.key in state.settingsDirty || isErase;
+  return `
+    <div class="set-row${isDirty ? " dirty" : ""}${isErase ? " erase" : ""}" data-srow="${esc(item.key)}">
+      <div class="set-row-info">
+        <div class="set-row-lbl">${esc(item.label)} ${settingStateChip(item, pending)}</div>
+        <div class="set-row-help">${esc(item.help)}${state.showAllSettingsGroups || state.settingsSearch.trim() ? ` <span class="set-key-code">${esc(item.key)}</span>` : ""}</div>
+      </div>
+      <div class="set-row-ctrl">${renderSettingControl(item)}</div>
+    </div>
+  `;
 }
 
 function renderSettingsScreen() {
@@ -3185,11 +3177,11 @@ function renderSettingsScreen() {
         <div class="feed-inner">
           <section class="set-card">
             <div class="set-card-head">
-              <div><h2>Host status</h2><p>Live telemetry reported by the background host worker.</p></div>
+              <div><h2>Status</h2><p>The background service that opens the browsers.</p></div>
               <span class="state-chip ${age !== null && age <= 20 ? "ok" : "bad"}">${age !== null && age <= 20 ? "Active" : "Silent"}</span>
             </div>
             <div class="out-kv">
-              <div class="out-k">Host worker</div><div class="out-v">${age !== null ? `Heartbeat ${age}s ago` : "Unknown"}</div>
+              <div class="out-k">Service</div><div class="out-v">${age !== null ? `Heartbeat ${age}s ago` : "Unknown"}</div>
               <div class="out-k">Open browsers</div><div class="out-v">${h ? `${h.workers_running} running (${h.workers_copies} task copies)` : "..."}</div>
               <div class="out-k">Public IP</div>
               <div class="out-v">
@@ -3197,7 +3189,7 @@ function renderSettingsScreen() {
                   ? (state.revealIp ? `<span>${esc(h.public_ip)}</span><button type="button" class="btn ghost sm" id="btn-toggle-ip">Hide</button>` : `<span>Hidden</span><button type="button" class="btn subtle sm" id="btn-toggle-ip">Reveal IP</button>`)
                   : "Not reported"}
               </div>
-              <div class="out-k">Total history</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} runs${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
+              <div class="out-k">Total history</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} tasks${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
               <div class="out-k">Pending updates</div><div class="out-v">${h?.pending?.count || 0}</div>
             </div>
           </section>
@@ -3205,7 +3197,7 @@ function renderSettingsScreen() {
           <section class="set-card">
             <div class="set-card-head">
               <div>
-                <h2>System checks (doctor)</h2>
+                <h2>System checks</h2>
                 <p>${doc ? `${doc.checks} checks run, ${doc.fail} failed, ${doc.warn} warnings` : "Waiting for doctor report"}</p>
               </div>
               <span class="state-chip ${!doc ? "mut" : doc.fail > 0 ? "bad" : doc.warn > 0 ? "warn" : "ok"}">${!doc ? "Pending" : doc.fail > 0 ? `${doc.fail} failed` : doc.warn > 0 ? `${doc.warn} warn` : "All ok"}</span>
@@ -3226,7 +3218,7 @@ function renderSettingsScreen() {
           </section>
 
           <section class="set-card">
-            <div class="set-card-head"><div><h2>Docs and desktop alerts</h2><p>Architecture reference and local browser push notifications.</p></div></div>
+            <div class="set-card-head"><div><h2>Docs and desktop alerts</h2></div></div>
             <div class="hc-acts">
               <a class="btn subtle sm" href="/docs" target="_blank" rel="noopener">${icon("book", "sm")} Open visual docs</a>
               ${notifPerm === "default" ? `<button type="button" class="btn subtle sm" id="btn-enable-notif">${icon("bell", "sm")} Enable browser alerts</button>` : `<span class="state-chip ${notifPerm === "granted" ? "ok" : "mut"}">Browser alerts: ${esc(notifPerm)}</span>`}
@@ -3240,17 +3232,17 @@ function renderSettingsScreen() {
     const items = sd?.items || [];
     const pending = sd?.pending || [];
     const q = state.settingsSearch.trim().toLowerCase();
-    const coreIds = new Set(["ai", "phone", "links", "approvals", "launch", "local", "orch"]);
-    const visibleGroups = groups.filter((g) => {
-      const gItems = items.filter((i) => i.group === g.key && (!q || i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q)));
-      if (!gItems.length) return false;
-      return Boolean(q) || state.showAllSettingsGroups || coreIds.has(g.key);
-    });
-    const optionalCount = groups.filter((g) => !coreIds.has(g.key)).reduce((acc, g) => acc + items.filter((i) => i.group === g.key).length, 0);
+    const mainAi = new Set(items.some((i) => i.key === "OPENROUTER_API_KEY") ? ["OPENROUTER_API_KEY", "TYPESAFE_API_KEY"] : ["LOCAL_MODEL_URL"]);
+    const inGroup = (i, g) => i.group === g.key && (q
+      ? (i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q))
+      : i.group !== "phone" && !mainAi.has(i.key));
+    const visibleGroups = groups.filter((g) => items.some((i) => inGroup(i, g)))
+      .sort((a, b) => (b.key === "approvals" ? 1 : 0) - (a.key === "approvals" ? 1 : 0));   // who clicks last comes first
 
     const clickUse = cfg.use?.click || "";
     const runUse = cfg.use?.run || (state.engines.find((e) => !e.full && e.default)?.key || "");
     const customEngines = Object.entries(cfg.engines || {});
+    const runnable = state.engines.filter((e) => !e.full);
     const customNames = new Set(customEngines.map(([n]) => n));
     const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
     const builtInEngines = [...state.engines.filter((e) => !e.full && !customNames.has(e.key))]
@@ -3269,11 +3261,78 @@ function renderSettingsScreen() {
     return `
       <div class="feed-scroll">
         <div class="feed-inner padded-bottom">
+          ${q ? "" : `
+            <section class="set-card">
+              <div class="set-card-head">
+                <div><h2>AI</h2><p>The AI that does your tasks. One key is enough to start.</p></div>
+                <span class="state-chip ${hasAi || runUse ? "ok" : "warn"}">${hasAi || runUse ? "Ready" : "Not set"}</span>
+              </div>
+              ${runnable.length ? `
+                <div class="set-row">
+                  <div class="set-row-info">
+                    <div class="set-row-lbl">Default AI</div>
+                    <div class="set-row-help">Used when you don't pick another one in a task.</div>
+                  </div>
+                  <div class="set-row-ctrl">
+                    <div class="picker click-picker" id="picker-run-default">
+                      <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-run-default" aria-haspopup="listbox" aria-expanded="false">
+                        <span class="sel-btn-txt">${esc(runUse ? shortEngineLabel(runUse) : "Choose")}</span>${icon("chevron-down", "sm")}
+                      </button>
+                      <div class="picker-menu down sel-menu" role="listbox">
+                        ${runnable.map((e) => `
+                          <button type="button" class="picker-opt${e.key === runUse ? " active" : ""}" role="option" aria-selected="${e.key === runUse}" data-set-run-default="${esc(e.key)}"><span>${esc(compactEngineLabel(e.label))}</span></button>
+                        `).join("")}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ` : ""}
+              ${items.filter((i) => mainAi.has(i.key)).map((i) => renderSettingRow(i, pending)).join("")}
+            </section>
+
+            <section class="set-card">
+              <div class="set-card-head">
+                <div><h2>Phone alerts</h2><p>Get a message when a task needs you.</p></div>
+                <span class="state-chip ${hasAlert ? "ok" : "mut"}">${hasAlert ? "On" : "Off"}</span>
+              </div>
+              ${items.filter((i) => i.group === "phone").map((i) => renderSettingRow(i, pending)).join("")}
+            </section>
+
+            <button type="button" class="adv-toggle" id="btn-toggle-opt-groups" aria-expanded="${state.showAllSettingsGroups}">
+              <span>Advanced${state.cooldowns.length ? ` <span class="state-chip warn">${state.cooldowns.length} ${state.cooldowns.length === 1 ? "site" : "sites"} paused</span>` : ""}</span>
+              ${icon(state.showAllSettingsGroups ? "chevron-down" : "chevron-right", "sm")}
+            </button>
+          `}
+
+          ${q || state.showAllSettingsGroups ? `
+          <div class="section-bar">
+            <input class="set-input" id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Search ${items.length} settings">
+            <span class="section-meta">${pending.length ? `Applying ${pending.length} change...` : sd?.applied?.error ? `Error: ${sd.applied.error}` : "Saved"}</span>
+          </div>
+
+          ${q ? "" : `
+          ${state.cooldowns.length ? `
+            <section class="set-card">
+              <div class="set-card-head"><div><h2>Active site cooldowns (${state.cooldowns.length})</h2><p>Sites paused after a refusal on this machine IP.</p></div></div>
+              <div class="flat-list">
+                ${state.cooldowns.map((c) => `
+                  <div class="flat-row">
+                    <div class="flat-row-info">
+                      <div class="acct-site">${esc(c.domain)}</div>
+                      <div class="hc-detail">${esc(c.reason || "Paused")}</div>
+                    </div>
+                    <button type="button" class="btn subtle sm" data-clear-cool="${esc(c.domain)}">Lift pause</button>
+                  </div>
+                `).join("")}
+              </div>
+            </section>
+          ` : ""}
+
           <section class="set-card">
             <div class="set-card-head">
               <div>
-                <h2>AI engines and click decision model</h2>
-                <p>Pick your default engine and add harness or API models to config.toml.</p>
+                <h2>AI engines</h2>
+                <p>Every AI that can run a task, and the model that picks the clicks (config.toml).</p>
               </div>
               <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add engine</button>
             </div>
@@ -3289,8 +3348,8 @@ function renderSettingsScreen() {
             <!-- Themed Click Decision Model Select ([use] click) -->
             <div class="set-row">
               <div class="set-row-info">
-                <div class="set-row-lbl">Default click decision model <span class="set-key-code">[use] click</span></div>
-                <div class="set-row-help">Model that decides which button to click inside pages.</div>
+                <div class="set-row-lbl">Model that picks the clicks <span class="set-key-code">[use] click</span></div>
+                <div class="set-row-help">It chooses what to press on each page.</div>
               </div>
               <div class="set-row-ctrl">
                 <div class="picker click-picker" id="picker-click-model">
@@ -3392,30 +3451,9 @@ function renderSettingsScreen() {
             ` : ""}
           </section>
 
-          ${state.cooldowns.length ? `
-            <section class="set-card">
-              <div class="set-card-head"><div><h2>Active site cooldowns (${state.cooldowns.length})</h2><p>Sites paused after a refusal on this machine IP.</p></div></div>
-              <div class="flat-list">
-                ${state.cooldowns.map((c) => `
-                  <div class="flat-row">
-                    <div class="flat-row-info">
-                      <div class="acct-site">${esc(c.domain)}</div>
-                      <div class="hc-detail">${esc(c.reason || "Paused")}</div>
-                    </div>
-                    <button type="button" class="btn subtle sm" data-clear-cool="${esc(c.domain)}">Lift pause</button>
-                  </div>
-                `).join("")}
-              </div>
-            </section>
-          ` : ""}
-
-          <div class="section-bar">
-            <input class="set-input" id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Filter ${items.length} .env settings">
-            <span class="section-meta">${pending.length ? `Applying ${pending.length} change...` : sd?.applied?.error ? `Error: ${sd.applied.error}` : ".env synced"}</span>
-          </div>
-
+          `}
           ${visibleGroups.map((g) => {
-            const gItems = items.filter((i) => i.group === g.key && (!q || i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q)));
+            const gItems = items.filter((i) => inGroup(i, g));
             return `
               <section class="set-card">
                 <div class="set-card-head">
@@ -3425,35 +3463,19 @@ function renderSettingsScreen() {
                   </div>
                   ${g.cta ? `<a class="btn subtle sm" href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${icon("external", "sm")} Provider</a>` : ""}
                 </div>
-                ${gItems.map((item) => {
-                  const isDirty = item.key in state.settingsDirty || state.settingsErase.has(item.key);
-                  const isErase = state.settingsErase.has(item.key);
-                  return `
-                    <div class="set-row${isDirty ? " dirty" : ""}${isErase ? " erase" : ""}" data-srow="${esc(item.key)}">
-                      <div class="set-row-info">
-                        <div class="set-row-lbl">${esc(item.label)} ${settingStateChip(item, pending)}</div>
-                        <div class="set-row-help">${esc(item.help)} <span class="set-key-code">${esc(item.key)}</span></div>
-                      </div>
-                      <div class="set-row-ctrl">${renderSettingControl(item)}</div>
-                    </div>
-                  `;
-                }).join("")}
+                ${gItems.map((item) => renderSettingRow(item, pending)).join("")}
               </section>
             `;
           }).join("")}
 
-          ${!q && optionalCount > 0 ? `
-            <button type="button" class="adv-toggle" id="btn-toggle-opt-groups" aria-expanded="${state.showAllSettingsGroups}">
-              <span>${state.showAllSettingsGroups ? "Hide optional modules" : `Show optional modules: Proxy, Stealth, Account creation (${optionalCount} keys)`}</span>
-              ${icon(state.showAllSettingsGroups ? "chevron-down" : "chevron-right", "sm")}
-            </button>
+          ${q && !visibleGroups.length ? `<p class="hc-detail">No setting matches "${esc(state.settingsSearch)}".</p>` : ""}
           ` : ""}
 
           <div class="sticky-save${dirtyCount > 0 ? " show" : ""}" id="sticky-save">
-            <span id="sticky-save-txt">${dirtyCount} unsaved change${dirtyCount > 1 ? "s" : ""} for .env</span>
+            <span id="sticky-save-txt">${dirtyCount} unsaved change${dirtyCount > 1 ? "s" : ""}</span>
             <div class="hc-acts">
               <button type="button" class="btn ghost sm" id="btn-discard-set">Discard</button>
-              <button type="button" class="btn pri sm" id="btn-save-set">Save to .env</button>
+              <button type="button" class="btn pri sm" id="btn-save-set">Save</button>
             </div>
           </div>
         </div>
@@ -3464,14 +3486,14 @@ function renderSettingsScreen() {
   return `
     <header class="view-head">
       <div class="vh-row">
-        <div class="vh-left"><div><h1 class="vh-title">Settings</h1><div class="vh-sub">AI engines, click decision model, .env keys, and host status</div></div></div>
+        <div class="vh-left"><div><h1 class="vh-title">Settings</h1></div></div>
         <div class="vh-right">
           <button type="button" class="icon-btn" id="btn-theme-set" title="Switch light or dark theme" aria-label="Switch theme">${icon(state.theme === "dark" ? "sun" : "moon", "sm")}</button>
         </div>
       </div>
       <div class="tab-strip" role="tablist" aria-label="Settings sections">
         <button type="button" class="tab-btn${state.settingsTab === "general" ? " active" : ""}" role="tab" data-settings-tab="general">General</button>
-        <button type="button" class="tab-btn${state.settingsTab === "host" ? " active" : ""}" role="tab" data-settings-tab="host">Host and CLI</button>
+        <button type="button" class="tab-btn${state.settingsTab === "host" ? " active" : ""}" role="tab" data-settings-tab="host">This computer</button>
       </div>
     </header>
     ${body}
@@ -3837,14 +3859,12 @@ function bindStageEvents() {
   bindPickerToggles(stage);
 
   $("#btn-mob-back", stage)?.addEventListener("click", () => { state.mobShowSidebar = true; updateSidebarChrome(); });
-  $("#btn-inbox-new", stage)?.addEventListener("click", () => openNewTask(null));
   $("#btn-new-back", stage)?.addEventListener("click", () => navigateTo("inbox"));
   $("#btn-thread-back", stage)?.addEventListener("click", () => {
     const p = state.prevScreen || { screen: "inbox", agent: null };
     if (p.screen === "agent" && p.agent) openAgent(p.agent, "threads");
     else navigateTo(p.screen && p.screen !== "thread" ? p.screen : "inbox");
   });
-  $("#btn-thread-new", stage)?.addEventListener("click", () => openNewTask(state.threadTask?.identity || null));
   $("#btn-room-new", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-create", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-settings", stage)?.addEventListener("click", () => navigateTo("settings"));
@@ -3857,6 +3877,13 @@ function bindStageEvents() {
 
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
+  stage.querySelectorAll("[data-open-approvals]").forEach((b) => b.addEventListener("click", async () => {
+    state.settingsTab = "general";
+    state.settingsSearch = "";
+    state.showAllSettingsGroups = true;
+    await navigateTo("settings");
+    $('[data-srow="BYPASS_APPROVALS"]')?.scrollIntoView({ block: "center" });
+  }));
   stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
   stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 
@@ -3903,12 +3930,17 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-task-act]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.id), act = b.dataset.taskAct;
-      b.disabled = true;
-      try {
-        const res = await apiCall("POST", `/api/tasks/${id}/${act}`);
-        toast(res?.message || `Task #${id} updated`);
-        await reloadCurrentTasks();
-      } catch (err) { b.disabled = false; toast(err.message); }
+      const send = async () => {
+        b.disabled = true;
+        try {
+          const res = await apiCall("POST", `/api/tasks/${id}/${act}`);
+          toast(res?.message || `Task #${id} updated`);
+          await reloadCurrentTasks();
+        } catch (err) { b.disabled = false; toast(err.message); }
+      };
+      const task = state.threadTask?.id === id ? state.threadTask : null;
+      if (act === "finish" && task?.status === "a_valider") confirmAction("Done on the site?", task.human?.confirm || "The task ends. This button sends nothing.", send, "Done", "pri");
+      else await send();
     });
   });
   stage.querySelectorAll("[data-close-pickers]").forEach((b) => b.addEventListener("click", () => closeAllPickers()));
@@ -3934,7 +3966,7 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-task-delete]").forEach((b) => {
     b.addEventListener("click", () => {
       const id = Number(b.dataset.taskDelete);
-      confirmAction(`Delete thread #${id}`, "Deletes this task and its saved files.", async () => {
+      confirmAction(`Delete task #${id}`, "Deletes this task and its saved files.", async () => {
         try {
           await apiCall("DELETE", `/api/tasks/${id}`);
           toast(`Delete requested for #${id}`);
@@ -4028,14 +4060,14 @@ function bindStageEvents() {
     stage.querySelectorAll("[data-toggle-sched]").forEach((b) => {
       b.addEventListener("click", async () => {
         const nextEn = b.dataset.schedEn !== "1";
-        try { await apiCall("PATCH", `/api/schedules/${b.dataset.toggleSched}`, { enabled: nextEn }); toast(nextEn ? "Routine resumed" : "Routine paused"); await refreshSchedules(); render(); }
+        try { await apiCall("PATCH", `/api/schedules/${b.dataset.toggleSched}`, { enabled: nextEn }); toast(nextEn ? "Schedule resumed" : "Schedule paused"); await refreshSchedules(); render(); }
         catch (err) { toast(err.message); }
       });
     });
     stage.querySelectorAll("[data-del-sched]").forEach((b) => {
       b.addEventListener("click", () => {
         const sid = b.dataset.delSched;
-        confirmAction(`Delete schedule #${sid}`, "Existing threads stay in history.", async () => {
+        confirmAction(`Delete schedule #${sid}`, "Its past tasks stay in the history.", async () => {
           try { await apiCall("DELETE", `/api/schedules/${sid}`); toast("Schedule deleted"); await refreshSchedules(); render(); }
           catch (err) { toast(err.message); }
         }, "Delete");
@@ -4088,7 +4120,7 @@ function bindStageEvents() {
       const val = $("#in-add-tag", stage).value.trim();
       if (!val) return;
       const next = [...new Set([...(curProfile.tags || []), val])];
-      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); state.agentTagDraft = ""; await refreshProfiles(); render(); toast(`Added tag ${val}`); }
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); state.agentTagDraft = ""; await refreshProfiles(); render(); toast(`Added to ${val}`); }
       catch (err) { toast(err.message); }
     });
     $("#in-rename-prof", stage)?.addEventListener("input", (e) => { state.agentRenameDraft = e.target.value; });
@@ -4432,7 +4464,7 @@ function bindStageEvents() {
     const bar = $("#sticky-save", stage);
     if (bar) {
       bar.classList.toggle("show", cnt > 0);
-      $("#sticky-save-txt", bar).textContent = `${cnt} unsaved change${cnt > 1 ? "s" : ""} for .env`;
+      $("#sticky-save-txt", bar).textContent = `${cnt} unsaved change${cnt > 1 ? "s" : ""}`;
     }
   };
   stage.querySelectorAll("[data-set-key]").forEach((inp) => {
@@ -4492,14 +4524,14 @@ function bindStageEvents() {
         state.settingsErase.clear();
         await refreshSettings();
         render();
-        toast("Saved: host applies to .env within seconds");
+        toast("Saved. It applies within seconds.");
       } catch (err) { toast(err.message); }
     };
     const erased = keys.filter((k) => payload[k] === null);
     if (payload.BYPASS_APPROVALS === "1") confirmAction("Turn on bypass?",
-      "The agent will publish, send, buy and delete without asking, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick the agent." + (erased.length ? ` This also clears from .env: ${erased.join(", ")}.` : ""),
+      "The agent will publish, send, buy and delete without asking, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick the agent." + (erased.length ? ` This also clears: ${erased.join(", ")}.` : ""),
       doSave, "Bypass approvals");
-    else if (erased.length) confirmAction("Clear settings from .env?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
+    else if (erased.length) confirmAction("Clear these settings?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
     else await doSave();
   });
 }
@@ -4604,6 +4636,7 @@ function init() {
   $$("#mob-bar [data-mob]").forEach((b) => {
     b.addEventListener("click", () => {
       const m = b.dataset.mob;
+      if (m === "new") { openNewTask(state.screen === "agent" && !state.mobShowSidebar ? state.selectedAgent : null); return; }
       if (m === "agents") { state.mobShowSidebar = true; updateSidebarChrome(); return; }
       navigateTo(m);
     });

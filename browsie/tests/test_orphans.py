@@ -129,7 +129,7 @@ def test_the_alert_is_in_english_and_links_to_the_english_address(tmpdb, profile
     tid = task_with_copy(tmpdb, status="a_valider", age=orphans.HUMAN_ALERT + 60)
     orphans.reap(tmpdb, now=now, boot=now - 2 * HOUR, held=set())
     message, url = sent[0]
-    assert "status: to review" in message and "cancel it" in message and url.endswith(f"/#tasks/{tid}")
+    assert "status: ready to send" in message and "cancel it" in message and url.endswith(f"/#tasks/{tid}")
     assert orphans._ago(5 * HOUR) == "5 h" and orphans._ago(72 * HOUR) == "3 d"
 
 

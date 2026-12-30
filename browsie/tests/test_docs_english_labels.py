@@ -23,8 +23,8 @@ RENAMED = {
     "C'est fait": "Done",
     "C’est fait": "Done",
     "Ignorer": "Skip",
-    "Valider le résultat": "Approve the result",
-    "Valider": "Approve",
+    "Valider le résultat": "Done",
+    "Valider": "Done",
     "Renvoyer à l'IA": "Hand back to the AI",
     "Renvoyer à l’IA": "Hand back to the AI",
     "Se reconnecter": "Log back in",
@@ -115,9 +115,8 @@ def test_docs_match_the_labels_the_code_draws():
     remote = (ROOT / "browsie/browsie/remote.html").read_text(encoding="utf-8")
     page = (ROOT / "browsie/browsie/page.html").read_text(encoding="utf-8")
     app = (ROOT / "browsie/browsie/app.py").read_text(encoding="utf-8")
-    settings = (ROOT / "browsie/browsie/settings.py").read_text(encoding="utf-8")
 
-    assert "Run with" in ui and "Run with" in settings
+    assert "Run with" in ui and "Phone alerts" in ui
     assert "Done" in hm and "Skip" in hm
     assert "Hand back to the AI" in hm and "Hand back to the AI" in remote
     assert "Skip this step" in remote and "Take over" in ui

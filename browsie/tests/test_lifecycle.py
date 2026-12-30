@@ -249,12 +249,12 @@ def test_the_buttons_and_sentences_of_a_human_step_are_english(tmpdb, profile):
     assert a["done"] == "Done" and a["todo"] == "Log in on a.fr, then tap “Done”." and a["skip"] and a["back"]
     t = task(tmpdb, ["a.fr"], status="a_valider", detail="ready", final_click="Submit")
     a = human.actions(t)
-    assert a["done"] == "I clicked “Submit”" and "click “Submit” yourself" in a["todo"] and not a.get("nopage")
+    assert a["done"] == "Done" and "click “Submit” yourself, then tap “Done”" in a["todo"] and not a.get("nopage")
     for head in (human.NO_PAGE, human.NO_PAGE_FR):   # the head of a --no-page detail, in English now and in older rows
         t = task(tmpdb, ["a.fr"], status="a_valider", detail=head + ", text to copy: hello")
         assert human.actions(t)["nopage"]
     t = task(tmpdb, ["a.fr"], status="a_verifier")
-    assert human.actions(t)["done"] == "Approve the result" and human.SEND_BACK == "Hand back to the AI"
+    assert human.actions(t)["done"] == "Done" and human.SEND_BACK == "Hand back to the AI"
 
 
 def test_sync_back_advice_never_asks_for_a_copy_that_is_gone(tmpdb, monkeypatch):

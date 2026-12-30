@@ -85,7 +85,7 @@ The bot is also the back-office on the phone: `/menu` (or `/tache`, `/taches`, `
 in place (typed text is read, then deleted) and follows the DB by itself every 3 s; `/clear` deletes every other message
 of the chat (notifications included; Telegram allows it for 48 h). The menu has the profiles (create, start, stop, rename, accounts site by site and their bells, delete, « New task »),
 the tasks (status, duration, result with « Full result » sent as separate messages, one « Run / Verify / Resume (remembered model) »
-plus « Other model… », take over, « Done », « Skip », « I clicked “…” » on a final click, « Approve result », « Hand back to the AI » (on a waiting task) or « Instruction », « Stop »,
+plus « Other model… », take over, « Done », « Skip », « Hand back to the AI » (on a waiting task) or « Instruction », « Stop »,
 « Delete »: anything that stops, deletes, skips or ends asks « Yes / No » first), the paused sites (« Lift pause »),
 and the page's new-task form (profile or Ephemeral, goal, engine or « Don't run », sites, profile's browser, proxy, no
 notification; engine and profile remembered). Any other text starts a new task with that text as its goal. Every screen ends
@@ -102,14 +102,14 @@ never in a loop). **A task `en_cours` with nobody on it** (Claude died, the time
 (`db.can_resume`, the one rule for the back-office, Telegram and `admin task followup`).
 **Human actions, the same from every place** (`browsie/human.py`; the back-office row, the take-over page, Telegram):
 « Done » on a login, captcha, 2FA or blocked page (a blocked site's pause is lifted), « Skip » (the task goes on
-without that site, blocked pages included; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (« I clicked “Submit” »
-with the site's own label from `a_valider --click`, else « Done »: never « posted » on a form, a listing or a cart),
-« Approve the result » on a result to check, « Hand back to the AI » with a text on any waiting task (`human.send_back`: an
+without that site, blocked pages included; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (« Done »
+too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
+« Done » again on a result to check, « Hand back to the AI » with a text on any waiting task (`human.send_back`: an
 instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page), « Lift pause » on
 a paused site. Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the
 task, whether it was launched from the back-office or driven from a terminal: Claude is asked again with the task's
 engine (else the instance's default), or, when a run is still finishing its turn, told to go on at its end (a follow-up).
-The final click and « Approve the result » only write `wish = termine`: the host ends the task the normal way (cookies kept, browser
+« Done » on a final click or a result only writes `wish = termine`: the host ends the task the normal way (cookies kept, browser
 copy released, phone told), with a result saying what you did when the task had none. A step run again on a task left in
 `login`/`captcha`/`2fa`/`bloque` (you signed in through Neko without pressing « Done ») puts it back to `en_cours`
 by itself.
@@ -245,7 +245,7 @@ same for every connection (measured 2026-11-21: a second `Page.createIsolatedWor
 service before), so an older version left in a tab is replaced, never kept. On the PC the same sheet opens as a card, its search field
 focused. In Neko nothing changes: Neko streams the whole screen, the native list shows in its video and is usable there (measured). A draft to validate keeps its desktop size (X drops its drafts when the layout turns mobile): the phone
 shows it scaled down, pinch or double-tap to zoom, one finger to pan, a swipe past the edge scrolls the page. Every view has
-the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; on a final click to validate, « I clicked “Submit” » or « Done » ends the task; both ask a second tap), « Hand back to the AI » (a text, the IA takes the page back), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
+the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; on a final click to validate, it ends the task; both ask a second tap), « Hand back to the AI » (a text, the IA takes the page back), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
 `?mode=pc`, `?mode=neko`). One device drives at a time: another one that opens the link sees « Page already open on another device »
 and « Take over here »; it gets the page by itself once the first one has been silent for 8 s (it asks every 1.5 s), or at once when the
 first one's page closes (`pagehide` sends `/leave`, honoured only from the device that holds the page; switching apps to read an SMS is

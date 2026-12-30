@@ -257,22 +257,21 @@ def test_validate_a_result_and_a_final_click_with_a_confirmation(bot, tmpdb):
     tmpdb.commit()
     bot.text("/taches")
     bot.tap(f"#{tid}")
-    assert "✅ Approve result" in bot.labels() and "▶️ Verify (Antigravity · Gemini 4 Carbon)" in bot.labels()
-    text, _ = bot.tap("Approve result")
-    assert "Approve the result of task" in text
-    bot.tap("Yes, approve")
+    assert "✅ Done" in bot.labels() and "▶️ Verify (Antigravity · Gemini 4 Carbon)" in bot.labels()
+    text, _ = bot.tap("✅ Done")
+    assert "Is the result of task" in text
+    bot.tap("Yes, done")
     assert tmpdb.execute("select wish from tasks").fetchone()[0] == "termine"
     assert "Finishing" in bot.last()[0] and not any("Stop" in l for l in bot.labels())
     tmpdb.execute("update tasks set wish='', status='a_valider', detail='final click on https://x.com/compose', "
                   "final_click='Post all' where id=?", (tid,))
     tmpdb.commit()
     bot.tap("Refresh")
-    done = remote.actions(tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone())["done"]   # the site's own button (human.actions)
-    assert "Post all" in done and f"✅ {done}" in bot.labels() and "Skip" in bot.labels()
+    assert "✅ Done" in bot.labels() and "Skip" in bot.labels()
     assert not any("posted" in b.lower() for b in bot.labels())
-    text, _ = bot.tap(done)
-    assert "Post all" in text
-    bot.tap("Yes, finish it")
+    text, _ = bot.tap("✅ Done")
+    assert "Did you click “Post all”?" in text   # the confirmation names the site's own button
+    bot.tap("Yes, done")
     assert tmpdb.execute("select wish from tasks").fetchone()[0] == "termine"
 
 
@@ -1063,6 +1062,6 @@ def test_every_screen_the_phone_shows_is_english(bot, tmpdb, monkeypatch):
     for label, shown in shots.items():
         if label.startswith(("task ", "tasks ")):
             assert not (set(re.findall(r"[a-z_]+", shown)) & stored), label
-    assert "to review" in shots[f"task a_valider"] and "result to check" in shots["task a_verifier"] and "login needed" in shots["task login"]
+    assert "ready to send" in shots[f"task a_valider"] and "result to check" in shots["task a_verifier"] and "login needed" in shots["task login"]
     assert "site blocked" in shots["task bloque"] and "2FA code" in shots["task 2fa"] and "failed" in shots["task echec"]
     assert "cancelled" in shots["task annulee"] and "done" in shots["task termine"] and "waiting" in shots["task en_attente"]

@@ -23,8 +23,8 @@ from pathlib import Path
 CATALOG = [
     # core: what a new user needs first
     ("OPENROUTER_API_KEY", "ai", "OpenRouter key", True,
-     "openrouter.ai/settings/keys. Used by the autopilot, by “Run with” OpenRouter models, and for images."),
-    ("TYPESAFE_API_KEY", "ai", "TypeSafe key (jev)", True, "What runs jev, the agent that reads and clicks in pages."),
+     "Get one at openrouter.ai/settings/keys. It gives access to most AI models, and to image creation."),
+    ("TYPESAFE_API_KEY", "ai", "TypeSafe key (Jev)", True, "Runs Jev, the AI that reads pages and picks the clicks."),
     ("BRAIN_MODELS", "ai", "Autopilot models", False,
      "model@provider[:off|low] or NAME@engine, in the order they are tried. Empty: what config.toml says (docs/engines.md)."),
     ("TEXT_MODEL_API_KEY", "ai", "Key of the model that types the text", True, "Usually the same OpenRouter key."),

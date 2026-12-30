@@ -207,23 +207,23 @@ def actions(t, site: str = "") -> dict:
     elif status == "a_valider":
         click = final_click(t)
         if (t["detail"] or "").startswith((NO_PAGE, NO_PAGE_FR)):
-            out["todo"] = "Nothing to click in the browser: use the text below, then tap “Done”."
+            out["todo"] = "Nothing to click in the browser: use the text of the result, then tap “Done”."
             out["nopage"] = True
             out.update(done="Done", confirm="Done on your side? The task ends.")
         elif click:
-            out["todo"] = f"Read the page, fill in what is missing, then click “{click}” yourself."
-            out.update(done=f"I clicked “{click}”",
+            out["todo"] = f"Check the page, click “{click}” yourself, then tap “Done”."
+            out.update(done="Done",
                        confirm=f"Did you click “{click}”? The task ends. This button sends nothing.")
         else:
-            out["todo"] = "Read the page, fill in what is missing, then make the last click yourself (send, publish…)."
+            out["todo"] = "Check the page, make the last click yourself (send, publish…), then tap “Done”."
             out.update(done="Done", confirm="Did you make the last click on the site? The task ends. "
                                             "This button sends nothing.")
         out["skip_confirm"] = ("You will not make this click: nothing is sent. The AI carries on with the task if anything "
                                "else is left, otherwise it closes it saying what was not done.")
         out["back_hint"] = "What is wrong or what is left to do (e.g. “use the Home category”, “I published the first one, do the rest”)"
     elif status == "a_verifier":
-        out.update(done="Approve the result",
-                   confirm="Approve the result? The task ends as “done” without a check by the AI.")
+        out["todo"] = "Read the result, then tap “Done”."
+        out.update(done="Done", confirm="Is the result right? The task ends as “done” without a check by the AI.")
     return out
 
 

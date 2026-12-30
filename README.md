@@ -25,20 +25,20 @@
 ## Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Browsie walkthrough: start a task on a logged-in profile, review the paused draft, confirm the final click, and view Settings" width="860">
-  <br><sub>Real back-office capture with sample tasks: create a thread, pause before Post, mark it done, and view cascading Harness, Provider, and Model settings.</sub>
+  <img src="docs/assets/demo.gif" alt="Browsie walkthrough: the To do list, a task paused before the final click, the Done confirmation, the receipt of a finished task, and Settings" width="860">
+  <br><sub>Real back-office capture with sample tasks: a task pauses before Publish, you check it and tap Done, and its receipt keeps the result.</sub>
 </p>
 
 Most browser automation breaks the moment a session expires or a site asks for a human. Browsie runs persistent, isolated Chromium profiles on your own hardware and treats human hand-off as a first-class step instead of a crash.
 
 ## The back-office
 
-`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). Tasks waiting on you stay on top in Inbox, while each run keeps a chronological thread with collapsed steps, live status, duration, and cost.
+`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). **To do** shows what waits for you: one sentence, a capture of the page, one button. **History** keeps every task, and a finished one ends on a receipt: result, files, last page, time, and cost.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/backoffice-phone.png">
-    <img src="docs/assets/backoffice.png" alt="Browsie back-office showing a multi-turn billing task thread on desktop" width="860">
+    <img src="docs/assets/backoffice.png" alt="Browsie back-office showing the To do list with tasks waiting for a human on desktop" width="860">
   </picture>
 </p>
 
@@ -46,7 +46,7 @@ When a run hits a login, captcha, 2FA prompt, or final button, tap **Take over**
 
 ### Any harness, any provider, any model
 
-Configure models and CLI agents visually in **Settings** (`#settings`) using the cascading **Harness -> Provider -> Model** picker, or edit `config.toml` directly. Browsie imposes no single AI vendor: mix OpenCode, Claude Code, Antigravity, Pi (local models via llama-swap), any OpenAI-compatible HTTP endpoint, or a custom CLI command, and pick your click-decision model (`Jev`, OpenRouter, or your own endpoint).
+Pick the default AI in **Settings** (`#settings`). Under **Advanced**, add models and CLI agents using the cascading **Harness -> Provider -> Model** picker, or edit `config.toml` directly. Browsie imposes no single AI vendor: mix OpenCode, Claude Code, Antigravity, Pi (local models via llama-swap), any OpenAI-compatible HTTP endpoint, or a custom CLI command, and pick your click-decision model (`Jev`, OpenRouter, or your own endpoint).
 
 <p align="center">
   <img src="docs/assets/settings-engines.png" alt="Browsie Settings screen with cascading Harness, Provider, and Model selectors and click-decision model configuration" width="860">
@@ -57,20 +57,20 @@ Configure models and CLI agents visually in **Settings** (`#settings`) using the
 Each profile (`#profiles`) lives in its own folder under `profiles/<name>/` with separate cookies, browser state, tags, site list, and avatar. Wake an agent on demand, schedule recurring runs, or keep it asleep until the next task arrives.
 
 <p align="center">
-  <img src="docs/assets/all-agents.png" alt="Browsie All agents grid showing six isolated browser agents with live active, waiting, and asleep states" width="860">
+  <img src="docs/assets/all-agents.png" alt="Browsie Agents grid showing six isolated browser agents with live active, waiting, and asleep states" width="860">
 </p>
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A["You or any AI agent"] --> B["Browsie queue & reconciler"] --> C["Isolated Chromium copy (Neko + CDP)"] --> D["Result in thread or phone takeover"]
+  A["You or any AI agent"] --> B["Browsie queue & reconciler"] --> C["Isolated Chromium copy (Neko + CDP)"] --> D["Receipt or phone takeover"]
 ```
 
 1. **Queue a task** from the back-office (`#tasks`), the CLI (`bin/admin task add`), or any coding agent.
 2. **A local reconciler starts a worker**: rootless podman or Docker launches a throwaway copy of that profile's Chromium container, streamed via Neko and driven over CDP.
 3. **Click or read**: the configured click model ([jev-ultrafast](https://github.com/browser-use/jev-ultrafast), pinned in `bin/browser-attach`) picks each UI action, while plain page reads (`admin read`) use no model at all.
-4. **Pause on human steps, return artifacts**: logins, captchas, and (by default) final clicks pause for **Take over** on your phone or PC; text, files, screenshots, and costs land in the task thread.
+4. **Pause on human steps, return artifacts**: logins, captchas, and (by default) final clicks pause for **Take over** on your phone or PC; text, files, screenshots, and costs land in the task's receipt.
 
 ## Install
 

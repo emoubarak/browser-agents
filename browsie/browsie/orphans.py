@@ -83,7 +83,7 @@ def driven(worker: str | None, held: set[int]) -> bool:
 
 # how a task status reads in a message shown to the user (the stored value stays French)
 STATUS_EN = {"en_attente": "waiting", "en_cours": "running", "login": "login needed", "captcha": "captcha", "2fa": "2FA code",
-             "a_valider": "to review", "a_verifier": "result to check", "bloque": "site blocked"}
+             "a_valider": "ready to send", "a_verifier": "result to check", "bloque": "site blocked"}
 
 
 def _copy_gone(t, states: dict[str, str]) -> bool:
