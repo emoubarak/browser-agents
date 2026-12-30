@@ -400,6 +400,8 @@ def set_accounts(con, name: str, accounts: list[str]) -> list[str]:
             clean.append(site)
     if len(clean) > 40:
         raise Refused("40 sites at most")
+    if clean and _get(con, name)["egress"] == "proxy":
+        raise Refused(f"{name} is always undercover, where no account is ever used: set its Undercover to Auto first")
     con.execute("update identities set accounts=? where name=?", (json.dumps(clean), name))
     con.commit()
     return clean
@@ -1137,6 +1139,8 @@ def ensure_worker(con, task) -> "sqlite3.Row":
     # one name per side, so that a task can have both: `<profile>-t<N>`, and `-u` (undercover) when it is not the profile's own way
     # out. bin/humanize.py gives `-u` a screen of its own: it does not look like the profile's other browsers.
     name = f"{parent['name']}-t{task['id']}" + ("-u" if proxied and not parent["proxy"] else "")
+    if name == (task["spare"] if "spare" in task.keys() else ""):   # taken by its browser on the other side (made before the names
+        name += "-u" if proxied else "-h"                           # had a side, or a --proxy profile's blank one at home)
     src, dst = PROFILES_DIR / parent["name"], PROFILES_DIR / name
     if con.execute("select 1 from identities where name=?", (name,)).fetchone():
         raise Refused(f"worker “{name}” already exists (being deleted?): try again in a few seconds")

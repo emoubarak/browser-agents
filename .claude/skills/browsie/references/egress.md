@@ -15,7 +15,7 @@
   it on your own. The user asks for the proxy or for parallel reads on a task set to Never: `bin/admin task undercover N
   auto`, then read again, never a reply that it cannot. `task undercover N never|if-blocked|auto|always`.
 - A command with no URL (`admin exec`, `admin image`) on a task that names no site decides nothing (`egress_used:
-  "attente"`). `exec` runs next to the browser in use.
+  "attente"`). `exec` runs next to the browser in use, with that browser's `/work`: what both sides need goes in `/files`.
 - A proxy error (`net::ERR_PROXY_*`, 407) or the monthly limit reached: the task goes on at home by itself, except on Always,
   where it fails with a message: tell the user, do not retry.
 - A profile made with `--proxy residential` stays on the proxy in every case above (account, learned login site,

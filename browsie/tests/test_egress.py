@@ -336,8 +336,8 @@ def test_the_user_moves_a_home_task_to_the_proxy(tmpdb, profile, proxy_env):
     assert t["egress_used"] == "proxy" and t["spare"] == row["name"]
     under = service.ensure_worker(tmpdb, t)["name"]
     t = egress.rewish(tmpdb, cli.get_task(tmpdb, t["id"]), "never")                 # never: its undercover browser goes
-    assert t["egress"] == "home" and t["worker"] is None and not t["spare"]
-    assert {r[0] for r in tmpdb.execute("select desired from identities where name in (?,?)", (row["name"], under))} == {"deleted"}
+    assert t["egress"] == "home" and t["worker"] == row["name"] and not t["spare"]
+    assert tmpdb.execute("select desired from identities where name=?", (under,)).fetchone()[0] == "deleted"
     assert egress.ensure_decided(tmpdb, t)["egress_used"] == "home"
     with pytest.raises(egress.Refused):
         egress.rewish(tmpdb, task(tmpdb, ["toscrape.com"], shared=1), "proxy")
@@ -416,6 +416,9 @@ def test_a_launched_run_never_takes_a_task_off_the_proxy(tmpdb, profile, proxy_e
     with pytest.raises(egress.Refused, match="own task"):                    # another task's way out
         egress.rewish(tmpdb, cli.get_task(tmpdb, home["id"]), "auto")
     monkeypatch.setenv("BROWSIE_LAUNCHED", str(home["id"]))
+    with pytest.raises(egress.Refused, match="Never"):                       # the user's choice, until they write again (« use the proxy »)
+        egress.rewish(tmpdb, cli.get_task(tmpdb, home["id"]), "auto")
+    db.add_event(tmpdb, home["id"], "consigne", "use the proxy")
     assert egress.rewish(tmpdb, cli.get_task(tmpdb, home["id"]), "auto")["egress"] == "auto"
 
 

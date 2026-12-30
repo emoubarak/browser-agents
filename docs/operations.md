@@ -627,7 +627,7 @@ undercover one is blank, `<profile>-t<N>-u`, made at the first page that needs i
   within 5 s, nothing written) for a home worker as for a proxied one. The timeline then says `Internet exit measured: <ip> (this PC's IP)` or
   `(residential proxy)`, or `WARNING` when the two disagree (a proxy not applied, a VPN on the line).
 - By hand: `admin task add ... --undercover never|if-blocked|auto|always` (`--egress` is the older name, with the stored
-  values), `admin task undercover N WAY` (Never and Always drop the browser of the other side), `admin profile undercover NAME
+  values), `admin task undercover N WAY` (Never and Always drop the browser of the other side only), `admin profile undercover NAME
   WAY|default`. `PROXY_AUTO=0` in `.env` (older installs) keeps Auto at home. A site where a
   profile is logged in but that is neither declared nor in `LOGIN_COOKIES` cannot be seen: declare it, or a goal about
   that account (« mes annonces ») reads it logged out.

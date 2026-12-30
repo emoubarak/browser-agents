@@ -187,8 +187,8 @@ def sweep_leaks() -> dict:
     return out
 
 
-# A task's own browsers: `profiles/<profile>-t<N>` and `-t<N>-u` (undercover), N the task's id (service.ensure_worker).
-TASK_COPY = re.compile(r"^(?P<profile>.+)-t(?P<task>\d+)(?:-u)?$")
+# A task's own browsers: `profiles/<profile>-t<N>` and `-t<N>-u` (undercover; `-h`: at home when the first name is taken), N the task's id (service.ensure_worker).
+TASK_COPY = re.compile(r"^(?P<profile>.+)-t(?P<task>\d+)(?:-[uh])?$")
 COPY_QUIET_S = 3600   # an interrupted copy is only taken for dead once nothing has touched it for this long
 
 

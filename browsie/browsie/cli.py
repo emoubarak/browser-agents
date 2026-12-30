@@ -543,8 +543,8 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
             finally:
                 for f in held:
                     f.close()   # taken again below, on the browser the task now uses
-            if not t["worker"] and con.execute("select 1 from identities where name in (?,?) and desired='deleted'",
-                                               (f"{t['identity']}-t{tid}", f"{t['identity']}-t{tid}-u")).fetchone():
+            if not t["worker"] and con.execute("select 1 from identities where name like ? and parent is not null and desired='deleted'",
+                                               (f"{t['identity']}-t{tid}%",)).fetchone():
                 reconciler.reconcile_once()   # a browser it dropped goes first: the new one takes the same name
             ident = service.ensure_worker(con, t)   # its own browser (a copy of the profile), unless --shared
             t = egress.check_worker(con, t, ident)   # what the browser really does against what the task says (#67)
@@ -698,6 +698,10 @@ def _handoff(con, tid: int, ident, needs: str, url: str, start: str = "") -> Non
         egress.pin(con, tid, [service.site_of(start or url)], "proxy" if ident["proxy"] else "home", "human")
     if needs == "blocked" and not ident["proxy"]:   # a refusal on a proxy IP is that IP's: another one is taken (#124)
         service.start_cooldown(con, url, f"task #{tid}", float(os.environ.get("BLOCK_COOLDOWN_MIN", 120)))
+    if needs == "login" and ident["proxy"] and ident["parent"] and get_task(con, tid)["egress"] == "proxy" \
+            and not egress.profile_proxy(con, ident["parent"]):
+        db.add_event(con, tid, "note", "This task is always undercover, so it does not use your accounts. To read this page with yours, set "
+                     f"Undercover to Auto: bin/admin task undercover {tid} auto")
     set_status(con, tid, "bloque" if needs == "blocked" else needs, f"on {url}")
 
 
@@ -739,9 +743,10 @@ MAX_ROTATIONS = 10   # a page refused on ten IPs is refused: more only burns the
 
 def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 90, links: str | None = None,
                  text_chars: int = 6000, pause: str = "6-11", prep_ms: int = 0, keep: bool = False, _attempt: int = 0,
-                 continue_target: str | None = None) -> dict:
+                 continue_target: str | None = None, account: bool = False) -> dict:
     """One jev step on a worker already prepared (`_prepare`: worker up, lock held): run it, record the `jev` event,
-    hand off on login/captcha/2fa/blocked. Shared by `admin jev` and `admin run`."""
+    hand off on login/captcha/2fa/blocked. Shared by `admin jev` and `admin run`. `account`: the page needs the profile's
+    account (--account), it is never read undercover."""
     load_env()   # .env reaches browser-attach: TEXT_MODEL_* (jev types text with that model), PROXY_*...
     a = SimpleNamespace(text_chars=text_chars, links=links)
     cmd = _attach_cmd(con, ident, tid, a) + ["--budget", str(budget), "--pause", pause] + (["--keep-open"] if keep else []) + \
@@ -792,7 +797,7 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         db.add_event(con, tid, "note", f"Connection back after {round(waited)} s: the step is done again")
         con.commit()
         return execute_step(con, ident, tid, url, goal, budget=budget, links=links, text_chars=text_chars, pause=pause,
-                            prep_ms=prep_ms, keep=keep, _attempt=_attempt + 1, continue_target=continue_target)
+                            prep_ms=prep_ms, keep=keep, _attempt=_attempt + 1, continue_target=continue_target, account=account)
     untouched = not keep and not out.get("actions")   # nothing clicked or typed: the step may be done again on the other side
     if out.get("needs") and _refused_twice(con, tid, ident, url):
         out["needs"] = get_task(con, tid)["status"].replace("bloque", "blocked")   # what the human does, on the profile's browser
@@ -800,7 +805,7 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         out["switched"] = "home"   # the caller redoes the step on a copy of the profile; nobody is notified
     elif untouched and _try_home(con, tid, ident, [url], out.get("needs")):
         out["switched"] = "home"
-    elif untouched and _try_undercover(con, tid, ident, url, out.get("needs")):
+    elif untouched and not account and _try_undercover(con, tid, ident, url, out.get("needs")):
         out["switched"] = "proxy"
     elif out.get("needs"):
         _handoff(con, tid, ident, out["needs"], out.get("url") or url, url)
@@ -830,7 +835,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
                  echo: bool = True, link_cards: bool = False, images: bool = False,
                  click: list[str] | None = None, page_data: bool = False, rotations: int | None = None,
                  wait_for: str | None = None, keep: bool = False, order: list[str] | None = None, _attempt: int = 0,
-                 _scout: bool = True) -> tuple[list[dict], dict]:
+                 _scout: bool = True, account: bool = False) -> tuple[list[dict], dict]:
     """Read pages on a worker already prepared, without a model: one `read` event, hand-off on the first page that
     needs a human. Pages on a paused site must have been dropped by the caller. Shared by `admin read` and `admin run`.
     On the residential proxy, the pages are spread over browser contexts, one residential IP each (lanes.py), and come
@@ -842,7 +847,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
     import tempfile
     rotations = _read_rotations(con, tid, rotations)
     opts = dict(links=links, scroll=scroll, text_chars=text_chars, pause=pause, link_cards=link_cards, images=images,
-                click=click, page_data=page_data, rotations=rotations, wait_for=wait_for)
+                click=click, page_data=page_data, rotations=rotations, wait_for=wait_for, account=account)
     order = order or urls
     scout = _scout_page(con, tid, ident, urls) if _scout else None
     if scout and len(urls) > 1:
@@ -921,12 +926,12 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
         if _attempt >= 3:   # a connection that keeps dropping: still never the site's answer
             return _gave_up(con, tid, [p for p in pages if p["url"] in done], f"{len(unread)} page(s) non lue(s)")
         again = dict(links=links, scroll=scroll, text_chars=text_chars, pause=pause, link_cards=link_cards,
-                     images=images, click=click, page_data=page_data, rotations=rotations, wait_for=wait_for)
+                     images=images, click=click, page_data=page_data, rotations=rotations, wait_for=wait_for, account=account)
         return _read_after_outage(con, ident, tid, urls, pages, unread, again, _attempt, echo)
     if unread and _attempt < 1 and "ERR_NETWORK_CHANGED" in failed:   # the connection just changed (it came back): once more
         more, end2 = execute_read(con, ident, tid, unread, links=links, scroll=scroll, text_chars=text_chars, pause=pause,
                                   echo=False, link_cards=link_cards, images=images, click=click, page_data=page_data,
-                                  rotations=rotations, wait_for=wait_for, keep=keep, _attempt=_attempt + 1)
+                                  rotations=rotations, wait_for=wait_for, keep=keep, account=account, _attempt=_attempt + 1)
         return _merged(order, [p for p in pages if p["url"] in done], more, echo), end2
     refused = [p["url"] for p in pages if p.get("refused")]
     fine = {service.site_of(u) for u in done}   # sites this side read something on: one refused page there is that page's problem
@@ -936,11 +941,13 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
         end["refused_twice"] = service.site_of(stuck)
     elif needs == "login" and hit and _leave_proxy(con, tid, ident, hit["url"]):   # requested URL, not the redirect
         end["switched"] = "home"   # the caller reads the rest (this page included) with the account
-        end["unread"] = [u for u in urls if u not in done and (u not in refused or service.site_of(u) == service.site_of(hit["url"]))]
+        moved = {service.site_of(hit["url"])} | (set() if keep else _try_home(   # a site that refused this side goes along
+            con, tid, ident, [p["url"] for p in pages if p.get("refused") == "captcha"], "captcha", walls))
+        end["unread"] = [u for u in urls if u not in done and (u not in refused or service.site_of(u) in moved)]
     elif not keep and (moved := _try_home(con, tid, ident, [p["url"] for p in pages if p.get("refused") == "captcha"], "captcha", walls)):
         end["switched"] = "home"   # read at a person's pace, nobody is asked
         end["unread"] = [u for u in urls if u not in done and (u not in refused or service.site_of(u) in moved)]
-    elif needs and hit and not keep and _try_undercover(con, tid, ident, hit["url"], needs):
+    elif needs and hit and not keep and not account and _try_undercover(con, tid, ident, hit["url"], needs):
         end["switched"] = "proxy"   # a public page this PC's IP was refused: read again without the account
         end["unread"] = [u for u in urls if u not in done]
     elif needs and hit:
@@ -1613,6 +1620,8 @@ class Browser:
 
 def run_step(browser: Browser, url: str, goal: str, public: bool | None = None, started: float | None = None, **opts) -> dict:
     """One step on the side its page belongs to, done again on the other when that side was refused or asked to log in."""
+    if public is False:
+        opts["account"] = True
     con, tid, prep = browser.con, browser.tid, {}
     for _ in range(3):   # home, undercover, and home again at most (egress.pin: a site changes side once)
         side, why = egress.decide(con, get_task(con, tid), [url], browser.mode, public)
@@ -1634,6 +1643,8 @@ def read_pages(browser: Browser, urls: list[str], public: bool | None = None, st
     """Read these pages, each on the side it belongs to (egress.plan), and again on the other the ones a side could not read.
     A page that needs a human stops the read. `skip(url, why)`: told of the pages nobody loads (a site paused for this
     PC's IP, or that refuses both sides). Returns (pages, end) as execute_read does."""
+    if public is False:
+        opts["account"] = True
     con, tid = browser.con, browser.tid
     pages, end, kept, left = [], {}, {}, list(urls)
     for _ in range(2 * len(egress.web_sites(urls)) + 2):   # each turn ends a side or settles a site
@@ -1648,6 +1659,8 @@ def read_pages(browser: Browser, urls: list[str], public: bool | None = None, st
             skip and skip(u, _paused_message(con, u))
         some, left = [u for u in some if u not in paused], [u for g in groups[1:] for u in g[2]]
         if not some:
+            if end.get("switched"):   # it asked to log in undercover, and this PC's IP is paused there: no human was asked, so none is awaited
+                end = {**end, "needs": None, "error": _paused_message(con, paused[0])}
             continue
         browser.to(side, why, some)
         prep = round((time.monotonic() - started) * 1000) if started is not None else 0
@@ -2034,7 +2047,7 @@ def cmd_ask(a) -> None:
         print(f"demande #{aid} lue par {p['engine']} en {p['ms'] / 1000:.1f} s{cost}")
         for i, it in enumerate(p["items"], 1):
             print(f"{i}. profil {it['identity'] or '?'} · {it['when']} · {it['launch_label'] or 'pas lancée'}"
-                  + (f" · sites {', '.join(it['sites'])}" if it["sites"] else "") + (f" · sortie {it['egress']}" if it["egress"] != "auto" else "")
+                  + (f" · sites {', '.join(it['sites'])}" if it["sites"] else "") + (f" · sortie {it['egress']}" if it["egress"] else "")
                   + (f" · niveau {it['depth']}" if it.get("depth", "normal") != "normal" else "")
                   + (" · essai" if it["quiet"] else "") + f"\n   {it['goal']}")
             for n in it["notes"] + ([f"à préciser : {', '.join(it['missing'])}"] if it["missing"] else []):

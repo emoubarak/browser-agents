@@ -188,6 +188,7 @@ ENGINES_CHOSEN = "engines_chosen"   # meta key: this instance never relied, or n
 
 
 def migrate(con) -> None:
+    followers = False
     for table, cols in MIGRATIONS.items():
         have = {r[1] for r in con.execute(f"pragma table_info({table})")}
         for col, ddl in cols.items():
@@ -203,10 +204,15 @@ def migrate(con) -> None:
                     if "duplicate column name" not in str(exc):
                         raise
                     continue
+                if (table, col) == ("identities", "egress"):
+                    # until now a schedule said `auto` when nobody had chosen: it follows its profile, then Settings
+                    followers = True
                 if spoke_french:
                     # 2026-12-30: until now every browser spoke French. Accounts are signed in on them: they keep it, and
                     # so does the instance until BROWSER_LANG says otherwise
                     con.execute("update identities set lang='fr-FR'")
+    if followers:
+        con.execute("update schedules set egress='' where egress='auto'")
     # 2026-11-22 (#109): a task a schedule made names it, the one provenance every older row can be given for sure
     con.execute("update tasks set created_by='schedule:' || schedule where created_by='' and schedule is not null")
     # 2026-11-19: one local engine, `local` (launcher.local_chat_model); the keys tasks recorded before mean it

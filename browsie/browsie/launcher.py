@@ -813,7 +813,7 @@ DEPTH = """- go all the way with the request: a search reads ALL the result page
   better: `--public` (nothing of the account is needed: faster) or `--account` (the page shows something of the account) on
   `read` and `jev`;
 - the user asks for the proxy or for parallel reads on this task: read again with `--public`; a task set to Never
-  (`egress`: home) stays on this machine's IP: `bin/admin task undercover {tid} auto` first, only because the user asked;
+  (`egress`: home) stays on this machine's IP: `bin/admin task undercover {tid} auto` first (refused unless the user has written since);
 """
 DEPTH_FULL = DEPTH.replace("""- many pages: send them all in ONE `bin/admin read {tid} URL... --out pages.jsonl` (undercover, one IP per page, in
   parallel; the file goes to the task's /files), then digest it in the terminal:

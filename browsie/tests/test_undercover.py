@@ -333,3 +333,129 @@ def test_files_of_one_browser_are_found_from_the_other(tmp_path, monkeypatch):
     media.share_files("b", ["b", "a"])
     assert (tmp_path / "b" / "pages.jsonl").read_text() == "new" and (tmp_path / "b" / "photo.png").read_text() == "b"
     assert not (tmp_path / "b" / "key.txt").exists()                                           # a link is never followed
+
+
+# ---- found by the independent check of 2026-12-30 -----------------------------------------------------------------------
+
+def test_a_proxy_profile_never_follows_settings_to_this_pc(tmpdb, pro, web, monkeypatch):
+    service._insert(tmpdb, "anon", proxy="residential")
+    tmpdb.commit()
+    monkeypatch.setenv("UNDERCOVER", "never")
+    tid = service.add_task(tmpdb, "anon", "read", [])
+    read(tid, "https://shop.example/1")
+    t = cli.get_task(tmpdb, tid)
+    assert t["egress_used"] == "proxy" and tmpdb.execute("select proxy from identities where name=?", (t["worker"],)).fetchone()[0]
+    with pytest.raises(egress.Refused, match="created on the proxy"):
+        egress.set_profile_wish(tmpdb, "anon", "never")
+
+
+def test_a_task_running_before_the_update_gets_its_second_browser(tmpdb, pro, web):
+    """Its undercover browser has the name the account's one gets now."""
+    tid = task(tmpdb)
+    service._insert(tmpdb, f"pro-t{tid}", "x", "pro", proxy="residential")
+    tmpdb.execute("update tasks set worker=?, egress_used='proxy' where id=?", (f"pro-t{tid}", tid))
+    tmpdb.commit()
+    read(tid, LBC + "/a")
+    t = cli.get_task(tmpdb, tid)
+    assert (t["worker"], t["spare"]) == (f"pro-t{tid}-h", f"pro-t{tid}")
+    assert (pro / t["worker"] / "Default" / "Cookies").exists()
+    from browsie import reconciler
+    assert reconciler.TASK_COPY.match(t["worker"])["task"] == str(tid)
+
+
+def test_a_proxy_profile_back_from_never(tmpdb, pro, web):
+    service._insert(tmpdb, "anon", proxy="residential")
+    tmpdb.commit()
+    tid = service.add_task(tmpdb, "anon", "read", [], egress="home")
+    web.proxied = lambda cmd: bool(tmpdb.execute("select proxy from identities where name=?", (cmd[cmd.index("--name") + 1],)).fetchone()[0])
+    read(tid, "https://shop.example/1")
+    egress.rewish(tmpdb, cli.get_task(tmpdb, tid), "auto")
+    read(tid, "https://shop.example/2")
+    assert [s for s, _ in web.seen] == ["account", "undercover"]
+
+
+def test_what_the_agent_calls_the_accounts_never_goes_undercover(tmpdb, pro, web):
+    web.answer = lambda side, url: {"needs": "captcha"} if side == "account" else {"text": "ok"}
+    tid = task(tmpdb)
+    read(tid, LBC + "/my-prices", account=True)
+    assert [s for s, _ in web.seen] == ["account"] and cli.get_task(tmpdb, tid)["status"] == "captcha"
+    tid = task(tmpdb)
+    read(tid, LBC + "/1")                                                                      # a public page: this one moved
+    assert web.seen[-1][0] == "undercover"
+    web.answer = lambda side, url: {"text": "ok"}
+    read(tid, LBC + "/messages", account=True)
+    assert web.seen[-1] == ("account", [LBC + "/messages"])
+
+
+def test_a_site_moved_undercover_comes_home_when_the_limit_is_reached(tmpdb, pro, web, monkeypatch):
+    web.answer = lambda side, url: {"needs": "captcha"} if side == "account" else {"text": "ok"}
+    tid = task(tmpdb)
+    read(tid, LBC + "/1")
+    monkeypatch.setattr(egress, "_budget_spent", lambda: True)
+    web.answer = lambda side, url: {"text": "ok"}
+    read(tid, LBC + "/2")
+    assert web.seen[-1] == ("account", [LBC + "/2"])
+
+
+def test_after_an_action_its_site_is_read_where_the_action_was(tmpdb, pro, web):
+    web.answer = lambda side, url: {"needs": "captcha"} if side == "account" else {"text": "ok"}
+    tid = task(tmpdb)
+    read(tid, LBC + "/1")
+    web.answer = lambda side, url: {"text": "ok"}
+    cli.cmd_jev(SimpleNamespace(id=tid, url=LBC + "/ad/3", goal="add to the basket", links=None, pause="6-11", keep=True, budget=9, text_chars=100))
+    read(tid, LBC + "/basket")
+    assert web.seen[-1] == ("account", [LBC + "/basket"])
+
+
+def test_never_keeps_the_browser_of_the_account(tmpdb, pro, web):
+    tid = task(tmpdb)
+    read(tid, LBC + "/a", "https://books.example/1")
+    t = cli.get_task(tmpdb, tid)
+    home, under = service.home_copy(tmpdb, t), t["spare"]
+    t = egress.rewish(tmpdb, t, "never")
+    state = dict(tmpdb.execute("select name, desired from identities where parent='pro'").fetchall())
+    assert state == {home: "running", under: "deleted"} and (t["worker"], t["spare"], t["egress_used"]) == (home, "", "home")
+
+
+def test_a_refusing_site_goes_home_along_with_the_one_that_wants_a_login(tmpdb, pro, web):
+    web.answer = lambda side, url: {"text": "ok"} if side == "account" else {"refused": "captcha"} if "bbb" in url else {"needs": "login"}
+    tid = task(tmpdb)
+    read(tid, "https://bbb.example/1", "https://aaa.example/1")
+    assert web.seen[-1] == ("account", ["https://bbb.example/1", "https://aaa.example/1"]) and web.asked == []
+
+
+def test_a_login_wall_undercover_on_a_site_paused_here_waits_for_nobody(tmpdb, pro, web, capsys):
+    service.start_cooldown(tmpdb, "https://aaa.example/1", "x", 60)
+    web.answer = lambda side, url: {"needs": "login"}
+    tid = task(tmpdb)
+    pages, end = cli.read_pages(cli.Browser(tmpdb, tid), ["https://aaa.example/1"], None)
+    assert pages == [] and end["needs"] is None and "pause" in end["error"] and web.asked == []
+    with pytest.raises(SystemExit, match="paused"):
+        read(tid, "https://aaa.example/1")
+
+
+def test_a_terminal_keeps_its_browser(tmpdb, pro, web):
+    tid = task(tmpdb)
+    read(tid, "https://books.example/1")
+    db.add_event(tmpdb, tid, "note", "Terminal: ls")
+    tmpdb.commit()
+    read(tid, LBC + "/a")
+    t = cli.get_task(tmpdb, tid)
+    orphans.reap(tmpdb, now=t["updated_at"] + orphans.SPARE_STOP + 60, boot=0, held=set())
+    assert tmpdb.execute("select desired from identities where name=?", (t["spare"],)).fetchone()[0] == "running"
+
+
+def test_an_account_is_not_added_to_an_agent_that_is_always_undercover(tmpdb, pro):
+    service._insert(tmpdb, "blank")
+    egress.set_profile_wish(tmpdb, "blank", "always")
+    with pytest.raises(service.Refused, match="always undercover"):
+        service.set_accounts(tmpdb, "blank", ["vinted.fr"])
+
+
+def test_schedules_made_before_the_setting_follow_it(tmpdb, pro):
+    tmpdb.execute("alter table identities drop column egress")
+    for way in ("auto", "home"):
+        tmpdb.execute("insert into schedules (identity, goal, cron, egress, created_at) values ('pro', 'x', '0 9 * * *', ?, 0)", (way,))
+    db.migrate(tmpdb)
+    assert [r[0] for r in tmpdb.execute("select egress from schedules order by id")] == ["", "home"]
+    db.migrate(tmpdb)

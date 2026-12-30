@@ -141,6 +141,8 @@ def reap(con, now: float | None = None, boot: float | None = None, held: set[int
     for r in con.execute("select i.name, t.id, (select max(ts) from events e where e.task_id = t.id and e.kind = 'note' "
                          "and e.message like 'Internet exit: this PC%') as since from tasks t join identities i on i.name = t.spare "
                          "where i.parent is not null and i.proxy != '' and i.desired = 'running'").fetchall():
+        if con.execute("select 1 from events where task_id=? and kind='note' and message like 'Terminal: %'", (r["id"],)).fetchone():
+            continue   # `admin exec`: a terminal goes with its browser, and its /work was promised for the whole task
         if not driven(r["name"], held) and now - (r["since"] or 0) > SPARE_STOP:
             con.execute("update identities set desired='stopped' where name=? and desired='running'", (r["name"],))
             con.commit()

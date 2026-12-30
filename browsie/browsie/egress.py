@@ -293,7 +293,10 @@ def app_wish(con) -> str:
 
 
 def default_wish(con, identity: str) -> str:
-    """What a task gets when nobody chose on it: its profile's choice, else the one of Settings."""
+    """What a task gets when nobody chose on it: its profile's choice, else the one of Settings. A --proxy profile follows
+    neither: only a choice made on the task itself takes it to this PC's IP."""
+    if profile_proxy(con, identity):
+        return "auto"
     r = con.execute("select egress from identities where name=?", (identity,)).fetchone()
     return (r["egress"] if r else "") or app_wish(con)
 
@@ -305,6 +308,8 @@ def set_profile_wish(con, name: str, value: str | None) -> str:
     r = con.execute("select parent from identities where name=? and desired != 'deleted'", (name,)).fetchone()
     if not r or r["parent"]:
         raise Refused(f"unknown profile: {name!r}")
+    if wish and profile_proxy(con, name):
+        raise Refused(f"{name} was created on the proxy (--proxy profile): it always goes out through it")
     if wish == "proxy" and (sites := profile_accounts(con, name)):
         raise Refused(f"“Always” is not possible for {name}: it has accounts ({', '.join(sorted(sites))}), and undercover never uses "
                       "an account. Choose Auto, or Always on a task")
@@ -332,6 +337,14 @@ def _budget_spent() -> bool:
 
 
 BUDGET = "the month's proxy budget (PROXY_BUDGET_GB) is spent"
+
+
+def _proxy_off() -> str:
+    """Why nothing may use the proxy now ("" when it may): the month's limit, or the provider refusing the account."""
+    if _budget_spent():
+        return f"{BUDGET}: pages are read through this PC's IP"
+    refused = provider_refuses()
+    return f"proxy refused by the provider ({refused}: credit used up or account limit at the proxy provider), reading on this PC's IP" if refused else ""
 
 
 def _paused(site: str) -> bool:
@@ -406,17 +419,19 @@ def decide(con, task, urls: list[str] | None = None, mode: str = "read", public:
     sites = web_sites(urls) or task_sites(task, urls)
     if not sites:
         return PENDING, "no site known for the task"   # a command without a URL: decided at the first one
+    accounts = profile_accounts(con, task["identity"]) & set(sites)   # first of all: what is the account's never changes side
+    if public is False and not _blank_by_design(con, task["identity"]):
+        return "home", f"pages that need the profile's account on {', '.join(sites)} (--account)"
+    if accounts and public is None and about_account(con, task, sites):
+        return "home", (f"the goal is about the profile's own account or an action in its name (\"{ACCOUNT_GOAL.search(task['goal']).group(0)}\")"
+                        f" and the profile has an account on {', '.join(sorted(accounts))}")
     settled = [p for p in (sides(task).get(x) for x in sites) if p]
     for p in settled:
         if p["why"] == "act" and public:   # public pages of a site where the task also acts: a blank browser reads them too
             continue
+        if p["side"] == "proxy" and (off := _proxy_off()):
+            return "home", off
         return p["side"], f"{', '.join(sites)}: this task already goes on there on this side"
-    accounts = profile_accounts(con, task["identity"]) & set(sites)
-    if accounts and public is False:
-        return "home", f"pages of the profile's own account on {', '.join(sorted(accounts))} (--account)"
-    if accounts and public is None and about_account(con, task, sites):
-        return "home", (f"the goal is about the profile's own account or an action in its name (\"{ACCOUNT_GOAL.search(task['goal']).group(0)}\")"
-                        f" and the profile has an account on {', '.join(sorted(accounts))}")
     need = login_sites() & set(sites)
     if need:
         return "home", f"login needed on {', '.join(sorted(need))} (seen on a blank browser)"
@@ -441,11 +456,8 @@ def decide(con, task, urls: list[str] | None = None, mode: str = "read", public:
         return "home", "Undercover is set to If blocked, and nothing is blocked here"
     if side != "proxy" and accounts and not public and len(urls or []) < BATCH and not _blank_by_design(con, task["identity"]):
         return "home", f"the profile has an account on {', '.join(sorted(accounts))}"
-    if _budget_spent():
-        return "home", f"{BUDGET}: pages are read through this PC's IP"
-    refused = provider_refuses()
-    if refused:
-        return "home", f"proxy refused by the provider ({refused}: credit used up or account limit at the proxy provider), reading on this PC's IP"
+    if off := _proxy_off():
+        return "home", off
     if side == "proxy":
         return "proxy", f"{', '.join(sites)} refused this PC's IP: read without an account on a residential IP"
     if accounts:
@@ -509,7 +521,7 @@ def ensure_decided(con, task, urls: list[str] | None = None, mode: str = "read",
     choice, why = chosen or decide(con, task, urls, mode)
     if mode == "act" and choice == "home" and (task["egress"] or "auto") in ("auto", "backup") and web_sites(urls):
         # what the action leaves there (a form, a basket) is in this browser: the next pages of the site are read in it
-        pin(con, task["id"], [x for x in web_sites(urls) if x not in sides(task)], "home", "act")
+        pin(con, task["id"], [x for x in web_sites(urls) if sides(task).get(x, {}).get("side") != "home"], "home", "act")
         task = _row(con, task["id"])
     if choice == used:
         return task
@@ -587,7 +599,7 @@ def can_rescue(con, task, url: str, needs: str | None) -> str:
             or (task["egress"] or "auto") not in ("auto", "backup") or os.environ.get("PROXY_AUTO", "1") == "0" \
             or profile_proxy(con, task["identity"]) or not proxy_configured() or site in sides(task) \
             or about_account(con, task, [site]) or site in login_sites() or exit_rep(site)["proxy"]["refused_recent"] \
-            or _budget_spent() or provider_refuses():
+            or _proxy_off():
         return ""
     return f"{site} refused this PC's IP ({'captcha' if needs == 'captcha' else 'blocked'}): read again without an account on a residential IP"
 
@@ -597,14 +609,17 @@ def browsers_of(con, task) -> list[str]:
     return [] if task["shared"] else [n for n in (task["worker"], task["spare"]) if n]
 
 
-def _drop_copy(con, task) -> None:
-    """The task's copies go (deleted with their folders by the reconciler) and the task has none: the next read makes the
-    one it asks for. Never a profile (a --shared task has no copy)."""
+def _drop_copy(con, task, only: list[str] | None = None) -> None:
+    """The task's copies go (deleted with their folders by the reconciler), or `only` these, and the one left is the one in use:
+    the next read makes the one it asks for. Never a profile (a --shared task has no copy)."""
     from .lanes import names_of
+    left = [n for n in browsers_of(con, task) if only is not None and n not in only]
     for worker in browsers_of(con, task):
-        for name in (worker, *names_of(con, worker)):
-            con.execute("update identities set desired='deleted', purge=1 where parent is not null and name=?", (name,))
-    con.execute("update tasks set worker=null, spare='', egress_used='', site_sides='{}' where id=?", (task["id"],))
+        if worker not in left:
+            for name in (worker, *names_of(con, worker)):
+                con.execute("update identities set desired='deleted', purge=1 where parent is not null and name=?", (name,))
+    used = {True: "proxy", False: "home"}.get(_is_proxied(con, left[0]), "") if left else ""
+    con.execute("update tasks set worker=?, spare='', egress_used=?, site_sides='{}' where id=?", (left[0] if left else None, used, task["id"]))
 
 
 def rewish(con, task, wish: str):
@@ -624,20 +639,22 @@ def rewish(con, task, wish: str):
         if (task["egress"] or "auto") == "proxy" or wish == "home":
             raise Refused("a launched run never takes a task off the proxy: only the user can "
                           "(Undercover, Always or Never, is chosen on the task)")
+        if task["egress"] == "home" and not con.execute("select 1 from events where task_id=? and kind='consigne'", (task["id"],)).fetchone():
+            raise Refused("Undercover is set to Never on this task, and the user has not written since: a launched run does not change it")
     con.execute("update tasks set egress=?, site_sides='{}' where id=?", (wish, task["id"]))
     task = _row(con, task["id"])
     names = browsers_of(con, task)
     wrong = [n for n in names if wish in ("home", "proxy") and _is_proxied(con, n) not in (None, wish == "proxy")]
-    if wrong or (wish in ("home", "proxy") and task["egress_used"] not in ("", wish)):
+    if wrong:
         if wish == "proxy":
             from .service import sync_cookies_back
             try:
                 sync_cookies_back(con, task["id"], ending=True)   # a login done by hand in that copy reaches the profile first
             except OSError:
                 pass
-        _drop_copy(con, task)
-        db.add_event(con, task["id"], "note", f"Undercover set to {NAMES[wish]}: the task's browsers are dropped, the next page opens "
-                     f"one through {VIA[wish]}")
+        _drop_copy(con, task, wrong)
+        db.add_event(con, task["id"], "note", f"Undercover set to {NAMES[wish]}: its browser through "
+                     f"{VIA['home' if wish == 'proxy' else 'proxy']} is dropped, the next pages go through {VIA[wish]}")
     else:
         db.add_event(con, task["id"], "note", f"Undercover set to {NAMES[wish]}")
     con.commit()
