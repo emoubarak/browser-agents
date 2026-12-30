@@ -30,8 +30,12 @@ FINAL = re.compile(r"\b(re)?(post(er|ez)?|publish|publi(er|ez|e)|partag(er|ez|e)
 # « order » is a purchase word (« Place order », « Order now »), but « Reorder portfolio » (Upwork) only opens the window that
 # reorders the portfolio: `(?<!\bre)(?<!\bre-)` keeps « reorder » and « re-order » out, « pre-order » and « Order » stay final (#150).
 # Controls that only add a step to a draft (X's « + », aria-label « Add post » / « Add another post », data-testid
-# addButton): they publish nothing, so their words are blanked before FINAL looks (task 114, 2026-10-10).
-_DRAFT_STEP = re.compile(r"\badd (another )?post\b|\baddbutton\b|\bajouter (un autre )?post\b", re.I)
+# addButton): they publish nothing, so their words are blanked before FINAL looks (task 114, 2026-10-10). Same for Reddit's
+# flair picker (`reddit-post-flair-…`, « Add flair and tags »): choosing a category sends nothing, and without it « Post »
+# does nothing. Only that picker's identifiers are blanked (its confirm button is `post-flair-modal-apply`): any other
+# final word on the control still refuses it. First in the list: « Add post-flair-… » must not be eaten as « add post ».
+_DRAFT_STEP = re.compile(r"\b(add )?post[- ]flairs?([- ]modal[- ]apply)?\b|\badd (another )?post\b|\baddbutton\b|\bajouter (un autre )?post\b",
+                         re.I)
 # Only for a read (`admin read --click`): the plural nouns that name a section of the page, never the button that
 # posts one (« Commentaires » is a tab to open: TikTok's comments, `browsie` skill). Blanked like _DRAFT_STEP, and
 # only there: `admin click` keeps refusing them, and « Comment », « Commenter », « Comments » as a verb still stay final.

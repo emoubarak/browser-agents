@@ -185,12 +185,16 @@ def test_a_harmless_label_that_finds_a_final_button_is_refused():
 
 
 @pytest.mark.parametrize("label", ["Next", "Suivant", "Media", "Ajouter un média", "Done", "Back", "Terminé",
-                                   "Add another post", "Add post", "add Button addButton"])
+                                   "Add another post", "Add post", "add Button addButton",
+                                   "Add flair and tags * reddit-post-flair-button", "reddit-post-flair-modal",
+                                   "Add Add post-flair-modal-apply-button post-flair-modal-apply"])
 def test_click_allows_the_steps_before_it(label):
     assert not media.is_final(label)
 
 
-@pytest.mark.parametrize("label", ["Post", "Post all", "Add post and publish", "Reply", "Tweet"])
+@pytest.mark.parametrize("label", ["Post", "Post all", "Add post and publish", "Reply", "Tweet",
+                                   "Post reddit-post-flair-button", "submit-post-flair",
+                                   "Apply", "Apply post-flair-button"])
 def test_click_still_refuses_the_final_ones(label):
     assert media.is_final(label)
 
