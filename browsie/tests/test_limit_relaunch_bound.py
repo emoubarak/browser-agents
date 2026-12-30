@@ -52,7 +52,7 @@ def test_too_many_limit_relaunches_end_in_echec_and_release_the_copy(tmpdb, tmp_
     assert row["status"] == "echec"
     assert row["launch"] != "demandee"
     assert "usage limit" in row["detail"]
-    assert sent and "failed" in sent[-1][0]   # a real failure tells the phone, as any other echec
+    assert sent and "did not make it" in sent[-1][0]   # a real failure tells the phone, as any other echec
 
     copy = tmpdb.execute("select desired, purge from identities where name='p-t1'").fetchone()
     assert copy["desired"] == "deleted" and copy["purge"] == 1

@@ -77,7 +77,7 @@ def test_run_records_claude_s_answer(prof, tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_BIN", str(fake))
     monkeypatch.setattr(launcher, "LOGS", tmp_path / "logs")
     sent = []
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: sent.append(a))
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: sent.append(a))
     tid = service.add_task(prof, "p", "Prix des Golf 6 sur leboncoin.fr")
     prof.execute("update tasks set launch_engine='sonnet' where id=?", (tid,))
     prof.commit()
@@ -102,7 +102,7 @@ def test_opencode_and_pi_runs_answer_in_plain_text(prof, tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, "LOGS", tmp_path / "logs")
     monkeypatch.setattr(launcher, "_has_node", lambda path: True)   # the fake pi is a shell script: no node needed, whatever PATH the test runs with
     sent = []
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: sent.append(a))
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: sent.append(a))
     for harness_bin, engine, tag in (("opencode", "deepseek", "vu par opencode"),
                                      ("pi", "qwen-x", "vu par pi")):
         fake = tmp_path / f"fake-{harness_bin}"
@@ -150,7 +150,7 @@ def test_antigravity_is_sandboxed(prof, tmp_path, monkeypatch):
     fake.chmod(0o755)
     monkeypatch.setenv("AGY_BIN", str(fake))
     monkeypatch.setattr(launcher, "LOGS", tmp_path / "logs")
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: None)
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: None)
     tid = service.add_task(prof, "p", "Prix des Golf 6")
     assert launcher.run(tid) == 0
     ev = prof.execute("select message from events where task_id=? and kind='launch' order by id desc", (tid,)).fetchone()[0]
@@ -582,12 +582,12 @@ def test_tasks_with_no_known_site_run_one_per_profile(prof, no_spawn):
 def test_a_quiet_task_never_reaches_the_phone(prof, monkeypatch):
     from browsie import cli
     sent = []
-    monkeypatch.setattr(cli, "notify", lambda *a: sent.append(a))
+    monkeypatch.setattr(cli, "notify", lambda *a, **k: sent.append(a))
     tid = service.add_task(prof, "p", "g", quiet=True)
     cli.set_status(prof, tid, "a_verifier")
     loud = service.add_task(prof, "p", "g")
     cli.set_status(prof, loud, "a_verifier")
-    assert [s[0] for s in sent] == [f"Task #{loud} (p): result to check"]
+    assert [s[0] for s in sent] == ["👀 p wants you to check this"]
 
 
 def test_a_task_someone_drives_is_never_launched(prof):
@@ -726,7 +726,7 @@ def _fake_claude(tmp_path, monkeypatch, sid="11111111-2222-3333-4444-55555555555
     fake.chmod(0o755)
     monkeypatch.setenv("CLAUDE_BIN", str(fake))
     monkeypatch.setattr(launcher, "LOGS", tmp_path / "logs")
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: None)
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: None)
     return sid
 
 
@@ -1078,7 +1078,7 @@ def _fake_limit_claude(tmp_path, monkeypatch, result: str, *, is_error=True, cod
 def test_a_usage_limit_is_a_wait_not_an_error(prof, tmp_path, monkeypatch, no_spawn, message, label):
     _fake_limit_claude(tmp_path, monkeypatch, message)
     sent = []
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: sent.append(a))
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: sent.append(a))
     tid = service.add_task(prof, "p", "Prix des Golf 6")
     prof.execute("update tasks set launch_engine='sonnet' where id=?", (tid,))
     prof.commit()
@@ -1115,7 +1115,7 @@ def test_the_followup_note_is_not_stacked_when_the_limit_hits_again(prof, tmp_pa
 def test_an_unknown_error_stays_an_ordinary_error(prof, tmp_path, monkeypatch):
     _fake_limit_claude(tmp_path, monkeypatch, "Something else broke", status=500)
     sent = []
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: sent.append(a))
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: sent.append(a))
     tid = service.add_task(prof, "p", "g")
     prof.execute("update tasks set launch_engine='sonnet' where id=?", (tid,))
     prof.commit()
@@ -1139,7 +1139,7 @@ def test_a_text_that_quotes_the_limit_message_is_not_a_limit(prof, tmp_path, mon
 def test_without_limite_claude_a_limit_is_the_old_error(prof, tmp_path, monkeypatch):
     monkeypatch.setenv("LIMITE_CLAUDE_BIN", str(tmp_path / "absent"))
     _fake_limit_claude(tmp_path, monkeypatch, "You've hit your 5-hour limit · resets 9:50pm (Europe/Paris)")
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: None)
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: None)
     tid = service.add_task(prof, "p", "g")
     prof.execute("update tasks set launch_engine='sonnet' where id=?", (tid,))
     prof.commit()
@@ -1253,7 +1253,7 @@ def test_your_own_command_runs_a_task(prof, tmp_path, monkeypatch):
     config.write_text(f'[engines.mine]\ntype = "command"\ncommand = ["{fake}"]\nunguarded = true\n')
     monkeypatch.setenv("BROWSIE_CONFIG", str(config))
     monkeypatch.setattr(launcher, "LOGS", tmp_path / "logs")
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: None)
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: None)
     tid = service.add_task(prof, "p", "Read the prices")
     service.request_launch(prof, tid, "mine")
     assert launcher.run(tid) == 0

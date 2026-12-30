@@ -129,8 +129,6 @@ def test_a_plan_stored_before_the_level_existed_still_reads(prof):
     old = {"identity": "p", "goal": "g", "sites": [], "launch": "", "launch_label": "", "decision": "", "egress": "auto",
            "quiet": False, "shared": False, "cron": "", "run_at": None, "when": "maintenant", "notes": [], "missing": []}
     assert telegram._item_lines(old)   # no KeyError
-    st = {}
-    telegram._draft_from(st, old) if st.get("draft") else None
 
 
 def test_an_admin_run_stays_inside_its_levels_ceiling():

@@ -9,8 +9,8 @@ def test_instance_is_pinned_for_the_suite():
 
     assert runtime.INSTANCE == "browsie"
     assert telegram.INSTANCE == "browsie"
-    assert len(telegram._cb("pdx", "a" * 32).encode()) <= 64
-    assert len(telegram._cb("pw", telegram._ref("a" * 32), 39, telegram._key("x")).encode()) <= 64
+    assert len(telegram._cb("dp", telegram._ref("a" * 32)).encode()) <= 64
+    assert len(telegram._cb("tGx", 99999, "d" * 16).encode()) <= 64
 
 
 def test_callback_data_over_64_bytes_is_refused_whatever_the_instance_name(monkeypatch):
@@ -19,6 +19,6 @@ def test_callback_data_over_64_bytes_is_refused_whatever_the_instance_name(monke
 
     monkeypatch.setattr(telegram, "INSTANCE", LONG_INSTANCE)
     with pytest.raises(ValueError):
-        telegram._cb("pdx", "a" * 32)
+        telegram._cb("dp", "a" * 32)
     with pytest.raises(ValueError):
         telegram._cb("tl", "@" + "x" * 60, 0)

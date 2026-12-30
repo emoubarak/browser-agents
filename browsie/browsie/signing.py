@@ -34,10 +34,13 @@ SHOT_S = 4
 AFTER_S = 12           # how long the page gets to show that the click went through
 TEXT_MAX = 6000        # of one field, in the preview
 FIELDS_MAX, BOXES_MAX, AROUND_MAX = 30, 30, 3000
+PROSE_MAX = 110        # a longer line is a description: folded on the card, unless it tells one of these
 STAY_S = 5             # and stays so this long at the end of it; 1.2 s is enough when the page says it went through
 EDIT_MAX = 20000
 
 # a tap on these also asks « are you sure », and they never go in « Sign all »
+_TELLS = re.compile(r"\d|@|\b(?:renew|subscri|recurring|automatic|every (?:day|week|month|year)|monthly|yearly|charge|bill|pay|refund|(?:to|cc|bcc|for|à|pour)\s*:|"
+                    r"renouvel|abonne|mensuel|annuel|chaque (?:mois|année)|factur|prélev|rembours|destinataire)", re.I)
 CAREFUL = re.compile(r"\b(buy|pay|payer|paiement|payment|purchase|order|checkout|book|reserve|donate|transfer|withdraw|acheter|commander|"
                      r"commande|réserver|virer|virement|subscribe|s'abonner|delete|supprimer|confirm|confirmer|valider|remove|retirer|cancel|résilier|close account|"
                      r"finish|terminer|unsubscribe)\b", re.I)
@@ -67,6 +70,14 @@ _BUSY = re.compile(r"^(?:\w+ing\b|envoi|publication|chargement|traitement|patien
                    r"^(?:loading|sending|posting|publishing|uploading|processing|please wait|envoi en cours|chargement)$", re.I)
 _ERROR = re.compile(r"\b(errors?|failed|fail|wrong|try again|invalid|required|couldn['’]t|unable|limit|declined|erreur|échec|échoué|réessaye\w*|"
                     r"invalide|obligatoire|impossible|refusée?)\b", re.I)
+
+_CONTROL = re.compile(r"\s*(?:\x01[^\x01]*\x01\s*)+")   # a line made only of links and buttons (_look_js)
+# buttons and links that say nothing of what is about to leave. Never an audience, a recipient or an item: those stay
+_CHROME = re.compile(r"(?:open |close |main |ouvrir le |fermer le )?menu|cancel|annuler|(?:go )?back|retour|close|fermer|save(?: as)? draft|drafts?|brouillons?|"
+                     r"enregistrer (?:le|comme) brouillon|discard|continue shopping|(?:continuer|poursuivre) (?:mes|vos|les) achats|edit|modifier|"
+                     r"(?:log|sign) ?out|logout|(?:se )?déconne\w+|help|aide|search|rechercher|more(?: options)?|show more|see more|voir plus|"
+                     r"settings|paramètres|preview|aperçu|undo|redo|previous|next|précédent|suivant|skip to (?:the |main )*content|"
+                     r"(?:add )?(?:emoji|gif|bold|italic|underline|strikethrough)", re.I)
 
 # The one visible button that carries the label, in the open dialog first: its own words equal the label, else hold it. Two of
 # them: a number, never a guess. Shadow roots included, a link only when no button matches.
@@ -112,16 +123,19 @@ def _look_js() -> str:
   const base = dialog || (near && near !== document.documentElement ? near : null), field = new Set(every), out = new Set(), line = new Set(), split = new Set();
   const MENU = 'nav, footer, aside, [role=navigation], [role=contentinfo], [role=complementary], script, style, noscript, template';
   const FEED = 'article, [role=article], [role=feed], [role=log]';
+  const links = new Set();   // their words stand between two \u0001: a line made only of links and buttons is known as such
   const mark = (e) => { for (let x = up(e); x && !split.has(x); x = up(x)) split.add(x); };
   const sort = (r) => r.querySelectorAll('*').forEach((e) => {
     if (field.has(e)) out.add(e);
     else if (e.matches(base ? MENU + ', ' + FEED : MENU) && !(base && within(base, e)) && !within(e, base || btn)) out.add(e);
-    else if (e.matches('button, [role=button], label')) line.add(e);
+    else if (e.matches('button, [role=button], label')) { line.add(e); if (!e.matches('label')) links.add(e); }
+    else if (e.matches('a')) links.add(e);
     else if (!e.shadowRoot && e.tagName !== 'SLOT') return;
     mark(e); if (e.shadowRoot) { split.add(e); sort(e.shadowRoot); } }); sort(document);
-  const words = (e) => { if (e.nodeType === 3) return e.nodeValue.replace(/\s+/g, ' '); if (e.nodeType !== 1 || out.has(e)) return '';
+  const words = (e) => { if (e.nodeType === 3) return e.parentElement && getComputedStyle(e.parentElement).visibility === 'hidden' ? '' : e.nodeValue.replace(/\s+/g, ' '); if (e.nodeType !== 1 || out.has(e)) return '';
     const css = getComputedStyle(e); if (css.display === 'none') return '';
-    const t = split.has(e) || e.tagName === 'SLOT' ? [...(e.shadowRoot || e).childNodes].concat(e.tagName === 'SLOT' ? e.assignedNodes() : []).map(words).join('') : e.innerText || '';
+    let t = split.has(e) || e.tagName === 'SLOT' ? [...(e.shadowRoot || e).childNodes].concat(e.tagName === 'SLOT' ? e.assignedNodes() : []).map(words).join('') : e.innerText || '';
+    if (links.has(e)) t = t.replace(/\u0001/g, '').split('\n').map((x) => x.trim() ? '\u0001' + x + '\u0001' : x).join('\n');
     return line.has(e) || !/^(inline|contents)/.test(css.display) ? '\n' + t + '\n' : t; };
   let root = base || document.querySelector('main, [role=main]') || document.body, said = words(root);
   const whole = dialog && full.some((f) => within(dialog, f));   // a window with its own fields says it all
@@ -132,6 +146,17 @@ def _look_js() -> str:
   if (beyond) { const find = (r) => r.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) find(e.shadowRoot);
     if (heads.length < 12 && e.matches('h1, h2, h3, [role=heading], header') && outside(e)) { const t = flat((e.innerText || '').split('\n').find((x) => x.trim())).slice(0, 120);
       if (t && !heads.includes(t)) heads.push(t); } }); find(document); }
+  // The account the site is logged in as, only where a site says it itself: X's switcher, a page's own tag, a button whose label opens
+  // with « Google Account: », « Signed in as ». An @name elsewhere may be the one you write to. Two different ones, or none: nothing is claimed.
+  const who = new Set(), tag = document.querySelector('meta[name=user-login], meta[name="octolytics-actor-login"]');
+  if (tag && tag.content) who.add('@' + tag.content.replace(/^@/, ''));
+  const account = (r) => r.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) account(e.shadowRoot);
+    if (base && base !== document.body && within(base, e)) return;
+    if (e.matches('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]')) who.add('@' + e.dataset.testid.slice(21));
+    if (!e.matches('button, a, [role=button]')) return;
+    const m = flat(e.getAttribute('aria-label') || e.title).match(/^(?:google account|compte google|(?:signed|logged) in as|connecté(?:e|\(e\))? en tant que)\b.*?([\w.+-]+@[\w-]+(?:\.[\w-]+)+|@[\w.]{2,40})/i);
+    if (m) who.add(m[1]); });
+  if (!who.size) account(document);
   const seen = (r) => r.querySelectorAll('*').forEach((e) => { const b = e.getBoundingClientRect(), vis = b.width > 0 && b.height > 0;
     if (e.matches(D) && vis) dialogs.push(flat(e.innerText).slice(0, 300));
     if (e.matches('input[type=checkbox], input[type=radio], [role=checkbox], [role=radio], [role=switch]') && (within(root, e) || (beyond && (e.checked || e.getAttribute('aria-checked') === 'true') && outside(e))))
@@ -139,8 +164,9 @@ def _look_js() -> str:
     if (within(root, e) && vis && b.width >= 40 && ((e.tagName === 'IMG' && (/^(blob|data):/.test(e.currentSrc || e.src) || (b.width >= 72 && (dialog || near)))) || e.tagName === 'VIDEO'))
       media.push([e.tagName.toLowerCase(), (e.currentSrc || e.src || '').slice(0, 200)]);
     if (e.shadowRoot) seen(e.shadowRoot); }); seen(document);
-  return {button: flat(btn.innerText || btn.getAttribute('aria-label') || btn.value || btn.title).slice(0, 80), url: location.href,
-    title: document.title, fields, boxes, media, dialogs, lists, beyond, text: (heads.join('\n') + '\n' + said).slice(0, 20000)}; }"""
+  return {button: flat(btn.innerText || btn.getAttribute('aria-label') || btn.value || btn.title).slice(0, 300), url: location.href,
+    title: document.title, fields, boxes, media, dialogs, lists, beyond, who: who.size === 1 ? [...who][0].slice(0, 80) : '', marked: (heads.join('\n') + '\n' + said).slice(0, 21000),
+    text: (heads.join('\n') + '\n' + said).replace(/\u0001/g, '').slice(0, 20000)}; }"""
 
 
 # The page as a whole, before the click and while its outcome is awaited: how many controls carry the label (greyed ones apart), its
@@ -188,25 +214,40 @@ def _page_words(seen: dict) -> str:
 
 
 def digest(seen: dict) -> str:
-    """The fingerprint of what is approved: the button, the address, every field, list and box, the pictures, the words around."""
+    """The fingerprint of what is approved: the button, the address, every field, list and box, the pictures, the words around, the account."""
     what = [seen["button"], seen["url"].split("#")[0], [[f["name"], f["value"]] for f in seen["fields"]], seen["boxes"], seen["media"],
-            _page_words(seen)]
+            _page_words(seen)] + ([seen["who"]] if seen.get("who") else [])
     return hashlib.sha256(json.dumps(what, ensure_ascii=False).encode()).hexdigest()
 
 
-def _around(seen: dict) -> str:
-    """The words next to the button that the fields do not already say: who it goes to, who will see it, the total. Its own lines."""
-    text = seen.get("text") or ""
+def _around(seen: dict) -> tuple[str, str]:
+    """The words next to the button that the fields do not already say: (who it goes to, who will see it, the items, the total ; the long
+    descriptions, folded on the card). Nothing is cut and nothing guessed: only buttons that say no more than « Cancel » or « Open menu » go."""
     known = {" ".join(x.split()) for f in seen["fields"] for x in (f["name"], f["value"], *f["value"].splitlines())}
     known |= {" ".join(x.split()) for x in seen.get("lists", [])} | {name for name, _on in seen["boxes"]} | {seen["button"], ""}
-    return "\n".join(x for x in (" ".join(line.split()) for line in text.splitlines()) if x not in known)
+    out: list[str] = []
+    prose: list[str] = []
+    count = False   # the last line is a lone number the page wrote, not a button's (the count on a basket)
+    for raw in (seen.get("marked") or seen.get("text") or "").splitlines():
+        parts = [" ".join(x.split()) for x in raw.split("\x01") if x.strip()]
+        line = " ".join(" ".join(raw.replace("\x01", " ").split()).split())
+        control = bool(_CONTROL.fullmatch(raw))
+        if line in known or not re.search(r"\w", line) or control and all(_CHROME.fullmatch(x) for x in parts):
+            continue
+        if count and not line.isdigit():   # a quantity goes with what it counts
+            line = f"{out.pop()} · {line}"
+        elif out and re.fullmatch(r".{1,40}:", out[-1]) and not line.endswith(":"):   # « Payment Information: », then its value
+            line = f"{out.pop()} {line}"
+        count = line.isdigit() and not control
+        (prose if len(line) > PROSE_MAX and not _TELLS.search(line) else out).append(line)
+    return "\n".join(out), "\n".join(prose)
 
 
 def preview(seen: dict, typed: str = "", again: bool = False) -> dict:
     """What the human reads before signing, stored as JSON in `tasks.seal`. `cut`: some of the page is not in it, said on the card.
     `beyond`: the page goes on around the form, only its headings are told. `again`: the button was already pressed once without a proof that it went through."""
     from .media import same_text
-    fields, around = seen["fields"], _around(seen)
+    fields, (around, prose) = seen["fields"], _around(seen)
     texts = [{"name": f["name"], "text": f["value"][:TEXT_MAX], "long": f["long"]} for f in fields[:FIELDS_MAX]]
     own = [f for f in fields if not f["list"] and not f["secret"] and typed and same_text(typed, f["value"]) and same_text(f["value"], typed)]
     kinds = [k for k, _src in seen["media"]]
@@ -214,9 +255,9 @@ def preview(seen: dict, typed: str = "", again: bool = False) -> dict:
     money = MONEY.search(text) or re.search(_AMOUNT.pattern + r"\W{0,4}\d", text, re.I) or any(
         MONEY.search(f["value"]) or (_AMOUNT.search(f["name"]) and re.search(r"\d", f["value"]))
         or (_NUMBER.fullmatch(f["value"]) and _AMOUNT.search(text)) for f in fields)
-    return {"digest": digest(seen), "button": seen["button"], "url": seen["url"], "site": urlparse(seen["url"]).hostname or "",
-            "texts": texts, "around": around[:AROUND_MAX], "boxes": [[name or "(no name)", on] for name, on in seen["boxes"][:BOXES_MAX]],
-            "cut": len(fields) > FIELDS_MAX or len(around) > AROUND_MAX or len(seen["boxes"]) > BOXES_MAX
+    return {"digest": digest(seen), "button": seen["button"], "url": seen["url"], "site": urlparse(seen["url"]).hostname or "", "who": seen.get("who", ""),
+            "texts": texts, "around": around[:AROUND_MAX], "prose": prose[:AROUND_MAX], "boxes": [[name or "(no name)", on] for name, on in seen["boxes"][:BOXES_MAX]],
+            "cut": len(fields) > FIELDS_MAX or len(around) > AROUND_MAX or len(prose) > AROUND_MAX or len(seen["boxes"]) > BOXES_MAX
             or len(text) >= 20000 or any(len(f["value"]) > TEXT_MAX for f in fields),
             "images": kinds.count("img"), "videos": kinds.count("video"), "again": again, "beyond": bool(seen.get("beyond")),
             "careful": bool(CAREFUL.search(seen["button"]) or money), "edit": own[0]["n"] if len(own) == 1 else 0, "at": time.time()}
@@ -313,7 +354,7 @@ def shown(t) -> dict | None:
     p = sealed(t)
     if not p or t["signing"]:
         return None
-    return {**{k: p.get(k) for k in ("button", "site", "texts", "around", "boxes", "cut", "images", "videos", "careful", "again", "beyond")},
+    return {**{k: p.get(k) for k in ("button", "site", "who", "texts", "around", "prose", "boxes", "cut", "images", "videos", "careful", "again", "beyond")},
             "seen": p["digest"][:16], "edit": bool(p.get("edit")), "text": t["typed"] if p.get("edit") else "", "shot": p.get("shot", "")}
 
 
