@@ -36,6 +36,9 @@
             <span id="brand-orb"></span>
             <span class="sb-brand-name">{{TITLE}}</span>
           </div>
+          <button type="button" class="icon-btn sb-collapse-btn" id="btn-sidebar-toggle" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar">
+            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
           <div class="sb-mob-tools">
             <button type="button" class="icon-btn" id="btn-mob-grid" title="Grid view" aria-label="All agents grid view">
               <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
@@ -45,26 +48,26 @@
             </button>
           </div>
         </div>
-        <button type="button" class="btn subtle sm sb-new-btn" id="btn-new-task">
+        <button type="button" class="btn subtle sm sb-new-btn" id="btn-new-task" title="New task" aria-label="New task">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          New task
+          <span class="sb-new-label">New task</span>
         </button>
       </div>
 
       <nav class="sb-primary" aria-label="Primary views">
-        <button type="button" class="nav-row active" data-nav="inbox" id="nav-inbox">
+        <button type="button" class="nav-row active" data-nav="inbox" id="nav-inbox" title="Inbox" aria-label="Inbox">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
           <span class="nav-row-txt">Inbox</span>
           <span class="sb-count" id="nav-inbox-count">0</span>
         </button>
 
-        <button type="button" class="nav-row" data-nav="runs" id="nav-runs">
+        <button type="button" class="nav-row" data-nav="runs" id="nav-runs" title="Runs" aria-label="Runs">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           <span class="nav-row-txt">Runs</span>
           <span class="sb-count" id="nav-runs-count"></span>
         </button>
 
-        <button type="button" class="nav-row" data-nav="room" id="nav-room">
+        <button type="button" class="nav-row" data-nav="room" id="nav-room" title="All agents" aria-label="All agents">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
           <span class="nav-row-txt">All agents</span>
           <span class="sb-count" id="nav-room-count">0</span>
@@ -86,7 +89,7 @@
       <div class="sb-list" id="sb-list"></div>
 
       <div class="sb-footer">
-        <button type="button" class="nav-row sb-foot-btn" data-nav="settings" id="nav-settings">
+        <button type="button" class="nav-row sb-foot-btn" data-nav="settings" id="nav-settings" title="Settings" aria-label="Settings">
           <span class="status-led ok" id="host-led" title="Host active"></span>
           <span class="nav-row-txt">Settings</span>
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>

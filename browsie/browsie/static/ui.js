@@ -130,6 +130,39 @@ function saveCollapsedGroups() {
   } catch (_) {}
 }
 
+function initialSidebarCollapsed() {
+  try {
+    const raw = localStorage.getItem("browsie_sidebar_collapsed");
+    return raw === "1" || raw === "true";
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed() {
+  try {
+    localStorage.setItem("browsie_sidebar_collapsed", state.sidebarCollapsed ? "1" : "0");
+  } catch (_) {}
+}
+
+function applySidebarCollapsed() {
+  const shell = $("#shell");
+  if (shell) shell.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+  const btn = $("#btn-sidebar-toggle");
+  if (!btn) return;
+  const label = state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
+  btn.setAttribute("aria-expanded", String(!state.sidebarCollapsed));
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.innerHTML = icon(state.sidebarCollapsed ? "chevron-right" : "chevron-left", "sm");
+}
+
+function toggleSidebar() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  saveSidebarCollapsed();
+  applySidebarCollapsed();
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -152,6 +185,7 @@ const state = {
   agentTab: "threads",          // "threads" | "sites" | "customize"
   settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
+  sidebarCollapsed: initialSidebarCollapsed(),
   search: "",
   skillSearch: "",
   settingsSearch: "",
@@ -1200,6 +1234,7 @@ function updateSidebarChrome() {
   updateHostLed();
 
   $("#shell").classList.toggle("mob-show-sidebar", state.mobShowSidebar);
+  applySidebarCollapsed();
   $$("#mob-bar [data-mob]").forEach((b) => {
     const m = b.dataset.mob;
     const isAct = state.mobShowSidebar
@@ -4555,6 +4590,7 @@ function init() {
   applyTheme();
 
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
+  $("#btn-sidebar-toggle").addEventListener("click", toggleSidebar);
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
   $("#btn-new-agent").addEventListener("click", openNewCompModal);
   $("#btn-mob-grid").addEventListener("click", () => navigateTo("room"));

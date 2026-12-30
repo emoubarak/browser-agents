@@ -340,6 +340,27 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 
 .mob-bar { display: none; }
 
+/* Desktop sidebar collapse: a slim rail keeps the toggle, New task and navigation icons reachable. */
+@media (min-width: 821px) {
+  .shell.sidebar-collapsed { grid-template-columns: 52px minmax(0, 1fr); }
+  .shell.sidebar-collapsed .sidebar { align-items: center; overflow: hidden; }
+  .shell.sidebar-collapsed .sb-header { padding: 12px 8px 10px; align-items: center; width: 100%; }
+  .shell.sidebar-collapsed .sb-brand { display: none; }
+  .shell.sidebar-collapsed .sb-brand-row { justify-content: center; }
+  .shell.sidebar-collapsed .sb-new-btn { width: 36px; padding: 0; }
+  .shell.sidebar-collapsed .sb-new-label { display: none; }
+  .shell.sidebar-collapsed .sb-primary { padding: 0 8px 10px; width: 100%; align-items: center; }
+  .shell.sidebar-collapsed .nav-row { width: 36px; padding: 8px 0; justify-content: center; }
+  .shell.sidebar-collapsed .nav-row-txt,
+  .shell.sidebar-collapsed .sb-count,
+  .shell.sidebar-collapsed .sb-search-wrap,
+  .shell.sidebar-collapsed .sb-list { display: none; }
+  .shell.sidebar-collapsed .sb-footer { margin-top: auto; padding: 10px 8px; width: 100%; justify-content: center; }
+  .shell.sidebar-collapsed .sb-foot-btn { flex: none; }
+  .shell.sidebar-collapsed .sb-foot-btn .status-led,
+  .shell.sidebar-collapsed #btn-theme { display: none; }
+}
+
 .stage {
   min-width: 0;
   height: 100%;
@@ -1205,6 +1226,7 @@ body.in-hub #btn-theme-set { display: none; }
 @media (max-width: 820px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 62px; }
   .sidebar { display: none; border-right: 0; }
+  .sb-collapse-btn { display: none; }
   .shell.mob-show-sidebar .sidebar { display: flex; }
   .shell.mob-show-sidebar .stage { display: none; }
   .sb-primary, .sb-footer { display: none; }
