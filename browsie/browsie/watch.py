@@ -36,7 +36,7 @@ BLANK = ("", "about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 SPOT = """(label => { const seen = e => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 && r.top >= 0 && r.bottom <= innerHeight; };
   const flat = v => (v || '').replace(/\\s+/g, ' ').trim().toLowerCase();
   const e = (label && [...document.querySelectorAll('button,a,[role=button],input[type=submit],input[type=button]')].find(x => seen(x) && [x.innerText, x.value, x.getAttribute('aria-label')].some(v => flat(v) === flat(label))))
-    || [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[type=email],input[type=text],input:not([type])')].find(seen);
+    || [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[type=email],input[type=text],input:not([type])')].filter(seen).sort((a, b) => !!a.value - !!b.value)[0];
   if (!e) return null; const r = e.getBoundingClientRect(); return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight]; })"""
 
 
@@ -217,13 +217,13 @@ def stream(h, t) -> None:
                     say("tabs", {"tabs": front, "rest": tabs[TILES:]})
                 s = {"status": t["status"], "label": STATUS_FR.get(t["status"], t["status"]), "waiting": t["status"] in db.NEEDS_HUMAN,
                      "away": t["egress_used"] == "proxy"}
+                if s["waiting"] and front:   # looked at again each time: the person goes from a field to the next page
+                    try:
+                        s["spot"], s["tab"] = spot_of(port, front[-1], t["final_click"] or ""), front[-1]
+                    except (OSError, ValueError):   # the page is changing
+                        s = {**state, **s} if state else s
                 if s != state:
-                    state = dict(s)
-                    if s["waiting"] and front:
-                        try:
-                            s["spot"], s["tab"] = spot_of(port, front[-1], t["final_click"] or ""), front[-1]
-                        except (OSError, ValueError):
-                            pass
+                    state = s
                     say("state", s)
             for g in gestures.new():
                 x = g.get("tab")
