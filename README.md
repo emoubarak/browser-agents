@@ -86,7 +86,7 @@ By default, each task runs in a throwaway copy of the agent's browser, in its ow
 
 ## Use
 
-From the app, or from a terminal:
+From the app, or from a terminal. In the app's composer, « Let Browsie choose » reads a task written in your own words; when the sentence does not name an agent, the card asks which agent should do it (or creates a new one) before you can create the task:
 
 ```bash
 bin/admin profile add work            # an agent, and the link to sign in once
