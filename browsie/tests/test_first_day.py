@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from browsie import db, launcher, runtime, sample, service, signin, start
+from browsie import cli, db, launcher, runtime, sample, service, signin, start
 
 
 def _open(path, barrier, out):
@@ -316,3 +316,63 @@ def test_under_docker_chrome_keeps_its_sandbox_without_more_rights(tmpdb, monkey
                and not rule.get("includes", {}).get("caps") for n in rule["names"]}
     assert {"clone", "unshare"} <= allowed
     assert "SYS_ADMIN" not in text and "privileged" not in text and "userns_mode" not in text
+
+
+# --- Windows, through WSL ---
+
+@pytest.fixture
+def opened(monkeypatch):
+    calls = []
+    monkeypatch.setattr(start.subprocess, "Popen", lambda cmd, **kw: calls.append(("left", cmd)))
+    monkeypatch.setattr(start.subprocess, "run", lambda cmd, **kw: calls.append(("waited for", cmd)))
+    for k in ("SSH_CONNECTION", "DISPLAY", "WAYLAND_DISPLAY"):
+        monkeypatch.delenv(k, raising=False)
+    return calls
+
+
+@pytest.mark.parametrize("release, wsl", [("6.6.114.1-microsoft-standard-WSL2", True), ("7.3.10-200.fc44.x86_64", False)])
+def test_wsl_is_told_from_the_kernel(monkeypatch, release, wsl):
+    monkeypatch.setattr(runtime.os, "uname", lambda: type("U", (), {"release": release})())
+    assert runtime.in_wsl() is wsl
+
+
+def test_in_wsl_the_app_opens_in_the_windows_browser(monkeypatch, opened):
+    monkeypatch.setattr(runtime, "in_wsl", lambda: True)
+    monkeypatch.setattr(start.shutil, "which", lambda name: None)   # Windows' folders are not in the PATH
+    monkeypatch.setenv("DISPLAY", ":0")   # WSLg sets it: no Linux browser is there for xdg-open
+    assert start._open("http://127.0.0.1:8090/signin/x") is True
+    # waited for: WSL drops the call when `admin start` ends before Windows took it, and nothing opened
+    assert opened == [("waited for", ["/mnt/c/Windows/explorer.exe", "http://127.0.0.1:8090/signin/x"])]
+
+
+def test_windows_programs_turned_off_in_wsl_leave_the_link_on_screen(monkeypatch, opened):
+    monkeypatch.setattr(runtime, "in_wsl", lambda: True)
+
+    def refused(*a, **kw):
+        raise OSError(8, "Exec format error")
+    monkeypatch.setattr(start.subprocess, "run", refused)
+    assert start._open("http://127.0.0.1:8090") is False
+
+
+def test_nothing_opens_over_ssh_or_without_a_screen(monkeypatch, opened):
+    monkeypatch.setattr(runtime, "in_wsl", lambda: False)
+    assert start._open("http://x") is False
+    monkeypatch.setattr(runtime, "in_wsl", lambda: True)
+    monkeypatch.setenv("SSH_CONNECTION", "1 2 3 4")
+    assert start._open("http://x") is False and opened == []
+
+
+def test_an_ai_installed_in_windows_only_is_not_taken_for_one_that_runs_here(monkeypatch):
+    windows = "/mnt/c/Users/me/AppData/Roaming/npm"
+    monkeypatch.setenv("PATH", f"/usr/bin:/mnt/data/bin:{windows}")   # /mnt/data: a Linux disk, kept
+    monkeypatch.setattr(runtime, "in_wsl", lambda: False)
+    cli.without_windows_programs()
+    assert windows in os.environ["PATH"]
+    monkeypatch.setattr(runtime, "in_wsl", lambda: True)
+    cli.without_windows_programs()
+    assert os.environ["PATH"] == "/usr/bin:/mnt/data/bin"
+
+
+def test_the_windows_installer_is_ascii():
+    """Windows PowerShell 5.1 reads a file without a BOM in the machine's old code page: one accent breaks a string."""
+    (Path(__file__).resolve().parents[2] / "install.ps1").read_bytes().decode("ascii")

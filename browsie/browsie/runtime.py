@@ -227,6 +227,11 @@ def pod_args() -> tuple[str, ...]:
     return ("--in-pod=false",)
 
 
+def in_wsl() -> bool:
+    """Linux inside Windows (WSL): Windows' own programs and browser are one call away."""
+    return "microsoft" in os.uname().release.lower()
+
+
 def own_scope() -> list[str]:
     """Prefix for a command that starts containers. Called from a systemd service (a Routines task, `INVOCATION_ID` set),
     rootless podman leaves conmon and rootlessport in the caller's cgroup: when the oneshot ends, systemd kills them

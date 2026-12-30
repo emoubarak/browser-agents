@@ -153,9 +153,24 @@ def wait_app(seconds: float = 60) -> bool:
 
 def _open(url: str) -> bool:
     """Open it in the browser of whoever sits here (never over ssh)."""
-    if os.environ.get("SSH_CONNECTION") or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) or not shutil.which("xdg-open"):
+    if os.environ.get("SSH_CONNECTION"):
         return False
-    subprocess.Popen(["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if runtime.in_wsl():   # the browser is Windows' own; its folder is not always in the PATH
+        opener = shutil.which("explorer.exe") or "/mnt/c/Windows/explorer.exe"
+    elif os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        opener = shutil.which("xdg-open")
+    else:
+        opener = None
+    if not opener:
+        return False
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    try:
+        if runtime.in_wsl():   # waited for (it answers at once): WSL drops the call when the command that made it ends first
+            subprocess.run([opener, url], timeout=15, **quiet)
+        else:
+            subprocess.Popen([opener, url], start_new_session=True, **quiet)
+    except (OSError, subprocess.TimeoutExpired):   # Windows programs turned off in this WSL: the link is on screen
+        return False
     return True
 
 

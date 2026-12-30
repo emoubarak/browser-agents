@@ -21,8 +21,11 @@ confirm() {   # the script itself comes on stdin (curl | sh): the answer is read
 }
 
 main() {
-  [ "$(uname -s)" = Linux ] || stop "Browsie runs on Linux for now (a PC, a server, or a Linux virtual machine)."
+  [ "$(uname -s)" = Linux ] || stop "Browsie runs on Linux, and on Windows through WSL (install.ps1). Not on $(uname -s) yet."
+  case $(uname -r) in *Microsoft) stop "This is WSL 1, which cannot run the browsers. In PowerShell: wsl --set-version ${WSL_DISTRO_NAME:-Ubuntu} 2" ;; esac
   case $(uname -m) in x86_64|amd64) ;; *) stop "Browsie needs a 64-bit Intel or AMD computer: Google publishes no Chrome for Linux on $(uname -m)." ;; esac
+  # in WSL the PATH ends with Windows' folders: Docker Desktop leaves there a `docker` that does not run here
+  case $(uname -r) in *microsoft*) PATH=$(printf %s "$PATH" | tr : '\n' | grep -v '^/mnt/[a-z]/' | paste -sd: -); export PATH ;; esac
   [ "$(id -u)" != 0 ] || stop "Run this as your normal user, not as root: the browsers belong to your account."
 
   need=

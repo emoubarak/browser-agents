@@ -865,6 +865,7 @@ def put_settings(body: SettingsChange):
 def get_config():
     """Non-secret summary of config.toml ([use] defaults, custom [engines.*], hidden built-ins) published by the host."""
     from . import engines
+    from .runtime import in_wsl
     from .launcher import ENGINES, LEGACY_ENGINES
     c = con()
     try:
@@ -877,7 +878,8 @@ def get_config():
     for k in hidden_keys:
         e = ENGINES.get(k) or LEGACY_ENGINES.get(k) or {}
         hidden_details.append({"key": k, "label": e.get("label", k), "harness": e.get("harness", "")})
-    return {**out, "hidden": hidden_keys, "hidden_details": hidden_details, "pending": engines.wish_path(DATA).exists()}
+    return {**out, "hidden": hidden_keys, "hidden_details": hidden_details, "pending": engines.wish_path(DATA).exists(),
+            "wsl": in_wsl()}   # the container runs on the host's kernel: it says the same
 
 
 class ConfigChange(BaseModel):

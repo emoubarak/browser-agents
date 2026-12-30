@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9bff"></a>
   <a href="https://github.com/mahdidaemon/browsie/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/mahdidaemon/browsie/actions/workflows/tests.yml/badge.svg"></a>
-  <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-7c5cff">
+  <img alt="Runs on Linux and Windows" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows-7c5cff">
   <a href="docs/engines.md"><img alt="Works with Claude Code, OpenCode, Antigravity, Pi or any API" src="https://img.shields.io/badge/AI-bring%20your%20own-30d158"></a>
 </p>
 
@@ -24,12 +24,20 @@ On Linux (x86-64), one command:
 curl -fsSL https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh | sh
 ```
 
+On Windows 11 (64-bit Intel or AMD), in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.ps1 | iex
+```
+
 The app opens on **a sample task you can run right away**, before connecting any AI or account: Browsie fills in an order on a demo shop and leaves you the last click. Then you connect your AI and create your first agent.
 
 <details>
 <summary>What the command does</summary>
 
 It needs git, and podman or Docker: if one is missing, it asks before using `sudo`. It adds [`uv`](https://docs.astral.sh/uv/) to your account if you do not have it, puts Browsie in `~/browsie`, and downloads its browser (about 2.4 GB, once). Run it again to update.
+
+On Windows, it first sets up WSL 2 with Ubuntu, the Linux that comes with Windows: Windows asks for your permission, and wants one restart if WSL was never on. Run the same command again after it. Details: [`docs/deploy.md`](docs/deploy.md#windows-wsl-2).
 
 Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then `bin/admin start` does the same.
 
@@ -118,7 +126,7 @@ Browsie is for tasks you repeat on your own accounts, with you in control of the
 
 What to know before you start:
 
-- **Linux only**, for now.
+- **Linux, and Windows through WSL 2.** Not on a Mac yet.
 - **The last-click guard is a word list** in English and French. An unusual label or a bare icon can get past it: it is a guardrail, not a sandbox.
 - **A site can object.** Automating an account can break its terms. Read [`docs/policy.md`](docs/policy.md), and use the site's own API when it has one.
 

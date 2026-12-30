@@ -32,6 +32,20 @@
 - `admin doctor` audits the instance (secret permissions, services, workers, ports, network, disk, leaks) and prints
   what to fix.
 
+## Windows (WSL 2)
+
+`install.ps1` (README, Install) runs Browsie in WSL 2, the Linux that comes with Windows; there is no native Windows version. It uses
+your default WSL 2 distribution, or sets up Ubuntu 24.04 when there is none (`BROWSIE_DISTRO` names another one), turns systemd on in
+it, installs git and podman, then runs `install.sh` there. It asks before it installs WSL or Ubuntu, restarts a distribution you
+already had, or adds an account to it. Tried on Windows 11 with a new Ubuntu; Windows 10 and Docker Desktop are not tested yet.
+
+- **Kept running**: WSL stops a distribution shortly after its last window closes, background services included. A shortcut in your
+  Startup folder (« Browsie ») holds it open without a window. To turn it off: Windows Settings, Apps, Startup.
+- **Your AI's command line** (Claude Code, OpenCode...) must be installed in WSL, not only in Windows.
+- **Commands** run in the distribution: `~/browsie/bin/admin doctor`.
+- **Phone**: install Tailscale inside the distribution, then the commands above.
+- **Memory**: WSL takes half of the computer's memory by default (`memory=` in `%UserProfile%\.wslconfig`); a busy browser uses about 0.8 GB.
+
 ## One podman storage per user, one run folder
 
 Rootless podman keeps images and containers in a graph root (`~/.local/share/containers/storage`, or under

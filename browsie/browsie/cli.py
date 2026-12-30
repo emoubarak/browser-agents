@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import db, decision, depth, egress, lanes, net, outputs, provenance, reconciler, service
+from . import db, decision, depth, egress, lanes, net, outputs, provenance, reconciler, runtime, service
 from .runtime import (BACKOFFICE_IMAGE, BACKOFFICE_PORT, CODE, DATA, DRIVERS, HOME, INSTANCE, PROFILES_DIR, RECONCILER_UNIT,
                       SHARED, WORKER_IMAGE, build_worker, compose_cmd, compose_files, engine, image_id, load_env, own_scope, pod_args, project_filter,
                       prune_replaced, relay_dir, remember_replaced)
@@ -2499,6 +2499,12 @@ def cmd_skill(a) -> None:
             print(f"note: {shim.parent} is not on your PATH; add it to use `{a.name}` from any folder")
 
 
+def without_windows_programs() -> None:
+    """In WSL a terminal's PATH ends with Windows' folders: the `claude` installed there would be taken for one that runs here."""
+    if runtime.in_wsl():
+        os.environ["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if not re.match(r"/mnt/[a-z]/", d))
+
+
 def main() -> None:
     WAYS = ("auto", "never", "if-blocked", "always", *egress.CHOICES[1:])   # as the app shows them, then as stored
     p = argparse.ArgumentParser(prog="admin")
@@ -2799,6 +2805,7 @@ def main() -> None:
     pst.add_argument("--json", action="store_true")
     sub.add_parser("reconcile", help="make containers match the profiles once, and clean up what gone workers left")
     pd = sub.add_parser("daemon", help="the reconciler as a service"); pd.add_argument("action", choices=["run", "install", "uninstall", "status"])
+    without_windows_programs()
     a = p.parse_args()
     agent_gate(a)
     {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "serve": cmd_serve,
