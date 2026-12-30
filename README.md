@@ -52,7 +52,8 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 **Watch it work.** A ball shows where the agent clicks, types and reads. Many pages at once? It splits, one ball per page. With a [proxy](docs/proxy.md) it goes undercover: sites see another internet address, not yours.
 
-<img src="docs/assets/swarm.jpg" alt="46 pages read at once: nine of them on screen, a small ball in a hat and dark glasses on each, the other balls below" width="100%">
+<img src="docs/assets/swarm.webp" alt="A ball in a hat and dark glasses splits into fifty, reads 90 pages of a demo bookshop, nine of them on screen, and gathers back into one" width="100%">
+<sub>A real read of 90 pages of a public demo shop. The middle is sped up.</sub>
 
 **A receipt for every task.** The answer, the files, the last page, the time and the cost.
 
