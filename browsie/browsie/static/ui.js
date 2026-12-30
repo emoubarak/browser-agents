@@ -133,6 +133,20 @@ function saveCollapsedGroups() {
   } catch (_) {}
 }
 
+function initialSidebarCollapsed() {
+  try {
+    return localStorage.getItem("browsie_sidebar_collapsed") === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed() {
+  try {
+    localStorage.setItem("browsie_sidebar_collapsed", state.sidebarCollapsed ? "1" : "0");
+  } catch (_) {}
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -155,6 +169,7 @@ const state = {
   agentTab: "threads",          // "threads" | "sites" | "customize"
   settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
+  sidebarCollapsed: initialSidebarCollapsed(),
   search: "",
   skillSearch: "",
   settingsSearch: "",
@@ -1260,6 +1275,12 @@ function updateHostLed() {
   }
 }
 
+function toggleSidebarCollapsed() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  saveSidebarCollapsed();
+  updateSidebarChrome();
+}
+
 function updateSidebarChrome() {
   const needsN = needsTasks().length;
   $("#nav-inbox-count").textContent = String(needsN);
@@ -1274,7 +1295,17 @@ function updateSidebarChrome() {
   $("#nav-settings").classList.toggle("active", state.screen === "settings" || state.screen === "day1");
   updateHostLed();
 
-  $("#shell").classList.toggle("mob-show-sidebar", state.mobShowSidebar);
+  const shell = $("#shell");
+  shell.classList.toggle("mob-show-sidebar", state.mobShowSidebar);
+  shell.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
+  const toggle = $("#btn-sidebar-toggle");
+  if (toggle) {
+    const label = state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar";
+    toggle.setAttribute("aria-expanded", String(!state.sidebarCollapsed));
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    toggle.innerHTML = icon(state.sidebarCollapsed ? "chevron-right" : "chevron-left", "sm");
+  }
   $$("#mob-bar [data-mob]").forEach((b) => {
     const m = b.dataset.mob;
     const isAct = state.mobShowSidebar
@@ -4794,6 +4825,7 @@ function init() {
   applyTheme();
 
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
+  $("#btn-sidebar-toggle").addEventListener("click", toggleSidebarCollapsed);
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
   $("#btn-new-agent").addEventListener("click", openNewCompModal);
   $("#btn-mob-grid").addEventListener("click", () => navigateTo("room"));

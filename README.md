@@ -33,7 +33,7 @@ Most browser automation breaks the moment a session expires or a site asks for a
 
 ## The back-office
 
-`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). **To do** shows what waits for you: one sentence, a capture of the page, one button. **History** keeps every task, and a finished one ends on a receipt: result, files, last page, time, and cost.
+`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). **To do** shows what waits for you: one sentence, a capture of the page, one button. **History** keeps every task, and a finished one ends on a receipt: result, files, last page, time, and cost. On desktop, a toggle collapses the sidebar to a narrow icon rail that keeps **New task** and the views reachable, and remembers the choice across reloads.
 
 <p align="center">
   <picture>
