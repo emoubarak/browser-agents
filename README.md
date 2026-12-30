@@ -56,6 +56,12 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 **You keep the last click.** Before Post, Send, Buy or Delete, the AI stops and leaves the button to you. This is the default, it has [limits](#scope), and [you can turn it off](docs/policy.md).
 
+## One real errand
+
+I asked for the median used price of every RTX card from the 30 to the 50 series, by memory size, on a second-hand marketplace. 11 minutes later, without touching anything: a table of 29 variants built from 379 listings, cards only (no full PCs, no sold or broken ones). By hand, I'd guess two hours of tabs, copy-paste and one solid headache.
+
+<sub>14 October 2026, with DeepSeek V4.1 Flash. Asking prices, one page of results per search; three variants had fewer than 5 listings.</sub>
+
 ## How it works
 
 1. You ask, in one sentence.
