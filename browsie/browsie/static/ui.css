@@ -673,7 +673,8 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .picker-opt.active { background: var(--bg-active); color: var(--fg); font-weight: 500; }
 .picker-hint { font-size: 11.5px; color: var(--fg-dim); flex: none; }
 .picker-sep { border-top: 1px solid var(--border); margin: 4px 0; }
-.picker-search { width: 100%; height: 30px; padding: 0 9px; margin-bottom: 4px; border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--bg-inset); color: var(--fg); font-size: 12.5px; }
+.picker-search { width: 100%; height: 36px; padding: 0 11px; margin-bottom: 4px; border-radius: var(--r-control); border: 1px solid var(--border-strong); background: var(--bg-inset); color: var(--fg); font-size: 13px; }
+.picker-search:focus { outline: none; border-color: var(--fg-muted); }
 .opt-block { display: flex; flex-direction: column; gap: 6px; }
 .opt-lbl { font-size: 12px; font-weight: 500; color: var(--fg-muted); }
 .opt-note { font-size: 12px; color: var(--fg-dim); line-height: 1.4; }
@@ -1352,7 +1353,7 @@ body.in-hub #btn-theme-set { display: none; }
 }
 
 @media (pointer: coarse) {
-  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .sb-group-head, .comp-row, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .opt-adv summary, .look-details summary, .set-input, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
+  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .sb-group-head, .comp-row, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .opt-adv summary, .look-details summary, .set-input, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
     min-height: 44px;
   }
   .hc-open-body { justify-content: center; }
