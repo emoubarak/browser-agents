@@ -232,6 +232,11 @@ def in_wsl() -> bool:
     return "microsoft" in os.uname().release.lower()
 
 
+def in_mac_vm() -> bool:
+    """The Linux that install.sh sets up on a Mac (a Lima virtual machine). Host only: the containers read BROWSIE_ON."""
+    return Path("/run/lima-boot-done").exists() or Path("/mnt/lima-cidata").exists()
+
+
 def own_scope() -> list[str]:
     """Prefix for a command that starts containers. Called from a systemd service (a Routines task, `INVOCATION_ID` set),
     rootless podman leaves conmon and rootlessport in the caller's cgroup: when the oneshot ends, systemd kills them
@@ -265,6 +270,8 @@ def compose_files(workers: bool = True) -> list[str]:
     generated workers file, under this instance's project name."""
     if engine() == "docker":   # Docker maps no uid: the back-office writes data/ as this account, not as root
         os.environ.setdefault("BACKOFFICE_USER", f"{os.getuid()}:{os.getgid()}")
+    if in_mac_vm():
+        os.environ.setdefault("BROWSIE_ON", "mac")
     return (["-p", PROJECT, "-f", str(CODE / "compose.yaml")]
             + (["-f", str(WORKERS_FILE)] if workers and WORKERS_FILE.exists() else []))
 
@@ -295,11 +302,20 @@ def worker_uid() -> int:
     return 1000 if engine() == "podman" else os.getuid() or 1000
 
 
+NEKO_ARM = "3.1.6"   # the Neko base of an ARM computer; every other one keeps the Containerfile's
+
+
+def on_arm() -> bool:
+    return os.uname().machine in ("aarch64", "arm64")
+
+
 def build_worker(**popen) -> subprocess.Popen:
     """Start building the browser image. Docker goes through compose, which is always there: `docker build` needs the buildx plugin."""
     # CHROME_REFRESH: the Containerfile's Chrome upgrade layer runs again once a day instead of coming from the cache, so
     # a rebuild brings the current stable Chrome (#49: a cached image was 7 majors behind)
     args = {"CHROME_REFRESH": time.strftime("%Y-%m-%d"), "WORKER_UID": str(worker_uid())}
+    if on_arm():
+        args["NEKO"] = NEKO_ARM
     if engine() == "podman":
         flags = [x for k, v in args.items() for x in ("--build-arg", f"{k}={v}")]
         return subprocess.Popen(["podman", "build", "-t", WORKER_IMAGE, *flags, str(CODE / "worker")], **popen)

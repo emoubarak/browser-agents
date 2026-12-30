@@ -1,0 +1,46 @@
+# The one-command install on real computers of other kinds, as a user types it: a Mac, and Linux on ARM (the browser image an
+# Apple silicon Mac uses: GitHub's own Apple silicon machines cannot run a virtual machine, so the Mac here is an Intel one).
+name: platforms
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [install.sh, "worker/**", tools/try-install, .github/workflows/platforms.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      BROWSIE_YES: "1"
+      BROWSIE_BRANCH: ${{ github.ref_name }}
+      BROWSIE_INSTALL_SH: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
+      - name: The sample task, up to the last click
+        run: |
+          read_env() { if [ -x ~/.browsie/linux ]; then ~/.browsie/linux sh -c 'cat ~/browsie/.env'; else cat ~/browsie/.env; fi; }
+          tools/try-install "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png
+      - name: Run it again (update)
+        run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
+      - name: What it says of itself
+        if: always()
+        run: |
+          if [ -x ~/.browsie/admin ]; then ~/.browsie/admin doctor; ~/.browsie/linux free -m; else ~/browsie/bin/admin doctor; free -m; fi || true
+          tail -50 ~/.lima/browsie/serial*.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sample-${{ matrix.os }}
+          path: sample.png
+          if-no-files-found: ignore

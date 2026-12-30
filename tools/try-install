@@ -1,0 +1,79 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["websocket-client"]
+# ///
+"""After an install on another kind of computer (.github/workflows/platforms.yml): the app answers, the sample task reaches the
+last click, the take-over page and the live screen open. Then what a site can tell of this browser, to compare computers.
+
+  tools/try-install PASSWORD [--shot sample.png]"""
+import argparse
+import base64
+import json
+import re
+import sys
+import time
+import urllib.request
+
+import websocket
+
+ap = argparse.ArgumentParser()
+ap.add_argument("password")
+ap.add_argument("--shot")
+a = ap.parse_args()
+BASE = "http://127.0.0.1:8090"
+AUTH = "Basic " + base64.b64encode(f"jev:{a.password}".encode()).decode()
+
+
+def call(path, method="GET", base=BASE):
+    r = urllib.request.Request(base + path, method=method, headers={"Authorization": AUTH, "Content-Type": "application/json", "Origin": base})
+    with urllib.request.urlopen(r, timeout=20) as f:
+        return f.read().decode("utf-8", "replace")
+
+
+config = json.loads(call("/api/config"))
+print("app answers; wsl:", config.get("wsl"), "mac:", config.get("mac"))
+since = time.monotonic()
+task = json.loads(call("/api/sample", "POST"))
+tid = task["id"]
+status = ""
+while time.monotonic() - since < 400:
+    got = json.loads(call(f"/api/tasks/{tid}"))
+    got = got.get("task", got)
+    if got["status"] != status:
+        status = got["status"]
+        print(f"{time.monotonic() - since:5.0f} s  sample: {status}", flush=True)
+    if status in ("a_valider", "echec", "termine", "a_verifier", "bloque"):
+        break
+    time.sleep(2)
+if status != "a_valider":
+    print(json.dumps(got, indent=1)[:3000])
+    sys.exit("the sample did not reach the last click")
+
+FINGERPRINT = """(async () => { const gl = document.createElement('canvas').getContext('webgl'), i = gl && gl.getExtension('WEBGL_debug_renderer_info');
+const h = await navigator.userAgentData?.getHighEntropyValues(['architecture','bitness','platform','platformVersion','uaFullVersion']);
+return JSON.stringify({ua: navigator.userAgent, platform: navigator.platform, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory,
+webgl: i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : null, hints: h, languages: navigator.languages, zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+screen: [screen.width, screen.height, devicePixelRatio], touch: navigator.maxTouchPoints, webdriver: navigator.webdriver}) })()"""
+for port in range(9301, 9310):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=3) as f:
+            page = next(p for p in json.load(f) if p["type"] == "page" and "saucedemo" in p["url"])
+    except (OSError, StopIteration):
+        continue
+    url = re.sub(r"^ws://[^/]+", f"ws://127.0.0.1:{port}", page["webSocketDebuggerUrl"])
+    ws = websocket.create_connection(url, timeout=30, suppress_origin=True)
+    ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": FINGERPRINT, "awaitPromise": True, "returnByValue": True}}))
+    while (m := json.loads(ws.recv())).get("id") != 1:
+        pass
+    print("browser:", json.dumps(json.loads(m["result"]["result"]["value"]), indent=1))
+    if a.shot:
+        ws.send(json.dumps({"id": 2, "method": "Page.captureScreenshot"}))
+        while (m := json.loads(ws.recv())).get("id") != 2:
+            pass
+        open(a.shot, "wb").write(base64.b64decode(m["result"]["data"]))
+    with urllib.request.urlopen(f"http://127.0.0.1:{port - 3000}/", timeout=10) as f:
+        print("live screen answers:", f.status)
+    break
+else:
+    sys.exit("no browser with the sample's page")

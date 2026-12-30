@@ -377,7 +377,7 @@ def request_edit(con, tid: int, seen: str, text: str, source: str) -> str:
 
 # ---- the host ----------------------------------------------------------------------------------------------------------
 
-_proc: subprocess.Popen | None = None
+_proc: "subprocess.Popen | None" = None
 
 
 def tick(con) -> list[int]:

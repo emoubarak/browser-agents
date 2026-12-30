@@ -15,9 +15,9 @@ import subprocess
 import tempfile
 import time
 
-from .runtime import SHARED, WORKER_IMAGE, engine, image_id
+from .runtime import SHARED, WORKER_IMAGE, engine, image_id, on_arm
 
-PACKAGES_URL = "https://dl.google.com/linux/chrome/deb/dists/stable/main/binary-amd64/Packages"
+PACKAGES_URL = "https://dl.google.com/linux/chrome/deb/dists/stable/main/binary-%s/Packages" % ("arm64" if on_arm() else "amd64")
 STABLE_FILE = SHARED / "chrome-stable.json"   # {version, at, tried_at}
 IMAGE_FILE = SHARED / "worker-chrome.json"    # {id: the current image's id, version, tried_at}
 STABLE_TTL = 24 * 3600

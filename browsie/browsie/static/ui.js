@@ -4027,7 +4027,7 @@ function renderDay1Screen() {
     `<button type="button" class="${cls(0)}" id="btn-day1-sample"${state.sampleBusy ? " disabled" : ""}>${going ? "Continue" : done[0] ? "Try again" : "Try the sample"}</button>`],
     ["Connect your AI", ai ? `${esc(shortEngineLabel(ai))} does your tasks.`
       : found.length ? `Found on this computer: ${esc(found.map((f) => `${f.name} (${f.model})`).join(", "))}. Browsie uses it with its own login: sign in to it first if you never did.`
-        : `Browsie uses an AI you already have on this computer, and found none. Install ${link(AI_LINKS.claude)} or ${link(AI_LINKS.opencode)}, sign in to it once, and it appears here.${state.configData?.wsl ? " On Windows, install it inside Linux: open Ubuntu from the Start menu." : ""}`,
+        : `Browsie uses an AI you already have on this computer, and found none. Install ${link(AI_LINKS.claude)} or ${link(AI_LINKS.opencode)}, sign in to it once, and it appears here.${state.configData?.wsl ? " On Windows, install it inside Linux: open Ubuntu from the Start menu." : state.configData?.mac ? " On a Mac, install it inside Browsie's own Linux: run ~/.browsie/linux in Terminal." : ""}`,
     `${ai ? "" : found.slice(0, 2).map((f, i) => `<button type="button" class="${i ? "btn subtle sm" : cls(1)}" data-day1-ai="${esc(f.key)}"${wait ? " disabled" : ""}>Use ${esc(f.name)}</button>`).join("")}
       <button type="button" class="btn ghost sm" id="btn-day1-settings">${ai ? "Change" : "Other choices"}</button>`],
     ["Create your first agent", "An agent is a browser of its own that stays logged in to the sites you choose.",

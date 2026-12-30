@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from . import runtime, signin, verbs
 from .runtime import BACKOFFICE_PORT, CODE, DATA, ENV_FILE, HOME, WORKER_IMAGE
@@ -153,6 +154,9 @@ def wait_app(seconds: float = 60) -> bool:
 
 def _open(url: str) -> bool:
     """Open it in the browser of whoever sits here (never over ssh)."""
+    if os.environ.get("BROWSIE_OPEN_TO"):   # install.sh on a Mac: this Linux has no browser, the script opens the link there
+        Path(os.environ["BROWSIE_OPEN_TO"]).write_text(url)
+        return True
     if os.environ.get("SSH_CONNECTION"):
         return False
     if runtime.in_wsl():   # the browser is Windows' own; its folder is not always in the PATH
@@ -210,7 +214,7 @@ def start(serve, unit: str, show: bool = True) -> int:
     say(f"\nBrowsie is ready ({_took(since)}).\n")
     say(f"  Open it: {url}")
     if not _auth_off():
-        say(f"  This link signs you in once, for {signin.MINUTES} minutes. Need another: {CODE / 'bin' / 'admin'} start")
+        say(f"  This link signs you in once, for {signin.MINUTES} minutes. Need another: {os.environ.get('BROWSIE_ADMIN') or CODE / 'bin' / 'admin'} start")
     if made:
         say(f"  Your password is in {ENV_FILE} (BACKOFFICE_PASSWORD).")
     if manual:

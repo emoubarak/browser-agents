@@ -16,6 +16,7 @@ services:
               "${BROWSIE_SHARED:?run it through bin/admin}:/shared:z"]
     environment:
       BROWSIE_DB: /data/state.db
+      BROWSIE_ON: ${BROWSIE_ON:-}   # mac: this Linux is the virtual machine install.sh sets up there (runtime.in_mac_vm)
       BROWSIE_INSTANCE: ${BROWSIE_INSTANCE:-browsie}   # the tab's title and icon (app.BRANDS)
       # this instance's port ranges (instance.env): a profile created here gets ports of the right range
       CDP_BASE: ${CDP_BASE:-9301}

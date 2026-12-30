@@ -3,7 +3,9 @@
 #  - Neko (human side) : 8080  -> web UI for logins, captchas, a manual look (clipboard both ways)
 #  - WebRTC media      : one TCP mux port (same number inside and outside), so it also crosses `tailscale serve`
 # Pinned base: bump on purpose.
-FROM ghcr.io/m1k1o/neko/google-chrome:3.1.5
+# On an ARM computer the engine asks for 3.1.6, the first with an arm64 image (runtime.NEKO_ARM).
+ARG NEKO=3.1.5
+FROM ghcr.io/m1k1o/neko/google-chrome:${NEKO}
 
 USER root
 # mesa-vulkan-drivers (RADV for AMD): WebGL runs on the host GPU through ANGLE's Vulkan backend (#52), see worker/gl-flags.

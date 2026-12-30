@@ -913,7 +913,8 @@ def get_config():
         e = ENGINES.get(k) or LEGACY_ENGINES.get(k) or {}
         hidden_details.append({"key": k, "label": e.get("label", k), "harness": e.get("harness", "")})
     return {**out, "hidden": hidden_keys, "hidden_details": hidden_details, "pending": engines.wish_path(DATA).exists(),
-            "wsl": in_wsl()}   # the container runs on the host's kernel: it says the same
+            "wsl": in_wsl(),   # the container runs on the host's kernel: it says the same
+            "mac": os.environ.get("BROWSIE_ON") == "mac"}
 
 
 class ConfigChange(BaseModel):
