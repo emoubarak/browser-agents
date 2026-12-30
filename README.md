@@ -58,12 +58,10 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 ## How it works
 
-```mermaid
-flowchart LR
-  A["You ask"] --> B["The AI works in a<br>copy of your browser"] --> C{"Login, code,<br>last click?"}
-  C -- yes --> D["Your phone"] --> B
-  C -- no --> E["Receipt"]
-```
+1. You ask, in one sentence.
+2. The AI works in a copy of your agent's browser, already signed in.
+3. A login, a code or a last click? It stops, and the page waits for you on your phone.
+4. You tap **Done**. It carries on, and ends with a receipt.
 
 By default, each task runs in a throwaway copy of the agent's browser, in its own container. Only sign-ins go back to the agent: the ones you did by hand, and the ones a site renewed along the way.
 
