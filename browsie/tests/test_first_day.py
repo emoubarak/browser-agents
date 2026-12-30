@@ -407,12 +407,14 @@ def test_the_app_knows_it_is_on_a_mac(monkeypatch, mac):
     assert "BROWSIE_ON: ${BROWSIE_ON:-}" in (runtime.CODE / "compose.yaml").read_text()
 
 
-@pytest.mark.parametrize("uv, added", [("/opt/mise/uv", ":/opt/mise"), ("/usr/bin/uv", ""), (str(Path.home() / ".local/bin/uv"), ""), (None, "")])
+@pytest.mark.parametrize("uv, added", [("/opt/my tools/uv", ":/opt/my tools"), ("/usr/bin/uv", ""), (str(Path.home() / ".local/bin/uv"), ""),
+                                       (str(Path.home() / ".cargo/bin/uv"), ""), (None, "")])
 def test_the_background_service_finds_uv_where_it_is(monkeypatch, uv, added):
     monkeypatch.delenv("UV", raising=False)
     if uv:
         monkeypatch.setenv("UV", uv)
-    assert f'Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin{added}"\n' in cli.reconciler_unit()
+    line = f"PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin{added}"
+    assert (f'Environment="{line}"\n' if added else f"Environment={line}\n") in cli.reconciler_unit()
 
 
 @pytest.mark.parametrize("said, kept", [("fr_FR", "fr-FR"), ("fr-FR", "fr-FR"), ("nl_NL@rg=bezzzz", "nl-NL"), ("zh-Hans_CN", None), ("", None)])

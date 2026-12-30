@@ -56,7 +56,12 @@ The same `install.sh` on macOS 14 or later sets up a small Ubuntu virtual machin
 - **Started when you log in**: `~/.browsie/lima-*/bin/limactl autostart disable browsie` turns it off.
 - **Files**: no folder of the Mac is visible from the virtual machine.
 - **Memory**: half of the Mac's, 8 GB at most, while it runs.
-- **Remove everything**, agents and logins included: `~/.browsie/lima-*/bin/limactl delete --force browsie`, then delete `~/.browsie`.
+- **On the disk**: the virtual machine is in `~/.lima/browsie`, Lima and the two commands in `~/.browsie`, the downloaded Ubuntu in
+  `~/Library/Caches/lima`.
+- **Remove everything**, agents and logins included: with `~/.browsie/lima-*/bin/limactl`, run `autostart disable browsie`,
+  `delete --force browsie`, then `prune`; then delete `~/.browsie`.
+- **What sites see**: Chrome on Linux, from your own connection, drawing 3D without the graphics card; on Apple silicon, also an ARM
+  processor, which is rare for a Linux computer.
 - **Tried** by [a workflow](../.github/workflows/platforms.yml) on an Intel Mac, and on Linux ARM for the browser image Apple silicon uses.
   Not tried yet on an Apple silicon Mac from start to end.
 

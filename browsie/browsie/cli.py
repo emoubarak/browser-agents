@@ -277,8 +277,9 @@ def cmd_reconcile(a) -> None:
 def reconciler_unit() -> str:
     path = ["%h/.local/bin", "/usr/local/bin", "/usr/bin", "/bin"]
     uv = os.path.dirname(os.environ.get("UV", ""))   # set by `uv run`: a uv installed elsewhere (mise, conda...) would not be found
-    if uv and uv.replace(str(Path.home()), "%h", 1) not in path:
-        path.append(uv.replace("%", "%%"))
+    line = f"PATH={':'.join(path)}"   # word for word what earlier versions wrote: verbs._ours compares it
+    if uv and uv.replace(str(Path.home()), "%h", 1) not in (*path, "%h/.cargo/bin"):   # bin/admin looks in that one
+        line = f'"{line}:{uv.replace("%", "%%")}"'
     return f"""[Unit]
 Description={INSTANCE} reconciler (starts/stops profile workers from the state DB; engine: browsie)
 After=network-online.target
@@ -291,7 +292,7 @@ Restart=always
 RestartSec=3
 # Workers are started by this service: restarting it must NEVER kill them (or their port forwarders).
 KillMode=process
-Environment="PATH={":".join(path)}"
+Environment={line}
 
 [Install]
 WantedBy=default.target

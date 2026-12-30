@@ -37,13 +37,18 @@ mac() {
   ram=$(($(sysctl -n hw.memsize) / 1073741824))
   [ "$ram" -ge 8 ] || stop "Browsie needs a Mac with 8 GB of memory or more (this one has $ram)."
   own=$HOME/.browsie; vm=$own/lima-$LIMA/bin/limactl
-  known=; [ ! -x "$vm" ] || known=$("$vm" list --quiet 2>/dev/null | grep -x browsie || true)
+  unset LIMA_HOME   # the start at login would not know it: always ~/.lima
+  known=; [ ! -d "$HOME/.lima/browsie" ] || known=1   # whatever the version of Lima that made it
+  state=; [ ! -x "$vm" ] || state=$("$vm" list browsie --format '{{.Status}}' 2>/dev/null || true)
+  if [ "$state" != Running ] && nc -z 127.0.0.1 8090 >/dev/null 2>&1; then
+    # a virtual machine started by an earlier version of Lima runs too
+    [ -n "$known" ] && [ -S "$HOME/.lima/browsie/ha.sock" ] && [ ! -x "$vm" ] || stop "Port 8090 is already used by another program. Close it, then run this again."
+  fi
 
   if [ -z "$known" ]; then
     say "On a Mac, Browsie runs in a small Linux virtual machine of its own, in the background."
-    say "It takes about 10 GB of disk and, while it runs, up to half of the memory. Nothing else on this Mac changes."
+    say "It takes about 10 GB of disk and, while it runs, up to half of the memory. It is kept in ~/.lima and ~/.browsie."
     confirm "Set it up now?" || stop "Nothing was changed."
-    ! nc -z 127.0.0.1 8090 >/dev/null 2>&1 || stop "Port 8090 is already used by another program. Close it, then run this again."
   fi
   if [ ! -x "$vm" ]; then
     say "Downloading Lima, which runs the virtual machine (in ~/.browsie)..."
@@ -66,7 +71,9 @@ mac() {
   elif [ "$("$vm" list browsie --format '{{.Status}}' 2>/dev/null)" != Running ]; then
     "$vm" start --tty=false --log-level=warn browsie </dev/null || stop "The virtual machine did not start. See: $vm start browsie"
   fi
-  "$vm" --tty=false --log-level=warn autostart enable browsie </dev/null >/dev/null || say "Browsie will not start by itself when you log in. To start it: $vm start browsie"
+  login="Browsie starts when you log in to this Mac."
+  "$vm" --tty=false --log-level=warn autostart enable browsie </dev/null >/dev/null ||
+    login="Browsie will not start by itself when you log in to this Mac. To start it: $vm start browsie"
 
   # two short commands: Browsie's own, and a terminal in its Linux (to install your AI there)
   printf '#!/bin/sh\n# Browsie commands, from the Mac: ~/.browsie/admin doctor\nexec "%s" shell --workdir / browsie env -u SSH_CONNECTION "BROWSIE_ADMIN=~/.browsie/admin" sh -c '"'"'exec "$HOME/browsie/bin/admin" "$@"'"'"' admin "$@"\n' "$vm" >"$own/admin"
@@ -82,7 +89,8 @@ mac() {
   link=$("$own/linux" cat /tmp/browsie-link </dev/null 2>/dev/null || true)
   [ -z "$link" ] || open "$link" || true
   say ""
-  say "Browsie starts when you log in to this Mac. Its commands: ~/.browsie/admin (for example ~/.browsie/admin doctor)."
+  say "$login"
+  say "Its commands: ~/.browsie/admin (for example ~/.browsie/admin doctor)."
   say "Your AI (Claude Code, OpenCode...) goes in Browsie's Linux: ~/.browsie/linux opens a terminal there."
 }
 
@@ -128,7 +136,7 @@ main() {
 
   if [ -d "$DIR/.git" ]; then
     say "Updating Browsie in $DIR..."
-    git -C "$DIR" pull --quiet --ff-only </dev/null || stop "$DIR has changes of its own, so it was left as it is. Start it with: $DIR/bin/admin start"
+    git -C "$DIR" pull --quiet --ff-only </dev/null || stop "$DIR has changes of its own, so it was left as it is. Start it with: ${BROWSIE_ADMIN:-$DIR/bin/admin} start"
   elif [ -e "$DIR" ]; then
     stop "$DIR already exists and is not Browsie. Choose another folder: BROWSIE_DIR=~/somewhere"
   else

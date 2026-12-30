@@ -23,6 +23,11 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
+def _admin() -> str:
+    """The command as the user types it: on a Mac, the one install.sh leaves outside the virtual machine."""
+    return os.environ.get("BROWSIE_ADMIN") or str(CODE / "bin" / "admin")
+
+
 def _auth_off() -> bool:
     return os.environ.get("BACKOFFICE_AUTH", "").strip().lower() in ("off", "none", "0", "false", "no")
 
@@ -217,12 +222,12 @@ def start(serve, unit: str, show: bool = True) -> int:
     say(f"\nBrowsie is ready ({_took(since)}).\n")
     say(f"  Open it: {url}")
     if not _auth_off():
-        say(f"  This link signs you in once, for {signin.MINUTES} minutes. Need another: {os.environ.get('BROWSIE_ADMIN') or CODE / 'bin' / 'admin'} start")
+        say(f"  This link signs you in once, for {signin.MINUTES} minutes. Need another: {_admin()} start")
     if made:
         say("  To see your password: ~/.browsie/linux grep BACKOFFICE_PASSWORD " + str(ENV_FILE) if runtime.in_mac_vm() else
             f"  Your password is in {ENV_FILE} (BACKOFFICE_PASSWORD).")
     if manual:
-        say(f"\nThis system has no background services for your account. Keep this running in a terminal:\n  {CODE / 'bin' / 'admin'} daemon run")
+        say(f"\nThis system has no background services for your account. Keep this running in a terminal:\n  {_admin()} daemon run")
     if keep:
         say(f"\nTo keep Browsie running after you log out:\n  {keep}")
     if os.environ.get("SSH_CONNECTION") and "127.0.0.1" in base:
@@ -236,5 +241,5 @@ def _failed(what: str, log) -> int:
     lines = [ln for ln in log.read_text(errors="replace").splitlines() if ln.strip()]
     say(f"\n{what}. The last lines of {log}:\n")
     say("\n".join("  " + ln[:200] for ln in lines[-8:]))
-    say(f"\nStarting again picks up where it stopped: {CODE / 'bin' / 'admin'} start")
+    say(f"\nStarting again picks up where it stopped: {_admin()} start")
     return 1
