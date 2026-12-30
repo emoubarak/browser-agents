@@ -629,8 +629,7 @@ function profileMood(profileName) {
   return "idle";
 }
 
-// the agent goes out through another internet address (the proxy): hat and dark glasses, as on the live page (watch.html)
-const GEAR = `<svg class="orb-gear" viewBox="0 0 100 100" aria-hidden="true"><path d="M24 14C25-6 31-17 40-15q10 4 20 0c9-2 15 9 16 29z"/><path class="orb-band" d="M24.200 11q.4-5 1.400-9h48.800q1 4 1.400 9z"/><path d="M5 13q45 10 90 0c4 0 4 8-2 9q-43 9-86 0c-6-1-6-9-2-9z"/><path d="M20 36h27q3 0 3 3h0q0-3 3-3h27q4 0 3 5l-2 9q-2 9-12 9h-6q-9 0-11-9l-2-6-2 6q-2 9-11 9h-6q-10 0-12-9l-2-9q-1-5 3-5z"/></svg>`;
+// the agent goes out through another internet address (the proxy): its ball turns black, as on the live page (watch.html)
 const undercover = (t) => t?.egress_used === "proxy" && t.status === "en_cours";
 
 function renderOrb(cfg, size = 34, mood = "idle", seed = "orb", away = false) {
@@ -639,7 +638,7 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb", away = false) {
   const effMode = rawMode === "auto" ? (cfg.img ? "shirt" : "corner") : rawMode;
   if (effMode === "photo" && cfg.img) {
     return `
-      <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
+      <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}"${away ? " data-away" : ""} style="--orb-sz:${size}px;--orb-delay:-${delay}">
         <span class="orb-ring" aria-hidden="true"></span>
         <img class="orb-photo-fill" src="${esc(cfg.img)}" alt="">
         ${mood === "working" || mood === "needs" || mood === "error" ? `<span class="orb-mood-dot" aria-hidden="true"></span>` : ""}
@@ -651,7 +650,7 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb", away = false) {
       ? `<g class="orb-eyes-g"><path class="orb-eye-sleep" d="M 10 17 Q 14.5 22 19 17"/><path class="orb-eye-sleep" d="M 29 17 Q 33.5 22 38 17"/></g>`
       : `<g class="orb-eyes-g"><ellipse class="orb-eye orb-eye-l" cx="15" cy="17" rx="3.8" ry="6.2"/><ellipse class="orb-eye orb-eye-r" cx="33" cy="17" rx="3.8" ry="6.2"/></g>`;
     return `
-      <span class="orb orb-tshirt" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
+      <span class="orb orb-tshirt" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}"${away ? " data-away" : ""} style="--orb-sz:${size}px;--orb-delay:-${delay}">
         <span class="orb-ring" aria-hidden="true"></span>
         <span class="orb-body">
           <svg class="orb-face" viewBox="0 0 48 32" aria-hidden="true">${shirtEyesSvg}</svg>
@@ -676,10 +675,10 @@ function renderOrb(cfg, size = 34, mood = "idle", seed = "orb", away = false) {
     else if (cfg.img) badgeHtml = `<span class="orb-badge"><img src="${esc(cfg.img)}" alt=""></span>`;
   }
   return `
-    <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}" style="--orb-sz:${size}px;--orb-delay:-${delay}">
+    <span class="orb" data-color="${esc(cfg.color)}" data-mood="${esc(mood)}"${away ? " data-away" : ""} style="--orb-sz:${size}px;--orb-delay:-${delay}">
       <span class="orb-ring" aria-hidden="true"></span>
       <span class="orb-body"><svg class="orb-face" viewBox="0 0 48 48" aria-hidden="true">${eyesSvg}</svg></span>
-      ${away ? GEAR : badgeHtml}
+      ${badgeHtml}
     </span>
   `;
 }

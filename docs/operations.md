@@ -277,14 +277,16 @@ more). It is given 3 s (`SHOT_S`), then the connection is replaced and the pictu
 minute gets the full 20 s.
 **Watch live** (`browsie/watch.py`, link `<take-over link>/watch`, also from Telegram; look only, it never presses anything) shows the tab the
 agent is in, wherever that tab is: a read opens its page in the background and closes it, which is why the browser's own screen often showed
-an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for the agent, in its colour: it goes to the button and squashes
-on the click, follows the typing, runs along the lines of a page being read, and waits beside the field or button that needs you, moving on with you. The gestures
+an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for the agent, in its colour: it glides to the button and
+gives a little on the click, follows the typing, drifts down a page being read, and waits beside the field or button that needs you, moving on with you. The gestures
 are the real ones, written by the process that sends them (`bin/livefeed.py`, `data/live/<task>.jsonl`): kind, tab, site, position; never the
 text typed nor the full address; deleted an hour after the last gesture (`sweep_leaks`), or with the task. Browsie's own errands in a
-tab (its address check, a slot of the proxy relay) are never shown. Several pages read together: the ball splits into one per page (pictures of the first 9), then gathers. A proxied tab pushes
+tab (its address check, a slot of the proxy relay) are never shown. Several pages read together: each of the first 9 has a place that never moves and its own ball
+in the corner, only its eyes read; a page stays 2.6 s at least, then fades into the next; the other pages are a row of small balls. Nothing
+bounces, on purpose: fifty pages a minute are tiring enough. A page still blank is not shown. A proxied tab pushes
 no picture of its own, so those pages are photographed (about 50 ms each, every 0.8 s, only while someone watches).
-**Undercover** is the app's word for a task that leaves through the proxy (`egress_used = proxy`): the ball wears a hat and dark glasses, and
-the page says « another internet address, not yours ». « Full browser » still opens Neko. With reduced motion the ball moves without bouncing.
+**Undercover** is the app's word for a task that leaves through the proxy (`egress_used = proxy`): the ball turns black, here and in the lists, and
+the page says « another internet address, not yours ». « Full browser » still opens Neko. With reduced motion the ball goes straight to its place.
 
 ## Back-office
 

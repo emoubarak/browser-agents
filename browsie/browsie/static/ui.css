@@ -49,8 +49,11 @@
 
   /* Living browser orb palette */
   --orb-eye: #141218;
-  --orb-gear: #17171b;
-  --orb-gear-line: rgba(255, 255, 255, 0.42);
+  --orb-away-hi: #5b5b66;
+  --orb-away-mid: #1e1e23;
+  --orb-away-lo: #060608;
+  --orb-away-eye: #f4f4f5;
+  --orb-away-line: rgba(255, 255, 255, 0.3);
   --orb-shine: rgba(255, 255, 255, 0.34);
   --orb-rim: rgba(0, 0, 0, 0.22);
   --orb-shirt-bg: #f6f6f8;
@@ -371,6 +374,9 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .orb[data-color="violet"]    { --c-hi: var(--orb-violet-hi);    --c-mid: var(--orb-violet-mid);    --c-lo: var(--orb-violet-lo); }
 .orb[data-color="coral"]     { --c-hi: var(--orb-coral-hi);     --c-mid: var(--orb-coral-mid);     --c-lo: var(--orb-coral-lo); }
 .orb[data-color="amber"]     { --c-hi: var(--orb-amber-hi);     --c-mid: var(--orb-amber-mid);     --c-lo: var(--orb-amber-lo); }
+/* undercover (out through the proxy): the same ball in black, light eyes */
+.orb[data-away]              { --c-hi: var(--orb-away-hi);      --c-mid: var(--orb-away-mid);      --c-lo: var(--orb-away-lo); --orb-eye: var(--orb-away-eye); }
+.orb[data-away] .orb-body    { box-shadow: 0 0 0 1px var(--orb-away-line); }
 
 .orb-ring {
   position: absolute;
@@ -482,8 +488,6 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .orb[data-mood="needs"] .orb-mood-dot { background: var(--warn); }
 .orb[data-mood="error"] .orb-mood-dot { background: var(--bad); }
 
-.orb-gear { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; z-index: 1; fill: var(--orb-gear); stroke: var(--orb-gear-line); stroke-width: 2; pointer-events: none; }
-.orb-gear .orb-band { fill: var(--c-mid); stroke: none; }
 .orb-face { width: 68%; height: 68%; overflow: visible; pointer-events: none; }
 .orb-eyes-g { transform-origin: 50% 50%; }
 .orb-eye { fill: var(--orb-eye); transform-box: fill-box; transform-origin: center; }

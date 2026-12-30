@@ -18,7 +18,7 @@
 @font-face{font-family:"Geist";src:url("/h/geist.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
 :root{color-scheme:light;--font:"Geist",system-ui,sans-serif;--bg:#f4f4f5;--bar:#ffffff;--fg:#09090b;--mut:#52525b;--line:rgba(9,9,11,.08);--zone:rgba(9,9,11,.06);
 --page:#ffffff;--ring:rgba(9,9,11,.55);--warn:#b45309;--eye:#141218;--shine:rgba(255,255,255,.34);--rim:rgba(0,0,0,.22);--shade:rgba(0,0,0,.28);
---gear:#17171b;--gearline:rgba(255,255,255,.42);--glint:rgba(255,255,255,.75);
+--k1:#5b5b66;--k2:#1e1e23;--k3:#060608;--keye:#f4f4f5;--kline:rgba(255,255,255,.3);
 --o1:#ffb066;--o2:#f47c24;--o3:#bd4c0a;--c1:#7ec2ff;--c2:#2c7cf6;--c3:#1649ad;--n1:#7bf0b8;--n2:#27bd78;--n3:#117a49;--v1:#c4a4ff;--v2:#7d5bf0;--v3:#4b2ea8;
 --r1:#ff9a8b;--r2:#eb574c;--r3:#a82822;--a1:#ffe07d;--a2:#ebb020;--a3:#b07406;--hi:var(--o1);--mid:var(--o2);--lo:var(--o3);
 }
@@ -41,29 +41,38 @@ a:focus-visible{outline:2px solid var(--fg);outline-offset:-2px;border-radius:10
 .back{display:grid;place-items:center;width:44px;height:44px;flex:none}
 svg.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #stage{flex:1;min-height:0;position:relative;overflow:hidden}
-.tile{position:absolute;left:0;top:0;background:var(--page);border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line);transition:opacity .3s;will-change:transform}
+.tile{position:absolute;left:0;top:0;background:var(--page);border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line);transition:opacity .6s;will-change:transform}
 .tile canvas{display:block;width:100%;height:100%}
 .tile.past{opacity:.5}
-.tile.in{animation:pop .42s cubic-bezier(.2,1.4,.4,1)}
-@keyframes pop{from{opacity:0;scale:.72}}
+.tile.off{opacity:0}
+.cell{opacity:0;transition:opacity .7s,transform .7s cubic-bezier(.4,0,.2,1)}
+.cell.on{opacity:1}.cell.on.past{opacity:.4}
+.cell canvas{position:absolute;inset:0;object-fit:cover;object-position:top;animation:fade .7s ease-out}
+@keyframes fade{from{opacity:0}}
 #air{position:absolute;inset:0;pointer-events:none}
 .ball,.dot,.ripple{position:absolute;left:0;top:0;will-change:transform}
-.ball{width:0;height:0}
+.ball{width:0;height:0;transition:opacity .6s}
+.ball.gone{opacity:0}
 .ball .b{position:absolute;left:-50px;top:-50px;width:100px;height:100px;border-radius:50%;
   background:radial-gradient(115% 95% at 28% 22%,var(--hi) 0%,var(--mid) 56%,var(--lo) 100%); /* slop-ok: the agent's ball, same shading as in the app */
   box-shadow:inset 0 4px 6px var(--shine),inset 0 -6px 12px var(--rim),0 6px 16px var(--shade)}
+.ball .b::before{content:"";position:absolute;inset:0;border-radius:50%;opacity:0;transition:opacity .8s;
+  background:radial-gradient(115% 95% at 30% 20%,var(--k1) 0%,var(--k2) 46%,var(--k3) 100%); /* slop-ok: the same ball in black, undercover */
+  box-shadow:0 0 0 2.5px var(--kline)}
+.ball.away .b::before{opacity:1}
+.ball.away{--eye:var(--keye)}
 .ball svg{position:absolute;inset:0;overflow:visible}
-.eyes{fill:var(--eye);transition:transform .25s}
+.eyes{fill:var(--eye);transition:fill .8s}
 .eyes .lid{fill:none;stroke:var(--eye);stroke-width:6;stroke-linecap:round;display:none}
 .ball.rest .eyes ellipse{display:none}.ball.rest .eyes .lid{display:block}
-.gear{transition:transform .55s cubic-bezier(.3,1.5,.5,1),opacity .2s;transform:translateY(-90px) rotate(-14deg);opacity:0}
-.ball.away .gear{transform:none;opacity:1}
-.gear .hat{fill:var(--gear);stroke:var(--gearline);stroke-width:2}
-.gear .band{fill:var(--mid)}
-.gear .glint{stroke:var(--glint);stroke-width:3;stroke-linecap:round}
 .ripple{width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:3px solid var(--mid);opacity:0;animation:ripple .6s ease-out}
 @keyframes ripple{from{opacity:.95;scale:.2}to{opacity:0;scale:1.5}}
-.dot{width:9px;height:9px;margin:-4px;border-radius:50%;background:var(--mid)}
+#others{position:absolute;left:0;right:0;margin:0 auto;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:7px;overflow:hidden;pointer-events:none}
+#others i{width:18px;height:18px;border-radius:50%;opacity:0;transition:opacity .8s;
+  background:radial-gradient(ellipse 9% 15% at 36% 46%,var(--eye) 90%,transparent),radial-gradient(ellipse 9% 15% at 64% 46%,var(--eye) 90%,transparent),radial-gradient(115% 95% at 28% 22%,var(--hi) 0%,var(--mid) 56%,var(--lo) 100%)} /* slop-ok: small copies of the ball */
+#others.away{--eye:var(--keye);--hi:var(--k1);--mid:var(--k2);--lo:var(--k3)}
+#others.away i{box-shadow:inset 0 0 0 1px var(--kline)}
+#others i.on{opacity:1}
 footer{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;padding:4px 6px 4px 16px;padding-bottom:max(4px,env(safe-area-inset-bottom));background:var(--bar);border-top:1px solid var(--line)}
 #says{flex:1;min-width:0}
 #what{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -73,12 +82,12 @@ footer{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;paddin
 .act.main{background:var(--fg);color:var(--bar);padding:0 16px}
 .act[hidden]{display:none}
 @media (hover:hover){.act.main:hover{background:var(--fg);opacity:.9}.act:not(.main):hover,.back:hover{background:var(--zone);border-radius:10px}}
-@media (prefers-reduced-motion:reduce){.tile.in,.ripple{animation:none}.gear{transition:none}}
+@media (prefers-reduced-motion:reduce){.cell canvas,.ripple{animation:none}.cell,.ball,.ball .b::before,.eyes,#others i{transition:none}}
 </style>
 </head>
 <body>
 <header><a class="back" id="back" href="{{OFFICE}}" aria-label="Back to the task"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a><h1>{{GOAL}}</h1></header>
-<main id="stage" aria-label="The page the agent is on"><div id="air" aria-hidden="true"></div></main>
+<main id="stage" aria-label="The page the agent is on"><div id="others" aria-hidden="true"></div><div id="air" aria-hidden="true"></div></main>
 <footer>
   <div id="says" role="status"><p id="what">Connecting...</p><p id="more"></p></div>
   <a class="act main" id="take" hidden>Take over</a>
@@ -88,189 +97,213 @@ footer{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;paddin
 "use strict";
 const here = new URLSearchParams(location.search), app = here.get("embed"), take = document.getElementById("take");
 take.href = location.pathname.replace(/\/watch$/, "") + (here.get("from") ? "?from=app" : "");
-const $ = (s) => document.querySelector(s), stage = $("#stage"), air = $("#air");
+const $ = (s) => document.querySelector(s), stage = $("#stage"), air = $("#air"), others = $("#others");
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
 if (!$("#full").getAttribute("href")) $("#full").hidden = true;
 if (here.get("from") === "app") $("#back").addEventListener("click", (e) => { e.preventDefault(); history.back(); });
 
-const FACE = `<svg viewBox="0 0 100 100"><g class="eyes"><ellipse cx="36" cy="46" rx="6.5" ry="11"/><ellipse cx="64" cy="46" rx="6.5" ry="11"/><path class="lid" d="M28 46q8 9 16 0M56 46q8 9 16 0"/></g>
-<g class="gear"><path class="hat" d="M24 14C25-6 31-17 40-15q10 4 20 0c9-2 15 9 16 29z"/><path class="band" d="M24.200 11q.4-5 1.400-9h48.800q1 4 1.400 9z"/><path class="hat" d="M5 13q45 10 90 0c4 0 4 8-2 9q-43 9-86 0c-6-1-6-9-2-9z"/>
-<path class="hat" d="M20 36h27q3 0 3 3h0q0-3 3-3h27q4 0 3 5l-2 9q-2 9-12 9h-6q-9 0-11-9l-2-6-2 6q-2 9-11 9h-6q-10 0-12-9l-2-9q-1-5 3-5z"/><path class="glint" d="m28 42-3 7M60 42l-3 7"/></g></svg>`;
+const FACE = `<svg viewBox="0 0 100 100"><g class="eyes"><ellipse cx="36" cy="46" rx="6.5" ry="11"/><ellipse cx="64" cy="46" rx="6.5" ry="11"/><path class="lid" d="M28 46q8 9 16 0M56 46q8 9 16 0"/></g></svg>`;
 
-// ---- the balls: a spring each, stretched by its own speed ----
-const balls = new Map();   // tab id -> ball; "me" is the agent when it works on one page
+// ---- the balls: they glide and settle, never bounce, and keep their shape; what moves most is the eyes ----
+const balls = new Map();   // tab id -> ball; "me" is the agent; the others sit on their page
 class Ball {
   constructor(id, x, y, r) {
-    Object.assign(this, { id, x, y, r, R: r, vx: 0, vy: 0, tx: x, ty: y, sq: 0, vs: 0, mood: "think", since: performance.now(), queue: [], busy: 0, hold: null, seed: Math.random() * 9 });
+    Object.assign(this, { id, x, y, r, R: r, vx: 0, vy: 0, tx: x, ty: y, sq: 0, vs: 0, mood: "think", since: performance.now(), queue: [], busy: 0, hold: null, seed: Math.random() * 9, look: [0, 0] });
     this.el = document.createElement("div"); this.el.className = "ball"; this.el.innerHTML = `<div class="b">${FACE}</div>`;
     this.body = this.el.firstChild; this.eyes = this.el.querySelector(".eyes"); air.append(this.el);
   }
   be(mood) { if (this.mood !== mood) { this.mood = mood; this.since = performance.now(); } }
   go(x, y) {   // never past the edge: a cart in the corner of a page
-    const m = this.r * 1.1; this.tx = Math.max(m, Math.min(stage.clientWidth - m, x)); this.ty = Math.max(away ? this.r * 1.5 : m, Math.min(stage.clientHeight - m, y));
+    const m = this.r * 1.1; this.tx = Math.max(m, Math.min(stage.clientWidth - m, x)); this.ty = Math.max(m, Math.min(stage.clientHeight - m, y));
   }
   step(dt, now) {
     if (calm.matches) { this.x = this.tx; this.y = this.ty; this.r = this.R; this.vx = this.vy = this.sq = 0; }
     else {
-      const k = this.quick ? 210 : 95, c = this.quick ? 21 : 13;
+      const k = this.quick ? 120 : 26, c = this.quick ? 22 : 10.4;   // damped just enough to arrive without passing the spot
       this.vx += ((this.tx - this.x) * k - this.vx * c) * dt; this.vy += ((this.ty - this.y) * k - this.vy * c) * dt;
       this.x += this.vx * dt; this.y += this.vy * dt; this.r += (this.R - this.r) * Math.min(1, dt * 9);
-      this.vs += (-this.sq * 420 - this.vs * 15) * dt; this.sq += this.vs * dt;
+      this.vs += (-this.sq * 300 - this.vs * 34) * dt; this.sq += this.vs * dt;
     }
-    const v = Math.hypot(this.vx, this.vy), pull = Math.min(.34, v / 2800), a = v > 40 ? Math.atan2(this.vy, this.vx) : 0, s = this.r / 50;
-    this.el.style.transform = `translate(${this.x.toFixed(1)}px,${this.y.toFixed(1)}px) scale(${s.toFixed(3)})`;
-    this.body.style.transform = `rotate(${a}rad) scale(${1 + pull},${1 - pull * .7}) rotate(${-a}rad) scale(${(1 + this.sq * .55).toFixed(3)},${(1 - this.sq).toFixed(3)})`;
-    const look = this.mood === "read" ? [Math.sin(now / 330 + this.seed) * 9, 5] : this.mood === "think" ? [Math.sin(now / 1100 + this.seed) * 8, -7] : [Math.max(-9, Math.min(9, this.vx / 40)), Math.max(-7, Math.min(9, this.vy / 40 + 3))];
+    this.el.style.transform = `translate(${this.x.toFixed(1)}px,${this.y.toFixed(1)}px) scale(${(this.r / 50).toFixed(3)})`;
+    this.body.style.transform = `scale(${(1 - this.sq).toFixed(3)})`;
+    const line = ((now / 1500 + this.seed) % 1), want = this.mood === "read" ? [line < .82 ? line / .82 * 18 - 9 : 9 - (line - .82) / .18 * 18, 4]   // a line, then back to the next
+      : this.mood === "think" ? [Math.sin(now / 1900 + this.seed) * 7, -5] : [Math.max(-9, Math.min(9, this.vx / 30)), Math.max(-7, Math.min(9, this.vy / 30 + 2))];
+    const look = this.look = this.look.map((v, i) => v + (want[i] - v) * Math.min(1, dt * 12));
     this.eyes.setAttribute("transform", calm.matches ? "" : `translate(${look[0].toFixed(1)} ${look[1].toFixed(1)})`);
     this.el.classList.toggle("away", away); this.el.classList.toggle("rest", this.mood === "need");
   }
-  hit(n = .42) { if (!calm.matches) this.vs += n * 26; }
+  hit(n = .3) { if (!calm.matches) this.vs += n * 14; }   // a press: it gives a little
 }
 
 // ---- the pages ----
 const tiles = new Map();   // tab id -> {el, canvas, w, h, box}
-let past = null, front = [], away = false, state = null, plan = null, done = 0, over = false, lastAct = 0, site = "", open_ = new Set(), seenT = 0, toldT = 0;
+let past = null, front = [], away = false, state = null, plan = null, done = 0, over = false, site = "", open_ = new Set(), seenT = 0, toldT = 0;
 const bySite = new Map();
 
 function tileOf(id) {
   let t = tiles.get(id);
   if (!t) {
     const el = document.createElement("div"); el.className = "tile"; el.append(document.createElement("canvas"));
-    t = { el, canvas: el.firstChild, w: 16, h: 10, box: null, seen: false }; tiles.set(id, t); stage.insertBefore(el, air); el.style.visibility = "hidden";
+    t = { el, canvas: el.firstChild, w: 16, h: 10, box: null, seen: false }; tiles.set(id, t); stage.insertBefore(el, others); el.classList.add("off");
   }
   return t;
 }
 function draw(id, m) {
   const t = tileOf(id), img = new Image();
   img.onload = () => {
+    if (!blank(img)) empty.delete(id);
+    else if (performance.now() - (empty.get(id) || empty.set(id, performance.now()).get(id)) < 2500) return;   // still loading: a white flash says nothing
+    if (many()) {   // held for a place, or put in the one it has
+      if (front.includes(id)) { const p = { ...m, img }; pics.set(id, p); const c = cellOf(id); if (c) show(c, p); }
+      return;
+    }
     const c = t.canvas; if (c.width !== img.width || c.height !== img.height) { c.width = img.width; c.height = img.height; }
     c.getContext("2d").drawImage(img, 0, 0);
     const was = t.w / t.h; t.w = m.w || img.width; t.h = m.h || img.height;
-    if (!t.seen) { t.seen = true; if (many()) t.el.classList.add("in"); lay(); } else if (Math.abs(was - t.w / t.h) > .01) lay();
+    if (!t.seen) { t.seen = true; lay(); } else if (Math.abs(was - t.w / t.h) > .01) lay();
   };
   img.src = "data:image/jpeg;base64," + m.img;
 }
+const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), empty = new Map();   // empty: tab id -> since when its page is one flat colour
+probe.canvas.width = 24; probe.canvas.height = 15;
+function blank(img) {
+  probe.drawImage(img, 0, 0, 24, 15); const d = probe.getImageData(0, 0, 24, 15).data;
+  for (let i = 4; i < d.length; i++) if (Math.abs(d[i] - d[i % 4]) > 6) return false;
+  return true;
+}
 const many = () => front.length > 1;
-const strip = () => Math.min(120, stage.clientHeight * .18);   // room under the pictures for the balls that have none
-function lay() {   // one page as large as it fits; several in the grid that makes them the largest
-  const W = stage.clientWidth, gap = 12, H = stage.clientHeight - (open_.size > front.length && many() ? strip() : 0), shown = front.filter((id) => tiles.get(id)?.seen), grid = many() && shown.length > 0;   // until the first picture of the new pages, the last one keeps the whole room
-  const ids = shown.length ? shown : past && tiles.has(past) ? [past] : [];
-  const n = grid ? front.length : 1, ratio = grid ? 1.6 : 0;
-  let best = { s: 0, c: 1 };
-  for (let c = 1; c <= n; c++) { const rows = Math.ceil(n / c), s = Math.min((W - gap * (c + 1)) / c, ((H - gap * (rows + 1)) / rows) * (ratio || 1.6)); if (s > best.s) best = { s, c }; }
-  for (const [id, t] of tiles) t.el.style.visibility = ids.includes(id) ? "" : "hidden";
-  ids.forEach((id) => {
-    const t = tiles.get(id), i = grid ? front.indexOf(id) : 0, rows = Math.ceil(n / best.c);
-    const cw = grid ? best.s : W - gap * 2, ch = grid ? best.s / ratio : H - gap * 2;
-    const s = Math.min(cw / t.w, ch / t.h), w = t.w * s, h = t.h * s, row = Math.floor(i / best.c), inRow = Math.min(best.c, n - row * best.c);
-    const x0 = grid ? (W - inRow * cw - (inRow - 1) * gap) / 2 + (i % best.c) * (cw + gap) : gap, y0 = grid ? (H - rows * ch - (rows - 1) * gap) / 2 + row * (ch + gap) : gap;
-    t.box = { x: x0 + (cw - w) / 2, y: y0 + (ch - h) / 2, w, h };
+let spare = false, shape = 1.6;   // shape: width over height of the pages in the places
+const strip = () => (cells.length && (spare ||= open_.size > cells.length) ? Math.min(84, stage.clientHeight * .16) : 0);   // room under the pictures for the pages that have none
+function lay() {   // one page, as large as it fits
+  const W = stage.clientWidth, H = stage.clientHeight, gap = 12, shown = many() ? [] : front.filter((id) => tiles.get(id)?.seen);
+  if (shown.length && cells.length) fold();
+  grid();
+  const ids = shown.length ? shown.slice(-1) : !cells.some((c) => c.tab) && past && tiles.has(past) ? [past] : [];   // until the first picture of the new pages, the last one keeps the room
+  for (const [id, t] of tiles) t.el.classList.toggle("off", !ids.includes(id));
+  for (const id of ids) {
+    const t = tiles.get(id), s = Math.min((W - gap * 2) / t.w, (H - gap * 2) / t.h), w = t.w * s, h = t.h * s;
+    t.box = { x: (W - w) / 2, y: (H - h) / 2, w, h };
     Object.assign(t.el.style, { width: w + "px", height: h + "px", transform: `translate(${t.box.x}px,${t.box.y}px)` });
-    t.el.classList.toggle("past", !shown.length && (many() || !front.length) && !state?.waiting);
+    t.el.classList.toggle("past", !shown.length && !state?.waiting);
+  }
+}
+
+// ---- many pages at once: places that stay where they are. A page read is replaced by the next one, slowly, and each place has its ball ----
+const cells = [], pics = new Map();   // pics: tab id -> the last picture of a page
+const STAY = 2600, IDLE = 6000;   // ms: a page stays at least this long in its place; a place nothing takes any more closes after IDLE
+function cell() {
+  const el = document.createElement("div"); el.className = "tile cell"; stage.insertBefore(el, others);
+  const c = { el, tab: null, since: 0, w: 16, h: 10, box: null, ball: new Ball("c" + Math.random(), 0, 0, 1) };
+  c.ball.el.classList.add("gone"); c.ball.cell = c; balls.set(c.ball.id, c.ball); cells.push(c);
+}
+function show(c, m) {
+  const cv = document.createElement("canvas"), old = [...c.el.children]; cv.width = m.img.width; cv.height = m.img.height; cv.getContext("2d").drawImage(m.img, 0, 0);
+  if (!cells.some((x) => x.tab && x !== c)) shape = Math.max(1.2, Math.min(2, cv.width / cv.height));
+  c.w = m.w || m.img.width; c.h = m.h || m.img.height; c.el.append(cv); setTimeout(() => old.forEach((x) => x.remove()), 720);
+}
+function grid() {
+  const W = stage.clientWidth, H = stage.clientHeight - strip(), n = cells.length, gap = 12;
+  others.style.height = strip() + "px";
+  let best = { s: 0, c: 1 };
+  for (let c = 1; c <= n; c++) { const rows = Math.ceil(n / c), s = Math.min((W - gap * (c + 1)) / c, ((H - gap * (rows + 1)) / rows) * shape); if (s > best.s) best = { s, c }; }
+  cells.forEach((c, i) => {
+    const w = best.s, h = w / shape, rows = Math.ceil(n / best.c), row = Math.floor(i / best.c), inRow = Math.min(best.c, n - row * best.c);
+    const x = (W - inRow * w - (inRow - 1) * gap) / 2 + (i % best.c) * (w + gap), y = (H - rows * h - (rows - 1) * gap) / 2 + row * (h + gap), first = !c.box;
+    c.box = { x, y, w, h }; Object.assign(c.el.style, { width: w + "px", height: h + "px", transform: `translate(${x}px,${y}px)` });
+    c.ball.R = Math.max(11, Math.min(26, w * .075));
+    if (first) { [c.ball.x, c.ball.y] = seat(c); c.ball.r = c.ball.R; }
   });
 }
-const boxOf = (id) => (tiles.get(id)?.seen && tiles.get(id).box) || tiles.get(past)?.box || { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight };
+const seat = (c) => [c.box.x + c.box.w - c.ball.R * 1.5, c.box.y + c.box.h - c.ball.R * 1.5];
+function fold(list = [...cells]) {
+  for (const c of list) {
+    cells.splice(cells.indexOf(c), 1); c.el.classList.remove("on"); c.ball.el.classList.add("gone"); balls.delete(c.ball.id);
+    setTimeout(() => { c.el.remove(); c.ball.el.remove(); }, 720);
+  }
+  if (!cells.length) { spare = false; others.textContent = ""; }
+}
+let dealt = 0;
+function deal(now) {   // four times a second: which page goes in which place
+  if (now - dealt < 250) return;
+  dealt = now;
+  if (many()) while (cells.length < front.length) cell();
+  const next = front.filter((x) => pics.has(x) && !cells.some((c) => c.tab === x)), size = cells.length, before = cells.some((c) => c.tab);
+  for (const c of cells) if (many() && next.length && (!c.tab || (!front.includes(c.tab) && now - c.since > STAY))) {
+    c.tab = next.shift(); c.since = now; c.ball.queue = []; c.ball.hold = null; show(c, pics.get(c.tab)); c.ball.be("read"); c.el.classList.add("on");
+  }
+  if (many()) fold(cells.filter((c) => !front.includes(c.tab) && now - c.since > IDLE && cells.length > front.length));
+  const rest = !many(), me_ = me();
+  if (!rest) quiet = now;
+  const still = rest && now - quiet > 1200;   // between two waves of pages nothing changes
+  if (cells.some((c) => c.tab)) { me_.el.classList.toggle("gone", !still); }
+  else me_.el.classList.remove("gone");
+  for (const c of cells) { c.el.classList.toggle("past", still); c.ball.el.classList.toggle("gone", !c.tab || still); }
+  if (now - counted > 1000) {
+    counted = now; count = open_.size;
+    const n = still || !many() || !cells.some((c) => c.tab) ? 0 : Math.max(0, count - front.length);
+    while (others.children.length < n) others.append(document.createElement("i"));
+    if (others.children.length) others.style.width = Math.ceil(others.children.length / Math.ceil((others.children.length * 25) / (stage.clientWidth - 24))) * 25 + "px";   // rows of the same length, that stay put when the count goes up and down
+    [...others.children].forEach((x, i) => x.classList.toggle("on", i < n)); others.classList.toggle("away", away);
+  }
+  if (size !== cells.length || strip() !== room || before !== cells.some((c) => c.tab)) { room = strip(); lay(); }
+}
+let quiet = 0, counted = 0, count = 0, room = 0;
+const cellOf = (id) => cells.find((c) => c.tab === id);
+const boxOf = (id) => cellOf(id)?.box || (tiles.get(id)?.seen && tiles.get(id).box) || tiles.get(past)?.box || { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight };
 const big = () => Math.max(20, Math.min(34, stage.clientWidth * .034));
-function at(id, x, y) { const t = tiles.get(id), b = boxOf(id); return [b.x + b.w * Math.min(1, Math.max(0, x / (t?.w || 1280))), b.y + b.h * Math.min(1, Math.max(0, y / (t?.h || 800)))]; }
+function at(id, x, y) { const t = cellOf(id) || tiles.get(id), b = boxOf(id); return [b.x + b.w * Math.min(1, Math.max(0, x / (t?.w || 1280))), b.y + b.h * Math.min(1, Math.max(0, y / (t?.h || 800)))]; }
 
 function me() { let b = balls.get("me"); if (!b) { b = new Ball("me", stage.clientWidth / 2, stage.clientHeight / 2, 1); b.R = big(); balls.set("me", b); } return b; }
-const swarm = () => [...balls.values()].filter((b) => b.id !== "me" && !b.home);
-function ballOf(tab) { return balls.get(tab) || (swarm().length ? join(tab) : me()); }
-
-// ---- the swarm: one small ball per page really open, born from the agent's and going back into it ----
-function sparks(x, y, n = 10) {
-  if (calm.matches) return;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.28, d = document.createElement("div"); d.className = "dot"; air.append(d);
-    d.animate([{ transform: `translate(${x}px,${y}px) scale(1)`, opacity: 1 }, { transform: `translate(${x + Math.cos(a) * 92}px,${y + Math.sin(a) * 92}px) scale(0)`, opacity: 0 }], { duration: 520, easing: "cubic-bezier(.1,.7,.3,1)" }).onfinish = () => d.remove();
-  }
-}
-function join(tab) {
-  const m = balls.get("me"), x = m ? m.x : stage.clientWidth / 2, y = m ? m.y : stage.clientHeight / 2;
-  const b = new Ball(tab, x, y, 6), a = Math.random() * 6.28, v = 700 + Math.random() * 700;
-  b.R = big() * .62; b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v; balls.set(tab, b);
-  return b;
-}
-function burst(tabs) {
-  const m = me();
-  if (!swarm().length) { m.hit(.7); sparks(m.x, m.y); }
-  tabs.forEach((t) => balls.has(t) || join(t));
-  m.R = 0; m.hidden = true;
-}
-function gather() {
-  const m = me(), all = swarm();
-  if (!all.length) return;
-  m.x = m.tx = stage.clientWidth / 2; m.y = m.ty = stage.clientHeight / 2; m.vx = m.vy = 0;
-  all.forEach((b, i) => { b.home = true; b.queue = []; b.back = performance.now() + i * 35; });   // one after the other
-}
-function leave(b) {   // its page is closed while others are still open
-  b.home = true; b.queue = []; b.go(stage.clientWidth / 2, stage.clientHeight / 2); b.R = 0;
-  setTimeout(() => { b.el.remove(); if (balls.get(b.id) === b) balls.delete(b.id); }, 600);
-}
-function homeward() {
-  const m = balls.get("me");
-  if (m?.hidden && balls.size === 1) { m.hidden = false; m.R = big(); }   // the last small one left on its own
-  for (const b of balls.values()) if (m && b.home && b.R && Math.hypot(b.x - m.x, b.y - m.y) < 26) {
-    b.el.remove(); balls.delete(b.id); m.hidden = false; m.R = big(); m.hit(.22);
-    if (![...balls.values()].some((x) => x.home)) sparks(m.x, m.y, 8);
-  }
-}
+function ballOf(tab) { return many() ? cellOf(tab)?.ball : me(); }
 
 // ---- what the agent did, one gesture after the other ----
 function play(b, now) {
-  if (b.home) { const m = balls.get("me"); if (b.R && m && b.back < now) b.go(m.x, m.y); return; }
   if (b.busy > now || !b.queue.length) return;
   const g = b.queue.shift(), late = b.queue.length > 3 ? .45 : 1, r = b.r;
   if (g.k === "press") {
     const [x, y] = at(g.tab, g.x, g.y); b.quick = true; b.be("do"); b.go(x, y - r * 1.9);
-    setTimeout(() => { b.go(x, y - r * .7); }, 260 * late);
-    setTimeout(() => { b.hit(); const e = document.createElement("div"); e.className = "ripple"; e.style.left = x + "px"; e.style.top = y + "px"; air.append(e); setTimeout(() => e.remove(), 620); }, 400 * late);
-    setTimeout(() => { b.quick = false; b.go(x + r * 1.6, y - r * 1.5); }, 640 * late);
-    b.hold = [x, y]; b.busy = now + 720 * late;
+    setTimeout(() => { b.go(x, y - r * .7); }, 300 * late);
+    setTimeout(() => { b.hit(); const e = document.createElement("div"); e.className = "ripple"; e.style.left = x + "px"; e.style.top = y + "px"; air.append(e); setTimeout(() => e.remove(), 620); }, 520 * late);
+    setTimeout(() => { b.quick = false; b.go(x + r * 1.6, y - r * 1.5); }, 700 * late);
+    b.hold = [x, y]; b.busy = now + 860 * late;
   } else if (g.k === "type") {
-    b.be("do"); if (b.hold) b.go(b.hold[0] + r * 1.6, b.hold[1] - r * 1.3); b.hit(.2); b.busy = now + 190 * late;
+    b.be("do"); if (b.hold) b.go(b.hold[0] + r * 1.6, b.hold[1] - r * 1.3); b.busy = now + 190 * late;
   } else if (g.k === "scroll") {
     const p = boxOf(g.tab); b.be("do"); b.go(p.x + p.w - r * 1.6, p.y + p.h * .72); setTimeout(() => b.go(p.x + p.w - r * 1.6, p.y + p.h * .3), 260 * late); b.busy = now + 520 * late;
   } else if (g.k === "go") {
-    const p = boxOf(g.tab); b.hold = null; b.be("open"); b.go(p.x + p.w / 2, p.y + r * 1.4); b.hit(.25); b.busy = now + 380 * late;
+    const p = boxOf(g.tab); b.hold = null; b.be("open"); if (!b.cell) b.go(p.x + p.w / 2, p.y + r * 1.4); b.busy = now + 380 * late;
   } else if (g.k === "read") b.be("read");
 }
-function wander(b, now, i, n) {   // where a ball is between two gestures: at its page while it reads, thinking otherwise
-  if (b.home || b.busy > now) return;
+function wander(b, now) {   // where a ball is between two gestures: at its page while it reads, thinking otherwise
+  if (b.busy > now) return;
   const t = (now - b.since) / 1000, r = b.r, solo = b.id === "me";
   if (state?.waiting && solo) { b.be("need"); const p = boxOf(state.tab), s = state.spot || [1, .5];   // beside the field or the button to use, never over the words
-    return b.go(p.x + p.w * s[0] + r * 1.4, p.y + p.h * s[1] + Math.sin(now / 420) * 3); }
+    return b.go(p.x + p.w * s[0] + r * 1.4, p.y + p.h * s[1] + Math.sin(now / 900) * 2); }
   if (b.mood === "need") b.be("think");
   if (b.mood === "do" && now - b.busy > 1500) b.be("think");
-  const p = tiles.get(b.id)?.seen && front.includes(b.id) ? boxOf(b.id) : solo ? boxOf(front[0]) : null;
-  if (!p) { const a = now / 900 + (i / Math.max(1, n)) * 6.28, W = stage.clientWidth, H = stage.clientHeight; return b.go(W / 2 + Math.cos(a) * W * .42, H - strip() * .45 + Math.sin(a * 2 + b.seed) * strip() * .2); }
-  if (b.mood === "read") {   // line after line, down the page
-    const line = Math.floor(t / 1.15), f = (t / 1.15) % 1, m = solo ? .2 : .24;
-    return b.go(p.x + p.w * (m + (1 - 2 * m) * (line % 2 ? 1 - f : f)), p.y + p.h * (.2 + .13 * (line % 5)));
+  if (b.cell) { if (b.cell.box) b.go(...seat(b.cell)); if (b.mood === "think" && front.includes(b.cell.tab)) b.be("read"); return; }   // it reads from its corner: only its eyes move
+  const p = cells.length ? { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight } : boxOf(front[0]);
+  if (b.mood === "read") {   // down the page beside the text, a slow sway
+    return b.go(p.x + p.w * (.5 + Math.sin(t / 2.1) * .27), p.y + p.h * (.3 + .4 * (1 - Math.cos(t / 3.4)) / 2));
   }
-  if (b.mood === "think") { const c = b.hold || [p.x + p.w * .5, p.y + p.h * .56]; return b.go(c[0] + (b.hold ? r * 1.6 : 0) + Math.sin(now / 1300 + b.seed) * r * .7, c[1] - (b.hold ? r * 1.5 : 0) + Math.sin(now / 760) * r * .32); }
+  if (b.mood === "think") { const c = b.hold || [p.x + p.w * .5, p.y + p.h * .56]; return b.go(c[0] + (b.hold ? r * 1.6 : 0) + Math.sin(now / 2600 + b.seed) * r * .35, c[1] - (b.hold ? r * 1.5 : 0) + Math.sin(now / 1500) * r * .18); }
 }
 let clock = performance.now();
 function tick(now) {
   const dt = Math.min(.032, (now - clock) / 1000), all = [...balls.values()]; clock = now;
-  all.forEach((b, i) => { play(b, now); wander(b, now, i, all.length); });
-  if (!calm.matches) for (const a of all) for (const b of all) {   // two balls never sit on each other
-    if (a === b || a.home || b.home || a.hidden || b.hidden) continue;
-    const dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1, near = (a.r + b.r) * 1.15;
-    if (d < near) { a.vx += (dx / d) * (near - d) * 14; a.vy += (dy / d) * (near - d) * 14; }
-  }
-  for (const b of swarm()) if (!open_.has(b.id) && now - (b.seen ||= now) > 3000) leave(b);   // its page went without a word (a read stopped halfway)
-  all.forEach((b) => b.step(dt, now)); homeward(); words(now);
+  all.forEach((b) => { play(b, now); wander(b, now); });
+  deal(now);
+  all.forEach((b) => b.step(dt, now)); words(now);
   requestAnimationFrame(tick);
 }
 
 // ---- the sentence ----
 function words(now) {
-  const s = swarm(), b = balls.get("me"); let what, more = "", need = false;
+  const s = cells.some((c) => c.tab) && now - quiet < 1200, b = balls.get("me"); let what, more = "", need = false;
   if (over) what = "Done";
   else if (!state) what = "Connecting...";
   else if (state.waiting) { what = state.label; more = "The agent waits for you"; need = true; }
-  else if (s.length) { what = `${s.length} pages at once`; more = plan ? `${Math.min(done, plan)} of ${plan} read` : done ? `${done} read` : "Reading"; }
+  else if (s) { what = `${Math.max(2, count)} pages at once`; more = plan ? `${Math.min(done, plan)} of ${plan} read` : done ? `${done} read` : "Reading"; }
   else if (plan > 1 && !done && !front.length) what = `Getting ${plan} pages ready`;
   else {
     const m = b?.mood;
@@ -287,30 +320,28 @@ function words(now) {
 const on = {
   state(m) {
     state = m; away = m.away; take.hidden = !m.waiting || !!app;   // framed in the app, its panel has the button
-    if (m.waiting) gather(); lay(); },
+    lay(); },
   tabs(m) {
     const was = front, gone = was.filter((x) => !m.tabs.includes(x));
     front = m.tabs; open_ = new Set([...m.tabs, ...m.rest]);
     if (was.length && !front.some((x) => tiles.get(x)?.seen)) past = [...was].reverse().find((x) => tiles.get(x)?.seen) || past;
-    if (many()) burst(front);
-    else if (swarm().length && !m.rest.length) { gather(); const x = me(); x.hold = null; }
-    for (const x of gone) { const b = balls.get(x); if (b && many()) leave(b); }
+    for (const x of [...pics.keys()]) if (!front.includes(x)) pics.delete(x);
+    for (const x of [...empty.keys()]) if (!front.includes(x)) empty.delete(x);
     for (const x of [...tiles.keys()]) if (!front.includes(x) && x !== past) { tiles.get(x).el.remove(); tiles.delete(x); }
     if (!front.length) { const b = me(); if (b.mood !== "need") { b.be("think"); b.hold = null; } }
     lay();
   },
   frame(m) { const id = m.tab || "last"; if (!m.tab) past = "last"; draw(id, m); },
   act(g) {
-    lastAct = performance.now();
     if (g.k === "plan") { plan = g.n; done = g.done || 0; return; }
     if (g.t <= toldT) return;   // the stream came back and tells the last seconds again
     seenT = Math.max(seenT, g.t);
     if (g.k === "page") { done++; return; }
     if (g.k === "go") { site = g.site || site; bySite.set(g.tab, g.site); if (g.away) away = true; }
-    if (g.k === "close") { const b = balls.get(g.tab); if (b && b.id !== "me" && !front.includes(g.tab)) leave(b); return; }
-    const b = ballOf(g.tab); b.seen = lastAct; b.queue.push(g);
+    if (g.k === "close") return;
+    ballOf(g.tab)?.queue.push(g);
   },
-  over() { over = true; take.hidden = true; if (state) state.waiting = false; es?.close(); gather(); const b = me(); b.be("think"); b.hit(.5); },
+  over() { over = true; take.hidden = true; if (state) state.waiting = false; es?.close(); front = []; open_ = new Set(); me().be("think"); },
 };
 let es = null;
 // a stream refused (the app restarting) is asked again: only « over » ends it
