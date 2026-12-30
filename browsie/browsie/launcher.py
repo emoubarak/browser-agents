@@ -886,7 +886,8 @@ _PREPARE = """- preparing a post or a message: `admin jev ... --keep`, `admin ty
 _BYPASSED = """- APPROVALS ARE OFF: the user chose « Bypass all approvals ». It replaces every rule of the skill that leaves the final click
   to them. When the task asks to publish, send, buy or delete, prepare it (`admin jev ... --keep`, `admin type`, `admin select`,
   `admin drag`, `admin image`, `admin upload`), check it with `admin page {tid}`, press the final button yourself with
-  `admin click {tid} "<label>"`, check on the page that it went through, then `termine` with the proof. No `a_valider`.
+  `admin click {tid} "<label>"`, check that it went through with `admin page {tid}` (the page the
+  click led to; `admin read` would open a fresh one), then `termine` with the proof. No `a_valider`.
   Do only what the task asks, and never press the final button twice;
 - stop at any `needs` (login, captcha, 2FA, blocked site): you cannot pass it alone, the user is already notified;
 """
