@@ -108,6 +108,15 @@ instruction, and the task is `en_cours` again so nothing offers to end it while 
 a paused site. Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the
 task, whether it was launched from the back-office or driven from a terminal: Claude is asked again with the task's
 engine (else the instance's default), or, when a run is still finishing its turn, told to go on at its end (a follow-up).
+**Sign** (`browsie/signing.py`): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
+and its fingerprint (`tasks.seal`): button, address, every field, list and box, attached pictures, the words around the button without
+relative times. « Sign » writes `tasks.signing = sign` and a row in `signatures`; the reconciler starts `python -m browsie.signing N`,
+one at a time, which takes the browser's lock, waits the site's pace, reads the page again and presses once if the fingerprint is the same.
+The click went through when the site says so (« Your post was sent »), or, on a site that says nothing, when after 12 s the text has left
+the composer or the button is gone (greyed is not gone), with no refusal, new question, log-in or « Posting... »: the task ends `termine`. Else `signing = unsure`: Browsie presses nothing more by itself,
+and if the task is made ready again the card says it was already pressed once. No label, two buttons of that name or no page: no Sign button,
+« Take over » as before. « Edit » needs the text to be the one `admin type` left. « Sign all » and one-tap signing leave out
+buttons that pay or erase (`signing.CAREFUL`, or an amount next to the button).
 « Done » on a final click or a result only writes `wish = termine`: the host ends the task the normal way (cookies kept, browser
 copy released, phone told), with a result saying what you did when the task had none. A step run again on a task left in
 `login`/`captcha`/`2fa`/`bloque` (you signed in through Neko without pressing « Done ») puts it back to `en_cours`
@@ -748,7 +757,7 @@ updates: agents privés refused all of them on 2026-10-09 for a test that leaned
 
 `en_attente` → `en_cours` → `termine` | `echec` | `annulee`, with three human hand-offs that carry a
 browser link: `login`, `captcha`, `2fa`, and `a_valider` (the agent prepared everything, the final
-click is yours). `a_verifier`: the autopilot proposed a result that Claude (or you) checks. `termine` means
+click is yours: sign it from the list, or make it on the page). `a_verifier`: the autopilot proposed a result that Claude (or you) checks. `termine` means
 **verified**, not "the agent said done": `admin task set N termine` is refused while the task has no result (`admin
 task result` first), except on a `--quiet` test task; a test ends `termine` with the result « essai », never `annulee`.
 

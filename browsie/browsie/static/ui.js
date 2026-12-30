@@ -490,6 +490,11 @@ export function effectiveTaskState(t) {
     return { key, label, tone: "mut", mood: "idle", active: true, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false, stopping: true };
   }
 
+  // the human signed: the host presses the button (or types the corrected text), nothing else to do meanwhile
+  if (t.status === "a_valider" && ["sign", "pressing", "retype"].includes(t.signing)) {
+    return { key: "signing", label: t.signing === "retype" ? "Saving your text..." : `Signed, pressing “${t.human?.click || "the button"}”...`, tone: "run", mood: "working", active: true, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false, stopping: true };
+  }
+
   // 1. Actively running on host (even if status is still en_attente or a 2nd follow-up is queued!)
   if (t.launch === "en_cours" && !isDone) {
     return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
@@ -563,8 +568,155 @@ export function cardLine(t, eff) {
   if (eff.key === "starting") return "Starting...";
   if (eff.key === "waiting_cli") return "Not started yet.";
   if (eff.paused) return "Paused: no AI is working on it.";
+  if (t.human?.sign) return signAsk(t);
   if (t.status === "a_verifier" && t.result) return `Check the result: ${plainPreview(cleanResultText(t.result), 150)}`;
   return t.human?.todo || ownDetail(t, eff.label) || eff.label;
+}
+
+// ---------- SIGN: read what is about to leave, tap once, the host presses the site's own button ----------
+const signAsk = (t) => {
+  const s = t.human.sign, d = ownDetail(t, "Ready to send");
+  return `${d ? `${d.replace(/[.\s]+$/, "")}. ` : ""}Sign to press “${s.button}” on ${s.site}.`;
+};
+const signPlain = (s) => !s.careful && !s.cut && !s.again && !s.texts.some((x) => x.text.length > 1200);
+const signRead = new Set();   // "id:seen" of the previews whose end was on the screen: « Sign all » wants them all
+
+function renderSignBox(t) {
+  const s = t.human.sign;
+  const extra = [[s.images, "image"], [s.videos, "video"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n > 1 ? "s" : ""}`);
+  const part = (x, i) => {
+    const long = x.text.length > 1200;
+    return `
+      <div class="sign-part">
+        ${x.name && (s.texts.length > 1 || !x.long) ? `<div class="sign-name">${esc(x.name)}</div>` : ""}
+        ${long ? `<details class="sign-more" data-det-key="sign-${t.id}-${i}"><summary>${esc(x.text.slice(0, 600).trimEnd())}… <span>Show all</span></summary></details><div class="sign-text sign-rest">${esc(x.text)}</div>`
+          : `<div class="sign-text">${esc(x.text)}</div>`}
+      </div>`;
+  };
+  return `
+    <div class="sign-box" aria-label="What will be sent">
+      ${s.texts.map(part).join("")}
+      ${s.around ? `<div class="sign-part"><div class="sign-name">On the page</div><div class="sign-text dim">${esc(s.around)}</div></div>` : ""}
+      ${s.boxes.length ? `<div class="sign-part">${s.boxes.map(([n, on]) => `<div class="sign-text dim">${on ? "☑" : "☐"} ${esc(n)}</div>`).join("")}</div>` : ""}
+      ${extra.length ? `<div class="sign-name">With ${esc(extra.join(" and "))}</div>` : ""}
+      ${s.cut ? `<div class="sign-warn">There is more on the page than shown here. Take over to read it all.</div>` : ""}
+      ${s.beyond && !s.cut ? `<div class="sign-name">Only the form is shown here. The picture shows the rest of the page.</div>` : ""}
+      ${s.again ? `<div class="sign-warn">Already pressed once, and the site did not confirm it. Signing sends it again.</div>` : ""}
+      <i class="sign-end" data-sign-end="${t.id}:${esc(s.seen)}"></i>
+    </div>`;
+}
+
+function renderSignActs(t, liveLink, inThread = false) {
+  const s = t.human.sign;
+  return `
+    <button type="button" class="btn pri sm" data-sign="${t.id}" data-seen="${esc(s.seen)}">${icon("check", "sm")} Sign “${esc(s.button.slice(0, 32))}”</button>
+    ${s.edit ? `<button type="button" class="btn subtle sm" data-sign-edit="${t.id}">Edit</button>` : ""}
+    <a class="btn subtle sm" ${liveLink}>${icon("panel", "sm")} Take over</a>
+    <button type="button" class="btn ghost sm" data-sign-refuse="${t.id}">Refuse</button>
+    ${inThread ? `<button type="button" class="btn ghost sm" data-task-act="finish" data-id="${t.id}" title="You pressed it yourself on the site">Done</button>` : ""}`;
+}
+
+// Cards of one agent that can be signed stand together; two or more plain ones (no money, no deletion, whole text on
+// screen) end on « Sign all ».
+function renderNeeds(needs) {
+  const out = [], done = new Set();
+  for (const t of needs) {
+    if (done.has(t.id)) continue;
+    const group = t.human?.sign ? needs.filter((x) => x.human?.sign && x.identity === t.identity) : [t];
+    group.forEach((x) => { done.add(x.id); out.push(renderInboxCard(x)); });
+    const plain = group.filter((x) => x.human?.sign && signPlain(x.human.sign));
+    if (plain.length > 1) out.push(`
+      <div class="sign-all">
+        <span>${esc(taskAgent(t))}: ${plain.length} ready to sign</span>
+        <button type="button" class="btn subtle sm" data-sign-all="${esc(plain.map((x) => `${x.id}:${x.human.sign.seen}`).join(","))}">Sign all ${plain.length}</button>
+      </div>`);
+  }
+  const key = needs.map((t) => `${t.id}:${t.human?.sign?.seen || ""}`).join(",");
+  if (key !== signLayout.key) Object.assign(signLayout, { key, at: performance.now() });
+  return out.join("");
+}
+
+// A card that arrives moves the others: a tap already on its way would sign another text than the one read.
+const signLayout = { key: "", at: 0 };
+const signJustMoved = () => {
+  const moved = state.screen === "inbox" && performance.now() - signLayout.at < 700;
+  if (moved) toast("The list just changed. Read it, then sign.");
+  return moved;
+};
+
+function openSignText({ title, note, value, reasons = [], ok, tone = "pri", empty = false, onSend }) {
+  const dlg = $("#modal-sign"), area = $("#sg-text"), chips = $("#sg-reasons");
+  $("#sg-title").textContent = title;
+  $("#sg-note").textContent = note;
+  area.value = value;
+  area.rows = value ? 9 : 3;
+  chips.innerHTML = reasons.map((r) => `<button type="button" class="btn subtle sm">${esc(r)}</button>`).join("");
+  chips.hidden = !reasons.length;
+  const okBtn = $("#sg-ok"), next = okBtn.cloneNode(true);
+  next.textContent = ok;
+  next.className = `btn ${tone}`;
+  next.disabled = false;
+  okBtn.replaceWith(next);
+  chips.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { area.value = b.textContent; area.focus(); }));
+  next.addEventListener("click", async () => {
+    const text = area.value.trim();
+    if (!text && !empty) { area.focus(); return; }
+    next.disabled = true;
+    if (await onSend(text)) dlg.close(); else next.disabled = false;   // refused: what was written stays
+  });
+  showModalClean(dlg);
+}
+
+let signEyes = null;
+function bindSign(root, reload) {
+  signEyes?.disconnect();
+  signEyes = new IntersectionObserver((seen) => seen.forEach((e) => { if (e.isIntersecting) signRead.add(e.target.dataset.signEnd); }));
+  root.querySelectorAll("[data-sign-end]").forEach((e) => signEyes.observe(e));
+  const post = async (path, body) => {
+    try { const r = await apiCall("POST", path, body); toast(r?.message || "Done"); return true; }
+    catch (err) { toast(err.message); return false; }
+  };
+  root.querySelectorAll("[data-sign]").forEach((b) => b.addEventListener("click", () => {
+    if (signJustMoved()) return;
+    const id = Number(b.dataset.sign), s = findTaskById(id)?.human?.sign;
+    const send = async () => { b.disabled = true; await post(`/api/tasks/${id}/sign`, { seen: b.dataset.seen }); await reload(); };
+    const mind = s && [s.careful && "This may spend money or erase something.", s.cut && "There is more on the page than shown here.",
+      s.again && "It was already pressed once and the site did not confirm it: this sends it again."].filter(Boolean).join(" ");
+    if (mind) confirmAction(`Sign “${s.button}”?`, `Browsie presses it on ${s.site}. ${mind}`, send, "Sign", "pri");
+    else send();
+  }));
+  root.querySelectorAll("[data-sign-all]").forEach((b) => b.addEventListener("click", () => {
+    if (signJustMoved()) return;
+    const list = b.dataset.signAll.split(",").map((x) => x.split(":"));
+    const unread = list.find((x) => !signRead.has(x.join(":")));
+    if (unread) {
+      toast("Read them all first.");
+      $(`[data-sign-end="${unread.join(":")}"]`)?.scrollIntoView({ block: "center" });
+      return;
+    }
+    const lines = list.map(([id]) => { const s = findTaskById(Number(id))?.human?.sign; return s ? `“${s.button}” on ${s.site}: ${(s.texts.find((x) => x.long) || s.texts[0])?.text.slice(0, 80) || s.around.slice(0, 80)}` : `#${id}`; });
+    confirmAction(`Sign ${list.length} tasks?`, `Browsie presses these buttons one after the other.\n\n${lines.join("\n")}`, async () => {
+      b.disabled = true;
+      let ok = 0, why = "";
+      for (const [id, seen] of list) {
+        try { await apiCall("POST", `/api/tasks/${id}/sign`, { seen }); ok++; } catch (err) { why = err.message; }
+      }
+      toast(why ? `${ok} of ${list.length} signed. ${why}` : `${ok} signed`);
+      await reload();
+    }, "Sign all", "pri");
+  }));
+  root.querySelectorAll("[data-sign-edit]").forEach((b) => b.addEventListener("click", () => {
+    const id = Number(b.dataset.signEdit), s = findTaskById(id)?.human?.sign;
+    if (!s) return;
+    openSignText({ title: "Edit the text", note: "Browsie writes it on the page, then shows it to you again. Nothing is sent yet.", value: s.text, ok: "Save",
+      onSend: async (text) => { const ok = await post(`/api/tasks/${id}/edit`, { seen: s.seen, text }); if (ok) reload(); return ok; } });
+  }));
+  root.querySelectorAll("[data-sign-refuse]").forEach((b) => b.addEventListener("click", () => {
+    const id = Number(b.dataset.signRefuse), t = findTaskById(id);
+    openSignText({ title: "Refuse", note: "Nothing is sent. Say why and the AI puts it right, or leave it empty to skip this step.", value: "", reasons: t?.human?.reasons || [],
+      ok: "Refuse", tone: "danger", empty: true,
+      onSend: async (text) => { const ok = await (text ? post(`/api/tasks/${id}/refuse`, { text }) : post(`/api/tasks/${id}/ignore`)); if (ok) reload(); return ok; } });
+  }));
 }
 
 function canLaunchTask(t, eff) {
@@ -1723,11 +1875,15 @@ function parkLive() {
 // ---------- SHARED LIST COMPONENTS (NO INLINE ACCORDIONS: EVERY CLICK OPENS A THREAD) ----------
 function renderInboxCard(t) {
   const eff = effectiveTaskState(t);
-  const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
+  const sign = eff.waiting && t.human?.sign;
+  const shotName = (sign && sign.shot) || t.last_shot;
+  const shotBase = shotName ? `/api/shots/${t.id}/${encodeURIComponent(shotName)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
   const liveLink = liveAttrs(taskLive(t));
   const liveStart = (eff.running || eff.key === "starting") ? (t.launch_at || t.updated_at || t.created_at) : 0;
-  const btn = eff.waiting && t.human?.nopage
+  const btn = sign
+    ? renderSignActs(t, liveLink)
+    : eff.waiting && t.human?.nopage
     ? `<button type="button" class="btn pri sm" data-open-thread="${t.id}">See the text</button>`
     : eff.waiting && t.needs_human
     ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} Take over</a>`
@@ -1760,6 +1916,7 @@ function renderInboxCard(t) {
         ` : ""}
       </button>
 
+      ${sign ? renderSignBox(t) : ""}
       ${btn ? `<div class="hc-acts">${btn}</div>` : ""}
     </article>
   `;
@@ -2098,7 +2255,7 @@ function renderInboxScreen() {
       <div class="feed-inner">
         ${!state.loaded ? `<div class="calm-strip"><span>Connecting to host...</span></div>`
           : needs.length
-            ? needs.map((t) => renderInboxCard(t)).join("")
+            ? renderNeeds(needs)
             : !running.length && !lost.length
               ? `<div class="calm-strip">
                    <div class="calm-strip-left">
@@ -2546,12 +2703,12 @@ function renderThreadScreen() {
           </div>
         ` : waiting ? `
           <div class="takeover-card">
-            <p class="takeover-say">${esc(t.status === "a_verifier" ? "Read the result, then tap Done." : t.human?.todo || eff.label)}</p>
-            ${ownDetail(t, eff.label) ? `<div class="hc-detail">${esc(ownDetail(t, eff.label))}</div>` : ""}
+            <p class="takeover-say">${esc(t.human?.sign ? signAsk(t) : t.status === "a_verifier" ? "Read the result, then tap Done." : t.human?.todo || eff.label)}</p>
+            ${t.human?.sign ? `${t.human.sign.shot ? `<div class="shot-frame"><img src="/api/shots/${t.id}/${encodeURIComponent(t.human.sign.shot)}" alt="The page that will be sent"></div>` : ""}${renderSignBox(t)}` : ownDetail(t, eff.label) && ownDetail(t, eff.label) !== t.human?.todo ? `<div class="hc-detail">${esc(ownDetail(t, eff.label))}</div>` : ""}
             <div class="hc-acts">
-              ${hasPage ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} Take over</a>` : ""}
+              ${t.human?.sign ? renderSignActs(t, liveLink, true) : `${hasPage ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} Take over</a>` : ""}
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">Done</button>
-              ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
+              ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}`}
             </div>
             ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">Something to change? Write it below.</div>`}
           </div>
@@ -4292,6 +4449,7 @@ function bindStageEvents() {
     render();
   };
 
+  bindSign(stage, reloadCurrentTasks);
   stage.querySelectorAll("[data-task-act]").forEach((b) => {
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.id), act = b.dataset.taskAct;

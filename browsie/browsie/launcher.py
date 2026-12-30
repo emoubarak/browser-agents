@@ -975,7 +975,8 @@ def wishes(con) -> list[str]:
     killed run still writes its last event), removes it with everything it left on disk."""
     from .cli import set_status   # releases the browser copy, as at any end
     done = []
-    for r in con.execute("select id, status, wish, detail from tasks where wish != ''").fetchall():
+    for r in con.execute("select id, status, wish, detail from tasks where wish != '' and signing != 'pressing'").fetchall():
+        # `pressing`: the click the human signed is going (signing.py), its outcome is known within seconds
         if r["wish"] == "termine":   # human.finish: a final click done or a result accepted, ended the normal way
             if r["status"] not in db.DONE:
                 set_status(con, r["id"], "termine", r["detail"])
@@ -997,7 +998,7 @@ def wishes(con) -> list[str]:
             con.commit()
             done.append(f"task {tid} stopped")
         elif not live:
-            for table in ("events", "login_snapshots"):
+            for table in ("events", "login_snapshots", "signatures"):
                 con.execute(f"delete from {table} where task_id=?", (tid,))
             con.execute("delete from tasks where id=?", (tid,))
             con.commit()

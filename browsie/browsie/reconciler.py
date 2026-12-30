@@ -807,7 +807,7 @@ def _wishes_mark(con) -> tuple:
     a task said in plain words)."""
     from .settings import wish_path
     return (*con.execute("select (select count(*) from tasks where launch='demandee'), (select max(launch_at) from tasks), "
-                         "(select count(*) from tasks where wish != ''), (select count(*) from asks where status='demandee')").fetchone(),
+                         "(select count(*) from tasks where wish != ''), (select count(*) from tasks where signing in ('sign','retype')), (select count(*) from asks where status='demandee')").fetchone(),
             wish_path(DATA).exists(), engines.wish_path(DATA).exists())
 
 
@@ -942,6 +942,9 @@ def run_forever(interval: float = 3.0) -> None:
                     print(f"take-over page: {exc}", flush=True)
                 for done in launcher.wishes(con):   # « Arrêter » / « Supprimer » before anything starts
                     print(done, flush=True)
+                from . import signing
+                for tid in signing.tick(con):   # what the human signed: one click each, in its own process
+                    print(f"pressing the button signed on task {tid}", flush=True)
                 from . import schedule
                 for tid in schedule.tick(con):   # due schedules become tasks (and launch wishes) before the launcher looks
                     print(f"scheduled task {tid} created", flush=True)

@@ -5,6 +5,7 @@
   "BrowserGuestModeEnabled": false,
   "ProfilePickerOnStartupAvailability": 1,
   "PasswordManagerEnabled": false,
+  "PasswordLeakDetectionEnabled": false,
   "AutofillCreditCardEnabled": false,
   "AutofillAddressEnabled": false,
   "PromotionalTabsEnabled": false,

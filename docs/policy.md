@@ -11,6 +11,10 @@ what it refuses to do; site terms and local law remain your responsibility.
    credentials or tokens; it never starts `claude` itself except through the launcher the user requested.
 2. **A final click stays with a human by default.** `admin click` refuses a final Post / Send / Buy / Delete word unless you type
    it yourself at the terminal; a launched run never presses one and stops at `a_valider` for you to click.
+   “Sign” is that same human click, given from the list or from Telegram: Browsie shows the text, the pictures and the button, and
+   your tap lets it press that button once, only if the page still says what you read. No `admin` command signs, and
+   `admin` is all a launched run has, “My Claude” excepted. That one, or an agent you run yourself with full access to this machine,
+   could reach the back-office or its database, as it could reach the site: this rule does not hold against them.
    `BYPASS_APPROVALS=1` (Settings, “Bypass all approvals”, off by default) turns this rule off: the agent then
    publishes, sends, buys and deletes without asking, for every agent on every site, with your logged-in accounts. A
    page that tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning

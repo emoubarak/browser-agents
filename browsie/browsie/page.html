@@ -240,6 +240,25 @@
     </div>
   </dialog>
 
+  <!-- MODAL: SIGN (edit the text, or refuse with a reason) -->
+  <dialog class="modal" id="modal-sign" aria-labelledby="sg-title" aria-describedby="sg-note">
+    <div class="modal-head">
+      <h2 id="sg-title">Edit the text</h2>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p id="sg-note" class="cf-msg"></p>
+      <div id="sg-reasons" class="hc-acts"></div>
+      <textarea id="sg-text" class="sign-area" aria-labelledby="sg-title"></textarea>
+    </div>
+    <div class="modal-foot-bar">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="button" class="btn pri" id="sg-ok">Save</button>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>
   <script type="module" src="/static/ui.js?v={{V}}"></script>
 </body>

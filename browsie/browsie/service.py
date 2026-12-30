@@ -937,12 +937,14 @@ def request_launch(con, task_id: int, engine: str = "", source: str = "the back-
         raise Refused("“My Claude” only exists for Anthropic models (Claude Code)")
     if depth:
         depth = _depth(depth)
-    t = con.execute("select status, launch, launch_at, decision_engine, updated_at, followup, wish from tasks where id=?",
+    t = con.execute("select id, status, launch, launch_at, decision_engine, updated_at, followup, wish, signing from tasks where id=?",
                     (task_id,)).fetchone()
     if not t:
         raise Refused(f"unknown task: {task_id}")
     if t["wish"]:
         raise Refused(f"task #{task_id}: {wish_word(t['wish'])} in progress")
+    from .human import _not_signing
+    _not_signing(t)
     why = dec.conflict(entry, t["decision_engine"])
     if why:
         raise Refused(why)
@@ -979,12 +981,14 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     text = (text or "").strip()
     if not text:
         raise Refused("the instruction is empty")
-    t = con.execute("select status, launch, launch_engine, decision_engine, wish, followup from tasks where id=?",
+    t = con.execute("select id, status, launch, launch_engine, decision_engine, wish, followup, signing from tasks where id=?",
                     (task_id,)).fetchone()
     if not t:
         raise Refused(f"unknown task: {task_id}")
     if t["wish"]:
         raise Refused(f"task #{task_id}: {wish_word(t['wish'])} in progress")
+    from .human import _not_signing
+    _not_signing(t)
     if t["launch_engine"] == "sample":
         raise Refused("the sample follows a fixed script and cannot answer: connect your AI, then give it a task of your own")
     from .launcher import local_key

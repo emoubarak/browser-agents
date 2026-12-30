@@ -30,11 +30,14 @@ MIRROR = {
     "POST /api/profiles/{name}/stop": ["pp"],
     "POST /api/profiles/{name}/rename": ["pr"],
     "DELETE /api/profiles/{name}": ["pd", "pdk", "pdx"],
+    "POST /api/tasks/{task_id}/sign": ["tG", "tGx"],
+    "POST /api/tasks/{task_id}/refuse": ["tc", "ti"],   # with the reason as a text, or without one
     "POST /api/asks": ["aC", "aR"],   # and any text typed outside a question (on_text)
     "POST /api/asks/{aid}/create": ["ac"],
     "POST /api/asks/{aid}/cancel": ["aX"],
 }
 WITHOUT = {   # what the phone does without, and why
+    "POST /api/tasks/{task_id}/edit": "correcting a prepared text needs a field already filled with it, which a chat has not: the page does it on the phone too",
     "PUT /api/profiles/{name}/skills": "a list of checkboxes over dozens of skills: a PC setting",
     "POST /api/profiles/{name}/export": "a zip of the profile's logins to download: a PC file",
     "PUT /api/profiles/{name}/avatar": "an image to pick and crop: the back-office page does it on the phone too (its picker opens the gallery or the camera)",

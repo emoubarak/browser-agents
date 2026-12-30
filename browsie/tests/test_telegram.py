@@ -1084,3 +1084,46 @@ def test_watch_live_opens_the_agent_at_work(bot, tmpdb):
         bot.tap(f"#{tid}")
         url = next(b["url"] for row in bot.last()[1] for b in row if b["text"].endswith("Watch live"))
         assert f"/h/{tid}/" in url and url.endswith("/watch") and "pwd=" not in url
+
+
+def _to_sign(con, text="See you <b>Monday</b>", **kw):
+    service._insert(con, "pro")
+    tid = service.add_task(con, "pro", "post on x")
+    seal = {"digest": "ab" * 32, "button": "Post", "url": "https://x.com/compose", "site": "x.com", "around": "Audience: Everyone", "boxes": [["Share publicly", True]],
+            "cut": False, "again": False, "beyond": False, "images": 1,
+            "videos": 0, "careful": False, "edit": 0, "shot": "", "texts": [{"name": "Post text", "text": text, "long": True}], **kw}
+    con.execute("update tasks set status='a_valider', detail='post ready', final_click='Post', seal=? where id=?", (json.dumps(seal), tid))
+    con.commit()
+    return tid
+
+
+def test_read_and_sign_shows_the_whole_text_then_records_the_tap(bot, tmpdb):
+    tid = _to_sign(tmpdb)
+    bot.text("/taches")
+    bot.tap(f"#{tid}")
+    text, _ = bot.tap("Read and sign")
+    assert "See you &lt;b&gt;Monday&lt;/b&gt;" in text and "1 image" in text and "Audience: Everyone" in text and "☑ Share publicly" in text and "press “Post”" in text
+    assert tmpdb.execute("select signing from tasks").fetchone()[0] == ""   # reading signs nothing
+    bot.tap("Sign “Post”")
+    assert tmpdb.execute("select signing from tasks").fetchone()[0] == "sign"
+    assert tuple(tmpdb.execute("select task_id, source, outcome from signatures").fetchone()) == (tid, "Telegram", "")
+    assert "Pressing the button you signed" in bot.last()[0] and "✅ Done" not in bot.labels()
+
+
+def test_a_text_changed_since_the_message_is_not_signed(bot, tmpdb):
+    tid = _to_sign(tmpdb)
+    bot.text("/taches")
+    bot.tap(f"#{tid}")
+    bot.tap("Read and sign")
+    tmpdb.execute("update tasks set seal=replace(seal, ?, ?)", ("ab" * 32, "cd" * 32))
+    tmpdb.commit()
+    bot.tap("Sign “Post”")
+    assert tmpdb.execute("select signing from tasks").fetchone()[0] == ""
+
+
+def test_a_text_too_long_for_the_phone_is_not_signed_on_half_of_it(bot, tmpdb):
+    tid = _to_sign(tmpdb, "word " * 1100)
+    bot.text("/taches")
+    bot.tap(f"#{tid}")
+    text, _ = bot.tap("Read and sign")
+    assert "too long" in text and not any(l.startswith("✍️ Sign") for l in bot.labels())

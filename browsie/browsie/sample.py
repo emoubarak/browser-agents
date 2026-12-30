@@ -155,7 +155,7 @@ def run(tid: int) -> str:
         lock.close()
     price = f"${total} with tax" if total else "ready"
     con.execute("update tasks set result=?, final_click=? where id=?",
-                (f"**One backpack, {price}.** The cart and the order form were filled in for you. The last click is yours.\n\n"
+                (f"**One backpack, {price}.** The cart and the order form were filled in for you. The last click was left to you.\n\n"
                  "This is a demo shop: no money, no delivery.", FINAL, tid))
     con.commit()
     cli.set_status(con, tid, "a_valider", f"the order is filled in ({price}); a demo shop, nothing is really bought")

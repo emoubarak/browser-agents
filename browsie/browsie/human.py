@@ -96,6 +96,7 @@ def step_done(con, tid: int, source: str) -> str:
     t = _task(con, tid)
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
+    _not_signing(t)
     if t["status"] not in HUMAN_STEPS:
         raise Refused(f"task #{tid}: nothing to resume ({_fr(t['status'])})")
     site = step_site(t)
@@ -112,6 +113,12 @@ def step_done(con, tid: int, source: str) -> str:
     said = resume_pilot(con, t, why, source)
     con.commit()
     return f"{why[0].upper()}{why[1:]}. {said}".strip()
+
+
+def _not_signing(t) -> None:
+    from .signing import busy
+    if busy(t):
+        raise Refused(f"task #{t['id']}: you signed it, its button is being pressed")
 
 
 def _is_sample(t) -> bool:
@@ -138,6 +145,7 @@ def ignore(con, tid: int, source: str) -> str:
     t = _task(con, tid)
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
+    _not_signing(t)
     if _is_sample(t) and t["status"] in db.NEEDS_HUMAN:
         return _end_sample(con, tid, source)
     if t["status"] == "a_valider":
@@ -181,6 +189,7 @@ def finish(con, tid: int, source: str) -> str:
         raise Refused(f"task #{tid}: nothing to approve ({_fr(t['status'])})")
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
+    _not_signing(t)
     if t["status"] == "a_valider":
         click = final_click(t)
         why = f"click “{click}” done by hand" if click else "last click done by hand"
@@ -252,6 +261,16 @@ def actions(t, site: str = "") -> dict:
             out["todo"] = "Check the page, make the last click yourself (send, publish…), then tap “Done”."
             out.update(done="Done", confirm="Did you make the last click on the site? The task ends. "
                                             "This button sends nothing.")
+        from .signing import shown
+        try:
+            out["sign"], unsure = shown(t), t["signing"] == "unsure"
+        except (KeyError, IndexError):   # a row read before the column was there
+            out["sign"], unsure = None, False
+        if unsure:   # pressed once: only eyes can tell
+            out["todo"] = f"“{click}” was pressed, but the site did not confirm it. Take over to look, then tap “Done” if it went through."
+            out["confirm"] = "Did it go through on the site? The task ends. This button sends nothing."
+        if not out["sign"] and (t["detail"] or "").startswith(("Nothing was sent", "The button was pressed")):
+            out["todo"] = t["detail"]   # why the signature did not end it: on the card, not only in the timeline
         out["skip_confirm"] = ("You will not make this click: nothing is sent. The AI carries on with the task if anything "
                                "else is left, otherwise it closes it saying what was not done.")
         if _is_sample(t):
@@ -291,6 +310,7 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
         raise Refused(f"task #{tid}: nothing to send back ({_fr(t['status'])}); an instruction is enough")
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
+    _not_signing(t)
     if _is_sample(t):
         return _end_sample(con, tid, source)
     from .service import request_followup

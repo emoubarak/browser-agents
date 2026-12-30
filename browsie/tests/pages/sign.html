@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Compose</title>
+<style>body{font:16px sans-serif;margin:20px} textarea{width:400px;height:90px} [role=dialog]{border:1px solid;padding:12px;margin:12px 0}</style>
+<main>
+<div id="where"></div>
+<h1>Feed</h1><p id="feed" role="feed">Somebody wrote something 3 min ago</p>
+<div id="composer">
+  <label>Your post <textarea id="post" name="post"></textarea></label>
+  <label><input type="checkbox" id="ai"> Made with AI</label>
+  <button id="send">Post</button><button id="draft">Save draft</button>
+</div>
+<div id="said"></div>
+</main>
+<script>
+// fold (the composer closes into a button), slow (« Posting... » then a refusal), grey (nothing but a greyed button), login, groups (a question),
+// thanks, mail, others (it went through, with words that look like a question or a refusal)
+// redraw (the same button, drawn again), plain (an error in plain words), sure (a question in plain words), flicker (gone for 2 s)
+// ?mode= : ok (the composer goes), stay (nothing visible happens), error (the site refuses), ask (a second question), clear (the field empties)
+window.sent = [];
+const mode = new URLSearchParams(location.search).get("mode") || "ok", $ = (id) => document.getElementById(id);
+$("send").addEventListener("click", () => {
+  window.sent.push($("post").value);
+  if (mode === "ok") { $("composer").remove(); $("said").textContent = "Your post is live"; }
+  if (mode === "redraw") $("composer").innerHTML = "<textarea>" + $("post").value + "</textarea><button>Post</button>";
+  if (mode === "fold") $("composer").innerHTML = "<button>Post</button>";
+  if (mode === "slow") { $("composer").innerHTML = "<p>Posting...</p>"; setTimeout(() => { $("composer").textContent = "Not sent"; }, 4000); }
+  if (mode === "grey") { $("send").disabled = true; $("post").readOnly = true; }
+  if (mode === "login") $("composer").innerHTML = "<h1>Log in</h1><input type=password><button>Log in</button>";
+  if (mode === "groups") $("composer").innerHTML = "<p>Post to 3 groups?</p><button>Post to all</button><button>Cancel</button>";
+  if (mode === "thanks") $("composer").innerHTML = "<h1>Thank you for your order</h1><button>Continue shopping</button>";
+  if (mode === "mail") $("composer").innerHTML = "<p>Posted!</p><p>Confirm your email to get replies</p>";
+  if (mode === "others") $("composer").innerHTML = "<p>My cake burned, I will try again tomorrow</p>";
+  if (mode === "plain") { $("composer").remove(); $("said").textContent = "Something went wrong. Your post was not sent."; }
+  if (mode === "sure") { $("composer").remove(); $("said").innerHTML = "<p>Are you sure?</p><button>Yes, post now</button>"; }
+  if (mode === "flicker") { const c = $("composer"); c.remove(); setTimeout(() => $("said").before(c), 2000); }
+  if (mode === "clear") $("post").value = "";
+  if (mode === "error") { const a = document.createElement("div"); a.setAttribute("role", "alert"); a.textContent = "Something went wrong, try again"; $("said").append(a); }
+  if (mode === "ask") { $("composer").remove(); $("said").innerHTML = '<div role="dialog">Post without a picture? <button>Post</button><button>Back</button></div>'; }
+});
+</script></html>

@@ -197,6 +197,8 @@ def _enrich_tasks(c, rows) -> list[dict]:
         t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
         t["needs_human"] = t["status"] in db.NEEDS_HUMAN
         t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
+        for k in ("seal", "retype"):   # the host's own; `human.sign` is what the page shows
+            t.pop(k, None)
         t["takeover_url"] = remote.link_of(t)   # whatever its browser does: the page starts one that is off
         t["watch_url"] = remote.watch_link(t) if live else None
         t["model_calls"] = 0
@@ -604,6 +606,34 @@ def finish_task(task_id: int):
     """The final click done by hand (« J'ai cliqué « Submit » »), « Valider » on a result to check: the host ends it « terminé » (human.finish)."""
     from . import human
     return {"id": task_id, "message": refused(human.finish, task_id, "the back-office"), "wish": "termine"}
+
+
+class Sign(BaseModel):
+    seen: str          # the fingerprint of what was on the screen (human.sign.seen)
+    text: str = ""     # /edit: the corrected text
+
+
+@app.post("/api/tasks/{task_id}/sign", status_code=202)
+def sign_task(task_id: int, body: Sign, request: Request):
+    """« Sign »: the human read the text and approves the click. Only recorded here: the host reads the page again, then
+    presses the button once (signing.py)."""
+    from . import signing
+    device = "phone" if "Mobi" in request.headers.get("user-agent", "") else "computer"
+    return {"id": task_id, "message": refused(signing.request, task_id, body.seen, "the back-office", device)}
+
+
+@app.post("/api/tasks/{task_id}/edit", status_code=202)
+def edit_task(task_id: int, body: Sign):
+    """The human corrected the prepared text: the host types it on the page, then shows it again to sign."""
+    from . import signing
+    return {"id": task_id, "message": refused(signing.request_edit, task_id, body.seen, body.text, "the back-office")}
+
+
+@app.post("/api/tasks/{task_id}/refuse")
+def refuse_task(task_id: int, body: Followup):
+    """« Refuse » with a reason: nothing is sent, the AI gets the reason (human.send_back)."""
+    from . import human
+    return {"id": task_id, "message": refused(human.send_back, task_id, body.text, "the back-office", body.engine, cant=True)}
 
 
 @app.delete("/api/cooldowns/{site}")

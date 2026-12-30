@@ -49,16 +49,18 @@ def _already_notified(title: str, message: str, url: str) -> bool:
     return False
 
 
-def notify(title: str, message: str, url: str = "", ignore: int | None = None, task: int | None = None, status: str = "") -> None:
+def notify(title: str, message: str, url: str = "", ignore: int | None = None, task: int | None = None, status: str = "",
+           sign: str = "") -> None:
     """Push to the phone: Telegram (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID) and/or ntfy (NTFY_URL), whichever is set.
     `ignore`: a task in a human step; Telegram then also offers « Ignorer » (telegram.py).
+    `sign`: the button a tap would press; Telegram then offers « Read and sign » (nothing is signed from the notification itself).
     `task` + `status`: the notification is deleted from the chat once the task leaves that status (telegram.sweep)."""
     title, message = _for_phone(title), _for_phone(message)
     if _already_notified(title, message, url):
         return
     sent = False
     if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
-        sent = _telegram(title, message, url, ignore, task, status) or sent
+        sent = _telegram(title, message, url, ignore, task, status, sign) or sent
     target = os.environ.get("NTFY_URL")
     if target:
         headers = {"Title": title.encode("utf-8"), "Priority": "high"}
@@ -74,7 +76,8 @@ def notify(title: str, message: str, url: str = "", ignore: int | None = None, t
         print(f"[notify skipped: {why}] {title}: {message}", file=sys.stderr)
 
 
-def _telegram(title: str, message: str, url: str, ignore: int | None = None, task: int | None = None, status: str = "") -> bool:
+def _telegram(title: str, message: str, url: str, ignore: int | None = None, task: int | None = None, status: str = "",
+              sign: str = "") -> bool:
     import html
     from . import telegram
     body = {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "parse_mode": "HTML", "disable_web_page_preview": True,
@@ -87,6 +90,8 @@ def _telegram(title: str, message: str, url: str, ignore: int | None = None, tas
         body["text"] += f"\n{html.escape(url)}"
     if ignore is not None:
         row.append(telegram.ignore_button(ignore))
+    if sign and task:
+        row.insert(0, telegram._btn("Read and sign", "tG", task))
     if row:
         body["reply_markup"] = {"inline_keyboard": [row]}
     if task:   # the task's earlier notifications are outdated: the new one replaces them
@@ -157,6 +162,10 @@ def _notify_status(con, tid: int, status: str, detail: str) -> None:
         lines.append("→ " + brief(_domains(t["result"]), 160))
     elif detail:
         lines.append(brief(_domains(detail), 160))
+    from . import signing
+    seal = signing.shown(t)
+    if seal:   # the words themselves: often enough to know what is asked
+        lines += ["“" + brief(x["text"], 200) + "”" for x in seal["texts"] if x["long"]][:1]
     if status in db.NEEDS_HUMAN:   # the take-over page (remote.py): the phone's touch page, or Neko on a PC
         from . import remote
         url = remote.link(tid)
@@ -164,7 +173,8 @@ def _notify_status(con, tid: int, status: str, detail: str) -> None:
         url = f"{service.backoffice_base()}/#tasks/{tid}"
     from .human import HUMAN_STEPS
     args = (tid,) if status in HUMAN_STEPS else ()   # « Ignorer » on Telegram: the task can go on without that site
-    notify(f"Task #{tid} ({t['identity']}): {NOTIFY_EN[status]}", _domains("\n".join(lines)), url, args[0] if args else None, tid, status)
+    notify(f"Task #{tid} ({t['identity']}): {NOTIFY_EN[status]}", _domains("\n".join(lines)), url, args[0] if args else None, tid, status,
+           seal["button"] if seal else "")
 
 
 # --- profiles: the CLI only sets the desired state, then lets the reconciler converge -------
@@ -322,6 +332,13 @@ def set_status(con, tid: int, status: str, detail: str = "") -> None:
     if status in db.DONE:
         from .launcher import drop_limit_relaunch
         drop_limit_relaunch(con, tid)   # with the status update: no tick can relaunch the automatic note in between
+    from . import signing
+    if status == "a_valider":   # what « Sign » would approve, read before the status says it is ready
+        why = signing.prepare(con, tid)
+        if why and con.execute("select 1 from tasks where id=? and final_click!=''", (tid,)).fetchone():
+            db.add_event(con, tid, "note", f"No Sign button, the last click is made on the page: {why}")
+    else:
+        signing.clear(con, tid)
     con.execute("update tasks set status=?, detail=?, updated_at=? where id=?", (status, detail, time.time(), tid))
     db.add_event(con, tid, "status", f"{status} {detail}".strip())
     con.commit()
@@ -394,6 +411,8 @@ def cmd_task(a) -> None:
         if a.status not in db.STATUSES:
             sys.exit(f"status must be one of {', '.join(db.STATUSES)}")
         t = get_task(con, a.id)
+        if t["signing"] == "pressing":
+            sys.exit(f"task #{a.id}: the user signed it and its button is being pressed, wait a few seconds and look at its status")
         detail = a.detail or ""
         if a.status == "termine" and not t["result"] and not t["quiet"]:   # « terminé » = vérifié : with what was found
             sys.exit(f"termine refusé : la tâche #{a.id} n'a pas de résultat. D'abord `admin task result {a.id} \"<réponse + URL de "

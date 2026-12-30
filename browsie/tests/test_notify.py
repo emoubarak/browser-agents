@@ -6,7 +6,7 @@ from browsie import cli, service
 
 def sent(monkeypatch):
     out = []
-    monkeypatch.setattr(cli, "notify", lambda title, message, url="", ignore=None, task=None, status="": out.append((title, message, url, ignore)))
+    monkeypatch.setattr(cli, "notify", lambda title, message, url="", ignore=None, task=None, status="", sign="": out.append((title, message, url, ignore)))
     return out
 
 

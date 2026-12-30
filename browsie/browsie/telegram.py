@@ -92,7 +92,7 @@ ICON = {"en_attente": "⏳", "en_cours": "▶️", "login": "🔑", "captcha": "
 _STATUS_RX = re.compile(r"(?<![\w/.])(" + "|".join(sorted(TASK_FR, key=len, reverse=True)) + r")(?![\w/.])")
 _PLAIN_WORDS = ("login",)   # also an ordinary English word ("the login page"): replaced only where a status stands alone
 # taps that stop, delete, skip, end or launch something: refused when the update is older than STALE_S
-DESTRUCTIVE = {"tSx", "tDx", "tix", "tVx", "tL", "pdk", "pdx", "pp", "cdx", "sN", "sDx", "ac"}   # ee/eo on a task: _apply_engine
+DESTRUCTIVE = {"tSx", "tDx", "tix", "tVx", "tGx", "tL", "pdk", "pdx", "pp", "cdx", "sN", "sDx", "ac"}   # ee/eo on a task: _apply_engine
 PROFILE_ACTIONS = {"p", "ps", "pp", "pd", "pdk", "pdx", "pr", "pa", "paa", "pax", "pw", "pu", "pX", "pR", "nt", "dp"}
 
 # the update being handled: the chat's state (prefs, the list a task was opened from), the chat, its age
@@ -657,12 +657,18 @@ def task(con, tid: int) -> tuple[str, list]:
     lines.append(_footer(con))
     rows = []
     if t["status"] in db.NEEDS_HUMAN:   # what waits for you comes first: one link, phone or PC (remote.py)
-        from . import remote
+        from . import remote, signing
         rows.append([_url("📱 Take over", remote.link(tid))])
         if not t["wish"] and t["status"] in HUMAN:   # done by hand, or skipped (the task goes on without that site)
             rows.append([_btn("✅ Done", "tf", tid), _btn("Skip", "ti", tid)])
         if not t["wish"] and t["status"] == "a_valider":   # the site's own button when the IA named it (human.actions)
-            rows.append([_btn(f"✅ {remote.actions(t)['done']}", "tV", tid), _btn("Skip", "ti", tid)])
+            seal = signing.shown(t)
+            if seal and t["launch"] not in ("demandee", "en_cours"):
+                rows.insert(0, [_btn("✍️ Read and sign", "tG", tid)])
+            if signing.busy(t):
+                lines.insert(-1, "⏳ Saving your text…" if t["signing"] == "retype" else "⏳ Pressing the button you signed…")
+            else:
+                rows.append([_btn(f"✅ {remote.actions(t)['done']}", "tV", tid), _btn("Skip", "ti", tid)])
         if not t["wish"]:
             rows.append([_btn(f"💬 {human.SEND_BACK}", "tc", tid)])   # the task « en cours » again, the IA takes it with the text
         if t["status"] == "bloque":
@@ -924,6 +930,32 @@ def task_finish_confirm(con, tid: int) -> tuple[str, list]:
     else:
         raise Refused(f"Task #{tid}: nothing to approve ({TASK_FR.get(t['status'], t['status'])})")
     return confirm(q, ("tVx", tid), ("t", tid), yes)
+
+
+AGAIN = "It was already pressed once and the site did not confirm it: signing sends it again. "
+
+
+def task_sign_confirm(con, tid: int) -> tuple[str, list]:
+    """The text as it will leave, then one tap to sign it: the fingerprint of what is written here goes with the tap."""
+    from . import remote, signing
+    t = _task_row(con, tid)
+    seal = signing.shown(t)
+    if not seal:
+        raise Refused(f"Task #{tid}: nothing to sign ({TASK_FR.get(t['status'], t['status'])}), open its page")
+    parts = [(f"<b>{_esc(x['name'])}</b>\n" if x["name"] else "") + _esc(x["text"]) for x in seal["texts"]]
+    parts += [_esc(seal["around"])] if seal["around"] else []
+    parts += ["\n".join(("☑ " if on else "☐ ") + _esc(name) for name, on in seal["boxes"])] if seal["boxes"] else []
+    extra = [service.plural(seal[k], one) for k, one in (("images", "image"), ("videos", "video")) if seal[k]]
+    if extra:
+        parts.append(f"<i>With {_esc(' and '.join(extra))}</i>")
+    body = "\n\n".join(parts)
+    head = f"<b>{_esc(_pname(t['identity']))}</b> on {_esc(seal['site'])}, task #{tid}\n\n"
+    foot = f"\n\nSign to press “{_esc(seal['button'])}”. " + ("Only the form is shown here: take over to see the whole page. " if seal["beyond"] else "") + (AGAIN if seal["again"] else "") + ("This may spend money or erase something." if seal["careful"] else "")
+    back = _btn("No, go back", "t", tid)
+    if len(head) + len(body) + len(foot) > MSG_MAX - 50 or seal["cut"]:   # never signed on half a text
+        return (head + "This text is too long to show here: open the page to read it all.",
+                _rows([_url("📱 Take over", remote.link(tid))], [back]))
+    return head + body + foot, _rows([_btn(f"✍️ Sign “{seal['button'][:30]}”", "tGx", tid, seal["seen"])], [back])
 
 
 def cooldown_confirm(key: str, back: tuple) -> tuple[str, list]:
@@ -1479,6 +1511,12 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
         if action == "tf":
             note = human.step_done(con, tid, "Telegram")
             return (*task(con, tid), f"Task #{tid}: {note}"[:190])
+        if action == "tG":
+            return (*task_sign_confirm(con, tid), "")
+        if action == "tGx":
+            from . import signing
+            note = signing.request(con, tid, args[1], "Telegram", "phone")
+            return (*task(con, tid), note[:190])
         if action == "tV":
             return (*task_finish_confirm(con, tid), "")
         if action == "tVx":

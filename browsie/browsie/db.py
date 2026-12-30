@@ -67,8 +67,9 @@ def pending_wishes(con, now: float | None = None, age: float = 60) -> dict:
     now = now if now is not None else time.time()
     wishes = con.execute("select count(*), min(updated_at) from tasks where wish != '' and updated_at < ?", (now - age,)).fetchone()
     launches = con.execute("select count(*), min(launch_at) from tasks where launch='demandee' and launch_at < ?", (now - age,)).fetchone()
-    oldest = min([x for x in (wishes[1], launches[1]) if x], default=None)
-    return {"wishes": wishes[0], "launches": launches[0], "count": wishes[0] + launches[0],
+    signs = con.execute("select count(*), min(updated_at) from tasks where signing in ('sign','retype') and updated_at < ?", (now - age,)).fetchone()
+    oldest = min([x for x in (wishes[1], launches[1], signs[1]) if x], default=None)
+    return {"wishes": wishes[0] + signs[0], "launches": launches[0], "count": wishes[0] + launches[0] + signs[0],
             "oldest_s": round(now - oldest) if oldest else 0}
 
 SCHEMA = """
@@ -113,6 +114,9 @@ create table if not exists tasks (
   wish text not null default '',              -- asked from the back-office or Telegram, done by the host (launcher.wishes): '' | stop | delete | termine
   followup text not null default '',          -- instructions added to a task, waiting for its next harness run (launcher.py)
   typed text not null default '',             -- the text of the last `admin type` on its kept page: a_valider checks it is still there
+  seal text not null default '',              -- JSON: what « Sign » would approve on its kept page, and its fingerprint (signing.py)
+  signing text not null default '',           -- '' | sign | retype (asked by the human) | pressing | unsure (signing.py)
+  retype text not null default '',            -- the text the human corrected, until the host has typed it
   final_click text not null default '',       -- the site's own label of the click left to the human (« Submit », « Post all »): a_valider's button says it
   schedule integer,                            -- the schedule (schedules.id) that created it, NULL = made by hand
   created_by text not null default '');        -- who created it (provenance.py): backoffice | telegram | schedule:N | unit:NAME | routine:ID | session:XXXXXXXX | watch | terminal; '' = not known
@@ -149,6 +153,11 @@ create table if not exists login_snapshots (  -- at a login hand-off, the cookie
   task_id integer not null, site text not null, names text not null, primary key (task_id, site));
 create table if not exists cookie_bases (    -- a task copy's persistent cookies as they were at its first command: {key: [sha256 prefix, expiry]},
   task_id integer primary key, taken_at real not null, data text not null);   -- never a value (service.sync_renewals, #145)
+create table if not exists signatures (      -- each « Sign » the human tapped (signing.py): what was shown, from where, what came of it
+  id integer primary key autoincrement, task_id integer not null, digest text not null, button text not null, preview text not null,
+  source text not null, device text not null default '', asked_at real not null, done_at real,
+  outcome text not null default '',            -- '' = asked | done | unsure | changed | gone | covered | refused | busy | error | dropped
+  url text not null default '');               -- the page after the click
 create table if not exists events (
   id integer primary key autoincrement, task_id integer not null references tasks(id),
   ts real not null, kind text not null, message text not null);
@@ -176,6 +185,7 @@ MIGRATIONS = {
               "launch": "text not null default ''", "launch_at": "real",
               "launch_engine": "text not null default ''", "decision_engine": "text not null default ''", "quiet": "integer not null default 0",
               "output": "text not null default ''", "wish": "text not null default ''",
+              "seal": "text not null default ''", "signing": "text not null default ''", "retype": "text not null default ''",
               "followup": "text not null default ''", "typed": "text not null default ''", "schedule": "integer",
               "final_click": "text not null default ''", "depth": "text not null default 'normal'",
               "created_by": "text not null default ''"},
