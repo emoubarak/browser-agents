@@ -376,3 +376,40 @@ def test_an_ai_installed_in_windows_only_is_not_taken_for_one_that_runs_here(mon
 def test_the_windows_installer_is_ascii():
     """Windows PowerShell 5.1 reads a file without a BOM in the machine's old code page: one accent breaks a string."""
     (Path(__file__).resolve().parents[2] / "install.ps1").read_bytes().decode("ascii")
+
+
+# --- a Mac, through a Linux virtual machine; ARM computers ---
+
+def test_on_a_mac_the_link_is_left_for_the_script_that_opens_it(monkeypatch, opened, tmp_path):
+    monkeypatch.setenv("SSH_CONNECTION", "1 2 3 4")   # the virtual machine is reached that way
+    monkeypatch.setenv("BROWSIE_OPEN_TO", str(tmp_path / "link"))
+    assert start._open("http://127.0.0.1:8090/signin/x") is True
+    assert (tmp_path / "link").read_text() == "http://127.0.0.1:8090/signin/x" and opened == []
+
+
+@pytest.mark.parametrize("machine, base", [("aarch64", "3.1.6"), ("arm64", "3.1.6"), ("x86_64", None)])
+def test_an_arm_computer_builds_on_a_base_that_has_an_arm_image(monkeypatch, machine, base):
+    built = []
+    monkeypatch.setattr(runtime.os, "uname", lambda: type("U", (), {"machine": machine, "release": "6"})())
+    monkeypatch.setattr(runtime, "engine", lambda: "podman")
+    monkeypatch.setattr(runtime.subprocess, "Popen", lambda cmd, **kw: built.append(cmd))
+    runtime.build_worker()
+    assert [a for a in built[0] if a.startswith("NEKO=")] == ([f"NEKO={base}"] if base else [])
+
+
+@pytest.mark.parametrize("mac", [True, False])
+def test_the_app_knows_it_is_on_a_mac(monkeypatch, mac):
+    monkeypatch.delenv("BROWSIE_ON", raising=False)
+    monkeypatch.setattr(runtime, "in_mac_vm", lambda: mac)
+    monkeypatch.setattr(runtime, "engine", lambda: "podman")
+    runtime.compose_files(workers=False)
+    assert (os.environ.pop("BROWSIE_ON", "") == "mac") is mac
+    assert "BROWSIE_ON: ${BROWSIE_ON:-}" in (runtime.CODE / "compose.yaml").read_text()
+
+
+@pytest.mark.parametrize("uv, added", [("/opt/mise/uv", ":/opt/mise"), ("/usr/bin/uv", ""), (str(Path.home() / ".local/bin/uv"), ""), (None, "")])
+def test_the_background_service_finds_uv_where_it_is(monkeypatch, uv, added):
+    monkeypatch.delenv("UV", raising=False)
+    if uv:
+        monkeypatch.setenv("UV", uv)
+    assert f'Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin{added}"\n' in cli.reconciler_unit()

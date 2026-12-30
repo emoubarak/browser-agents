@@ -37,6 +37,9 @@ jobs:
         if: always()
         run: |
           if [ -x ~/.browsie/admin ]; then ~/.browsie/admin doctor; ~/.browsie/linux free -m; else ~/browsie/bin/admin doctor; free -m; fi || true
+          in_linux() { if [ -x ~/.browsie/linux ]; then ~/.browsie/linux "$@"; else "$@"; fi; }
+          in_linux systemctl --user status browsie-reconciler --no-pager || true
+          in_linux journalctl --user -u browsie-reconciler --no-pager -n 60 || true
           tail -50 ~/.lima/browsie/serial*.log 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
