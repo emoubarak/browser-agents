@@ -24,13 +24,13 @@ import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import db, outputs, remote, schedule, service
+from . import db, outputs, remote, schedule, service, signin
 from .runtime import WORKSPACES
 
 basic = HTTPBasic(realm="browsie", auto_error=False)
@@ -67,12 +67,23 @@ def remember_cookie() -> tuple[str, str]:
     return name, hmac.new(pw.encode(), b"browsie-remember-v1", hashlib.sha256).hexdigest() if pw else ""
 
 
+def _remember(request: Request, response) -> None:
+    name, value = remember_cookie()
+    response.set_cookie(name, value, max_age=REMEMBER_DAYS * 86400, path="/", httponly=True, samesite="lax",
+                        secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https")
+
+
 @app.middleware("http")
 async def remember_device(request: Request, call_next):
     """Chrome keeps Basic credentials in memory only: when Android closes the installed app on the phone, the next opening
     asks for the password again. After one good sign-in, a cookie (HttpOnly, 180 days) stands in for it. Writes still need
     the X-Requested-With header (CSRF), checked by `auth` as before."""
     name, value = remember_cookie()
+    if request.url.path.startswith("/signin/"):   # the link `admin start` printed (signin.py); a used one: the app asks the password
+        response = RedirectResponse("/", 303, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+        if value and request.method == "GET" and signin.take(DATA, request.url.path.removeprefix("/signin/")):
+            _remember(request, response)
+        return response
     has = bool(value) and secrets.compare_digest(request.cookies.get(name, ""), value)
     sent = "authorization" in request.headers
     if has and not sent:
@@ -80,8 +91,7 @@ async def remember_device(request: Request, call_next):
         request.scope["headers"] = [*request.scope["headers"], (b"authorization", f"Basic {token}".encode())]
     response = await call_next(request)
     if value and sent and not has and response.status_code < 400:
-        response.set_cookie(name, value, max_age=REMEMBER_DAYS * 86400, path="/", httponly=True, samesite="lax",
-                            secure=request.headers.get("x-forwarded-proto", request.url.scheme) == "https")
+        _remember(request, response)
     return response
 
 # /api/tasks is ~260 KB of JSON, read again on every change: ~4x smaller (60 KB) over the tailnet (phone). Starlette leaves
@@ -518,6 +528,13 @@ def create_task(body: NewTask):
     if body.launch:
         refused(service.request_launch, tid, body.launch)
     return {"id": tid}
+
+
+@app.post("/api/sample", status_code=201)
+def create_sample():
+    """The sample task (sample.py), created and asked for in one click; the one already going on when there is one."""
+    from . import sample
+    return refused(sample.ask)
 
 
 class Launch(BaseModel):

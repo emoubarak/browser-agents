@@ -21,7 +21,7 @@ RUN echo "chrome refresh ${CHROME_REFRESH}" && apt-get update \
     && rm -rf /var/lib/apt/lists/* && google-chrome --version
 
 # Neko runs Chrome as `neko` (uid 1000 = the usual first user: the host profile folder is writable from inside).
-# Another host uid? build with --build-arg WORKER_UID=$(id -u).
+# Docker maps no uid: `admin build` passes this account's as WORKER_UID.
 ARG WORKER_UID=1000
 RUN if [ "$WORKER_UID" != 1000 ]; then usermod -u ${WORKER_UID} neko && chown -R neko /home/neko /profile; fi
 
@@ -42,32 +42,10 @@ COPY policies/jev.json /etc/opt/chrome/policies/managed/policies.json
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/gl-flags && chmod 0644 /usr/local/bin/proxy-relay.py /usr/local/share/browsie/proxy-relay.conf \
       /etc/neko/supervisord/google-chrome.conf /etc/neko/supervisord/cdp-forward.conf /etc/opt/chrome/policies/managed/policies.json
 
-# Neko declares a virtual touchscreen (10 touch points) to X: a Linux desktop should report none. Drop it
-# (mouse and keyboard stay; NEKO_DESKTOP_INPUT_ENABLED=false makes Neko use plain X input instead).
-RUN python3 - <<'PY'
-import re
-p = "/etc/neko/xorg.conf"
-s = open(p).read()
-s = re.sub(r'Section "InputDevice"\s*Identifier "dummy_touchscreen".*?EndSection\n', '', s, flags=re.S)
-s = s.replace('InputDevice  "dummy_touchscreen" "CorePointer"\n', '')
-s = s.replace('InputDevice  "dummy_mouse"\n', 'InputDevice  "dummy_mouse" "CorePointer"\n')
-open(p, "w").write(s)
-PY
-
-# The screen's media watchdog (#164): Neko's client keeps the last frame when the WebRTC connection dies (the viewer's
-# tailscaled restarted) and never reconnects. The script reloads the page once the host answers again, or says the video
-# was lost with a « Reload » button. It is added to Neko's own index.html, so it covers every way of opening the screen.
-# The build fails if the base page no longer has the <head> it hooks into (a bumped base).
+# Neko's own files: no virtual touchscreen, and the screen's media watchdog in its page (#164). The why is in the script.
 COPY neko-watchdog.js /var/www/neko-watchdog.js
-RUN chmod 0644 /var/www/neko-watchdog.js && python3 - <<'PY'
-p = "/var/www/index.html"
-s = open(p).read()
-tag = '<script src="neko-watchdog.js"></script>'
-assert "<head>" in s, "Neko's index.html has no <head>: update the watchdog hook"
-if tag not in s:
-    s = s.replace("<head>", "<head>" + tag, 1)
-    open(p, "w").write(s)
-PY
+COPY patch-neko.py /tmp/patch-neko.py
+RUN chmod 0644 /var/www/neko-watchdog.js && python3 /tmp/patch-neko.py && rm /tmp/patch-neko.py
 
 # Fingerprint consistency: keep timezone and language fixed for the life of an identity. TZ here is only the default
 # of a bare `podman run`: every compose service gets its own (runtime.worker_tz: the exit IP's zone, or the proxy's).

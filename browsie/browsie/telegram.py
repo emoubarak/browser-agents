@@ -508,8 +508,8 @@ def profile(con, name: str) -> tuple[str, list]:
     state = PROF_FR.get(p["observed"], p["observed"]) + ((" → asleep" if p["desired"] == "sleeping" else " → stopped")
                                                          if p["desired"] != "running" and p["observed"] == "running" else "")
     accs = p["account_status"]
-    tag = {"ok": "✓ ", "lost": "", "unchecked": "", "extra": ""}
-    suffix = {"ok": "", "lost": " (logged out?)", "unchecked": "", "extra": " (detected)"}
+    tag = {"ok": "✓ ", "lost": "", "unchecked": "", "extra": "", "new": ""}
+    suffix = {"ok": "", "lost": " (logged out?)", "unchecked": "", "extra": " (detected)", "new": " (not signed in yet)"}
     lines = [f"<b>{_esc(name)}</b> · {ICON.get(p['observed'], '')} {state}"]
     if p["notes"]:
         lines.append(_esc(p["notes"]))

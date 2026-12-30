@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from . import db, decision, depth, egress, lanes, net, outputs, provenance, reconciler, service
 from .runtime import (BACKOFFICE_IMAGE, BACKOFFICE_PORT, CODE, DATA, DRIVERS, HOME, INSTANCE, PROFILES_DIR, RECONCILER_UNIT,
-                      SHARED, WORKER_IMAGE, compose_cmd, compose_files, engine, image_id, load_env, own_scope, project_filter,
+                      SHARED, WORKER_IMAGE, build_worker, compose_cmd, compose_files, engine, image_id, load_env, own_scope, pod_args, project_filter,
                       prune_replaced, relay_dir, remember_replaced)
 from .service import screen_link
 
@@ -201,7 +201,7 @@ def cmd_profile(a) -> None:
             if not a.file:
                 sys.exit("--file archive.tar.gz is required")
             service.create_profile(con, a.name, "imported")
-            con.execute("update identities set desired='stopped' where name=?", (a.name,))
+            con.execute("update identities set desired='stopped', signed=null where name=?", (a.name,))   # its logins come with it
             con.commit()
             PROFILES_DIR.mkdir(exist_ok=True)
             subprocess.run(["tar", "xzf", a.file, "-C", str(PROFILES_DIR), "--transform", f"s|^[^/]*|{a.name}|"], check=True)
@@ -280,8 +280,9 @@ def cmd_daemon(a) -> None:
     unit_dir = Path.home() / ".config/systemd/user"
     unit = unit_dir / RECONCILER_UNIT
     if a.action == "run":
-        from . import migrate_engines
+        from . import launcher, migrate_engines
         migrate_engines.at_start()
+        launcher.widen_path()
         reconciler.run_forever()
     elif a.action == "install":
         unit_dir.mkdir(parents=True, exist_ok=True)
@@ -533,9 +534,11 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read"):
         sys.exit(str(exc))
     # a copy just made or stopped by the reaper, or a --shared task's profile woken from its sleep (ensure_worker):
     # started now and waited for (a profile going to sleep says so before its browser stops: reconciler)
-    if ident["desired"] == "running" and ident["observed"] != "running":
-        reconciler.reconcile_once()
-        ident = service._get(con, ident["name"])   # re-read: the reconciler may have moved its ports (ensure_ports)
+    if ident["desired"] == "running":
+        if ident["observed"] != "running":
+            reconciler.reconcile_once()
+            ident = service._get(con, ident["name"])   # re-read: the reconciler may have moved its ports (ensure_ports)
+        # also when the background service started it a moment ago: its port answers before Chrome does. Milliseconds when it is up
         if ident["observed"] != "error":   # a browser that failed to start: say so now (preflight), not after 90 s
             service.wait_ready(ident["cdp_port"])
     # preflight: a clear message beats a cryptic CDP error mid-run
@@ -2080,10 +2083,7 @@ def cmd_build(a) -> None:
     """Rebuild the worker image after editing worker/ (running workers keep the old one until recreated)."""
     load_env()
     old = image_id(WORKER_IMAGE)
-    # CHROME_REFRESH: the Containerfile's Chrome upgrade layer runs again once a day instead of coming from the cache, so
-    # a rebuild brings the current stable Chrome (#49: a cached image was 7 majors behind)
-    rc = subprocess.call([engine(), "build", "-t", WORKER_IMAGE, "--build-arg", f"CHROME_REFRESH={time.strftime('%Y-%m-%d')}",
-                          str(CODE / "worker")])
+    rc = build_worker().wait()
     remember_replaced(old, WORKER_IMAGE)   # removed by the sweep once the workers running it are recreated
     if rc == 0:
         from . import worker_chrome   # the doctor compares it with Google's stable (#54): read it once, at the build
@@ -2126,23 +2126,34 @@ def cmd_serve(a) -> None:
     load_env()
     if not os.environ.get("BACKOFFICE_PASSWORD") and os.environ.get("BACKOFFICE_AUTH", "").strip().lower() not in ("off", "none", "0", "false", "no"):
         sys.exit("BACKOFFICE_PASSWORD is not set in the secrets env file: the back-office can now create profiles, so it needs a password (or BACKOFFICE_AUTH=off on a private network)")
+    sys.exit(serve())
+
+
+def serve(log=None) -> int:
+    """Build and start the back-office container; `log`: where compose's own output goes (None: the terminal)."""
     files = compose_files(workers=False)
+    out = {"stdout": log, "stderr": subprocess.STDOUT} if log else {}
     DATA.mkdir(exist_ok=True)
     SHARED.mkdir(parents=True, exist_ok=True)
     (DATA / "backoffice.enabled").touch()   # tells the reconciler to keep the back-office reachable
     old = image_id(BACKOFFICE_IMAGE)
-    build = subprocess.call(compose_cmd() + files + ["build", "backoffice"], cwd=HOME)
+    build = subprocess.call(compose_cmd() + [*pod_args()] + files + ["build", "backoffice"], cwd=HOME, **out)
     if build:
-        sys.exit(build)
+        return build
     remember_replaced(old, BACKOFFICE_IMAGE)
     # podman-compose cannot replace a container whose network the workers share ("network is being used") and
     # silently keeps the OLD one: remove it ourselves, then bring the new image up. Workers are not touched.
     ids = subprocess.run([engine(), "ps", "-aq", *project_filter("backoffice")], capture_output=True, text=True).stdout.split()
     if ids:
         subprocess.run([engine(), "rm", "-f", *ids], capture_output=True)
-    rc = subprocess.call(own_scope() + compose_cmd() + files + ["up", "-d", "backoffice"], cwd=HOME)
+    rc = subprocess.call(own_scope() + compose_cmd() + [*pod_args()] + files + ["up", "-d", "backoffice"], cwd=HOME, **out)
     prune_replaced()   # the old back-office image runs nowhere now
-    sys.exit(rc)
+    return rc
+
+
+def cmd_start(a) -> None:
+    from . import start
+    sys.exit(start.start(serve, reconciler_unit(), show=not a.no_open))
 
 
 def agent_mode() -> bool:
@@ -2561,7 +2572,10 @@ def main() -> None:
                          "(~/.claude/skills, ~/.agents/skills) and a `browsie` command usable from any folder")
     psk.add_argument("action", nargs="?", default="install", choices=["install", "uninstall", "status"])
     psk.add_argument("--name", default="browsie", help="the command's name in ~/.local/bin (one per instance)")
-    sub.add_parser("serve", help="start the back-office")
+    pstart = sub.add_parser("start", help="everything in one command: password, browser image, background service, app; prints a "
+                            "link that opens the app signed in")
+    pstart.add_argument("--no-open", action="store_true", help="print the link without opening it")
+    sub.add_parser("serve", help="rebuild and start the back-office only")
     sub.add_parser("build", help="rebuild the worker image")
     pdoc = sub.add_parser("doctor", help="audit the whole system (secrets, services, workers, network)")
     pdoc.add_argument("--json", action="store_true", help="[{status, name, detail}] on stdout")
@@ -2577,7 +2591,7 @@ def main() -> None:
     pd = sub.add_parser("daemon", help="the reconciler as a service"); pd.add_argument("action", choices=["run", "install", "uninstall", "status"])
     a = p.parse_args()
     agent_gate(a)
-    {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "serve": cmd_serve,
+    {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
      "egress": cmd_egress, "claude": cmd_claude, "schedule": cmd_schedule, "ask": cmd_ask,

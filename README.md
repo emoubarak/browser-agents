@@ -33,7 +33,7 @@ Most browser automation breaks the moment a session expires or a site asks for a
 
 ## The back-office
 
-`bin/admin serve` starts the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). **To do** shows what waits for you: one sentence, a capture of the page, one button. **History** keeps every task, and a finished one ends on a receipt: result, files, last page, time, and cost. On desktop, a toggle collapses the sidebar to a narrow icon rail that keeps **New task** and the views reachable, and remembers the choice across reloads.
+`bin/admin start` opens the local web app on `http://127.0.0.1:8090` (installable as a web app on your phone). **To do** shows what waits for you: one sentence, a capture of the page, one button. **History** keeps every task, and a finished one ends on a receipt: result, files, last page, time, and cost. On desktop, a toggle collapses the sidebar to a narrow icon rail that keeps **New task** and the views reachable, and remembers the choice across reloads.
 
 <p align="center">
   <picture>
@@ -74,22 +74,28 @@ flowchart LR
 
 ## Install
 
-Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is bundled: pick any OpenAI-compatible API, local server (such as llama-swap or Ollama), or CLI agent in **Settings** or `config.toml` ([`docs/engines.md`](docs/engines.md)). Plain reads (`admin read`) need no model. The default click model, Jev, needs a `TYPESAFE_API_KEY` in your environment; any other model can take its place.
+On Linux (x86-64) with `podman` or Docker:
 
 ```bash
-git clone https://github.com/mahdidaemon/browsie.git
-cd browsie
-cp .env.example .env            # secrets (gitignored, chmod 600): BACKOFFICE_PASSWORD, API keys
-bin/admin install --enable      # once: creates config.toml and enables the user reconciler
-bin/admin profile add work      # creates a profile and prints its live browser link to sign in once
-bin/admin serve                 # opens the back-office on http://127.0.0.1:8090
+curl -fsSL https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh | sh
 ```
 
-Once signed in and configured (via `#settings` or `bin/admin config --path`), queue and run your first task:
+It asks before using `sudo` (only when git or podman is missing), adds [`uv`](https://docs.astral.sh/uv/) to your account if you do not have it, puts Browsie in `~/browsie`, downloads its browser (about 2.4 GB, once), and opens the app signed in. Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then `bin/admin start` does the same.
+
+The app then takes you through three steps:
+
+1. **See it work.** A sample order on a public demo shop, where you make the last click. No AI, no account, nothing is bought.
+2. **Connect your AI.** Browsie uses the one already on your computer (Claude Code, OpenCode, Antigravity, Pi) with its own login. Any OpenAI-compatible API or local server works too, in **Settings** or `config.toml` ([`docs/engines.md`](docs/engines.md)).
+3. **Create your first agent.** Name the sites it works on, and sign in to them once.
+
+No model is bundled. Plain reads (`admin read`) need none. A separate click model (Jev with a `TYPESAFE_API_KEY`, or any other) is optional: without one, your AI picks the clicks itself.
+
+The same from a terminal:
 
 ```bash
+bin/admin profile add work            # an agent, and the link to sign in once
 bin/admin task add work "Read the 12 newest listings on example.com" --sites example.com
-bin/admin run 1 --sites example.com   # autopilot: picks clicks and stops on any human step
+bin/admin claude 1                    # your AI does it, and stops on any human step
 ```
 
 Expose the back-office, the take-over page, and the Neko/WebRTC ports to your phone over `tailscale serve` (or a private reverse proxy), never on a public interface: anyone who reaches a worker controls its logged-in browser. See [`docs/deploy.md`](docs/deploy.md) for port ranges, Tailscale setup, multiple instances, and backups.

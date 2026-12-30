@@ -167,6 +167,7 @@ def test_a_site_learned_after_the_last_read_is_not_called_logged_out(tmpdb, monk
     service.set_accounts(tmpdb, "p", ["exemple.fr"])
     monkeypatch.setattr(service, "learned_login_cookies", lambda: {"exemple.fr": {"sid"}})
     monkeypatch.setattr(service, "login_cookies_learned_at", lambda: {"exemple.fr": 1000.0})
+    service.note_signed(tmpdb, "p", ["exemple.fr"])   # signed in there once
     state = lambda: [p for p in service.list_profiles(tmpdb) if p["name"] == "p"][0]["account_status"][0]["state"]
     for read_at, want in ((None, "unchecked"), (500, "unchecked"), (2000, "lost")):
         tmpdb.execute("update identities set sites_at=? where name='p'", (read_at,))

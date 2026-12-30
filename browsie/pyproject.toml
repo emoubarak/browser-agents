@@ -19,3 +19,7 @@ packages = ["browsie"]
 dev = [
     "pytest>=9.1.1",
 ]
+host = ["podman-compose>=1.6"]   # starts the containers under podman (runtime.compose_cmd); the back-office image has no use for it
+
+[tool.uv]
+default-groups = ["dev", "host"]

@@ -42,7 +42,7 @@ async function go(start){
       p=await profile();
       if(p&&p.observed==="error"&&Date.now()-T0>8000){   /* l'erreur d'avant ce démarrage reste affichée quelques secondes */say("The browser did not start",p.message||"startup error",true);retry("Retry");return}
       if(p&&p.observed==="running"&&await answers(p.vnc_url)){location.replace(BARE?p.vnc_url.replace("embed=1","cast=1"):p.vnc_url);return}
-      if(Date.now()-T0>MAX){say("The browser is not responding","Still nothing after 2 minutes. Try again; if it keeps happening, check the machine's health in the back-office.",true);retry("Retry");return}
+      if(Date.now()-T0>MAX){say("The browser is not responding","Still nothing after 2 minutes. Try again; if it keeps happening, look at Settings, This computer, in the app.",true);retry("Retry");return}
       await new Promise(r=>setTimeout(r,1000))}
   }catch(e){say("Could not wake it",String(e.message||e)+": check the connection to the PC.",true);retry("Retry")}}
 go(false);

@@ -11,6 +11,7 @@ back-office port, worker ports, reconciler unit, compose project and daemon name
 What every instance shares is machine-wide (SHARED: site cooldowns and per-site pacing), because all of them leave
 through the same IP.
 """
+import functools
 import hashlib
 import json
 import os
@@ -206,10 +207,24 @@ class Driver(Protocol):
 def compose_cmd() -> list[str]:
     if os.environ.get("COMPOSE_CMD"):
         return os.environ["COMPOSE_CMD"].split()
-    for cand in (["podman", "compose"], ["podman-compose"], ["docker", "compose"]):
-        if shutil.which(cand[0]):
-            return cand
-    sys.exit("no podman/docker compose found (set COMPOSE_CMD)")
+    if shutil.which("podman"):
+        # podman-compose comes with this environment (pyproject.toml, group `host`): a distribution's own can be too old.
+        # Ubuntu 24.04's 1.0.6 took the whole project down whenever one service changed: opening the app removed the browsers.
+        ours = Path(sys.executable).with_name("podman-compose")
+        return [str(ours)] if ours.exists() else ["podman", "compose"]
+    if shutil.which("docker"):
+        return ["docker", "compose"]
+    sys.exit("podman or Docker is needed to run the browsers: install one of them, then start again")
+
+
+@functools.lru_cache(maxsize=1)
+def pod_args() -> tuple[str, ...]:
+    """No pod on a new podman install: podman-compose puts a project in one, and podman 4.9 (Ubuntu 24.04) refuses a container
+    that has both a pod and `userns_mode`. An instance already in its pod stays there: nothing is recreated."""
+    cmd = compose_cmd()
+    if not cmd[0].endswith("podman-compose") or not subprocess.run(["podman", "pod", "exists", f"pod_{PROJECT}"], capture_output=True).returncode:
+        return ()
+    return ("--in-pod=false",)
 
 
 def own_scope() -> list[str]:
@@ -235,9 +250,16 @@ def load_env() -> None:
     _load_file(ENV_FILE, skip=(BYPASS,))   # bypass_enabled reads that one, live
 
 
+def label_format(key: str) -> str:
+    """How `ps --format` prints a container's label: podman 4 has no `.Label`, Docker's `.Labels` is one text."""
+    return '{{index .Labels "%s"}}' % key if engine() == "podman" else '{{.Label "%s"}}' % key
+
+
 def compose_files(workers: bool = True) -> list[str]:
     """The engine's compose.yaml (the back-office; paths come from the environment above) and this instance's
     generated workers file, under this instance's project name."""
+    if engine() == "docker":   # Docker maps no uid: the back-office writes data/ as this account, not as root
+        os.environ.setdefault("BACKOFFICE_USER", f"{os.getuid()}:{os.getgid()}")
     return (["-p", PROJECT, "-f", str(CODE / "compose.yaml")]
             + (["-f", str(WORKERS_FILE)] if workers and WORKERS_FILE.exists() else []))
 
@@ -249,7 +271,7 @@ def project_filter(service: str) -> list[str]:
 
 
 def image_knows_proxy() -> bool:
-    p = subprocess.run([engine(), "image", "inspect", "--format", '{{index .Labels "jev.proxy"}}', WORKER_IMAGE],
+    p = subprocess.run([engine(), "image", "inspect", "--format", '{{index .Config.Labels "jev.proxy"}}', WORKER_IMAGE],
                        capture_output=True, text=True)
     return p.returncode == 0 and p.stdout.strip() == "1"
 
@@ -260,6 +282,28 @@ OLD_IMAGES = DATA / "old-images.json"   # images our rebuilds replaced, removed 
 def image_id(tag: str) -> str | None:
     p = subprocess.run([engine(), "image", "inspect", "--format", "{{.Id}}", tag], capture_output=True, text=True)
     return p.stdout.strip() or None if p.returncode == 0 else None
+
+
+def worker_uid() -> int:
+    """The uid of the worker's own user, which must own the profile folder. podman's keep-id maps this account onto 1000;
+    Docker maps nothing, so the image is built with this account's uid."""
+    return 1000 if engine() == "podman" else os.getuid() or 1000
+
+
+def build_worker(**popen) -> subprocess.Popen:
+    """Start building the browser image. Docker goes through compose, which is always there: `docker build` needs the buildx plugin."""
+    # CHROME_REFRESH: the Containerfile's Chrome upgrade layer runs again once a day instead of coming from the cache, so
+    # a rebuild brings the current stable Chrome (#49: a cached image was 7 majors behind)
+    args = {"CHROME_REFRESH": time.strftime("%Y-%m-%d"), "WORKER_UID": str(worker_uid())}
+    if engine() == "podman":
+        flags = [x for k, v in args.items() for x in ("--build-arg", f"{k}={v}")]
+        return subprocess.Popen(["podman", "build", "-t", WORKER_IMAGE, *flags, str(CODE / "worker")], **popen)
+    spec = {"services": {"worker": {"image": WORKER_IMAGE, "build": {
+        "context": str(CODE / "worker"), "dockerfile": "Containerfile", "args": args}}}}
+    with tempfile.TemporaryFile("w+") as f:   # JSON is YAML
+        json.dump(spec, f)
+        f.seek(0)
+        return subprocess.Popen([*compose_cmd(), "-p", PROJECT, "-f", "-", "--progress", "plain", "build", "worker"], stdin=f, **popen)
 
 
 def remember_replaced(old: str | None, tag: str) -> None:
@@ -287,7 +331,7 @@ def prune_replaced() -> list[str]:
         return []
     removed, keep = [], []
     for i in ids:
-        if subprocess.run([engine(), "image", "exists", i]).returncode != 0:
+        if image_id(i) is None:
             continue
         if subprocess.run([engine(), "ps", "-a", "-q", "--filter", f"ancestor={i}"], capture_output=True, text=True).stdout.strip():
             keep.append(i)
@@ -532,13 +576,18 @@ class ComposeDriver:
                 f.unlink(missing_ok=True)
         for r in rows:
             # rootless podman: keep-id maps your host uid onto the container's uid 1000, so the profile folder
-            # stays yours. Docker: Neko's uid 1000 is your uid when yours is 1000 (else build with WORKER_UID).
+            # stays yours. Docker: the image is built with your uid (build_worker).
             # Neko starts as root inside the container (its supervisor drops each program to uid 1000): no `user:`.
-            who = '    userns_mode: "keep-id:uid=1000,gid=1000"' if engine() == "podman" else None
+            podman = engine() == "podman"
+            # Docker's own seccomp profile refuses the user namespace Chrome builds its sandbox with: Chrome dies at once (SIGTRAP).
+            # worker/seccomp.json is podman's default (containers-common, Apache-2.0), which allows it: no SYS_ADMIN, no --no-sandbox.
+            who = ('    userns_mode: "keep-id:uid=1000,gid=1000"' if podman else
+                   f"    security_opt: {json.dumps([f'seccomp={CODE / 'worker' / 'seccomp.json'}'])}")
+            build = CODE / "worker" if podman else json.dumps({"context": str(CODE / "worker"), "dockerfile": "Containerfile"})
             mux = media_port(r["novnc_port"])
             # WebRTC media rides ONE port (UDP preferred: low latency; TCP as the fallback that crosses
             # `tailscale serve --tcp`), published on the same number inside and out (Neko advertises it). NEKO_NAT1TO1 = the address your browser reaches this host on.
-            out += [f"  worker-{r['name']}:", f"    image: {WORKER_IMAGE}", f"    build: {CODE / 'worker'}", "    shm_size: 2g",
+            out += [f"  worker-{r['name']}:", f"    image: {WORKER_IMAGE}", f"    build: {build}", "    shm_size: 2g",
                     # podman caps a container at 2048 tasks (threads count): 48 heavy tabs at once (parallel reads, one
                     # browser context per IP) went over it, Chrome's zygote could not fork and the browser never opened
                     # another tab (2026-10-09). A renderer is about 20-40 threads.
@@ -551,7 +600,7 @@ class ComposeDriver:
             # node: podman bakes the device list in at creation, and a whole /dev/dri took card0 with it, which only
             # exists on boots where the OCuLink eGPU comes up; without it every worker failed to start (2026-10-21).
             gpu = ['    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]'] if Path("/dev/dri/renderD128").exists() else []
-            out += gpu + ["    sysctls: [net.ipv6.conf.all.disable_ipv6=1]"] + ([who] if who else [])
+            out += gpu + ["    sysctls: [net.ipv6.conf.all.disable_ipv6=1]", who]
             # a task copy shares its relay's socket folder and /files with its terminal: `:z` (shared label), `:Z`
             # would make them private to one container and the other would get EACCES
             term = has_terminal(r)
@@ -585,7 +634,7 @@ class ComposeDriver:
         proxy = "http://127.0.0.1:3128"
         who = ['    userns_mode: "keep-id:uid=1000,gid=1000"'] if engine() == "podman" else []
         return [f"  term-{name}:", f"    image: {WORKER_IMAGE}", "    network_mode: none", "    hostname: localhost",
-                *who, '    user: "1000:1000"',
+                *who, f'    user: "{worker_uid()}:1000"',
                 '    entrypoint: ["socat", "TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork", "UNIX-CONNECT:/relay/relay.sock"]',
                 "    working_dir: /work",
                 f'    environment: ["HOME=/work", "TZ={tz}", "HTTP_PROXY={proxy}", "HTTPS_PROXY={proxy}", '
@@ -615,13 +664,13 @@ class ComposeDriver:
 
     def _compose(self, *args: str) -> subprocess.CompletedProcess:
         load_env()
-        return subprocess.run(own_scope() + compose_cmd() + compose_files() + list(args), cwd=HOME, capture_output=True,
+        return subprocess.run(own_scope() + compose_cmd() + [*pod_args()] + compose_files() + list(args), cwd=HOME, capture_output=True,
                               text=True)
 
     def states(self) -> dict[str, str]:
         # this instance's containers only: another instance or project on the same engine has its own worker-* services
         out = subprocess.run([engine(), "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}",
-                              "--format", '{{.Label "com.docker.compose.service"}} {{.State}}'],
+                              "--format", label_format("com.docker.compose.service") + " {{.State}}"],
                              capture_output=True, text=True).stdout
         res = {}
         for line in out.splitlines():
@@ -642,12 +691,17 @@ class ComposeDriver:
         if mine and self._screen_password(name) not in (None, mine):   # compose does not see a value passed by name change
             self.remove(name, purge=False)
         # build only when the image is missing: no network/rebuild delay on every restart (`admin build` refreshes it)
-        have = subprocess.run([engine(), "image", "exists", WORKER_IMAGE]).returncode == 0
+        have = image_id(WORKER_IMAGE) is not None
         if have and row and row["proxy"] and not image_knows_proxy():
             # an image older than the proxy feature ignores PROXY_* and Chrome would leave through this machine's IP
             raise RuntimeError("worker image predates the residential proxy: run `admin build`, then start the profile")
         services = [f"worker-{name}"] + ([f"term-{name}"] if term else [])
-        p = self._compose("up", "-d", *([] if have else ["--build"]), *services)
+        if not have:
+            made = build_worker(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            said = made.communicate()[0]
+            if made.returncode:
+                raise RuntimeError("the browser image could not be built: " + said.strip()[-400:])
+        p = self._compose("up", "-d", *services)
         err = p.stderr or p.stdout
         if p.returncode and "no such file" in err and ("overlay-containers" in err or "mounting storage" in err):
             # after a reboot podman kept a record whose storage was gone ("Exited 292 years ago"): every `up` failed,
@@ -722,7 +776,7 @@ class ComposeDriver:
     def terminals(self) -> list[str]:
         """Names of the workers that have a terminal container (stray ones included), this instance only."""
         out = subprocess.run([engine(), "ps", "-a", "--filter", f"label=com.docker.compose.project={PROJECT}",
-                              "--format", '{{.Label "com.docker.compose.service"}}'], capture_output=True, text=True).stdout
+                              "--format", label_format("com.docker.compose.service")], capture_output=True, text=True).stdout
         return [s[len("term-"):] for s in out.split() if s.startswith("term-")]
 
     def stop(self, name: str) -> None:

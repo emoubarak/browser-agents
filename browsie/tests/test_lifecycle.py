@@ -404,7 +404,7 @@ def test_a_container_whose_storage_is_gone_is_dropped_and_made_again(tmpdb, monk
     d = runtime.ComposeDriver()
     monkeypatch.setattr(runtime, "PROFILES_DIR", tmp_path)
     monkeypatch.setattr(d, "regenerate", lambda con: None)
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "sha256:abc\n", ""))
     gone = ('Error: unable to start container "f5": mounting storage for container f5: creating overlay mount to '
             '/s/overlay/de6/merged, mount_data="lowerdir=/s/overlay/de6/empty": no such file or directory')
     calls, removed = [], []

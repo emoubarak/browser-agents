@@ -104,11 +104,31 @@ def step_done(con, tid: int, source: str) -> str:
         clear_cooldown(site)
     why = f"{STEP_FR[t['status']]} done by hand{f' on {site}' if site else ''}"
     _give_back(tid)
+    if t["status"] == "login" and site:
+        from .service import note_signed
+        note_signed(con, t["identity"], [site])
     con.execute("update tasks set status='en_cours', detail=?, updated_at=? where id=?", (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
     said = resume_pilot(con, t, why, source)
     con.commit()
     return f"{why[0].upper()}{why[1:]}. {said}".strip()
+
+
+def _is_sample(t) -> bool:
+    try:
+        return t["launch_engine"] == "sample"
+    except (IndexError, KeyError):
+        return False
+
+
+def _end_sample(con, tid: int, source: str) -> str:
+    """« Skip » or « Can't do it » on the sample task (sample.py): a script has nobody to hand the page back to, so it ends there."""
+    from .service import request_stop
+    said = "The sample stopped before the last click: no order was placed."
+    _give_back(tid)
+    con.execute("update tasks set result=?, final_click='' where id=?", (said, tid))
+    request_stop(con, tid, source)
+    return said
 
 
 def ignore(con, tid: int, source: str) -> str:
@@ -118,6 +138,8 @@ def ignore(con, tid: int, source: str) -> str:
     t = _task(con, tid)
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
+    if _is_sample(t) and t["status"] in db.NEEDS_HUMAN:
+        return _end_sample(con, tid, source)
     if t["status"] == "a_valider":
         click = final_click(t)
         why = f"{f'click “{click}”' if click else 'final click'} skipped by you: nothing is sent"
@@ -232,6 +254,9 @@ def actions(t, site: str = "") -> dict:
                                             "This button sends nothing.")
         out["skip_confirm"] = ("You will not make this click: nothing is sent. The AI carries on with the task if anything "
                                "else is left, otherwise it closes it saying what was not done.")
+        if _is_sample(t):
+            out["skip_confirm"] = "You will not make this click: no order is placed, and the sample ends."
+            out["back"] = False   # no AI behind it to hand the page back to: « Skip » ends it
         out["back_hint"] = "What is wrong or what is left to do (e.g. “use the Home category”, “I published the first one, do the rest”)"
     elif status == "a_verifier":
         out["todo"] = "Read the result, then tap “Done”."
@@ -266,6 +291,8 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
         raise Refused(f"task #{tid}: nothing to send back ({_fr(t['status'])}); an instruction is enough")
     if t["wish"]:
         raise Refused(f"task #{tid}: a request is already in progress")
+    if _is_sample(t):
+        return _end_sample(con, tid, source)
     from .service import request_followup
     if cant and not text.strip():
         raise Refused("say why first")

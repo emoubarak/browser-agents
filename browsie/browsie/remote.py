@@ -1197,7 +1197,7 @@ def gone_page(tid: int, t) -> bytes:
         text = f"Task #{tid} ({status}): nothing left to do here."
         if t["detail"]:
             text += f" {_esc(t['detail'][:200])}"
-        more = f'<a href="{_esc(office_link(tid))}">See the task in the back-office</a>'
+        more = f'<a href="{_esc(office_link(tid))}">See the task</a>'
     # in the back-office's panel (?embed=<its origin>) there is nothing to show: the panel closes and says it
     more += ("<script>(() => { const app = new URLSearchParams(location.search).get('embed'); if (app && parent !== window) "
              "parent.postMessage({browsie: 'over', text: document.querySelector('h1').textContent + '.'}, app); })();</script>")
@@ -1409,7 +1409,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(409, {"ok": False, "error": f"{why[:1].upper()}{why[1:]}."})
             finally:
                 con.close()
-            return self._json(200, {"ok": True, "message": msg, "office": office_link(tid)})
+            return self._json(200, {"ok": True, "message": msg, "office": office_link(tid), "ended": action != "done" and t["launch_engine"] == "sample"})
         if t["status"] not in HUMAN:
             return self._json(409, {"status": t["status"]})
         if not hold(tid, str(body.get("c") or "")):

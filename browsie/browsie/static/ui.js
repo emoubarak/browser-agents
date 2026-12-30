@@ -74,6 +74,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pname = (n) => (n === "ephemere" ? "Ephemeral" : String(n || ""));
+const taskAgent = (t) => (t.launch_engine === "sample" ? "Sample" : pname(t.identity));
 const cleanLabel = (s) => String(s || "").replace(/\s*·\s*/g, " - ");
 const slugify = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|[-._]+$/g, "").slice(0, 48);
 
@@ -357,7 +358,10 @@ function effectiveComposerEngine() {
 
 function shortEngineLabel(keyOrLabel, maxLen = 30) {
   if (!keyOrLabel) return "Don't run yet";
-  const found = state.engines.find((e) => e.key === keyOrLabel);
+  if (keyOrLabel === "sample") return "Sample script";
+  // a model picked in an AI's own catalogue has a readable name there
+  const found = state.engines.find((e) => e.key === keyOrLabel)
+    || (String(keyOrLabel).startsWith("opencode/") && state.harnesses.find((h) => h.id === "opencode")?.providers?.find((p) => p.id === "opencode")?.models?.find((m) => `opencode/${m.id}` === keyOrLabel));
   let cleaned = found
     ? compactEngineLabel(found.label).split("(")[0].trim()
     : compactEngineLabel(String(keyOrLabel).replace(/^(openrouter|opencode-go|opencode)\//, "")).split("(")[0].trim();
@@ -880,6 +884,12 @@ async function refreshSettings() {
   state.settingsData = await getJson("/api/settings");
 }
 
+// The AI a new task starts with: the one chosen, else one installed here, else none (the composer then says to connect one)
+function defaultEngine() {
+  const here = new Set(state.harnesses.filter((h) => h.installed).map((h) => h.id));
+  return chosenAi() || state.engines.find((e) => !e.full && (here.has(e.harness) || e.custom))?.key || "";
+}
+
 async function refreshConfig(includeHarnesses = false) {
   const jobs = [
     getJson("/api/config").catch(() => null),
@@ -895,8 +905,7 @@ async function refreshConfig(includeHarnesses = false) {
     const cur = state.composer.engine;
     const validDyn = cur && (cur.startsWith("openrouter/") || cur.startsWith("opencode/") || cur.startsWith("opencode-go/"));
     if (cur && !validDyn && !state.engines.some((e) => e.key === cur)) {
-      const def = state.engines.find((e) => !e.full && e.default) || state.engines.find((e) => !e.full);
-      state.composer.engine = def ? def.key : "";
+      state.composer.engine = defaultEngine();
       localStorage.setItem("browsie_engine", state.composer.engine);
     }
     if (state.composer.full && !hasMyClaudeVariant(state.composer.engine)) state.composer.full = false;
@@ -945,13 +954,13 @@ async function loadInitial() {
     state.orModels = Array.isArray(orModels) ? orModels : [];
     state.ocModels = Array.isArray(ocModels) ? ocModels : [];
 
-    const def = state.engines.find((e) => !e.full && e.default) || state.engines.find((e) => !e.full);
+    const def = defaultEngine();
     const savedEng = localStorage.getItem("browsie_engine");
     const validDynamic = savedEng && (savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/") || savedEng.startsWith("opencode-go/"));
     if (savedEng !== null && (savedEng === "" || state.engines.some((e) => !e.full && e.key === savedEng) || validDynamic)) {
       state.composer.engine = savedEng;
-    } else if (def) {
-      state.composer.engine = def.key;
+    } else {
+      state.composer.engine = def;
     }
 
     state.loaded = true;
@@ -1118,6 +1127,11 @@ function syncHash(push = false) {
   }
 }
 
+// Nothing here yet: the app opens on the welcome screen, and « To do » leads to it
+function firstDay() {
+  return state.loaded !== false && state.online !== false && !state.profiles.length;
+}
+
 async function applyInitialHash(fromInitial = false) {
   const h = (location.hash || "")
     .replace(/^#taches(?=$|\/)/, "#tasks")
@@ -1162,9 +1176,9 @@ async function applyInitialHash(fromInitial = false) {
     state.mobShowSidebar = false;
     if (!fromInitial) await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
   } else if (h === "#inbox") {
-    state.screen = "inbox";
+    state.screen = firstDay() && !needsTasks().length ? "day1" : "inbox";
     state.mobShowSidebar = false;
-  } else if (h === "#day1" || (!h && state.profiles.length === 0)) {
+  } else if (h === "#day1" || (!h && firstDay())) {
     state.screen = "day1";
   } else if (!h) {
     state.screen = "inbox";
@@ -1173,6 +1187,7 @@ async function applyInitialHash(fromInitial = false) {
 }
 
 async function navigateTo(screen) {
+  if (screen === "inbox" && firstDay() && !needsTasks().length) screen = "day1";
   const push = state.screen !== screen;
   state.screen = screen;
   state.mobShowSidebar = false;
@@ -1289,10 +1304,10 @@ function updateSidebarChrome() {
   $("#nav-runs-count").textContent = fmtCount(runCount());
   $("#mob-inbox-dot").classList.toggle("hidden", needsN === 0);
 
-  $("#nav-inbox").classList.toggle("active", state.screen === "inbox");
+  $("#nav-inbox").classList.toggle("active", state.screen === "inbox" || state.screen === "day1");
   $("#nav-runs").classList.toggle("active", state.screen === "runs");
   $("#nav-room").classList.toggle("active", state.screen === "room");
-  $("#nav-settings").classList.toggle("active", state.screen === "settings" || state.screen === "day1");
+  $("#nav-settings").classList.toggle("active", state.screen === "settings");
   updateHostLed();
 
   const shell = $("#shell");
@@ -1310,10 +1325,10 @@ function updateSidebarChrome() {
     const m = b.dataset.mob;
     const isAct = state.mobShowSidebar
       ? m === "agents"
-      : (m === "inbox" && state.screen === "inbox") || (m === "new" && state.screen === "new") ||
+      : (m === "inbox" && (state.screen === "inbox" || state.screen === "day1")) || (m === "new" && state.screen === "new") ||
         (m === "runs" && (state.screen === "runs" || state.screen === "thread")) ||
         (m === "agents" && (state.screen === "room" || state.screen === "agent")) ||
-        (m === "settings" && (state.screen === "settings" || state.screen === "day1"));
+        (m === "settings" && state.screen === "settings");
     b.classList.toggle("active", isAct);
   });
 
@@ -1715,7 +1730,7 @@ function renderInboxCard(t) {
       <div class="hc-top">
         <div class="hc-who">
           ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`)}
-          <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
+          <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(taskAgent(t))}</button>
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
         <div class="hc-meta">
@@ -1755,7 +1770,7 @@ function renderThreadRowList(list, showAgent = true) {
               <div class="hist-main">
                 <div class="hist-goal" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</div>
                 <div class="hist-sub">
-                  ${showAgent ? `<span class="hist-agent">${esc(pname(t.identity))}</span>` : ""}
+                  ${showAgent ? `<span class="hist-agent">${esc(taskAgent(t))}</span>` : ""}
                   <span class="hist-state"><span class="live-dot ${eff.tone}" title="${esc(eff.label)}"></span>${esc(eff.label)}</span>
                   <span>${esc(ago(t.updated_at || t.created_at))}</span>
                   <span>#${t.id}</span>
@@ -1905,6 +1920,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
   return `
     <div class="${inline ? "composer-inline" : "composer-wrap"}" data-composer-host>
       ${renderAskCard()}
+      ${state.loaded && !defaultEngine() ? `<div class="calm-strip composer-note"><span>No AI is connected yet: a task would wait without starting.</span><button type="button" class="btn subtle sm" data-day1-go>Connect your AI</button></div>` : ""}
       <form class="composer" id="composer-form">
         <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.composer.text)}</textarea>
         <div class="comp-bar">
@@ -2118,9 +2134,7 @@ function renderNewThreadScreen() {
   const target = state.composer.target !== "auto" && !isEph ? state.profiles.find((p) => p.name === state.composer.target) : null;
   const orb = target ? getProfileOrb(target.name) : { color: isEph ? "cobalt" : "tangerine", mode: "none" };
   const mood = target ? profileMood(target.name) : "idle";
-  const recent = target
-    ? state.inboxPreview.filter((t) => t.identity === target.name).slice(0, 3)
-    : state.inboxPreview.slice(0, 3);
+  const recent = state.inboxPreview.filter((t) => t.launch_engine !== "sample" && (!target || t.identity === target.name)).slice(0, 3);
 
   return `
     <header class="view-head flat">
@@ -2376,7 +2390,7 @@ function renderThreadScreen() {
             <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</h1>
             <div class="thread-head-who">
               ${receiptIdx < 0 ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
-              <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(pname(t.identity))}</button>
+              <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(taskAgent(t))}</button>
               <span class="thread-head-meta">${esc(headMeta.join(" · "))}</span>
             </div>
           </div>
@@ -2419,7 +2433,7 @@ function renderThreadScreen() {
               <div class="turn-agent">
                 <div class="turn-agent-head">
                   ${renderOrb(getProfileOrb(t.identity), 26, isLast ? eff.mood : "idle", `ta-${t.id}-${idx}`)}
-                  <span class="turn-agent-name">${esc(pname(t.identity))}</span>
+                  <span class="turn-agent-name">${esc(taskAgent(t))}</span>
                   ${agentEngine ? `<span class="turn-agent-meta">${esc(agentEngine)}</span>` : ""}
                   ${turn.results.length && turn.results[turn.results.length - 1].ts ? `<span class="turn-agent-meta">${esc(ago(turn.results[turn.results.length - 1].ts))}</span>` : ""}
                 </div>
@@ -2497,7 +2511,7 @@ function renderThreadScreen() {
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">Done</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
             </div>
-            <div class="takeover-note">Something to change? Write it below.</div>
+            ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">Something to change? Write it below.</div>`}
           </div>
         ` : eff.failed && !isEnded ? `
           <div class="takeover-card error-card">
@@ -2507,7 +2521,7 @@ function renderThreadScreen() {
               <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button>
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
             </div>
-            <div class="takeover-note">You can pick another AI below before you retry, or write a new instruction.</div>
+            ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">You can pick another AI below before you retry, or write a new instruction.</div>`}
           </div>
         ` : eff.key === "paused_limit" ? `
           <div class="takeover-card">
@@ -2556,10 +2570,19 @@ function renderThreadScreen() {
             <span>${esc([ownDetail(t, "Cancelled") || "You cancelled this task.", ...spent].join(" · "))}</span>
           </div>
         ` : ""}
+        ${t.launch_engine === "sample" && isEnded ? `
+          <div class="takeover-card">
+            <p class="takeover-say">${t.status === "termine" ? "That was a script. Your own tasks are done by your AI, the same way." : t.status === "annulee" ? "You stopped before the last click, so no order was placed." : "The sample did not get to the end."}</p>
+            <div class="hc-acts">
+              <button type="button" class="btn ${t.status === "termine" ? "pri" : "subtle"} sm" data-day1-go>${chosenAi() ? "Continue the setup" : "Connect your AI"}</button>
+              <button type="button" class="btn ${t.status === "termine" ? "ghost" : "pri"} sm" data-day1-sample>Try again</button>
+            </div>
+          </div>
+        ` : ""}
       </div>
     </div>
 
-    ${renderThreadReplyComposer(t)}
+    ${t.launch_engine === "sample" ? "" : renderThreadReplyComposer(t)}
     </div>
   `;
 }
@@ -2643,7 +2666,7 @@ function renderRoomScreen() {
           <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
           <div>
             <h1 class="vh-title">Agents</h1>
-            <div class="vh-sub">${state.profiles.length} agents, sorted by recent activity</div>
+            <div class="vh-sub">${state.profiles.length} ${state.profiles.length === 1 ? "agent" : "agents, sorted by recent activity"}</div>
           </div>
         </div>
         <div class="vh-right">
@@ -2707,6 +2730,7 @@ function renderAgentScreen(profile) {
   const historyRows = state.agentTasks.filter((t) => !activeIds.has(t.id));
   const accs = profile.account_status || [];
   const lostAccts = accs.filter((a) => a.state === "lost");
+  const newAccts = accs.filter((a) => a.state === "new" && !state.activeTasks.some((t) => t.identity === profile.name && t.goal === `Sign in to ${a.site}`));
   const routines = state.schedules.filter((s) => s.identity === profile.name);
 
   const isRunning = profile.observed === "running" && profile.desired !== "sleeping";
@@ -2732,7 +2756,7 @@ function renderAgentScreen(profile) {
           <div class="section-bar">
             <div class="site-strip" aria-label="Connected sites">
               ${accs.length ? [...lostAccts, ...accs.filter((a) => a.state !== "lost")].slice(0, 6).map((a) => `
-                <span class="site-chip"><span class="live-dot ${a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut"}"></span>${esc(a.site)}${a.state === "lost" ? " (signed out)" : ""}</span>
+                <span class="site-chip"><span class="live-dot ${a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut"}"></span>${esc(a.site)}${a.state === "lost" ? " (signed out)" : a.state === "new" ? " (not signed in)" : ""}</span>
               `).join("") + (accs.length > 6 ? `<span class="site-chip">+${accs.length - 6}</span>` : "") : `<span class="hc-detail">No site connected yet. Open its screen and sign in once.</span>`}
             </div>
             <button type="button" class="btn ghost sm" data-agent-tab="sites">Manage sites</button>
@@ -2743,6 +2767,15 @@ function renderAgentScreen(profile) {
               ${lostAccts.slice(0, 3).map((a) => `
                 <button type="button" class="btn ${a === lostAccts[0] ? "pri" : "subtle"} sm" data-reconnect-site="${esc(a.site)}">Log back in to ${esc(a.site)}</button>
               `).join("")}
+            </div>
+          ` : ""}
+
+          ${!lostAccts.length && newAccts.length ? `
+            <div class="takeover-card">
+              <p class="takeover-say">Sign in once to ${esc(newAccts.map((a) => a.site).slice(0, 3).join(", "))}. ${esc(pname(profile.name))} stays signed in for its tasks.</p>
+              <div class="hc-acts">
+                ${newAccts.slice(0, 3).map((a, i) => `<button type="button" class="btn ${i ? "subtle" : "pri"} sm" data-reconnect-site="${esc(a.site)}">Sign in to ${esc(a.site)}</button>`).join("")}
+              </div>
             </div>
           ` : ""}
 
@@ -2782,7 +2815,7 @@ function renderAgentScreen(profile) {
               <div><h2>Linked sites (${accs.length})</h2><p>The bell warns you when a login expires.</p></div>
             </div>
             ${accs.length ? `<div class="flat-list">${accs.map((a) => {
-              const stLabel = a.state === "ok" ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : "Unchecked";
+              const stLabel = a.state === "ok" ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : a.state === "new" ? "Not signed in" : "Unchecked";
               const stTone = a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut";
               return `
                 <div class="flat-row">
@@ -2790,7 +2823,7 @@ function renderAgentScreen(profile) {
                   <div class="acct-acts">
                     <span class="state-chip ${stTone}">${esc(stLabel)}</span>
                     <button type="button" class="icon-btn${a.watch ? " active" : ""}" data-watch-site="${esc(a.site)}" data-watch-on="${a.watch ? "1" : "0"}" title="${a.watch ? "Watching login" : "Watch this login"}" aria-label="Toggle watch for ${esc(a.site)}">${icon(a.watch ? "bell" : "bell-off", "sm")}</button>
-                    <button type="button" class="btn subtle sm" data-reconnect-site="${esc(a.site)}">Log back in</button>
+                    <button type="button" class="btn subtle sm" data-reconnect-site="${esc(a.site)}">${a.state === "new" ? "Sign in" : "Log back in"}</button>
                     ${declared.has(a.site) ? `<button type="button" class="icon-btn" data-rm-site="${esc(a.site)}" title="Remove declared site" aria-label="Remove ${esc(a.site)}">${icon("x", "sm")}</button>` : ""}
                   </div>
                 </div>
@@ -3463,8 +3496,8 @@ function renderSettingsScreen() {
           ${q ? "" : `
             <section class="set-card">
               <div class="set-card-head">
-                <div><h2>AI</h2><p>The AI that does your tasks. One key is enough to start.</p></div>
-                <span class="state-chip ${hasAi || runUse ? "ok" : "warn"}">${hasAi || runUse ? "Ready" : "Not set"}</span>
+                <div><h2>AI</h2><p>The AI that does your tasks.</p></div>
+                <span class="state-chip ${runUse ? "ok" : "warn"}">${runUse ? "Ready" : "Not set"}</span>
               </div>
               ${runnable.length ? `
                 <div class="set-row">
@@ -3700,7 +3733,55 @@ function renderSettingsScreen() {
 }
 
 // ---------- SCREEN 8: DAY-1 ONBOARDING ----------
+// Three things from nothing to a first task of one's own: see it work, connect an AI, create an agent. Each line shows its state;
+// the main button is always on the first one left.
+const AI_LINKS = { claude: ["Claude Code", "https://claude.com/claude-code"], opencode: ["OpenCode", "https://opencode.ai"] };
+
+function chosenAi() {
+  return state.configData?.use?.run || state.engines.find((e) => !e.full && e.default)?.key || "";
+}
+
+// One ready-made choice per AI found on this computer, named with its model; the rest is in Settings
+function foundAis() {
+  const here = (id) => state.harnesses.some((h) => h.id === id && h.kind === "harness" && h.installed);
+  const pick = (id) => state.engines.find((e) => !e.full && !e.custom && e.harness === id);
+  const out = [];
+  if (here("claude") && pick("claude")) out.push({ key: pick("claude").key, name: "Claude Code", model: shortEngineLabel(pick("claude").key) });
+  if (here("agy") && pick("agy")) out.push({ key: pick("agy").key, name: "Antigravity", model: shortEngineLabel(pick("agy").key).replace(/^Antigravity\W+/, "") });
+  if (here("opencode")) {
+    const paid = (state.settingsData?.items || []).some((i) => i.key === "OPENROUTER_API_KEY" && i.set) && pick("opencode");
+    const own = (state.harnesses.find((h) => h.id === "opencode").providers || []).find((p) => p.id === "opencode")?.models || [];
+    const m = own.find((x) => /free/i.test(x.id)) || own[0];
+    if (paid) out.push({ key: paid.key, name: "OpenCode", model: shortEngineLabel(paid.key) });
+    else if (m) out.push({ key: `opencode/${m.id}`, name: "OpenCode", model: m.label });
+  }
+  if (here("pi") && pick("pi")) out.push({ key: pick("pi").key, name: "Pi", model: "local model" });
+  return out;
+}
+
+function sampleTask() {
+  return [...state.activeTasks, ...state.inboxPreview].find((t) => t.launch_engine === "sample") || null;
+}
+
 function renderDay1Screen() {
+  const sample = sampleTask(), going = sample && !effectiveTaskState(sample).ended && !effectiveTaskState(sample).failed;
+  const ai = chosenAi(), found = foundAis(), wait = Boolean(state.configData?.pending);
+  const done = [sample?.status === "termine", Boolean(ai), state.profiles.length > 0];
+  const next = done.indexOf(false);
+  const cls = (i) => `btn ${i === next ? "pri" : "subtle"} sm`;
+  const link = ([name, url]) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
+  const rows = [
+    ["See it work", done[0] ? "You made the last click. Every task works like this one."
+      : "It fills in an order on a demo shop, then you make the last click. No AI, no account, and nothing is bought.",
+    `<button type="button" class="${cls(0)}" id="btn-day1-sample"${state.sampleBusy ? " disabled" : ""}>${going ? "Continue" : done[0] ? "Try again" : "Try the sample"}</button>`],
+    ["Connect your AI", ai ? `${esc(shortEngineLabel(ai))} does your tasks.`
+      : found.length ? `Found on this computer: ${esc(found.map((f) => `${f.name} (${f.model})`).join(", "))}. Browsie uses it with its own login: sign in to it first if you never did.`
+        : `Browsie uses an AI you already have on this computer, and found none. Install ${link(AI_LINKS.claude)} or ${link(AI_LINKS.opencode)}, sign in to it once, and it appears here.`,
+    `${ai ? "" : found.slice(0, 2).map((f, i) => `<button type="button" class="${i ? "btn subtle sm" : cls(1)}" data-day1-ai="${esc(f.key)}"${wait ? " disabled" : ""}>Use ${esc(f.name)}</button>`).join("")}
+      <button type="button" class="btn ghost sm" id="btn-day1-settings">${ai ? "Change" : "Other choices"}</button>`],
+    ["Create your first agent", "An agent is a browser of its own that stays logged in to the sites you choose.",
+      `<button type="button" class="${cls(2)}" id="btn-day1-create">Create an agent</button>`],
+  ];
   return `
     <div class="day1-wrap">
       <div class="day1-card">
@@ -3710,21 +3791,33 @@ function renderDay1Screen() {
           ${renderOrb({ color: "mint", mode: "corner", mark: "code" }, 48, "idle", "d1-c")}
         </div>
         <div>
-          <h1>Persistent browsers for any AI agent</h1>
-          <p>Give each workflow its own logged-in browser. Sign in once; drive it from this app or from any CLI harness (OpenCode, Claude Code, Antigravity, Pi, Codex, or your own script).</p>
+          <h1>Your AI, on the websites you use</h1>
+          <p>It opens pages, clicks and fills in forms in its own browser. You log in yourself, and you make the last click.</p>
         </div>
-        <div class="day1-steps">
-          <div class="day1-step"><span class="day1-num">1</span><span>Create an agent and name the sites it uses.</span></div>
-          <div class="day1-step"><span class="day1-num">2</span><span>Sign in once. Cookies stay saved inside that isolated profile.</span></div>
-          <div class="day1-step"><span class="day1-num">3</span><span>Pick your harness, provider, and model in Settings, then step in whenever 2FA, captcha, or final send waits on you.</span></div>
-        </div>
-        <div class="day1-acts">
-          <button type="button" class="btn pri" id="btn-day1-create">Create your first agent</button>
-          <button type="button" class="btn subtle" id="btn-day1-settings">Open Settings</button>
-        </div>
+        <ol class="day1-steps">
+          ${rows.map(([title, text, acts], i) => `
+            <li class="day1-step">
+              <span class="day1-num${done[i] ? " ok" : ""}">${done[i] ? icon("check", "sm") : i + 1}</span>
+              <div class="day1-body"><strong>${title}</strong><span>${text}</span><div class="hc-acts">${acts}</div></div>
+            </li>
+          `).join("")}
+        </ol>
       </div>
     </div>
   `;
+}
+
+async function startSample() {
+  if (state.sampleBusy) return;
+  const t = sampleTask(), eff = t && effectiveTaskState(t);
+  if (t && !eff.ended && !eff.failed) { await openThread(t.id, { screen: "day1", agent: null }); return; }
+  state.sampleBusy = true;
+  render();
+  try {
+    const r = await apiCall("POST", "/api/sample");
+    await refreshInboxData();
+    await openThread(r.id, { screen: "day1", agent: null });
+  } catch (err) { toast(err.message); } finally { state.sampleBusy = false; }
 }
 
 // ---------- NEW AGENT MODAL ----------
@@ -3779,9 +3872,6 @@ function renderNewCompModal() {
     hint.textContent = "Clean animated orb with no corner badge.";
   }
 
-  const allTags = [...new Set(state.profiles.flatMap((p) => p.tags || []))].sort();
-  $("#folder-list").innerHTML = allTags.map((t) => `<option value="${esc(t)}">`).join("");
-
   $$("#nc-orb-grid [data-nc-orb]").forEach((b) => b.addEventListener("click", () => { nc.color = b.dataset.ncOrb; renderNewCompModal(); }));
   $$("#nc-mark-grid [data-nc-mark]").forEach((b) => {
     b.addEventListener("click", () => {
@@ -3795,7 +3885,7 @@ function renderNewCompModal() {
 
 function openNewCompModal() {
   state.newComp = { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" };
-  $("#nc-name").value = ""; $("#nc-sites").value = ""; $("#nc-notes").value = ""; $("#nc-flock").value = ""; $("#nc-folder").value = "";
+  $("#nc-name").value = ""; $("#nc-sites").value = ""; $("#nc-notes").value = ""; $("#nc-flock").value = "";
   $("#nc-appear-details").open = false;
   renderNewCompModal();
   showModalClean($("#modal-new-comp"));
@@ -4065,6 +4155,16 @@ function bindStageEvents() {
     else navigateTo(p.screen && p.screen !== "thread" ? p.screen : "inbox");
   });
   $("#btn-room-new", stage)?.addEventListener("click", openNewCompModal);
+  stage.querySelectorAll("[data-day1-sample], #btn-day1-sample").forEach((b) => b.addEventListener("click", startSample));
+  stage.querySelectorAll("[data-day1-go]").forEach((b) => b.addEventListener("click", () => navigateTo("day1")));
+  stage.querySelectorAll("[data-day1-ai]").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      await apiCall("PUT", "/api/config", { use: { run: b.dataset.day1Ai } });
+      state.composer.engine = b.dataset.day1Ai;
+      localStorage.setItem("browsie_engine", state.composer.engine);
+      pollConfigUntilSynced();
+    } catch (err) { toast(err.message); }
+  }));
   $("#btn-day1-create", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-settings", stage)?.addEventListener("click", () => navigateTo("settings"));
   stage.querySelectorAll("[data-inbox-reconnect]").forEach((b) => {
@@ -4149,7 +4249,7 @@ function bindStageEvents() {
       const id = Number(b.dataset.taskLaunch);
       b.disabled = true;
       const task = state.threadTask?.id === id ? state.threadTask : state.activeTasks.find((x) => x.id === id);
-      const eng = effectiveComposerEngine() || task?.launch_engine || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
+      const eng = (task?.launch_engine === "sample" && "sample") || effectiveComposerEngine() || task?.launch_engine || state.engines.find((e) => !e.full && e.default)?.key || state.engines.find((e) => !e.full)?.key || "";
       try { await apiCall("POST", `/api/tasks/${id}/launch`, { engine: eng }); toast(`Started #${id} with ${shortEngineLabel(eng, 24)}`); await reloadCurrentTasks(); }
       catch (err) { b.disabled = false; toast(err.message); }
     });
@@ -4579,7 +4679,7 @@ function bindStageEvents() {
     b.addEventListener("click", async () => {
       try {
         await apiCall("PUT", "/api/config", { use: { run: b.dataset.setRunDefault } });
-        toast(`Default engine set to ${b.dataset.setRunDefault}`);
+        toast(`${shortEngineLabel(b.dataset.setRunDefault)} now does your tasks`);
         pollConfigUntilSynced();
       } catch (err) { toast(err.message); }
     });
@@ -4896,13 +4996,11 @@ function init() {
     }
     const sites = $("#nc-sites").value.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
     const notes = $("#nc-notes").value.trim();
-    const folder = $("#nc-folder").value.trim();
     const btn = $("#nc-submit");
     btn.disabled = true;
     try {
       await apiCall("POST", "/api/profiles", { name: raw, notes });
       if (sites.length) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/accounts`, { accounts: sites });
-      if (folder) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/tags`, { tags: [folder] });
       if (state.newComp.img) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/avatar`, { data: state.newComp.img });
       await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/appearance`, {
         color: state.newComp.color, mode: state.newComp.mode, mark: state.newComp.mark, text: state.newComp.text,

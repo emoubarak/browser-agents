@@ -187,8 +187,11 @@ def list_profiles(con) -> list[dict]:
         read_at = p.pop("sites_at", None) or 0
         stale = {s for s, at in learned_at.items() if at >= read_at}
         p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
+        signed = p.pop("signed", None)
         for a in p["account_status"]:
             a["watch"] = a["site"] in p["watch"]
+            if signed is not None and a["state"] in ("lost", "unchecked") and a["site"] not in _list(signed):
+                a["state"] = "new"   # nobody signed in there yet: nothing was lost
         out.append(p)
     return out
 
@@ -560,6 +563,30 @@ def set_watch(con, name: str, site: str, on: bool) -> list[str]:
     return sorted(watch)
 
 
+def visited_unknown(con, name: str, port: int) -> list[str]:
+    """The declared sites whose login no cookie we know can show, once this browser has been there: « not signed in » could then be
+    wrong (signed in from its screen), so they go back to « unchecked »."""
+    p = next((p for p in list_profiles(con) if p["name"] == name), None)
+    known = learned_login_cookies()
+    left = {a["site"] for a in (p or {}).get("account_status", []) if a["state"] == "new"} - set(LOGIN_COOKIES) - set(known)
+    if not left:
+        return []
+    try:
+        return sorted(left & {cookie_site(ck) for ck in _site_cookies(port)})
+    except Exception:
+        return []   # a busy browser: the next read
+
+
+def note_signed(con, name: str, sites: list[str]) -> None:
+    """Remember that this profile was signed in to these sites (seen by their cookie, or said by the human). The caller commits."""
+    r = con.execute("select signed from identities where name=?", (name,)).fetchone()
+    if not r or r["signed"] is None:
+        return
+    known = set(json.loads(r["signed"]))
+    if set(sites) - known:
+        con.execute("update identities set signed=? where name=?", (json.dumps(sorted(known | set(sites))), name))
+
+
 def account_status(accounts: list[str], seen: list[str], learned: dict[str, set[str]] | None = None) -> list[dict]:
     """One line per site: declared by the user and/or seen logged in. state: ok | lost (known site, no session cookie)
     | unchecked (site neither in LOGIN_COOKIES nor learned) | extra (seen logged in, not declared)."""
@@ -612,7 +639,7 @@ def _insert(con, name: str, notes: str = "", parent: str | None = None, proxy: s
     if not con.in_transaction:
         con.execute("begin immediate")
     cdp = _free_slot(con)
-    con.execute("insert into identities (name, cdp_port, novnc_port, notes, created_at, parent, proxy) values (?,?,?,?,?,?,?)",
+    con.execute("insert into identities (name, cdp_port, novnc_port, notes, created_at, parent, proxy, signed) values (?,?,?,?,?,?,?,'[]')",
                 (name, cdp, NOVNC_BASE + (cdp - CDP_BASE), notes, time.time(), parent, proxy))
 
 
@@ -749,7 +776,9 @@ def reconnect_profile(con, name: str, site: str, source: str = "the back-office"
     open_ = reconciler.open_reconnect(con, name, site)
     if open_:
         return {"id": open_["id"], "site": site, "existing": True}
-    tid = add_task(con, name, f"Log back in to {site}", sites=[site], shared=True, created_by=provenance.of_source(source))
+    first = any(p["name"] == name and any(a["site"] == site and a["state"] == "new" for a in p["account_status"]) for p in list_profiles(con))
+    tid = add_task(con, name, f"{'Sign in' if first else 'Log back in'} to {site}", sites=[site], shared=True,
+                   created_by=provenance.of_source(source))
     wake(con, name)   # a sleeping profile: the human signs in on its own browser, the reconciler starts it
     db.add_event(con, tid, "watch", site)
     detail = f"login needed on https://{site}/ (reconnect requested from {source_label(source)})"
@@ -880,7 +909,8 @@ def _run_default(con, use_name: str = "run") -> str:
     from .launcher import default_engine
     stored = (db.get_meta(con).get("engines") or {}).get("value") or {}
     chosen = (use(use_name) or default_engine()
-              or next((k for k, e in stored.items() if isinstance(e, dict) and e.get("default")), ""))
+              or next((k for k, e in stored.items() if isinstance(e, dict) and e.get("default")), "")
+              or (((db.get_meta(con).get("config") or {}).get("value") or {}).get("use") or {}).get(use_name, ""))
     if not chosen:
         raise Refused("no agent was named: pick one, or the one used by default is " + missing("run"))
     return chosen
@@ -899,6 +929,8 @@ def request_launch(con, task_id: int, engine: str = "", source: str = "the back-
     Only a wish: the back-office never runs it. Raises Refused for an unknown engine, an unknown or ended task, or one already asked for or running."""
     from . import decision as dec
     from .launcher import local_key
+    if con.execute("select 1 from tasks where id=? and launch_engine='sample'", (task_id,)).fetchone():
+        engine = "sample"   # a script (sample.py), whichever AI the button named
     engine = local_key(engine or _run_default(con))   # any name of the local model is recorded as `local`: resolved at launch, never pinned
     entry = engine_lookup(con, engine)
     if not entry:
@@ -955,6 +987,8 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
         raise Refused(f"unknown task: {task_id}")
     if t["wish"]:
         raise Refused(f"task #{task_id}: {wish_word(t['wish'])} in progress")
+    if t["launch_engine"] == "sample":
+        raise Refused("the sample follows a fixed script and cannot answer: connect your AI, then give it a task of your own")
     from .launcher import local_key
     engine = local_key(engine or t["launch_engine"] or _run_default(con, "resume"))   # a legacy local id: the `local` entry
     entry = engine_lookup(con, engine)

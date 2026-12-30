@@ -1,3 +1,5 @@
 #!/bin/sh
 # Terminal entry point: state CLI (profiles, tasks, jev steps). Needs uv.
+# A terminal opened before uv was installed does not have its folder yet: last in the PATH, it is found all the same.
+PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin"; export PATH
 exec uv run --quiet --project "$(dirname "$0")/../browsie" admin "$@"

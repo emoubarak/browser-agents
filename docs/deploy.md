@@ -42,8 +42,10 @@ them.
 
 ## Another PC or a cloud VM
 
-1. Install `uv` and podman (+ podman-compose) or Docker (+ compose).
-2. Clone, copy `.env.example` to `.env` and fill it (or set `BROWSIE_ENV=/path`).
+1. Install podman, or Docker with its compose plugin, then run `install.sh` (README, Install), or clone and run `bin/admin start`. It checks
+   the machine, writes `.env` with a password of its own, builds the browser image, installs the background service, starts the app and
+   prints a link that opens it signed in (once, within 15 minutes). Run it again at any time: it only does what is missing.
+2. To keep the keys of another machine, copy its `.env` first (or set `BROWSIE_ENV=/path`).
 3. `admin profile add <name>`; start its browser and sign in by hand. To move a profile, use
    `admin profile export NAME --file NAME.tar.gz` then `admin profile import` on the other machine (prefer signing in
    again from the new network: a profile keeps its own IP).
@@ -91,5 +93,4 @@ in `.env` to use yours for all of them (then restart the workers; links ask for 
 ## Profile folders and user ids
 
 A profile is `profiles/<name>/`, owned by you, mounted in the worker whose user has uid 1000 (podman: `keep-id` maps
-your uid onto it; Docker: `user: 1000:1000`). If your host uid is not 1000, build the worker with
-`--build-arg WORKER_UID=$(id -u)` and adapt the uid in `runtime.py`.
+your uid onto it; Docker maps nothing, so `admin build` gives the image your uid, `runtime.worker_uid`).

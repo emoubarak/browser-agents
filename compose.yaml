@@ -5,8 +5,11 @@
 # `tailscale serve` (or a reverse proxy), never as raw LAN ports.
 services:
   backoffice:
-    build: ${BROWSIE_CODE:?run it through bin/admin}/browsie
+    build:
+      context: ${BROWSIE_CODE:?run it through bin/admin}/browsie
+      dockerfile: Containerfile   # Docker looks for a Dockerfile
     image: ${BACKOFFICE_IMAGE:-browsie-backoffice}
+    user: ${BACKOFFICE_USER:-0:0}   # rootless podman: 0 is you; Docker: your uid (runtime.compose_files)
     ports: ["127.0.0.1:${BACKOFFICE_PORT:-8090}:8090"]
     # data/: this instance's state; docs/: the engine's; shared: site pauses seen by every instance (one IP)
     volumes: ["${BROWSIE_HOME:?run it through bin/admin}/data:/data:Z", "${BROWSIE_CODE}/docs:/docs:ro,z",

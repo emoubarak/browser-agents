@@ -1,0 +1,318 @@
+"""From nothing to a first task: the one-command start, the signed-in link, the sample task, the AI found on the computer."""
+import json
+import multiprocessing
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from browsie import db, launcher, runtime, sample, service, signin, start
+
+
+def _open(path, barrier, out):
+    os.environ["BROWSIE_DB"] = str(path)
+    barrier.wait()
+    try:
+        con = db.connect()
+        out.put(con.execute("select count(*) from tasks").fetchone()[0])
+    except Exception as exc:
+        out.put(repr(exc))
+
+
+def test_a_new_database_opened_by_several_processes_at_once(tmp_path):
+    ctx = multiprocessing.get_context("spawn")
+    barrier, out = ctx.Barrier(6), ctx.Queue()
+    ps = [ctx.Process(target=_open, args=(tmp_path / "state.db", barrier, out)) for _ in range(6)]
+    [p.start() for p in ps]
+    got = [out.get(timeout=60) for _ in ps]
+    [p.join() for p in ps]
+    assert got == [0] * 6
+    assert [p.name for p in tmp_path.iterdir() if ".new" in p.name or "tmp" in p.name] == []
+
+
+# --- the password and the link ---
+
+@pytest.fixture
+def env_file(monkeypatch, tmp_path):
+    f = tmp_path / ".env"
+    monkeypatch.setattr(start, "ENV_FILE", f)
+    monkeypatch.setattr(runtime, "ENV_FILE", f)
+    monkeypatch.delenv("BACKOFFICE_PASSWORD", raising=False)
+    monkeypatch.delenv("BACKOFFICE_AUTH", raising=False)
+    return f
+
+
+def test_start_makes_a_password_once_and_keeps_the_rest_of_the_file(env_file, monkeypatch):
+    env_file.write_text("# mine\nBACKOFFICE_PASSWORD=change-me\nOPENROUTER_API_KEY=k\n")
+    assert start.ensure_password() is True
+    made = env_file.read_text()
+    assert "change-me" not in made and "OPENROUTER_API_KEY=k" in made and made.startswith("# mine\n")
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert start.ensure_password() is False and env_file.read_text() == made
+
+
+def test_start_never_touches_a_password_already_chosen(env_file, monkeypatch):
+    env_file.write_text("BACKOFFICE_PASSWORD=mine\n")
+    monkeypatch.setenv("BACKOFFICE_PASSWORD", "mine")
+    assert start.ensure_password() is False
+    assert env_file.read_text() == "BACKOFFICE_PASSWORD=mine\n"
+
+
+def test_the_signed_in_link_works_once_and_not_after_its_time(tmp_path, monkeypatch):
+    token = signin.make(tmp_path)
+    assert token not in (tmp_path / "signin.json").read_text()
+    assert not signin.take(tmp_path, "wrong")
+    assert signin.take(tmp_path, token) and not signin.take(tmp_path, token)
+    token = signin.make(tmp_path)
+    now = signin.time.time()
+    monkeypatch.setattr(signin.time, "time", lambda: now + signin.MINUTES * 60 + 1)
+    assert not signin.take(tmp_path, token)
+
+
+def test_the_link_signs_the_browser_in(tmp_path, monkeypatch):
+    from browsie import app as webapp
+    from test_app import _get
+    monkeypatch.setenv("BACKOFFICE_PASSWORD", "secret")
+    monkeypatch.setattr(webapp, "DATA", tmp_path)
+    name, value = webapp.remember_cookie()
+    st, h = _get("/signin/wrong")
+    assert st == 303 and "set-cookie" not in dict(h)
+    path = f"/signin/{signin.make(tmp_path)}"
+    st, h = _get(path)
+    assert st == 303 and dict(h)["location"] == "/" and dict(h)["set-cookie"].startswith(f"{name}={value};") and "HttpOnly" in dict(h)["set-cookie"]
+    assert "set-cookie" not in dict(_get(path)[1])   # once
+
+
+def test_an_agent_cannot_start_the_app():
+    from browsie import bash_guard
+    assert "start" in bash_guard.AGENT_DENIED
+
+
+# --- podman and Docker ---
+
+def _only(monkeypatch, *names):
+    monkeypatch.delenv("COMPOSE_CMD", raising=False)
+    monkeypatch.setattr(runtime.shutil, "which", lambda n, *a, **k: f"/usr/bin/{n}" if n in names else None)
+
+
+def test_compose_with_podman_uses_this_environments_own(monkeypatch, tmp_path):
+    _only(monkeypatch, "podman", "docker", "podman-compose")
+    monkeypatch.setattr(runtime.sys, "executable", str(tmp_path / "python"))
+    assert runtime.compose_cmd() == ["podman", "compose"]
+    (tmp_path / "podman-compose").touch()
+    assert runtime.compose_cmd() == [str(tmp_path / "podman-compose")]   # never the distribution's
+
+
+def test_docker_builds_through_compose_with_this_accounts_uid(monkeypatch):
+    _only(monkeypatch, "docker")
+    monkeypatch.setattr(runtime.os, "getuid", lambda: 1234)
+    seen = {}
+
+    def popen(cmd, stdin=None, **k):
+        seen.update(cmd=cmd, spec=json.load(stdin))
+        return "proc"
+    monkeypatch.setattr(runtime.subprocess, "Popen", popen)
+    assert runtime.build_worker() == "proc"
+    build = seen["spec"]["services"]["worker"]["build"]
+    assert seen["cmd"][:2] == ["docker", "compose"] and build["dockerfile"] == "Containerfile" and build["args"]["WORKER_UID"] == "1234"
+
+
+def test_no_engine_says_so(monkeypatch):
+    _only(monkeypatch)
+    monkeypatch.setattr(start.os, "getuid", lambda: 1000)
+    assert "podman or Docker is needed" in start.engine_problem()
+
+
+def test_docker_without_the_right_to_use_it_says_how(monkeypatch):
+    _only(monkeypatch, "docker")
+    monkeypatch.setattr(start.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(start.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "permission denied while trying to connect"))
+    assert "usermod -aG docker" in start.engine_problem()
+
+
+def test_the_image_builds_with_an_old_podman():
+    """No heredoc: podman 4.9 (Ubuntu 24.04) reads each of its lines as an instruction."""
+    worker = Path(launcher.__file__).parents[2] / "worker"
+    text = (worker / "Containerfile").read_text()
+    assert "<<" not in text and all((worker / n).exists() for n in ("patch-neko.py", "neko-watchdog.js"))
+
+
+# --- the sample ---
+
+def test_one_sample_at_a_time_and_it_needs_no_agent(tmpdb):
+    first = sample.ask(tmpdb)
+    assert not first["existing"] and sample.ask(tmpdb) == {"id": first["id"], "existing": True}
+    t = tmpdb.execute("select * from tasks where id=?", (first["id"],)).fetchone()
+    assert (t["identity"], t["launch"], t["launch_engine"]) == (service.EPHEMERAL, "demandee", "sample")
+    tmpdb.execute("update tasks set status='termine', launch='finie' where id=?", (first["id"],))
+    assert not sample.ask(tmpdb)["existing"]
+
+
+def test_a_sample_that_failed_starts_again_as_the_sample(tmpdb):
+    tid = sample.ask(tmpdb)["id"]
+    for again in (lambda: sample.ask(tmpdb), lambda: service.request_launch(tmpdb, tid, "sonnet")):
+        tmpdb.execute("update tasks set launch='erreur' where id=?", (tid,))
+        again()
+        t = tmpdb.execute("select launch, launch_engine from tasks where id=?", (tid,)).fetchone()
+        assert tuple(t) == ("demandee", "sample")
+
+
+def test_the_sample_is_a_script_not_a_choice_of_ai(tmpdb):
+    assert launcher.engine_entry("sample")["harness"] == "sample"
+    assert "sample" not in launcher.ENGINES
+
+
+def test_a_step_of_the_sample_shows_its_page(tmpdb, monkeypatch):
+    from browsie import app as webapp, media
+    monkeypatch.setattr(sample, "_wait", lambda c, css, s=0: "oid")
+    monkeypatch.setattr(media, "_mouse_click", lambda *a: None)
+
+    class Page:
+        def call(self, method, **k):
+            return {"data": "aGk="} if "Screenshot" in method else {"result": {"value": "https://www.saucedemo.com/cart.html"}}
+    tid = sample.ask(tmpdb)["id"]
+    sample._step(tmpdb, Page(), tid, ("Start", {"#a": "x"}, ["#b"], "#c"), sample.time.monotonic())
+    kept = json.loads(tmpdb.execute("select message from events where kind='jev'").fetchone()[0])
+    assert webapp.SHOT.match(kept["shot"]) and (db.db_path().parent / "shots" / str(tid) / kept["shot"]).read_bytes() == b"hi"
+
+
+def _waiting_sample(con):
+    tid = sample.ask(con)["id"]
+    con.execute("update tasks set status='a_valider', launch='finie', final_click='Finish', result='One backpack' where id=?", (tid,))
+    con.commit()
+    return tid
+
+
+@pytest.mark.parametrize("way", ["skip", "cannot"])
+def test_skip_and_cannot_end_the_sample_and_never_run_it_again(tmpdb, way):
+    from browsie import human
+    tid = _waiting_sample(tmpdb)
+    said = human.ignore(tmpdb, tid, "the back-office") if way == "skip" else \
+        human.send_back(tmpdb, tid, "The button does not work", "the take-over page", cant=True)
+    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    assert (t["wish"], t["launch"], t["followup"] or "") == ("stop", "finie", "")
+    assert t["result"] == said and "no order was placed" in said and "AI" not in said
+    assert not tmpdb.execute("select 1 from events where task_id=? and kind='consigne'", (tid,)).fetchone()
+
+
+def test_the_sample_offers_done_or_skip_and_no_ai_to_hand_back_to(tmpdb):
+    from browsie import human
+    tid = _waiting_sample(tmpdb)
+    act = human.actions(tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone())
+    assert act["done"] and act["skip"] and not act["back"]
+    assert "AI" not in act["todo"] + act["confirm"] + act["skip_confirm"]
+
+
+def test_the_sample_takes_no_instruction(tmpdb):
+    with pytest.raises(service.Refused, match="fixed script"):
+        service.request_followup(tmpdb, _waiting_sample(tmpdb), "and buy two")
+
+
+def test_samples_asked_for_at_the_same_moment_are_one(tmpdb):
+    import threading
+    got = []
+
+    def ask():
+        con = db.connect()
+        got.append(sample.ask(con)["id"])
+        con.close()
+    ts = [threading.Thread(target=ask) for _ in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(got) == 6 and len(set(got)) == 1
+
+
+# --- a site nobody signed in to yet ---
+
+def _state(con, name="p"):
+    return {a["site"]: a["state"] for a in next(p for p in service.list_profiles(con) if p["name"] == name)["account_status"]}
+
+
+def test_a_site_never_signed_in_to_is_not_logged_out(tmpdb):
+    service.create_profile(tmpdb, "p")
+    service.set_accounts(tmpdb, "p", ["linkedin.com", "stripe.com"])
+    assert _state(tmpdb) == {"linkedin.com": "new", "stripe.com": "new"}
+    r = service.reconnect_profile(tmpdb, "p", "linkedin.com")
+    assert tmpdb.execute("select goal from tasks where id=?", (r["id"],)).fetchone()[0] == "Sign in to linkedin.com"
+    service.note_signed(tmpdb, "p", ["linkedin.com"])
+    tmpdb.commit()
+    assert _state(tmpdb)["linkedin.com"] == "lost"   # it was signed in once: now the session is gone
+
+
+def test_a_site_we_cannot_recognise_is_unchecked_once_visited(tmpdb, monkeypatch):
+    service.create_profile(tmpdb, "p")
+    service.set_accounts(tmpdb, "p", ["linkedin.com", "myforum.org", "other.org"])
+    monkeypatch.setattr(service, "_site_cookies", lambda port: [{"domain": ".myforum.org", "name": "sid"}, {"domain": ".linkedin.com", "name": "lang"}])
+    service.note_signed(tmpdb, "p", service.visited_unknown(tmpdb, "p", 1))
+    assert _state(tmpdb) == {"linkedin.com": "new", "myforum.org": "unchecked", "other.org": "new"}
+
+
+def test_a_profile_from_before_keeps_its_states(tmpdb):
+    service.create_profile(tmpdb, "p")
+    service.set_accounts(tmpdb, "p", ["linkedin.com"])
+    tmpdb.execute("update identities set signed=null")
+    service.note_signed(tmpdb, "p", ["x.com"])
+    assert _state(tmpdb) == {"linkedin.com": "lost"}
+
+
+# --- the AI ---
+
+def test_the_ai_that_does_the_tasks_also_reads_them(monkeypatch, tmp_path):
+    monkeypatch.undo()   # the real config(), not the tests' « no reader »
+    from browsie import orchestrator
+    config = tmp_path / "config.toml"
+    config.write_text('[use]\nrun = "sonnet"\n')
+    monkeypatch.setenv("BROWSIE_CONFIG", str(config))
+    monkeypatch.setattr(runtime, "ENV_FILE", tmp_path / "no.env")
+    for k in ("ORCHESTRATOR_HARNESS", "ORCHESTRATOR_MODEL", "LAUNCH_ENGINES", "LOCAL_ONLY"):
+        monkeypatch.delenv(k, raising=False)
+    h, m = orchestrator.config()
+    assert h == "claude" and "sonnet" in m
+    config.write_text("")
+    with pytest.raises(service.Refused):
+        orchestrator.config()
+
+
+def test_an_ai_installed_with_its_own_script_is_found_by_the_background_service(monkeypatch, tmp_path):
+    (tmp_path / ".opencode" / "bin").mkdir(parents=True)
+    monkeypatch.setattr(launcher.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    launcher.widen_path()
+    assert os.environ["PATH"].split(":")[0] == "/usr/bin" and str(tmp_path / ".opencode/bin") in os.environ["PATH"]
+    launcher.widen_path()
+    assert os.environ["PATH"].count(".opencode") == 1
+
+
+def test_the_first_screen_speaks_plainly():
+    ui = (Path(launcher.__file__).parent / "static" / "ui.js").read_text()
+    day1 = ui[ui.index("function renderDay1Screen"):ui.index("async function startSample")]
+    for jargon in ("harness,", "provider,", "CLI", "Folder tag"):
+        assert jargon not in day1
+    page = (Path(launcher.__file__).parent / "page.html").read_text()
+    assert "Folder tag" not in page and "nc-folder" not in page + ui
+
+
+def test_a_new_podman_install_uses_no_pod_and_an_old_one_keeps_its_own(monkeypatch):
+    monkeypatch.setattr(runtime, "compose_cmd", lambda: ["/venv/bin/podman-compose"])
+    for code, want in ((1, ("--in-pod=false",)), (0, ())):
+        runtime.pod_args.cache_clear()
+        monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, code))
+        assert runtime.pod_args() == want
+    runtime.pod_args.cache_clear()
+    monkeypatch.setattr(runtime, "compose_cmd", lambda: ["docker", "compose"])
+    assert runtime.pod_args() == ()
+    runtime.pod_args.cache_clear()
+
+
+def test_under_docker_chrome_keeps_its_sandbox_without_more_rights(tmpdb, monkeypatch):
+    service.create_profile(tmpdb, "p")
+    monkeypatch.setattr(runtime, "engine", lambda: "docker")
+    runtime.ComposeDriver().regenerate(tmpdb)
+    text = runtime.WORKERS_FILE.read_text()
+    path = text.split("seccomp=")[1].split('"')[0]
+    allowed = {n for rule in json.loads(Path(path).read_text())["syscalls"] if rule["action"] == "SCMP_ACT_ALLOW"
+               and not rule.get("includes", {}).get("caps") for n in rule["names"]}
+    assert {"clone", "unshare"} <= allowed
+    assert "SYS_ADMIN" not in text and "privileged" not in text and "userns_mode" not in text

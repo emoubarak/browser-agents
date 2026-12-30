@@ -22,13 +22,15 @@ from pathlib import Path
 
 from . import db
 from .orphans import STALE_END, STATUS_EN   # not `orphans`: check_leaks has a local of that name
-from .runtime import (BACKOFFICE_PORT, CODE, DAEMON_PREFIX, DRIVERS, ENV_FILE, HOME, INSTANCE, MAIN, PROFILES_DIR,
+from .runtime import (label_format, BACKOFFICE_PORT, CODE, DAEMON_PREFIX, DRIVERS, ENV_FILE, HOME, INSTANCE, MAIN, PROFILES_DIR,
                       PROJECT, RECONCILER_UNIT, REMOTE_PORT, SHARED, compose_cmd, engine, load_env, project_filter)
 
 RESULTS: list[tuple[str, str, str]] = []
 
 
 def rec(level: str, what: str, hint: str = "") -> None:
+    if hint and shutil.which("docker") and not shutil.which("podman"):
+        hint = hint.replace("podman ", "docker ")
     RESULTS.append((level, what, hint))
     mark = {"OK": "\033[32m ok \033[0m", "WARN": "\033[33mwarn\033[0m", "FAIL": "\033[31mFAIL\033[0m"}[level]
     print(f"[{mark}] {what}" + (f"\n         -> {hint}" if hint and level != "OK" else ""))
@@ -76,7 +78,12 @@ def check_secrets() -> None:
     rc = Path.home() / ".bashrc"
     if not key and rc.exists():
         key = re.search(r"^\s*export\s+TYPESAFE_API_KEY=", rc.read_text(), re.M)
-    rec("OK" if key else "FAIL", "TYPESAFE_API_KEY available to jev", "export TYPESAFE_API_KEY=… in ~/.bashrc")
+    from .engines import use
+    click = use("click")
+    if key or click == "jev":
+        rec("OK" if key else "FAIL", "TYPESAFE_API_KEY available to jev", "export TYPESAFE_API_KEY=… in ~/.bashrc")
+    else:
+        rec("OK", f"clicks: picked by {click}" if click else "clicks: picked by the AI that does the task (no click model chosen)")
     pw = os.environ.get("VNC_PASSWORD")
     from .runtime import bypass_enabled
     rec("OK", "approvals: " + ("bypassed, the agent makes the final clicks itself (BYPASS_APPROVALS=1)" if bypass_enabled()
@@ -137,7 +144,7 @@ def check_instance() -> None:
         rec("WARN", f"data folder of the engine's former name: {', '.join(str(p) for p in old)}",
             "a process started before the rename still writes there: find it (fuser -v FOLDER/shared.db), let it end, merge its "
             f"shared.db into {SHARED / 'shared.db'} (insert or ignore, the larger last_at) and remove the folder (#105)")
-    others = sorted({l for l in ("" if foreign_home() else sh(engine(), "ps", "-a", "--format", '{{index .Labels "com.docker.compose.project"}}')).split()
+    others = sorted({l for l in ("" if foreign_home() else sh(engine(), "ps", "-a", "--format", label_format("com.docker.compose.project"))).split()
                      if l and l != PROJECT})
     if others:
         rec("OK", f"other compose projects on this engine (never touched): {', '.join(others)}")
@@ -173,9 +180,10 @@ def check_host() -> None:
             f"the code changed since it started: systemctl --user restart {RECONCILER_UNIT} (workers survive)")
     except Exception:
         pass
-    pr = sh("systemctl", "--user", "is-enabled", "podman-restart.service")
-    rec("OK" if pr == "enabled" else "WARN", f"podman-restart.service: {pr or 'absent'}",
-        "systemctl --user enable podman-restart.service (restarts the back-office after a reboot)")
+    if shutil.which("podman"):
+        pr = sh("systemctl", "--user", "is-enabled", "podman-restart.service")
+        rec("OK" if pr == "enabled" else "WARN", f"podman-restart.service: {pr or 'absent'}",
+            "systemctl --user enable podman-restart.service (restarts the back-office after a reboot)")
     ac = sh("gsettings", "get", "org.gnome.settings-daemon.plugins.power", "sleep-inactive-ac-type")
     if ac:
         rec("OK" if "nothing" in ac else "WARN", f"suspend on AC power: {ac}", "Settings > Power: never suspend, or the workers stop")
@@ -638,6 +646,8 @@ def check_mail_pipe() -> None:
     """Whether an account can be created and its code read (account helpers, opt-in): the mailbox, the alias domain,
     and what each alias domain got through on the sites. The mailbox is read, never written."""
     from . import accounts, mail
+    if not mail.configured() and not accounts.alias_domain():
+        return rec("OK", "account creation: not set up (optional, Settings → Mail and accounts)")
     if not mail.configured():
         rec("WARN", "no mailbox credentials (MAIL_IMAP_USER, MAIL_IMAP_PASSWORD): a code a site mails cannot be read, "
                     "so an account cannot be verified",
@@ -651,7 +661,7 @@ def check_mail_pipe() -> None:
                 con.login(mail.user(), mail.password())
                 rec("OK", f"the mailbox {mail.user()} answers IMAP: a code can be read")
             except imaplib.IMAP4.error as exc:
-                rec("BAD", f"IMAP refused {mail.user()}: {exc}",
+                rec("FAIL", f"IMAP refused {mail.user()}: {exc}",
                     "the app password is wrong or IMAP is off in the mailbox's settings")
             finally:
                 try:
@@ -660,7 +670,7 @@ def check_mail_pipe() -> None:
                     pass
                 con.logout()
         except OSError as exc:
-            rec("BAD", f"cannot reach {mail.host()}:{mail.port()}: {exc}", "check the network, the mailbox is unreachable")
+            rec("FAIL", f"cannot reach {mail.host()}:{mail.port()}: {exc}", "check the network, the mailbox is unreachable")
     if not accounts.alias_domain():
         rec("WARN", "no alias domain (MAIL_ALIAS_DOMAIN): an identity cannot get an address of its own",
             "turn on Email Routing with a catch-all on one of your Cloudflare domains, and name it here")
@@ -695,7 +705,9 @@ def check_sms_pipe() -> None:
         with urllib.request.urlopen(url, timeout=6) as r:
             st = json.loads(r.read().decode())
     except (urllib.error.URLError, OSError) as exc:
-        rec("BAD", f"the SMS relay at {url} does not answer: {exc}",
+        if not os.environ.get("SMS_RELAY_URL") and not sh("systemctl", "--user", "list-unit-files", "--no-legend", "sms-relais.service"):
+            return rec("OK", "SMS codes: no relay set up (optional)")
+        rec("FAIL", f"the SMS relay at {url} does not answer: {exc}",
             "start it with `systemctl --user start sms-relais.service`; without it an SMS code is lost")
         return
     if st.get("derniere_erreur"):

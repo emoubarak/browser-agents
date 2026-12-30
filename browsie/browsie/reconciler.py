@@ -617,6 +617,7 @@ def refresh_sites() -> None:
             except Exception:
                 continue   # a busy or starting browser: keep the last known list
             con.execute("update identities set sites=?, sites_at=? where name=?", (json.dumps(now), time.time(), r["name"]))
+            service.note_signed(con, r["name"], [*now, *service.visited_unknown(con, r["name"], r["cdp_port"])])
             con.commit()
             try:   # a login a session cookie holds survives the browser's restart (a recreation, a sleep): #45, #66
                 kept = service.keep_session_logins(r["cdp_port"])
@@ -672,11 +673,15 @@ def publish_harness_catalogs(con) -> None:
     needs the host binary and its stored login. Throttled by each meta row's age (the refreshers
     cache on top): a pass only republishes a stale catalog, and the terminal keeps no extra log."""
     import time
+    here = launcher.installed_harnesses()
+    published = (db.get_meta(con).get("harnesses") or {}).get("value") or []
+    moved = {h.get("id") for h in published if h.get("id") in here and h.get("installed") != here[h["id"]]}   # installed or removed since
     for meta_key, ttl, fetch in (("openrouter_models", launcher.OPENROUTER_TTL, launcher.openrouter_models),
                                  ("opencode_models", launcher.OPENCODE_TTL, launcher.opencode_models),
                                  ("harnesses", launcher.OPENCODE_TTL, launcher.harness_catalog)):
         row = (db.get_meta(con).get(meta_key) or {})
-        if row and time.time() - (row.get("updated") or 0) < ttl:
+        fresh = row and time.time() - (row.get("updated") or 0) < ttl
+        if fresh and not (moved and (meta_key == "harnesses" or meta_key == "opencode_models" and "opencode" in moved)):
             continue
         try:
             models = fetch(refresh=True)

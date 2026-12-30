@@ -39,6 +39,7 @@ WITHOUT = {   # what the phone does without, and why
     "PUT /api/profiles/{name}/avatar": "an image to pick and crop: the back-office page does it on the phone too (its picker opens the gallery or the camera)",
     "PUT /api/profiles/{name}/tags": "filing a profile under a category: tidying the back-office list, done on the page (it works on the phone too)",
     "PUT /api/profiles/{name}/appearance": "orb color, badge mode and vector mark: visual back-office customization (works on phone web UI too)",
+    "POST /api/sample": "the first minute with the app (the welcome screen's « Try a sample task »): before Telegram is even set up",
     "PUT /api/settings": "API keys and the bot's own token: never typed into a chat that keeps them (and the bot may be what is being set)",
     "PUT /api/config": "editing config.toml engines and default click/run models: structured form done in the back-office Settings",
 }

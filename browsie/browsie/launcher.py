@@ -23,6 +23,7 @@ import urllib.request
 from pathlib import Path
 
 from . import db, net
+from . import sample
 from .bash_guard import AGENT_DENIED
 from .runtime import CODE, DATA, HOME
 
@@ -519,6 +520,12 @@ def _parse_pi_providers(stdout: str, local_only_mode: bool) -> list[dict]:
     return providers
 
 
+def installed_harnesses() -> dict[str, bool]:
+    """The AI command lines found on this computer now."""
+    return {h: bool(shutil.which(path)) for h, path in
+            (("opencode", opencode_bin()), ("claude", claude_bin()), ("agy", agy_bin()), ("pi", pi_bin()))}
+
+
 def harness_catalog(refresh: bool = False) -> list[dict]:
     """Structured catalog of harnesses -> providers -> models for Settings -> Add engine.
 
@@ -529,6 +536,7 @@ def harness_catalog(refresh: bool = False) -> list[dict]:
     now = time.time()
     loc_only = local_only()
     cache_key = "harnesses_local" if loc_only else "harnesses"
+    here = installed_harnesses()
     hit = _catalog_cache.get(cache_key)
     if not refresh and hit and now - hit[0] < OPENCODE_TTL:
         return hit[1]
@@ -540,17 +548,16 @@ def harness_catalog(refresh: bool = False) -> list[dict]:
 
     or_cat = {} if loc_only else openrouter_models(refresh=False)
     oc_bin = opencode_bin()
-    oc_installed = bool(shutil.which(oc_bin))
+    oc_installed = here["opencode"]
     oc_out = _probe_cli_models([oc_bin, "models", "--standalone"], timeout=OPENCODE_LIST_TIMEOUT) if oc_installed else ""
     oc_providers = _parse_opencode_providers(oc_out, or_cat, loc_only)
 
-    cl_bin = claude_bin()
-    cl_installed = bool(shutil.which(cl_bin))
+    cl_installed = here["claude"]
     agy_bin_path = agy_bin()
-    agy_installed = bool(shutil.which(agy_bin_path))
+    agy_installed = here["agy"]
     agy_out = _probe_cli_models([agy_bin_path, "models"], timeout=10) if (agy_installed and not loc_only) else ""
     pi_bin_path = pi_bin()
-    pi_installed = bool(shutil.which(pi_bin_path))
+    pi_installed = here["pi"]
     pi_out = _probe_cli_models([pi_bin_path, "--list-models"], timeout=10) if pi_installed else ""
     pi_providers = _parse_pi_providers(pi_out, loc_only)
 
@@ -750,6 +757,8 @@ def engine_entry(key: str) -> dict | None:
     Every key once recorded for the local model (`local-rtx`, `qwen3.8-flash-next`...) is the `local` entry now."""
     if not key:
         return None
+    if key == sample.ENGINE:   # the sample task's script (sample.py): never offered in a list, no model behind it
+        return sample.ENTRY
     key = local_key(key)
     hit = engines().get(key) or dynamic_engine_entry(key)
     if hit:
@@ -1236,6 +1245,14 @@ def _node_dirs() -> list[str]:
     return [d for d in out if d]
 
 
+def widen_path() -> None:
+    """The background service starts with a short PATH: add the usual homes of the AI command lines, last, so that one
+    installed with npm, bun or its own script is found (and finds its `node`)."""
+    home, have = Path.home(), os.environ.get("PATH", "").split(os.pathsep)
+    usual = [home / ".local" / "bin", home / ".opencode" / "bin", home / ".npm-global" / "bin", *map(Path, _node_dirs())]
+    os.environ["PATH"] = os.pathsep.join([*have, *dict.fromkeys(str(d) for d in usual if d.is_dir() and str(d) not in have)])
+
+
 def pi_path(path: str) -> str:
     """`pi`'s PATH: a `node` back in front when the current one has none (its launcher needs one)."""
     if _has_node(path):
@@ -1412,6 +1429,8 @@ def command(tid: int, engine: str = "", identity: str = "") -> list[str]:
       (pi discovers `.pi/skills`, never `.claude/skills`)."""
     engine = engine or resume_engine()
     h = harness(engine)
+    if h == sample.ENGINE:
+        return [sys.executable, "-m", "browsie.sample", str(tid)]
     if h == "command":   # the owner's program, as written: _run gives it the skill and the task
         return list(engine_entry(engine)["command"])
     if h == "agy":
@@ -1693,6 +1712,10 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         stdin_payload = json.dumps({"event": "user", "message": {"content": full_prompt}}, ensure_ascii=False) + "\n"
         proc = subprocess.Popen(base, cwd=HOME, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, env=env, start_new_session=True)
+    elif h == sample.ENGINE:
+        env.pop("BROWSIE_AGENT", None)   # our own script: it reads no instruction from any page
+        proc = subprocess.Popen(base, cwd=HOME, text=True, env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     elif h == "command":
         skill_txt = SKILL.read_text(encoding="utf-8") if SKILL.is_file() else ""
         full_prompt = f"{skill_txt}\n\n---\n\n{prompt}" if skill_txt else prompt

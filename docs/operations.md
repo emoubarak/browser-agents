@@ -63,16 +63,15 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
 ## Quick start
 
 ```bash
-bin/admin daemon install                # once: the reconciler, a systemd user service
+bin/admin start                         # once: password, browser image, background service, app (opens it signed in)
 bin/admin profile add acme          # or create it in the back-office (Profiles tab)
 # open the link, sign in to that identity's accounts by hand (once; the profile keeps the session)
-bin/admin serve                         # back-office on http://127.0.0.1:8090
 bin/admin task add acme "Post this text on X, stop before Publish" --sites x.com   # -> task id
 # then, in your agent (Claude Code, Codex, opencode...; `bin/admin skill install` once to use it outside this folder): "do task 1"
 # the agent starts the autopilot (bin/admin run 1), verifies its result, and takes over when it hands back
 ```
 
-Requirements: `uv`, and `podman` (with `podman-compose`) **or** Docker with the compose plugin.
+Requirements: `uv`, and `podman` **or** Docker with the compose plugin (`podman-compose` comes with this environment).
 Secrets live in `.env` at the instance's root (gitignored, chmod 600; see `.env.example`):
 optional `VNC_PASSWORD` (your own password for the browser screens, below), `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL` (phone notifications: a
 human step with the worker's link, a result to check, a failed task; a task that ended well says nothing). `TYPESAFE_API_KEY` is read from your environment (jev's model).
@@ -780,7 +779,7 @@ that sets `BROWSIE_HOME` to the project, and an `instance.env` with its ports an
 
 Everything is a container + a compose file: `compose.yaml` (back-office) and the generated
 `compose.workers.yaml` (one service + one volume per identity). To move to another PC or a cloud VM:
-clone the repo, `admin serve`, then paste the keys in the back-office's « Settings » tab (Telegram bot, OpenRouter, TypeSafe, the proxy provider, links; the host writes them into `.env`, `BACKOFFICE_PASSWORD` excepted: set that one in `.env` first), or copy `.env`; then `admin profile export <name>` here and `admin profile import <name> --file …` there (or copy `profiles/<name>/`), and expose Neko over a private network. Ports are bound to `127.0.0.1` on purpose:
+clone the repo, `admin start` (it makes the password), then paste the keys in the back-office's « Settings » tab (Telegram bot, OpenRouter, TypeSafe, the proxy provider, links; the host writes them into `.env`, `BACKOFFICE_PASSWORD` excepted), or copy `.env` first; then `admin profile export <name>` here and `admin profile import <name> --file …` there (or copy `profiles/<name>/`), and expose Neko over a private network. Ports are bound to `127.0.0.1` on purpose:
 publish them with `tailscale serve` or a reverse proxy, never raw. See `docs/deploy.md`.
 
 ## Layout

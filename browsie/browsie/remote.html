@@ -99,7 +99,7 @@ body.over #zoom,body.held #zoom,body.kb #zoom{display:none}
 body.held #held{display:flex}
 #nopage{position:absolute;inset:0;display:none;flex-direction:column;gap:10px;padding:12px;background:var(--bg);user-select:text;-webkit-user-select:text;touch-action:auto}
 #nopage pre{flex:1;margin:0;overflow:auto;white-space:pre-wrap;font:15px/1.45 var(--font);background:var(--card);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
-#nopage pre:empty::before{content:"No text in the task's result yet: look at it in the back-office.";color:var(--mut)}
+#nopage pre:empty::before{content:"No text in the task's result yet: look at it in the app.";color:var(--mut)}
 body.nopage #nopage{display:flex}
 body.nopage #view,body.held #view,body.neko #view{touch-action:auto}
 #neko{display:none;width:100%;height:100%;border:0;background:var(--void)}
@@ -232,7 +232,7 @@ body.pc #view{cursor:default}
     <div class="sep"></div>
     <button class="item" id="m-mode" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="m-mode-t">PC version</span></button>
     <a class="btn item" id="m-neko" href="?mode=neko"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M6.5 6h.01M9 6h.01"/></svg><span>Full browser<small>The browser's whole desktop: files, the site's windows</small></span></a>
-    <a class="btn item" href="{{OFFICE}}"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg><span>See the task in the back-office</span></a>
+    <a class="btn item" href="{{OFFICE}}"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg><span>See the task</span></a>
     <div class="sep" id="m-skip-sep"></div>
     <button class="item danger" id="ignore" type="button" title="{{SKIPHINT}}"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span id="ignore-t">Skip this step<small>{{SKIPHINT}}</small></span></button>
   </div>
@@ -249,7 +249,7 @@ body.pc #view{cursor:default}
     <div id="pwhelp"><h3>Passwords</h3><p class="mut">The phone's password manager suggests the passwords saved for this page's address, not for the site itself. If it has nothing, open it from the keyboard, copy the password and paste it into the site's field.</p></div>
     <h3>Gestures</h3><p class="mut" id="gestures">Tap to click · swipe up or down to scroll · swipe sideways to drag a slider · pinch or double-tap to zoom, then one finger moves around (a slider still drags). Tap a field and the phone's keyboard types into it.</p>
     <div class="acts"><button class="second" id="i-back" type="button">Can't do it</button><button class="second danger" id="i-skip" type="button">Skip this step</button></div>
-    <a href="{{OFFICE}}">Open task in back-office</a>
+    <a href="{{OFFICE}}">See the task</a>
   </div>
 </dialog>
 
@@ -321,7 +321,7 @@ note.addEventListener("pointerdown", e => e.stopPropagation());   // « Détails
 let toastTimer = null;
 function toast(t, ms) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("on"), ms || 2600); }
 function say(t, ok, raw, link, pill) {
-  note.innerHTML = t ? esc(t) + (raw ? `<details><summary>Technical details</summary>${esc(raw)}</details>` : "") + (link ? `<br><a href="${esc(link)}">Open task in back-office</a>` : "") : "";
+  note.innerHTML = t ? esc(t) + (raw ? `<details><summary>Technical details</summary>${esc(raw)}</details>` : "") + (link ? `<br><a href="${esc(link)}">See the task</a>` : "") : "";
   note.style.display = t ? "block" : "none";
   if (ok !== undefined) { const s = $("state"); s.classList.toggle("ok", !!ok); s.textContent = ok ? (pill || (KEEP ? label("termine") : "Resumed")) : "{{STATE}}"; } }
 
@@ -614,7 +614,7 @@ $("backsend").addEventListener("click", async () => {
   await drained();
   const j = await post("back", {text, cant: 1}); if (!j.ok) { $("back").close(); return; }
   $("back").close(); $("backtext").value = "";
-  stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, "Handed back to the AI");
+  if (j.ended) stop(j.message, j.office, "Ended"); else stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, "Handed back to the AI");
 });
 
 // the main button ("Done", or the site's own label) and "Skip" ask a second tap within 4 s, then go grey for good
@@ -632,10 +632,10 @@ function confirmable(btns, label, armed, run) {
 confirmable([$("done"), $("donetop")], DONE_LABEL, "Sure? Tap again", async () => {
   await drained();
   const j = await post("done"); if (!j.ok) return;
-  stop((j.message ? j.message + (j.message.endsWith(".") ? "" : ".") : "Noted.") + (KEEP ? " You will be told when it is closed." : " You will be told if it needs you again."), j.office);
+  stop(KEEP ? "Thank you, that was the last step. The task closes in a few seconds." : (j.message ? j.message + (j.message.endsWith(".") ? "" : ".") : "Noted.") + " You will be told if it needs you again.", j.office);
 });
 // "Skip" (the menu's row, the details' button): the same second tap, said where it was touched
-async function skipStep() { await drained(); const j = await post("ignore"); if (!j.ok) return; closeAll(); stop((j.message || "Skipped.") + " You will be told if it needs you again.", j.office); }
+async function skipStep() { await drained(); const j = await post("ignore"); if (!j.ok) return; closeAll(); if (j.ended) stop(j.message, j.office, "Ended"); else stop((j.message || "Skipped.") + " You will be told if it needs you again.", j.office); }
 function armed(btn, label, set, again) {
   let timer = null, at = 0; const first = label.innerHTML;
   btn.addEventListener("click", async () => {

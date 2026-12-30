@@ -6,6 +6,7 @@ only wishes: a profile's desired state, a new task, a request to launch Claude o
 import datetime as dt
 import os
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 
@@ -163,6 +164,7 @@ MIGRATIONS = {
                    "tags": "text not null default '[]'",   # JSON: the categories the user filed this profile under (Content, Agency...)
                    "avatar": "blob", "avatar_at": "real", "used_at": "real", "sites_at": "real",
                    "lang": "text not null default ''",
+                   "signed": "text",   # JSON: the sites this profile was ever signed in to; null on a profile older than 2026-12-30: not known
                    "appearance": "text not null default '{}'",
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",
@@ -190,7 +192,13 @@ def migrate(con) -> None:
                 if spoke_french:   # said before the column is there: stopped in between, it is still known
                     set_meta(con, LANG_KEPT, "fr-FR")
                     con.commit()
-                con.execute(f"alter table {table} add column {col} {ddl}")
+                try:
+                    con.execute(f"alter table {table} add column {col} {ddl}")
+                except sqlite3.OperationalError as exc:
+                    # the page and the reconciler open the database of an older version at the same moment: the other added it
+                    if "duplicate column name" not in str(exc):
+                        raise
+                    continue
                 if spoke_french:
                     # 2026-12-30: until now every browser spoke French. Accounts are signed in on them: they keep it, and
                     # so does the instance until BROWSER_LANG says otherwise
@@ -263,6 +271,36 @@ def shared_path() -> Path:
     return Path(os.environ.get("BROWSIE_SHARED_DB") or SHARED / "shared.db")
 
 
+def _create(path: Path, fill) -> None:
+    """A new database appears complete or not at all. The page, the reconciler and a command all open it at the same moment
+    on a first start: switching a file to WAL while another process creates its tables fails with « database is locked »,
+    and the app greeted a newcomer with an error."""
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    os.close(fd)
+    try:
+        os.chmod(tmp, 0o666 & ~_umask())   # mkstemp makes it 0600; shared.db is read by the other users' instances too
+        con = sqlite3.connect(tmp)
+        con.execute("pragma journal_mode=wal")
+        fill(con)
+        con.commit()
+        con.close()   # the last connection folds the WAL back into the file
+        try:
+            os.link(tmp, path)
+        except FileExistsError:   # another process was faster: its database is the one
+            pass
+    finally:
+        os.unlink(tmp)
+
+
+def _umask() -> int:
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
 def shared(readonly: bool = False) -> sqlite3.Connection:
     path = shared_path()
     if readonly and not path.exists():   # nothing paused yet: an empty, schema-only view
@@ -271,7 +309,7 @@ def shared(readonly: bool = False) -> sqlite3.Connection:
     elif readonly:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     else:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        _create(path, lambda new: new.executescript(SHARED_SCHEMA))
         con = sqlite3.connect(path, timeout=10)
         con.execute("pragma journal_mode=wal")
         con.executescript(SHARED_SCHEMA)
@@ -296,18 +334,21 @@ def _move_cooldowns(con) -> None:
     con.commit()
 
 
+def _fill(con) -> None:
+    con.executescript(SCHEMA)
+    set_meta(con, ENGINES_CHOSEN, True)   # nothing to keep from a version with built-in models (migrate_engines.at_start)
+    migrate(con)
+
+
 def connect(readonly: bool = False) -> sqlite3.Connection:
     path = db_path()
     if readonly:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     else:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        new = not path.exists()
+        _create(path, _fill)
         con = sqlite3.connect(path, timeout=10)
         con.execute("pragma journal_mode=wal")
         con.executescript(SCHEMA)
-        if new:   # nothing to keep from a version with built-in models (migrate_engines.at_start)
-            set_meta(con, ENGINES_CHOSEN, True)
         migrate(con)
         _move_cooldowns(con)
     con.row_factory = sqlite3.Row

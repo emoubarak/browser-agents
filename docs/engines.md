@@ -5,6 +5,10 @@ and `config.toml`. `admin install` writes a commented `config.toml`; `admin conf
 (`BROWSIE_CONFIG`; else `<BROWSIE_HOME>/config.toml` for another instance; else
 `~/.config/browsie/config.toml`, or a `config.toml` at the root of this checkout when it has one).
 
+The smallest setup is one choice: the AI that does the tasks, `[use] run` (the app's « Connect your AI » writes it). That AI then picks
+the clicks and reads a task written in one sentence too (Claude Code and OpenCode; another one needs `[use] read`). Everything below is
+optional: a separate model for the clicks, the autopilot, the translation or the images.
+
 ## The autopilot (`admin run`)
 
 `BRAIN_MODELS` wins when set: `model@provider[:off|low]` through OpenRouter, `model@local` for the OpenAI-compatible

@@ -603,6 +603,7 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
   border-bottom: 1px solid var(--border);
   font-size: 13.5px;
 }
+.calm-strip.composer-note { max-width: 800px; margin: 0 auto 10px; border: 0; padding: 0 2px; }
 .calm-strip-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .calm-strip strong { font-weight: 500; color: var(--fg); }
 .calm-strip span { color: var(--fg-muted); }
@@ -1112,10 +1113,16 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .day1-orbs { display: flex; align-items: center; gap: 14px; }
 .day1-card h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--fg); }
 .day1-card p { font-size: 14px; color: var(--fg-muted); line-height: 1.6; }
-.day1-steps { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 16px; }
-.day1-step { display: flex; align-items: flex-start; gap: 12px; font-size: 13.5px; color: var(--fg-2); }
-.day1-num { width: 22px; height: 22px; border-radius: 50%; background: var(--bg-raised); color: var(--fg-muted); font-size: 12px; font-weight: 500; display: grid; place-items: center; flex: none; margin-top: 1px; }
-.day1-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.day1-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.day1-step { display: flex; align-items: flex-start; gap: 12px; padding: 16px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+.day1-step:last-child { padding-bottom: 0; }
+.day1-num { width: 22px; height: 22px; border-radius: 50%; background: var(--bg-raised); color: var(--fg-muted); font-size: 12px; font-weight: 500; display: grid; place-items: center; flex: none; }
+.day1-num.ok { color: var(--ok); }
+.day1-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.day1-body strong { font-size: 14px; font-weight: 500; line-height: 22px; color: var(--fg); }
+.day1-body > span { color: var(--fg-muted); line-height: 1.55; }
+.day1-body a { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+.day1-body .hc-acts { margin-top: 8px; }
 
 /* Modals (sticky footer, never clipped) */
 dialog { border: 0; padding: 0; background: transparent; color: var(--fg); max-width: none; max-height: none; }
