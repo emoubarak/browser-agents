@@ -32,6 +32,9 @@ def ensure_password() -> bool:
     touched. True when one was made."""
     if not ENV_FILE.exists():
         text = (CODE / ".env.example").read_text(encoding="utf-8")
+        said = (os.environ.get("BROWSIE_LANG") or "").split("@")[0].replace("_", "-")
+        if runtime.LANG_RX.fullmatch(said):   # the Mac's or Windows' language: the Linux inside only knows English
+            text = text.rstrip("\n") + f"\nBROWSER_LANG={said}\n"
     else:
         text = ENV_FILE.read_text(encoding="utf-8")
     runtime.load_env()
@@ -216,7 +219,8 @@ def start(serve, unit: str, show: bool = True) -> int:
     if not _auth_off():
         say(f"  This link signs you in once, for {signin.MINUTES} minutes. Need another: {os.environ.get('BROWSIE_ADMIN') or CODE / 'bin' / 'admin'} start")
     if made:
-        say(f"  Your password is in {ENV_FILE} (BACKOFFICE_PASSWORD).")
+        say("  To see your password: ~/.browsie/linux grep BACKOFFICE_PASSWORD " + str(ENV_FILE) if runtime.in_mac_vm() else
+            f"  Your password is in {ENV_FILE} (BACKOFFICE_PASSWORD).")
     if manual:
         say(f"\nThis system has no background services for your account. Keep this running in a terminal:\n  {CODE / 'bin' / 'admin'} daemon run")
     if keep:

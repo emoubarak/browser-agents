@@ -126,6 +126,7 @@ command -v podman >/dev/null || command -v docker >/dev/null || echo podman
     $vars = @(foreach ($n in 'BROWSIE_REPO', 'BROWSIE_DIR', 'BROWSIE_YES') {   # @(): one string alone would be passed letter by letter
         $v = [Environment]::GetEnvironmentVariable($n); if ($v) { "$n=$v" }
     })
+    $vars += "BROWSIE_LANG=$((Get-UICulture).Name)"
     # to a file first: `curl | sh` succeeds when the download failed
     & wsl.exe -d $distro -u $user --cd '~' --exec env @vars "BROWSIE_SH=$sh" sh -c 'f=$(mktemp) && curl -fsSL -o $f $BROWSIE_SH && sh $f; code=$?; rm -f $f; exit $code'
     if ($LASTEXITCODE -ne 0) { Write-Host "`nBrowsie was not installed. Fix what is said above, $again"; return }

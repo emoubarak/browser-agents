@@ -25,14 +25,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: This Mac is in Paris and speaks French
+        if: runner.os == 'macOS'
+        run: sudo systemsetup -settimezone Europe/Paris; defaults write -g AppleLocale fr_FR
       - name: Install
         run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
       - name: The sample task, up to the last click
         run: |
           read_env() { if [ -x ~/.browsie/linux ]; then ~/.browsie/linux sh -c 'cat ~/browsie/.env'; else cat ~/browsie/.env; fi; }
+          uvx playwright install --with-deps chromium
           tools/try-install "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png
       - name: Run it again (update)
         run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
+      - name: On a Mac, log out and in again
+        if: runner.os == 'macOS'
+        run: |
+          vm=$(echo ~/.browsie/lima-*/bin/limactl); $vm stop browsie
+          plist=$(ls ~/Library/LaunchAgents/*browsie*.plist); cat "$plist"
+          launchctl unload "$plist" 2>/dev/null || true; launchctl load -w "$plist"
+          since=$(date +%s)
+          until curl -s -o /dev/null -m 5 http://127.0.0.1:8090/; do [ $(($(date +%s) - since)) -lt 600 ] || exit 1; sleep 5; done
+          echo "the app answers $(($(date +%s) - since)) s after the login"
       - name: What it says of itself
         if: always()
         run: |
@@ -41,6 +54,7 @@ jobs:
           in_linux systemctl --user status browsie-reconciler --no-pager || true
           in_linux journalctl --user -u browsie-reconciler --no-pager -n 60 || true
           tail -50 ~/.lima/browsie/serial*.log 2>/dev/null || true
+          in_linux sh -c 'timedatectl | grep zone; grep ^BROWSER_LANG= ~/browsie/.env' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

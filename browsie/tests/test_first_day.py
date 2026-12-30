@@ -413,3 +413,15 @@ def test_the_background_service_finds_uv_where_it_is(monkeypatch, uv, added):
     if uv:
         monkeypatch.setenv("UV", uv)
     assert f'Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin{added}"\n' in cli.reconciler_unit()
+
+
+@pytest.mark.parametrize("said, kept", [("fr_FR", "fr-FR"), ("fr-FR", "fr-FR"), ("nl_NL@rg=bezzzz", "nl-NL"), ("zh-Hans_CN", None), ("", None)])
+def test_a_first_start_keeps_the_language_of_the_mac_or_windows_around_it(env_file, monkeypatch, said, kept):
+    monkeypatch.setenv("BROWSIE_LANG", said)
+    start.ensure_password()
+    lines = [x for x in env_file.read_text().splitlines() if x.startswith("BROWSER_LANG=")]
+    assert lines == ([f"BROWSER_LANG={kept}"] if kept else [])
+    before = env_file.read_text()
+    monkeypatch.setenv("BROWSIE_LANG", "de_DE")
+    start.ensure_password()
+    assert env_file.read_text() == before

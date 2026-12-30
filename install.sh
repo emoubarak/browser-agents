@@ -58,7 +58,10 @@ mac() {
     cpus=$(($(sysctl -n hw.ncpu) / 2)); [ "$cpus" -ge 2 ] || cpus=2
     memory=$((ram / 2)); [ "$memory" -le 8 ] || memory=8
     # no folder of the Mac inside it: what a page makes the browser do stays in there
-    "$vm" start --tty=false --log-level=warn --name=browsie --cpus="$cpus" --memory="$memory" --disk=60 --mount-none --containerd=none template:ubuntu-24.04 </dev/null ||
+    # and only the ports a person opens: the app, the take-over page, the browsers' screens
+    ports='{"proto":"any","guestPortRange":[8090,8095]},{"proto":"any","guestPortRange":[6301,6400]},{"proto":"any","guestPortRange":[7301,7400]}'
+    "$vm" start --tty=false --log-level=warn --name=browsie --cpus="$cpus" --memory="$memory" --disk=60 --mount-none --containerd=none \
+      --set ".portForwards=[$ports,{\"guestIP\":\"0.0.0.0\",\"guestIPMustBeZero\":false,\"proto\":\"any\",\"ignore\":true}]" template:ubuntu-24.04 </dev/null ||
       stop "The virtual machine did not start. To begin again: $vm delete --force browsie, then run this again."
   elif [ "$("$vm" list browsie --format '{{.Status}}' 2>/dev/null)" != Running ]; then
     "$vm" start --tty=false --log-level=warn browsie </dev/null || stop "The virtual machine did not start. See: $vm start browsie"
@@ -70,8 +73,9 @@ mac() {
   printf '#!/bin/sh\n# A terminal in the Linux of Browsie\nexec "%s" shell --workdir / browsie "$@"\n' "$vm" >"$own/linux"
   chmod +x "$own/admin" "$own/linux"
 
+  lang=$(defaults read -g AppleLocale 2>/dev/null || true)
   # to a file first: `curl | sh` succeeds when the download failed
-  "$own/linux" env -u SSH_CONNECTION BROWSIE_YES=1 BROWSIE_OPEN_TO=/tmp/browsie-link "BROWSIE_ADMIN=~/.browsie/admin" "BROWSIE_REPO=$REPO" "BROWSIE_BRANCH=$BRANCH" \
+  "$own/linux" env -u SSH_CONNECTION BROWSIE_YES=1 BROWSIE_OPEN_TO=/tmp/browsie-link "BROWSIE_ADMIN=~/.browsie/admin" "BROWSIE_REPO=$REPO" "BROWSIE_BRANCH=$BRANCH" "BROWSIE_LANG=$lang" \
     "BROWSIE_SH=${BROWSIE_INSTALL_SH:-https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh}" \
     sh -c 'cd && rm -f $BROWSIE_OPEN_TO && f=$(mktemp) && curl -fsSL -o $f $BROWSIE_SH && sh $f; code=$?; rm -f $f; exit $code' </dev/null ||
     stop "Browsie was not installed. Fix what is said above, then run this again."

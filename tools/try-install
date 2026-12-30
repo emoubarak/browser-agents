@@ -1,10 +1,10 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["websocket-client"]
+# dependencies = ["websocket-client", "playwright"]
 # ///
 """After an install on another kind of computer (.github/workflows/platforms.yml): the app answers, the sample task reaches the
-last click, the take-over page and the live screen open. Then what a site can tell of this browser, to compare computers.
+last click, and its live screen plays in the take-over page. Also what a site can tell of this browser, to compare computers.
 
   tools/try-install PASSWORD [--shot sample.png]"""
 import argparse
@@ -67,13 +67,32 @@ for port in range(9301, 9310):
     while (m := json.loads(ws.recv())).get("id") != 1:
         pass
     print("browser:", json.dumps(json.loads(m["result"]["result"]["value"]), indent=1))
-    if a.shot:
-        ws.send(json.dumps({"id": 2, "method": "Page.captureScreenshot"}))
-        while (m := json.loads(ws.recv())).get("id") != 2:
-            pass
-        open(a.shot, "wb").write(base64.b64decode(m["result"]["data"]))
-    with urllib.request.urlopen(f"http://127.0.0.1:{port - 3000}/", timeout=10) as f:
-        print("live screen answers:", f.status)
     break
 else:
-    sys.exit("no browser with the sample's page")
+    print("browser: not reachable from here (on a Mac its port stays in the virtual machine)")
+
+VIDEO = "() => [...document.querySelectorAll('video')].map(v => [v.videoWidth, v.videoHeight, v.currentTime])"
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+with sync_playwright() as p:
+    b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+    page = b.new_context(http_credentials={"username": "jev", "password": a.password}, viewport={"width": 1280, "height": 800}).new_page()
+    page.goto(got["takeover_url"].split("?")[0] + "?mode=neko")
+    page.wait_for_timeout(2000)
+    take = page.get_by_role("button", name="Take over here")
+    if take.count() and take.is_visible():
+        take.click()
+    playing, last = 0, 0.0
+    for _ in range(20):
+        page.wait_for_timeout(2000)
+        now = next((v for f in page.frames for v in f.evaluate(VIDEO) if v[0]), None)
+        if now and now[2] > last:
+            playing, last = playing + 1, now[2]
+        if playing >= 3:
+            break
+    print("live screen:", now, "playing" if playing >= 3 else "NOT PLAYING")
+    if a.shot:
+        page.screenshot(path=a.shot)
+    b.close()
+if playing < 3:
+    sys.exit("the live screen does not play")
