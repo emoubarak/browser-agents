@@ -64,7 +64,7 @@ def page(tmpdb, tmp_path, monkeypatch):
     monkeypatch.setattr(remote, "TOKENS", tmp_path / "handoff")
     fake = FakeCDP()
     monkeypatch.setattr(remote, "CDP", lambda *a, **k: fake)
-    monkeypatch.setattr(remote, "blocked_tab", lambda con, t: (9301, "T1"))
+    monkeypatch.setattr(remote, "blocked_tab", lambda con, t, revive=True: (9301, "T1"))
     monkeypatch.setattr(phone, "ua_profile", lambda c, port: IDENT)   # the worker's Chrome is not there: a fixed Android identity
     remote.SESSIONS.clear()
     remote.TR_MODE.clear()
@@ -591,10 +591,15 @@ def test_a_reconnect_task_without_a_tab_gets_one_on_the_site(tmpdb, tmp_path, mo
     tmpdb.execute("update tasks set status='login', detail='connexion requise sur https://ebay.de/ : reconnexion demandée depuis le back-office' where id=?", (tid,))
     tmpdb.commit()
     t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    from browsie import reconciler
+    reconciler._cookie_first.clear()
+    monkeypatch.setattr(reconciler, "logged_in_sites", lambda port: ["ebay.de"])
     port, target = remote.blocked_tab(tmpdb, t)
+    assert reconciler._cookie_first == {tid: True}   # read before the human signs in: a quick login still counts as new
+    reconciler._cookie_first.clear()
     assert target == "NEW1" and created == ["https://ebay.de/"]
     assert json.loads((tmp_path / "tabs" / "pro.json").read_text()) == {"NEW1": tid}   # recorded as the task's tab
-    # no URL in the detail: the site's root; not a login: still « plus ouverte »
+    # no URL in the detail: the site's root; any other step gets its page back too, except a prepared draft
     tmpdb.execute("update tasks set detail='connexion requise' where id=?", (tid,))
     tmpdb.commit()
     (tmp_path / "tabs" / "pro.json").unlink()
@@ -602,8 +607,60 @@ def test_a_reconnect_task_without_a_tab_gets_one_on_the_site(tmpdb, tmp_path, mo
     tmpdb.execute("update tasks set status='captcha' where id=?", (tid,))
     tmpdb.commit()
     (tmp_path / "tabs" / "pro.json").unlink()
+    row = lambda: tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    with pytest.raises(LookupError):
+        remote.blocked_tab(tmpdb, row(), revive=False)   # the reconciler's own start never opens a page
+    assert remote.blocked_tab(tmpdb, row())[1] == "NEW1"
+    tmpdb.execute("update tasks set status='a_valider', detail='draft on https://ebay.de/sell' where id=?", (tid,))
+    tmpdb.commit()
+    (tmp_path / "tabs" / "pro.json").unlink()
+    n = len(created)
+    with pytest.raises(remote.DraftGone) as err:
+        remote.blocked_tab(tmpdb, row())
+    said = remote._error(err.value)
+    assert said["fatal"] and said["draft"] and not said["nobrowser"] and len(created) == n
+    remote.reopen(tid)   # the human asked for it
+    assert created[-1] == "https://ebay.de/sell"
+
+
+def test_a_browser_that_is_off_is_started_by_the_page(tmpdb, monkeypatch):
+    """Take over on a sleeping agent: the page asks for its start and says it, instead of an empty browser."""
+    def off(*a, **k):
+        raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+    monkeypatch.setattr(urllib.request, "urlopen", off)
+    remote._starting.clear()
+    service._insert(tmpdb, "pro")
+    tid = service.add_task(tmpdb, "pro", "Log back in to ebay.de", ["ebay.de"], shared=True)
+    tmpdb.execute("update tasks set status='login' where id=?", (tid,))
+    tmpdb.execute("update identities set desired='sleeping', observed='sleeping' where name='pro'")
+    tmpdb.commit()
+    row = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    desired = lambda: tmpdb.execute("select desired from identities where name='pro'").fetchone()[0]
+    with pytest.raises(OSError):
+        remote.blocked_tab(tmpdb, row, revive=False)
+    assert desired() == "sleeping"
+    with pytest.raises(remote.Starting) as err:
+        remote.blocked_tab(tmpdb, row)
+    assert desired() == "running"
+    said = remote._error(err.value)
+    assert said["starting"] and "fatal" not in said and said["error"].startswith("Starting the browser.")
+    remote._starting["pro"] = (time.time() - remote.START_MAX_S - 1, time.time())   # it never came: no endless promise
+    with pytest.raises(OSError):
+        remote.blocked_tab(tmpdb, row)
+    remote._starting["pro"] = (time.time() - 9999, time.time() - 9000)   # an older start nobody waited for says nothing of this one
+    with pytest.raises(remote.Starting):
+        remote.blocked_tab(tmpdb, row)
+    tmpdb.execute("update identities set desired='sleeping'")
+    tmpdb.execute("update tasks set shared=0 where id=?", (tid,))   # its copy is gone: the profile's own browser is not its page's
+    tmpdb.commit()
     with pytest.raises(LookupError):
         remote.blocked_tab(tmpdb, tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone())
+    assert desired() == "sleeping"
+    tmpdb.execute("update identities set desired='deleted'")
+    tmpdb.commit()
+    with pytest.raises(LookupError) as gone:
+        remote.blocked_tab(tmpdb, row)
+    assert remote._error(gone.value)["nobrowser"]
 
 
 def test_a_valider_with_no_page_shows_the_text_to_copy(page, tmpdb):

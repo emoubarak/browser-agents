@@ -204,18 +204,18 @@ def actions(t) -> dict:
     return of(t, step_site(t))
 
 
-def to_front(tid: int) -> str:
+def to_front(tid: int) -> dict:
     """Bring the task's tab to the front of its browser and clear any phone size: what Neko then shows is the page the
-    task left for the human, not whatever tab was in front. Returns "" or why it could not (in French)."""
+    task left for the human, not whatever tab was in front. Returns {} or why it could not (_error)."""
     drop(tid)
     con = db.connect()
     try:
         t = con.execute("select * from tasks where id=?", (tid,)).fetchone()
         if not t:
-            return "the task no longer exists"
+            return {"error": "The task no longer exists."}
         port, target = blocked_tab(con, t)
     except Exception as exc:
-        return fr_error(exc)
+        return _error(exc)
     finally:
         con.close()
     try:
@@ -227,8 +227,39 @@ def to_front(tid: int) -> str:
         finally:
             c.close()
     except Exception as exc:
-        return fr_error(exc)
-    return ""
+        return _error(exc)
+    return {}
+
+
+def browser_run(t) -> str:
+    """Which run of the task's browser answers now ("" = none): « Full browser » shows a screen, not the page, so this is
+    how it learns that the browser went off or restarted under it."""
+    import urllib.request
+    con = db.connect()
+    try:
+        r = con.execute("select cdp_port from identities where name=?", (worker_of(t),)).fetchone()
+    finally:
+        con.close()
+    try:
+        return json.load(urllib.request.urlopen(f"http://127.0.0.1:{r['cdp_port']}/json/version", timeout=2))["webSocketDebuggerUrl"].rsplit("/", 1)[-1]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def reopen(tid: int) -> None:
+    """« Open the site » on a draft that went with its browser: the human does it by hand, on a fresh page."""
+    con = db.connect()
+    try:
+        t = con.execute("select * from tasks where id=?", (tid,)).fetchone()
+        with _TABS:
+            try:
+                blocked_tab(con, t)
+            except DraftGone:
+                port = con.execute("select cdp_port from identities where name=?", (worker_of(t),)).fetchone()["cdp_port"]
+                m = re.search(r"https?://\S+", t["detail"] or "")
+                open_login_tab(port, worker_of(t), t, m.group(0) if m else "")
+    finally:
+        con.close()
 
 
 def _task(tid: int):
@@ -239,12 +270,55 @@ def _task(tid: int):
         con.close()
 
 
-def blocked_tab(con, t) -> tuple[int, str]:
+class Starting(Exception):
+    """The task's browser is off (asleep, stopped, the machine restarted): it has been asked for, the page waits for it."""
+
+
+class DraftGone(LookupError):
+    """The page the AI had prepared is closed: opening its address again would show an empty form as if nothing happened."""
+
+
+START_MAX_S = 120         # past this, a browser that still does not answer is a failure the page names
+_starting: dict = {}      # {worker: (when this process first saw it off, when it last did)}
+_TABS = threading.RLock()   # one look-up at a time: two devices on a task whose page is gone must not open it twice
+
+
+def worker_of(t) -> str:
+    """The identity whose browser holds the task's page: the profile's own, or the task's copy."""
+    return t["identity"] if t["shared"] else (t["worker"] or t["identity"])
+
+
+def _revive(con, worker: str, exc: OSError):
+    """The browser does not answer: ask for its start when nobody did (a wish, the reconciler acts), and say so."""
+    r = con.execute("select desired, observed, message from identities where name=?", (worker,)).fetchone()
+    since, last = _starting.get(worker, (0, 0))
+    if time.time() - last > 15:   # nobody was waiting for it since: another start
+        since = time.time()
+    _starting[worker] = (since, time.time())
+    if r["desired"] in ("sleeping", "stopped"):
+        con.execute("update identities set desired='running', message='', used_at=? where name=? and desired in ('sleeping', 'stopped')",
+                    (time.time(), worker))
+        con.commit()
+    elif r["observed"] == "error" and time.time() - since > 8:   # the error of before this start stays a few seconds
+        raise OSError(f"refused: the browser did not start: {r['message']}") from exc
+    if time.time() - since > START_MAX_S:
+        raise exc
+    raise Starting() from exc
+
+
+def blocked_tab(con, t, revive: bool = True) -> tuple[int, str]:
     """(CDP port, target id) of the page this task left open for the human: a tab recorded for the task (bin/browser-attach
-    own()) still open, preferably on the site the status names."""
+    own()) still open, preferably on the site the status names. A browser that is off is started (Starting), and a page
+    that went with it is opened again on its address, except a prepared draft (DraftGone): `revive=False` does neither."""
+    with _TABS:
+        return _blocked_tab(con, t, revive)
+
+
+def _blocked_tab(con, t, revive: bool) -> tuple[int, str]:
     import urllib.request
-    worker = t["identity"] if t["shared"] else (t["worker"] or t["identity"])
-    ident = con.execute("select cdp_port from identities where name=?", (worker,)).fetchone()
+    worker = worker_of(t)
+    own = bool(t["shared"] or t["worker"])   # a task whose copy is gone: the profile's browser is not its own, never start it
+    ident = con.execute("select cdp_port from identities where name=? and desired != 'deleted'", (worker,)).fetchone()
     if not ident:
         raise LookupError("the task's browser no longer exists")
     port = ident["cdp_port"]
@@ -252,14 +326,26 @@ def blocked_tab(con, t) -> tuple[int, str]:
         owned = json.loads((DATA / "tabs" / f"{worker}.json").read_text())
     except (OSError, ValueError):
         owned = {}
-    pages = {p["id"]: p.get("url", "") for p in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5))
-             if p.get("type") == "page"}
+    try:
+        tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5))
+        _starting.pop(worker, None)
+    except OSError as exc:
+        if not own:
+            raise LookupError("the task's browser no longer exists") from exc
+        if not revive:
+            raise
+        _revive(con, worker, exc)
+    pages = {p["id"]: p.get("url", "") for p in tabs if p.get("type") == "page"}
     mine = [tid for tid, task in owned.items() if task == t["id"] and tid in pages]
     from .service import site_of
     m = re.search(r"https?://\S+", t["detail"] or "")
     want = site_of(m.group(0).rstrip(":;,)")) if m else ""
     if not mine:
-        if t["status"] != "login":
+        if not own:
+            raise LookupError("the task's browser no longer exists")
+        if t["status"] == "a_valider":
+            raise DraftGone("the page the AI had prepared is no longer open")
+        if not revive:
             raise LookupError("the blocked page is no longer open")
         return port, open_login_tab(port, worker, t, m.group(0).rstrip(":;,)") if m else "")
     best = [x for x in mine if want and site_of(pages[x]) == want] or mine
@@ -267,8 +353,8 @@ def blocked_tab(con, t) -> tuple[int, str]:
 
 
 def open_login_tab(port: int, worker: str, t, url: str) -> str:
-    """A login task that owns no tab yet (« Se reconnecter » asked from the back-office, whose container has no CDP:
-    app.reconnect_profile) gets one here, on the URL of its detail or the site's root, recorded as the task's (the
+    """A task that owns no tab (« Se reconnecter » asked from the back-office, whose container has no CDP:
+    app.reconnect_profile; or its browser was restarted since) gets one here, on the URL of its detail or the site's root, recorded as the task's (the
     same file and lock as bin/browser-attach own() and the bell's reconnect_task), so the page goes on as usual."""
     if not url:
         try:
@@ -279,12 +365,14 @@ def open_login_tab(port: int, worker: str, t, url: str) -> str:
             raise LookupError("the blocked page is no longer open")
         url = f"https://{sites[0]}/"
     url = url.rstrip(":;,)")
+    from .reconciler import _own_tab, note_login_cookie
+    if t["status"] == "login":
+        note_login_cookie(port, t["id"], url)   # before the human does anything
     c = CDP(port, timeout=10)
     try:
         target = c.call("Target.createTarget", url=url)["targetId"]
     finally:
         c.close()
-    from .reconciler import _own_tab
     _own_tab(worker, target, t["id"])
     return target
 
@@ -299,6 +387,8 @@ FR_ERRORS = (   # what the browser side says, and what the page shows (the raw t
 
 def fr_error(exc: BaseException) -> str:
     """An English line for an error the browser side raised; the messages of ours (LookupError) stay as they are."""
+    if isinstance(exc, Starting):
+        return "Starting the browser. The page opens as soon as it answers, in a few seconds"
     raw = str(exc)[:200] or exc.__class__.__name__
     if isinstance(exc, LookupError):
         return raw
@@ -311,8 +401,11 @@ def fr_error(exc: BaseException) -> str:
 def _error(exc: BaseException) -> dict:
     said = fr_error(exc).strip()   # our own LookupError texts are lowercase sentence parts: the page puts "Retrying…" after this one
     out = {"error": (said[:1].upper() + said[1:]).rstrip(".") + ".", "raw": str(exc)[:200]}
-    if isinstance(exc, LookupError) and "no longer open" in str(exc):
+    if isinstance(exc, Starting):
+        out["starting"] = True
+    if isinstance(exc, LookupError) and re.search("no longer (open|exists)", str(exc)):
         out["fatal"] = True   # no tab to show: retrying cannot help, the page says it once
+        out["draft"], out["nobrowser"] = isinstance(exc, DraftGone), "browser no longer exists" in str(exc)
     return out
 
 
@@ -1150,7 +1243,7 @@ class Handler(BaseHTTPRequestHandler):
             from .service import novnc_url
             con = db.connect()
             try:
-                w = con.execute("select novnc_port from identities where name=?", (t["worker"] or t["identity"],)).fetchone()
+                w = con.execute("select novnc_port from identities where name=?", (worker_of(t),)).fetchone()
             finally:
                 con.close()
             act = actions(t)
@@ -1183,14 +1276,14 @@ class Handler(BaseHTTPRequestHandler):
                         drop(tid)
                 except Exception as exc:
                     print(f"take-over: pc session not started: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
-            return self._json(200, {"ok": not why, "error": why})
+            return self._json(200, {"ok": not why, "error": "", **why})
         if action == "state":
             held = not hold(tid, client, take=q.get("take") == "1")
             s = SESSIONS.get(tid)
             if s and not held:
                 s.used = time.time()   # a PC page polls here while Neko shows the tab: its translator is not idle
             return self._json(200, {"status": t["status"], "detail": t["detail"], "waiting": t["status"] in HUMAN, "held": held,
-                                    "tr": tr_info(s)})
+                                    "tr": tr_info(s), **({"run": browser_run(t)} if q.get("run") and t["status"] in HUMAN else {})})
         if action == "stream":   # the frames Chrome pushes, as an MJPEG stream the page shows while a finger drags (#93)
             s = SESSIONS.get(tid)
             if t["status"] not in HUMAN or not s or not s.cdp or not s.size:
@@ -1282,6 +1375,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(409, {"status": t["status"]})
         if not hold(tid, str(body.get("c") or "")):
             return self._json(423, {"held": True})
+        if action == "reopen":
+            try:
+                reopen(tid)
+            except Exception as exc:
+                return self._json(503, _error(exc))
+            return self._json(200, {"ok": True})
         if action == "translate":   # « Traduire » / « Voir l'original »
             mode = body.get("mode")
             if mode not in ("auto", "on", "off"):
@@ -1453,7 +1552,7 @@ def restore_bars() -> None:
             if t and t["status"] in HUMAN:
                 con = db.connect()
                 try:
-                    port, target = blocked_tab(con, t)
+                    port, target = blocked_tab(con, t, revive=False)
                 finally:
                     con.close()
                 c = CDP(port, timeout=20, target=target)

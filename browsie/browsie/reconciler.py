@@ -555,21 +555,47 @@ def open_reconnect(con, name: str, site: str):
 RECONNECT_GRACE_S = 300   # after « C'est fait » or « Ignorer » without the login seen: the task is closed after this
 
 
-def close_reconnects(con, name: str, now_sites: list[str]) -> None:
+_cookie_first: dict[int, bool] = {}   # reconnect task -> its login cookie was there before the human did anything
+
+
+def note_login_cookie(port: int, tid: int, url: str) -> None:
+    """The take-over page opens a login on a browser that just started: is its cookie there already? Read now, not at the
+    next minute: the human may have signed in by then. Never raises."""
+    if tid in _cookie_first:
+        return
+    from .service import site_of
+    try:
+        _cookie_first[tid] = site_of(url) in logged_in_sites(port)
+    except Exception as exc:
+        print(f"login cookie not read for task {tid}: {type(exc).__name__}", flush=True)
+
+
+def close_reconnects(con, name: str, now_sites: list[str], before: tuple[list[str], float] = ([], float("inf"))) -> None:
     """End the reconnect tasks of a profile: termine once the login is back; annulee when the human said done or
-    ignored (status en_cours) and the login is still missing after RECONNECT_GRACE_S."""
+    ignored (status en_cours) and the login is still missing after RECONNECT_GRACE_S. `before`: the sites of the previous
+    read and its time. A cookie that was there from the start proves nothing (the site may have ended the session): the
+    task then waits for the human's « Done » instead of closing the page under their hands (#2460)."""
     from . import service
     done = ",".join("?" * len(db.DONE))
-    for t in con.execute(f"select t.id, t.status, t.updated_at, e.message site from tasks t join events e "
+    for t in con.execute(f"select t.id, t.status, t.created_at, t.updated_at, e.message site from tasks t join events e "
                          f"on e.task_id=t.id and e.kind='watch' where t.identity=? and t.status not in ({done}) "
                          "and coalesce(t.wish, '') = ''",
                          (name, *db.DONE)).fetchall():
-        if t["site"] in now_sites:
+        present = t["site"] in now_sites
+        if t["id"] not in _cookie_first:   # a profile that just woke up: its last read may be days old, it says nothing
+            missed = before[1] >= t["created_at"] - 180 and t["site"] not in before[0]
+            _cookie_first[t["id"]] = present and not missed
+        elif not present:
+            _cookie_first[t["id"]] = False
+        if present and t["status"] == "login" and _cookie_first[t["id"]]:
+            continue
+        if present:
             status, why = "termine", f"{t['site']} session is back"
         elif t["status"] == "en_cours" and time.time() - t["updated_at"] > RECONNECT_GRACE_S:
             status, why = "annulee", f"{t['site']} session is still missing"
         else:
             continue
+        _cookie_first.pop(t["id"], None)
         con.execute("update tasks set status=?, detail=?, result=?, updated_at=? where id=?",
                     (status, why, why, time.time(), t["id"]))
         db.add_event(con, t["id"], "status", f"{status} {why}")
@@ -584,13 +610,13 @@ def refresh_sites() -> None:
     from . import service
     con = db.connect()
     try:
-        for r in con.execute("select name, cdp_port, sites, watch from identities "
+        for r in con.execute("select name, cdp_port, sites, sites_at, watch from identities "
                              "where parent is null and observed='running'").fetchall():
             try:
                 now = logged_in_sites(r["cdp_port"])
             except Exception:
                 continue   # a busy or starting browser: keep the last known list
-            con.execute("update identities set sites=? where name=?", (json.dumps(now), r["name"]))
+            con.execute("update identities set sites=?, sites_at=? where name=?", (json.dumps(now), time.time(), r["name"]))
             con.commit()
             try:   # a login a session cookie holds survives the browser's restart (a recreation, a sleep): #45, #66
                 kept = service.keep_session_logins(r["cdp_port"])
@@ -604,7 +630,7 @@ def refresh_sites() -> None:
                     reconnect_task(con, r["name"], site, r["cdp_port"])
                 except Exception as exc:   # a browser or the phone unreachable never stops the reconciler
                     print(f"reconnect task failed: {exc}", flush=True)
-            close_reconnects(con, r["name"], now)
+            close_reconnects(con, r["name"], now, (json.loads(r["sites"] or "[]"), r["sites_at"] or 0))
         con.commit()
     finally:
         con.close()

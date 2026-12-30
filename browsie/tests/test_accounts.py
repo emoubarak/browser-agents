@@ -133,3 +133,42 @@ def test_reconnect_ignored_is_closed_after_grace(tmpdb, monkeypatch):
     tmpdb.execute("update tasks set updated_at=? where id=?", (time.time() - 400, tid))
     reconciler.close_reconnects(tmpdb, "p", [])
     assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "annulee"
+
+
+def test_a_reconnect_whose_cookie_was_already_there_waits_for_the_human(tmpdb, monkeypatch):
+    """#2460: the profile woke up with the cookie of a login the page said expired; the task closed itself in 28 s."""
+    from browsie import db as _db, reconciler
+    monkeypatch.setattr(service, "close_task_tabs", lambda con, tid: 0)
+    service.create_profile(tmpdb, "p")
+
+    def ask(site):
+        tid = service.add_task(tmpdb, "p", f"Log back in to {site}", shared=True)
+        _db.add_event(tmpdb, tid, "watch", site)
+        tmpdb.execute("update tasks set status='login' where id=?", (tid,))
+        tmpdb.commit()
+        return tid
+    status = lambda tid: tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0]
+    a = ask("a.fr")
+    old, recent = ([], time.time() - 9999), ([], time.time())
+    reconciler.close_reconnects(tmpdb, "p", ["a.fr"], old)        # read days ago, then found on waking: no proof
+    reconciler.close_reconnects(tmpdb, "p", ["a.fr"], recent)
+    assert status(a) == "login"
+    tmpdb.execute("update tasks set status='en_cours' where id=?", (a,))   # « Done »
+    reconciler.close_reconnects(tmpdb, "p", ["a.fr"], recent)
+    assert status(a) == "termine"
+    b = ask("b.fr")
+    reconciler.close_reconnects(tmpdb, "p", [], old)              # really logged out, then back
+    reconciler.close_reconnects(tmpdb, "p", ["b.fr"], recent)
+    assert status(b) == "termine"
+
+
+def test_a_site_learned_after_the_last_read_is_not_called_logged_out(tmpdb, monkeypatch):
+    service.create_profile(tmpdb, "p")
+    service.set_accounts(tmpdb, "p", ["exemple.fr"])
+    monkeypatch.setattr(service, "learned_login_cookies", lambda: {"exemple.fr": {"sid"}})
+    monkeypatch.setattr(service, "login_cookies_learned_at", lambda: {"exemple.fr": 1000.0})
+    state = lambda: [p for p in service.list_profiles(tmpdb) if p["name"] == "p"][0]["account_status"][0]["state"]
+    for read_at, want in ((None, "unchecked"), (500, "unchecked"), (2000, "lost")):
+        tmpdb.execute("update identities set sites_at=? where name='p'", (read_at,))
+        tmpdb.commit()
+        assert state() == want, read_at

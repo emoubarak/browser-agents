@@ -696,6 +696,7 @@ def test_live_panel_links_and_what_it_can_show():
     eq(taskLive(t).url, 'http://h:2/h/4/x', 'waiting'); eq(taskLive(t).takeover, true, 'waiting kind');
     eq(taskLive({ ...t, human: { nopage: true } }).takeover, false, 'nothing to click');
     eq(taskLive({ ...t, takeover_url: null }).url, 'http://h:1/', 'running');
+    eq(taskLive({ ...t, vnc_url: null }).url, 'http://h:2/h/4/x', 'waiting, its browser asleep');
     eq(taskLive({ ...t, takeover_url: null, vnc_url: null }).url, '/wake/shop', 'asleep');
     const ok = (u, p, want) => eq(canFrame(u, p), want, u + ' in ' + p);
     ok('http://127.0.0.1:8095/h/1/x', 'http://127.0.0.1:8090/', true);

@@ -134,7 +134,8 @@ def backoffice_base() -> str:
 def novnc_url(port: int) -> str:
     # `port` = the worker's Neko web UI. Without VNC_PASSWORD the login is the fixed default "jev", so the link
     # logs in by itself; with one, the link asks for it (a secret never goes into a URL or a notification).
-    login = "" if os.environ.get("VNC_PASSWORD") else "?usr=jev&pwd=jev"
+    # embed=1: the browser alone, without Neko's own bars (chat, members, locks); the back-office's panel shows even less (cast=1).
+    login = "?embed=1" if os.environ.get("VNC_PASSWORD") else "?usr=jev&pwd=jev&embed=1"
     return f"{public_base()}:{port}/{login}"
 
 
@@ -152,6 +153,7 @@ def _ensure_ephemeral(con) -> None:
 
 def list_profiles(con) -> list[dict]:
     out, learned = [], learned_login_cookies()
+    learned_at = login_cookies_learned_at()   # a sleeping profile read before that says nothing about the site: not « logged out »
     for r in con.execute("select * from identities where parent is null and name != ? order by name", (EPHEMERAL,)):
         p = dict(r)
         t = con.execute(f"select count(*) n, coalesce(sum(quiet), 0) q, sum(status in ({','.join('?' * len(ACTIVE))})) a, "
@@ -171,7 +173,9 @@ def list_profiles(con) -> list[dict]:
         except ValueError:
             p["appearance"] = {}
         p.pop("avatar", None)   # bytes: served alone by /api/profiles/{name}/avatar, `avatar_at` says there is one
-        p["account_status"] = account_status(p["accounts"], p["sites"], learned)
+        read_at = p.pop("sites_at", None) or 0
+        stale = {s for s, at in learned_at.items() if at >= read_at}
+        p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
         for a in p["account_status"]:
             a["watch"] = a["site"] in p["watch"]
         out.append(p)
@@ -216,6 +220,21 @@ def learned_login_cookies() -> dict[str, set[str]]:
             out.setdefault(r["domain"], set()).add(r["name"])
         return out
     except sqlite3.Error:   # a shared DB made before this table: nothing learned yet
+        return {}
+    finally:
+        sh.close()
+
+
+def login_cookies_learned_at() -> dict[str, float]:
+    """{site: when its last login cookie was learned}. Empty if it cannot be read."""
+    import sqlite3
+    try:
+        sh = db.shared(readonly=True)
+    except sqlite3.Error:
+        return {}
+    try:
+        return {r[0]: r[1] or 0 for r in sh.execute("select domain, max(learned_at) from session_cookies group by domain")}
+    except sqlite3.Error:
         return {}
     finally:
         sh.close()

@@ -571,8 +571,8 @@ async function openReconnect(profileName, site, back) {
     toast(r.existing ? `Login task #${r.id} is already open` : `Login task #${r.id} opened for ${r.site}`);
     await refreshInboxData();
     await openThread(r.id, back);
-    state.liveWanted = { id: r.id, until: Date.now() + LOGIN_OPENS_MS };   // once its page is shown: any drawing before would drop it
-    openWantedLogin();
+    const t = findTaskById(r.id), l = t && taskLive(t);   // its page starts the agent's browser if it is off
+    if (l?.takeover && panelFits() && frameable(l) && !$("dialog[open]")) openLive(l);
   } catch (err) { toast(err.message); }
 }
 
@@ -1502,7 +1502,6 @@ function renderOutput(taskId, o) {
 const live = { frame: null, url: "", task: null, agent: "", takeover: false, ready: false, from: null, wait: 0, park: 0 };
 const LIVE_PARK_MS = 60000;      // a hidden window lets a live screen go after this: it streams video even unseen
 const LIVE_READY_MS = 9000;      // the take-over page says when it is there; past this, the panel says what to do
-const LOGIN_OPENS_MS = 90000;    // "Log back in": the page opens by itself if its browser is ready within this
 
 export function taskLive(t) {
   const takeover = Boolean(t.takeover_url) && !t.human?.nopage;
@@ -1548,10 +1547,14 @@ function liveFrame() {
     u.searchParams.set("embed", location.origin);
     u.searchParams.set("theme", state.theme);
     if (!u.searchParams.has("mode")) u.searchParams.set("mode", "pc");
+  } else if (!/Firefox/.test(navigator.userAgent)) {   // the browser alone, no Neko button (Firefox needs its clipboard one)
+    if (u.pathname.startsWith("/wake/")) u.searchParams.set("bare", "1");
+    else if (u.searchParams.has("embed")) { u.searchParams.delete("embed"); u.searchParams.set("cast", "1"); }
   }
+  if (u.pathname.startsWith("/wake/")) u.searchParams.set("theme", state.theme);
   const f = document.createElement("iframe");
   f.title = live.takeover ? "The page this task is on" : "Live screen";
-  f.allow = "clipboard-read; clipboard-write; autoplay; fullscreen";
+  f.allow = "clipboard-read *; clipboard-write *; autoplay *; fullscreen *";   // *: the wake page leads to another address
   f.src = u.href;
   f.addEventListener("load", () => { if (!live.takeover) $("#live-wait").hidden = true; f.focus(); });
   return f;
@@ -1596,6 +1599,7 @@ function syncLive() {
   $("#live-title").textContent = t ? taskTitle(t.goal) : pname(live.agent);
   $("#live-say").textContent = live.takeover ? t?.human?.todo || "The page this task is on"
     : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "The AI is working on this page. Watch, or stop the task to act yourself." : eff.label) : "This agent's browser, with its tabs and address bar";
+  setTimeout(watchedOff, 0, t, eff);   // after this drawing: it may close the panel or load another page
   $("#live-take").hidden = live.takeover || !t || !eff.waiting || !taskLive(t).takeover;
 }
 
@@ -1605,7 +1609,7 @@ function liveClosed() {
   const from = live.from;
   live.frame?.remove();   // its page lets the tab go (pagehide): the AI, or another device, has it back at once
   clearTimeout(live.wait); clearTimeout(live.park);
-  Object.assign(live, { frame: null, url: "", task: null, agent: "", takeover: false, from: null });
+  Object.assign(live, { frame: null, seen: false, url: "", task: null, agent: "", takeover: false, from: null });
   if (from && document.activeElement === document.body) $(`#stage a[data-live]${from.task ? `[data-live-task="${from.task}"]` : ""}`)?.focus();   // the browser gives the focus back itself, unless the list was drawn again meanwhile
 }
 
@@ -1622,22 +1626,38 @@ function liveMessage(e) {   // what the take-over page says to the panel that sh
   }
 }
 
+const agentAwake = (name) => state.profiles.find((p) => p.name === name)?.observed === "running";
+
+// the screen being watched went off: a task's own copy goes with the task; an agent's browser comes back through its wake page
+function watchedOff(t, eff) {
+  if (live.takeover || !live.frame) return;
+  if (live.task && !t) {   // an ended task leaves the lists of the page: read it once
+    const id = live.task;
+    if (live.asked !== id) { live.asked = id; apiCall("GET", `/api/tasks/${id}`).then((x) => { if (live.task === id) watchedOff(x, effectiveTaskState(x)); }).catch(() => {}).finally(() => { live.asked = null; }); }
+    return;
+  }
+  if (t && !t.shared) {
+    if (!eff.ended && !eff.failed) return;
+    const id = t.id;
+    closeLive();
+    toast(`${eff.label}: ${taskTitle(t.goal)}`);
+    if (state.screen !== "thread" || state.selectedTaskId !== id) openThread(id);
+    return;
+  }
+  if (agentAwake(live.agent)) { live.seen = true; return; }
+  if (live.seen) { live.seen = false; live.url = `/wake/${encodeURIComponent(live.agent)}`; mountLive(); }
+}
+
 function parkLive() {
   clearTimeout(live.park);
   if (!live.url || live.takeover) return;   // the take-over page stops by itself when hidden
   if (document.hidden) live.park = setTimeout(() => { live.frame?.remove(); live.frame = null; }, LIVE_PARK_MS);
-  else if (!live.frame) mountLive();
-}
-
-function openWantedLogin() {   // "Log back in" was pressed: its page opens as soon as the agent's browser is ready
-  const w = state.liveWanted;
-  if (!w) return;
-  if (Date.now() > w.until || state.screen !== "thread" || state.selectedTaskId !== w.id) { state.liveWanted = null; return; }
-  const t = findTaskById(w.id);
-  if (!t?.takeover_url || $("dialog[open]")) return;
-  state.liveWanted = null;
-  const l = taskLive(t);
-  if (l.takeover && panelFits() && frameable(l)) openLive(l);
+  else if (!live.frame) {   // it may have gone to sleep meanwhile
+    const t = live.task ? findTaskById(live.task) : null;
+    if (!t || t.shared) live.url = `/wake/${encodeURIComponent(live.agent)}`;
+    live.seen = false;
+    mountLive();
+  }
 }
 
 // ---------- SHARED LIST COMPONENTS (NO INLINE ACCORDIONS: EVERY CLICK OPENS A THREAD) ----------
@@ -4706,7 +4726,6 @@ function render(force = true) {
 
   updateSidebarChrome();
   syncLive();
-  openWantedLogin();
   let nextHtml = "";
   if (state.screen === "inbox") nextHtml = renderInboxScreen();
   else if (state.screen === "new") nextHtml = renderNewThreadScreen();

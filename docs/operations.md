@@ -123,7 +123,7 @@ what opens it. **The page** (redesigned 2026-11-21, the user on task 874: « tro
 with the site and the state in one word (« taobao.com · Login »), the tab under it, one main button (« Done », at the thumb on a
 touch screen, in the bar with a mouse, the same place in every view: on the phone it used to jump to the bar in « PC version ») and a ⋯ menu for the rest: « Show original » / « Translate into French » (with the page's language),
 « Task details » (the full sentence of what to do, the page's address, the task's goal, the password and gesture help, « Hand back to the AI », « Skip this step », the back-office link: nothing the page used to show is lost), « Hand back to the AI », « PC version » /
-« Phone version », « Full browser (Neko) », the back-office, « Skip this step ». One line of instruction floats over the
+« Phone version », « Full browser », the back-office, « Skip this step ». One line of instruction floats over the
 tab and fades after 5 s or at the first touch; toasts say what happened (« Page translated into French · from Chinese »,
 « Selected: +33 France »). On a **PC** (a window 900 px wide or more without a coarse pointer) the same page shows the same capture at the
 window's size with the desktop browser (no User-Agent, no touch: `Emulation.setDeviceMetricsOverride` with `mobile: false`; a page wider
@@ -250,10 +250,13 @@ the task's detail in full in « Task details » (on a task to validate: the IA's
 « Watch live », « Open screen » and « Wake screen » open a panel on the right of the app (70 % of the window, a button for the full
 window, remembered). Its header keeps the task's title and the sentence of what to do; the page is loaded with `?embed=<the app's origin>`
 and tells the panel when it is there and when the step is over (`postMessage`): the panel then closes on its own. While the AI works, the
-panel shows Neko; when the task stops for a human, « Take over » appears in the same header. « Log back in » opens the site's login page by
-itself once the agent's browser is up (90 s at most). Closing the panel lets the page go at once; a hidden window lets a live screen go after
-a minute (Neko opened from « Full browser » too). F6 brings the keyboard back from the page to the panel's buttons. When the task's page was closed
-meanwhile, the panel stays and offers the full browser. On a phone the page takes the whole tab, with an arrow back to the app (`?from=app`). A Ctrl+click, or a screen the browser would
+panel shows Neko; when the task stops for a human, « Take over » appears in the same header. « Log back in » opens the site's login page at
+once. **A browser that is off** (asleep, stopped, the machine restarted) is started by the take-over page itself, from any link (panel, phone,
+Telegram): it says « Starting the browser », then opens the step's address again. A draft waiting for its final click is the exception: what the AI had
+written went with the page, so it offers « Prepare it again » (back to the AI) or « Open the site ». « Full browser » and an agent's screen follow the same rule when the browser goes off under them; a watched
+task that ends closes its panel. A task whose own copy is gone never wakes the profile's browser instead. Closing the panel lets the page go at once; a hidden window lets a live screen go after
+a minute (Neko opened from « Full browser » too). F6 brings the keyboard back from the page to the panel's buttons. Neko is shown without
+its own bars and buttons (`cast=1` in the panel, `embed=1` in a tab, where a phone keeps its keyboard button): the panel's header has them all. On a phone the page takes the whole tab, with an arrow back to the app (`?from=app`). A Ctrl+click, or a screen the browser would
 refuse to show inside the app (another site, http inside https), opens a tab. One device drives at a time: another one that opens the link sees « Page already open on another device »
 and « Take over here »; it gets the page by itself once the first one has been silent for 8 s (it asks every 1.5 s), or at once when the
 first one's page closes (`pagehide` sends `/leave`, honoured only from the device that holds the page; switching apps to read an SMS is
@@ -274,7 +277,7 @@ button on each profile card; the task waits, `en_attente`, until the terminal ru
 the shared public IP, an `admin doctor` summary), each task as a timeline of jev steps with a screenshot of the
 page at the end of each step, its duration and model-call cost (and the model-free page reads), the sites paused after a refusal, each profile's photo (its card, row, « Edit » and tag: click it, drop or paste an image; initials
 otherwise; `admin profile avatar NAME --file IMAGE` from the terminal), each profile's tags (categories such as Content or Agency: a bar filters the profiles, « All » groups them; set in « Edit » or with `admin profile tag NAME Content`), the accounts you declare
-for each profile, checked against each site's login cookie (a known list, a generic name such as `__Secure-Login`, or the cookie learned when you sign in during a hand-off: ✓, "logged out?", or unchecked); sites seen logged in but not declared show as "detected"; the bell on an account opens a « Log back in » task when that login goes (its Telegram message leads to the phone take-over page), and `(N)` in the tab title plus a browser notification when a task waits for you. The reconciler
+for each profile, checked against each site's login cookie (a known list, a generic name such as `__Secure-Login`, or the cookie learned when you sign in during a hand-off: ✓, "logged out?", or unchecked, also when the cookie was learned after a sleeping profile was last read); sites seen logged in but not declared show as "detected"; the bell on an account opens a « Log back in » task when that login goes (its Telegram message leads to the phone take-over page), and `(N)` in the tab title plus a browser notification when a task waits for you. The reconciler
 writes the host facts it shows (`meta` table); screenshots live in `data/shots/` (they can show logged-in pages), and the
 text of every page a task read in `data/pages/<task>.jsonl.gz` (logged-in pages too): a resumed `admin run` gets back
 what it read, and `admin read N <url> --cached MIN` serves a page read less than MIN minutes ago without loading the

@@ -187,7 +187,7 @@ def _enrich_tasks(c, rows) -> list[dict]:
         t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
         t["needs_human"] = t["status"] in db.NEEDS_HUMAN
         t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
-        t["takeover_url"] = remote.link_of(t) if live else None
+        t["takeover_url"] = remote.link_of(t)   # whatever its browser does: the page starts one that is off
         t["model_calls"] = 0
         t["last_shot"] = None
         t["session"] = None

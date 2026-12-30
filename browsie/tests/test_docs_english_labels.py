@@ -43,7 +43,7 @@ RENAMED = {
     "Détails de la tâche": "Task details",
     "Version PC": "PC version",
     "Version téléphone": "Phone version",
-    "Navigateur complet (Neko)": "Full browser (Neko)",
+    "Navigateur complet (Neko)": "Full browser",
     "Voir l'original": "Show original",
     "Voir l’original": "Show original",
     "Traduire": "Translate",
@@ -122,7 +122,7 @@ def test_docs_match_the_labels_the_code_draws():
     assert "Skip this step" in remote and "Take over" in ui
     assert "Log back in" in ui and "Full result" in tg and "Lift pause" in tg
     assert "Auto-route by sentence" in ui
-    assert "Full browser (Neko)" in remote and "Task details" in remote and "Show original" in remote
+    assert "Full browser" in remote and "Task details" in remote and "Show original" in remote
     assert "#tasks" in ui and "#profiles" in ui and "#settings" in ui
     assert "/wake/" in app
     assert "Don't run" in ui

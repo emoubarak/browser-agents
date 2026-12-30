@@ -88,7 +88,7 @@ body.keep #shot{object-position:center}
 #note{position:absolute;inset:auto 12px 12px;background:var(--card);box-shadow:var(--shadow2);border-radius:var(--r);padding:12px 14px;font-size:14px;display:none;user-select:text}
 #note details{margin-top:6px;color:var(--mut);font-size:12px}
 #note a{color:var(--acc);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;margin-top:2px}
-#note a.btn{background:var(--fg);color:var(--bg);display:flex;width:max-content;margin-top:10px}
+#note button{margin:10px 8px 0 0}
 #note summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 #held{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--bg)}
 #held p{margin:0;max-width:320px;color:var(--mut)}
@@ -200,7 +200,7 @@ body.pc #view{cursor:default}
 <main id="view" tabindex="0" aria-label="The task's page: tap or click to act on it">
   <img id="shot" alt="The task's page">
   <div id="loading">Opening the page…</div>
-  <iframe id="neko" data-src="{{NEKO}}" title="The task's full browser (Neko)" allow="clipboard-read; clipboard-write; autoplay; fullscreen"></iframe>
+  <iframe id="neko" data-src="{{NEKO}}" title="The task's full browser" allow="clipboard-read *; clipboard-write *; autoplay *; fullscreen *"></iframe>
   <div id="tapdot"></div>
   <div id="hint" role="status">{{HINT}}</div>
   <button id="suggest" type="button" hidden>Suggestions</button>
@@ -220,7 +220,7 @@ body.pc #view{cursor:default}
     <button class="item" id="m-back" type="button"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg><span>Hand back to the AI<small>Tell it what is wrong; it picks the page up again</small></span></button>
     <div class="sep"></div>
     <button class="item" id="m-mode" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="m-mode-t">PC version</span></button>
-    <a class="btn item" id="m-neko" href="?mode=neko"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M6.5 6h.01M9 6h.01"/></svg><span>Full browser (Neko)<small>The browser's whole desktop: files, the site's windows</small></span></a>
+    <a class="btn item" id="m-neko" href="?mode=neko"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M6.5 6h.01M9 6h.01"/></svg><span>Full browser<small>The browser's whole desktop: files, the site's windows</small></span></a>
     <a class="btn item" href="{{OFFICE}}"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg><span>See the task in the back-office</span></a>
     <div class="sep" id="m-skip-sep"></div>
     <button class="item danger" id="ignore" type="button" title="{{SKIPHINT}}"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span id="ignore-t">Skip this step<small>{{SKIPHINT}}</small></span></button>
@@ -340,12 +340,27 @@ async function post(action, body, quiet) {
 }
 function stop(msg, link, pill) { alive = false; Q.length = 0; closeAll(); relay.blur(); B.classList.add("over"); setHeld(false); say(msg, true, undefined, link || OFFICE, pill); tell("over", msg); buttons().forEach(x => { x.disabled = true; }); }
 // the page this step was on has been closed: the step is not over, the full browser is still there (in the panel too)
-function lostPage(why) {
+function lostPage(j) {
   alive = false; Q.length = 0; closeAll(); relay.blur(); B.classList.add("over"); setHeld(false);
-  say(why + " Open the full browser to go on, or hand the task back to the AI.", undefined, "From a terminal: admin task set N <status> --tab <targetId>");
-  const a = document.createElement("a"); a.className = "btn"; a.href = modeUrl("neko"); a.textContent = "Open the full browser"; note.append(a); $("state").textContent = "Page closed";
+  $("state").textContent = "Page closed";
+  const act = (text, cls, run) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = text; b.onclick = () => { b.disabled = true; run(); }; note.append(b); };
+  const refused = r => { lostPage(j); toast(r.error || "Not sent: try again.", 6000); };   // the choices stay
+  if (j.draft) {   // the browser restarted: what the AI had written went with the page
+    say("The browser was restarted, so the page the AI had prepared is closed." + (BACK ? " The AI can prepare it again." : ""), undefined, j.raw);
+    if (BACK) act("Prepare it again", "main", async () => { const r = await post("back", {text: "The browser was restarted and the page you had prepared is closed. Prepare it again, then stop at the same point."});
+      if (r.ok) stop((r.message || "Noted.") + " You will be told if it needs you again.", r.office, "Handed back to the AI"); else refused(r); });
+    act("Open the site", BACK ? "second" : "main", async () => { const r = await post("reopen", {}); if (r.ok) location.reload(); else refused(r); });
+  } else {
+    say(j.error + (j.nobrowser ? (BACK ? " The AI can take the task up again." : "") : BACK ? " Hand the task back to the AI, or open the full browser." : " Open the full browser to go on."), undefined, j.nobrowser ? j.raw : "From a terminal: admin task set N <status> --tab <targetId>");
+    if (j.nobrowser && BACK) act("Hand back to the AI", "main", () => { $("m-back").click(); note.querySelector("button").disabled = false; });
+    if (!j.nobrowser) act("Open the full browser", "main", () => location.replace(modeUrl("neko")));
+  }
   $("m-back").disabled = $("i-back").disabled = $("backsend").disabled = $("backcancel").disabled = false;
 }
+function waiting(j) {
+  $("state").textContent = "Starting"; note.dataset.err = 1;
+  if (img.classList.contains("ready") || NEKO) say(j.error); else $("loading").textContent = j.error;
+}   // the browser was off: it is being started
 function gone(j) { stop(j.status === "supprimee" ? "This task has been deleted." : "This task is finished. Nothing left to do here." + (j.detail ? " " + j.detail : "")); }
 function setHeld(on) { held = on; if (on) { Q.length = 0; closeAll(); relay.blur(); } B.classList.toggle("held", on && alive); }   // keys typed meanwhile never go later
 $("take").addEventListener("click", async () => { setHeld(false); if (NEKO) await openNeko(true); else { clearTimeout(wake); await shot(true); } });
@@ -655,7 +670,7 @@ function openControl(c) {
   if (c.kind === "select" || c.kind === "list") listSheet(c);
   else if (c.kind === "file") {
     sNote.hidden = false;
-    sNote.innerHTML = "The file has to be on the task's browser, not on this device: upload it from the full browser.<br><a class=\"btn second\" href=\"" + modeUrl("neko") + "\">Full browser (Neko)</a>";
+    sNote.innerHTML = "The file has to be on the task's browser, not on this device: upload it from the full browser.<br><a class=\"btn second\" href=\"" + modeUrl("neko") + "\">Full browser</a>";
   } else nativeSheet(c);
   openDialog(sheet);
   const cur = sList.querySelector("[aria-selected=true]"); if (cur) cur.scrollIntoView({block: "center"});
@@ -761,10 +776,10 @@ async function shot(take) {
       LAYOUT = r.headers.get("X-Layout") || LAYOUT;   // the layout this frame shows: sent back with a tap or a drag
       try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: f.w || 0, h: f.h || 0, z: f.z || 1, cap: !!f.cap, caps: f.caps || []}); kbdButton(); placeKb(); wholeToast(); } } catch (e) {}
       const u = URL.createObjectURL(await r.blob()); img.src = u; if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u;
-      if (note.dataset.err) { say(""); delete note.dataset.err; }
+      if (note.dataset.err) { say(""); delete note.dataset.err; $("state").textContent = "{{STATE}}"; }
     }
-    else if ((await r.clone().json().catch(() => ({}))).fatal) { const j = await r.json(); lostPage(j.error); }
-    else { const j = await r.json().catch(() => ({})); say((j.error || "The page is not responding.") + " Retrying…", undefined, j.raw); note.dataset.err = 1; }
+    else if ((await r.clone().json().catch(() => ({}))).fatal) lostPage(await r.json());
+    else { const j = await r.json().catch(() => ({})); if (j.starting) waiting(j); else say((j.error || "The page is not responding.") + " Retrying…", undefined, j.raw); note.dataset.err = 1; }
   } catch (e) { say("Connection lost, retrying…"); note.dataset.err = 1; }
   busy = false;
   if (later) { later = false; shot(); }   // a click answered while this capture was out: its frame was taken before it, take one more now
@@ -783,15 +798,26 @@ function streamOff(ms) {
   clearTimeout(streamEnd);
   streamEnd = setTimeout(() => { if (!streaming || DRAG) return; streaming = false; if (lastUrl) img.src = lastUrl; refresh(0); }, ms || 0);
 }
+let nekoRun = null, nekoWait = 0, nekoTries = 0, nekoBusy = false;   // which run of the browser is on screen; a retry is planned
+const nekoAgain = ms => { clearTimeout(nekoWait); $("neko").src = "about:blank"; nekoWait = setTimeout(() => { nekoWait = 0; if (alive && !held) openNeko(false); }, ms); };
 async function openNeko(take) {   // the task's tab to the front (and its desktop size back), then Neko in the page
+  if (nekoBusy && !take) return;
+  nekoBusy = true;
   try {
     const r = await fetch(base + "/neko?c=" + CID + (take ? "&take=1" : ""), {cache: "no-store"}); const j = await r.json().catch(() => ({}));
     if (r.status === 423) { setHeld(true); return; }
     if (r.status === 410) { gone(j); return; }
     if (r.status === 409) { stop("The task no longer needs anything from you."); return; }
-    if (!j.ok && j.error) say("The task's tab: " + j.error);
-  } catch (e) { say("The PC's service is not responding: Neko opens anyway.", undefined, String(e)); }
-  const nk = $("neko"); nk.src = nk.dataset.src;
+    if (j.starting) { waiting(j); nekoAgain(1500); return; }
+    if (j.fatal && (j.draft || j.nobrowser)) { lostPage(j); return; }
+    if (!j.ok && !j.fatal && nekoTries++ < 3) { say((j.error || "The page is not responding.") + " Retrying…", undefined, j.raw); note.dataset.err = 1; nekoAgain(2500); return; }
+    nekoTries = 0; nekoRun = null;
+    say(!j.ok && j.error ? j.error : ""); if (note.dataset.err) { delete note.dataset.err; $("state").textContent = "{{STATE}}"; }
+  } catch (e) { say("The task's page did not answer: the full browser opens anyway.", undefined, String(e)); }
+  finally { nekoBusy = false; }
+  // the browser alone: no Neko button on a computer; a touch screen keeps its keyboard button, Firefox its clipboard one
+  const nk = $("neko"), bare = !matchMedia("(pointer: coarse)").matches && !/Firefox/.test(navigator.userAgent);
+  nk.src = bare ? nk.dataset.src.replace("embed=1", "cast=1") : nk.dataset.src;
 }
 // a hidden window lets the full browser go after a minute (it streams video even unseen); it comes back with the window
 let nekoPark = 0;
@@ -804,10 +830,12 @@ if (NOPAGE) {} else if (NEKO) openNeko(false); else setInterval(shot, 450);
 tell("ready");
 setInterval(async () => {   // the task's state every 1.5 s where no frame says it: Neko, a held page (it takes over as soon as it is free), a text to copy
   if (!alive || document.hidden || (!NEKO && !held && !NOPAGE)) return;
-  try { const r = await fetch(base + "/state?c=" + CID, {cache: "no-store"}); const j = await r.json();
+  try { const r = await fetch(base + "/state?c=" + CID + (NEKO ? "&run=1" : ""), {cache: "no-store"}); const j = await r.json();
     if (j.tr !== undefined && !held) showTr(j.tr);
     if (r.status === 410) gone(j); else if (!j.waiting) stop("Nothing left to do here: " + (j.detail || label(j.status)));
-    else if (j.held !== held) { setHeld(j.held); if (!j.held && NEKO) openNeko(false); } } catch (e) {}
+    else if (j.held !== held) { setHeld(j.held); if (!j.held && NEKO) openNeko(false); }
+    else if (NEKO && !held && !nekoWait && nekoPark !== -1 && j.run !== undefined) {   // the browser went off, or restarted, under this screen: back to the step's page
+      if (nekoRun === null && j.run) nekoRun = j.run; else if (j.run !== nekoRun) openNeko(false); } } catch (e) {}
 }, 1500);
 
 // ---- where a point of the view is in the PAGE: the capture may be letterboxed (a draft kept at its desktop size), zoomed or panned

@@ -88,7 +88,8 @@ create table if not exists identities (
   rename_to text not null default '',         -- a rename the user asked for; the reconciler moves the folder and the references, then clears it
   avatar blob,                                 -- the profile's photo (PNG, JPEG or WebP, ~256 px square), NULL = its initials
   avatar_at real,                              -- when it was set: the back-office's ?v= (a new photo is a new URL)
-  used_at real);                               -- last use of its own browser (a wake, a command on it, a viewer, a start)
+  used_at real,                                -- last use of its own browser (a wake, a command on it, a viewer, a start)
+  sites_at real);                              -- when `sites` was last read from its browser (never while it sleeps)
 create table if not exists tasks (
   id integer primary key autoincrement, identity text not null references identities(name),
   goal text not null, status text not null default 'en_attente', detail text not null default '',
@@ -159,7 +160,7 @@ MIGRATIONS = {
                    "proxy": "text not null default ''", "rename_to": "text not null default ''",
                    "watch": "text not null default '[]'", "skills": "text not null default '[]'",
                    "tags": "text not null default '[]'",   # JSON: the categories the user filed this profile under (Content, Agency...)
-                   "avatar": "blob", "avatar_at": "real", "used_at": "real",
+                   "avatar": "blob", "avatar_at": "real", "used_at": "real", "sites_at": "real",
                    "appearance": "text not null default '{}'",
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",
