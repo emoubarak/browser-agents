@@ -736,11 +736,15 @@ def get_ask(aid: int):
     return refused(orchestrator.get, aid)
 
 
+class AskCreate(BaseModel):
+    identities: list[str] | None = None   # what the card's agent picker chose, one per item
+
+
 @app.post("/api/asks/{aid}/create", status_code=201)
-def create_from_ask(aid: int):
+def create_from_ask(aid: int, body: AskCreate | None = None):
     """« Créer » on what was understood: the tasks (launched when they name an engine) and schedules."""
     from . import orchestrator
-    created = refused(orchestrator.create, aid, "the back-office")
+    created = refused(orchestrator.create, aid, "the back-office", body.identities if body else None)
     return {"created": created, "message": orchestrator.created_fr(created)}
 
 

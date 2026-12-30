@@ -245,6 +245,7 @@ const state = {
   },
 
   activeAsk: null,
+  askNewAgentFor: null,
   composer: {
     engine: "",
     full: false,
@@ -1991,10 +1992,36 @@ function composerSearchMatches(q) {
   return out;
 }
 
+function askItemsReady(items) {
+  return items.length > 0 && items.every((it) => !(it.missing || []).length);
+}
+
+function renderAskMissing(it, index) {
+  const missing = it.missing || [];
+  if (!missing.length) return "";
+  const needsAgent = missing.includes("profile");
+  const other = missing.filter((m) => m !== "profile");
+  return `
+    <div class="ask-missing">
+      ${needsAgent ? `
+        <div class="hc-detail"><strong>Which agent should do this?</strong></div>
+        <div class="ask-agents">
+          ${state.profiles.map((p) => `
+            <button type="button" class="btn ${it.identity === p.name ? "pri" : "subtle"} sm" data-ask-agent="${esc(p.name)}" data-ask-item="${index}" aria-pressed="${it.identity === p.name ? "true" : "false"}">${esc(pname(p.name))}</button>
+          `).join("")}
+          <button type="button" class="btn ghost sm" data-ask-new-agent="${index}">${icon("plus", "sm")} New agent</button>
+        </div>
+      ` : ""}
+      ${other.length ? `<div class="hc-detail">Still missing: ${esc(other.join(", "))}</div>` : ""}
+    </div>
+  `;
+}
+
 function renderAskCard() {
   const a = state.activeAsk;
   if (!a) return "";
   const items = a.plan?.items || [];
+  const ready = askItemsReady(items);
   return `
     <div class="ask-card">
       <div class="section-bar">
@@ -2004,16 +2031,17 @@ function renderAskCard() {
       ${a.status === "demandee" || a.status === "en_cours" ? `<div class="hc-detail">"${esc(a.text)}"</div>` : ""}
       ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Pick an agent yourself, then send it again.")}</div>` : ""}
       ${a.status === "prete" ? `
-        ${items.map((it) => `
+        ${items.map((it, i) => `
           <div class="ask-item">
-            <strong>${esc(pname(it.identity || it.profile || ""))}</strong>
+            ${(it.identity || it.profile) ? `<strong>${esc(pname(it.identity || it.profile))}</strong>` : ""}
             <span>${esc(it.goal || "")}</span>
             ${it.cron ? `<span class="section-meta">Schedule: ${esc(it.cron)}</span>` : ""}
+            ${renderAskMissing(it, i)}
           </div>
         `).join("")}
         ${a.plan?.note ? `<div class="hc-detail">${esc(a.plan.note)}</div>` : ""}
         <div class="hc-acts">
-          <button type="button" class="btn pri sm" id="btn-ask-confirm">Create ${items.length > 1 ? `${items.length} tasks` : "task"}</button>
+          <button type="button" class="btn pri sm" id="btn-ask-confirm" ${ready ? "" : "disabled"}>Create ${items.length > 1 ? `${items.length} tasks` : "task"}</button>
           <button type="button" class="btn ghost sm" id="btn-ask-cancel">Cancel</button>
         </div>
       ` : ""}
@@ -4107,6 +4135,7 @@ function renderNewCompModal() {
 }
 
 function openNewCompModal() {
+  state.askNewAgentFor = null;
   state.newComp = { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" };
   $("#nc-name").value = ""; $("#nc-sites").value = ""; $("#nc-notes").value = ""; $("#nc-flock").value = "";
   $("#nc-appear-details").open = false;
@@ -4233,19 +4262,37 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     });
   });
 
-  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; render(); });
+  root.querySelectorAll("[data-ask-agent]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.askItem);
+    const item = Number.isInteger(i) ? state.activeAsk?.plan?.items?.[i] : null;
+    if (!item) return;
+    item.identity = b.dataset.askAgent || "";
+    item.missing = (item.missing || []).filter((m) => m !== "profile");
+    render();
+  }));
+  root.querySelectorAll("[data-ask-new-agent]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.askNewAgent);
+    if (!Number.isInteger(i) || !state.activeAsk?.plan?.items?.[i]) return;
+    openNewCompModal();
+    state.askNewAgentFor = i;
+  }));
+  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; state.askNewAgentFor = null; render(); });
   $("#btn-ask-cancel", root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
     state.activeAsk = null;
+    state.askNewAgentFor = null;
     render();
     if (aid) apiCall("POST", `/api/asks/${aid}/cancel`).catch(() => {});
   });
   $("#btn-ask-confirm", root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
     if (!aid) return;
+    const items = state.activeAsk?.plan?.items || [];
+    if (!askItemsReady(items)) return;
     try {
-      const res = await apiCall("POST", `/api/asks/${aid}/create`);
+      const res = await apiCall("POST", `/api/asks/${aid}/create`, { identities: items.map((it) => it.identity || "") });
       state.activeAsk = null;
+      state.askNewAgentFor = null;
       await Promise.all([refreshInboxData(), refreshSchedules()]);
       const firstTask = Array.isArray(res?.created) ? res.created.find((c) => c.kind === "task") : null;
       const createdId = firstTask?.id || res?.tasks?.[0] || res?.task_ids?.[0] || res?.id;
@@ -5242,6 +5289,12 @@ function init() {
       });
       $("#modal-new-comp").close();
       await refreshProfiles();
+      const askItem = Number.isInteger(state.askNewAgentFor) ? state.activeAsk?.plan?.items?.[state.askNewAgentFor] : null;
+      if (askItem) {
+        askItem.identity = raw;
+        askItem.missing = (askItem.missing || []).filter((m) => m !== "profile");
+        state.askNewAgentFor = null;
+      }
       await openAgent(raw, "threads");
       toast(`Created ${raw}`);
     } catch (err) {

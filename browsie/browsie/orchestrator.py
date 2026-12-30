@@ -430,7 +430,7 @@ def read(con, text: str, defaults: dict | None = None, previous: dict | None = N
 def create_item(con, item: dict, source: str) -> dict:
     """One checked item -> a task (launched when it names an engine) or a schedule. Refused like the form."""
     if item.get("missing"):
-        raise Refused(f"to fill in: {', '.join(item['missing'])}")
+        raise Refused(f"still missing: {', '.join(item['missing'])}")
     if item.get("launch"):
         from .decision import conflict
         why = conflict(service.engine_lookup(con, item["launch"]), item.get("decision") or "")
@@ -496,19 +496,51 @@ def get(con, aid: int) -> dict:
     return d
 
 
-def create(con, aid: int, source: str) -> list[dict]:
-    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept)."""
+def _asked_identity(con, value) -> str:
+    """A profile chosen in the page's ask card, checked like the form's profile list ("" = nothing chosen)."""
+    ident = str(value or "").strip().lower()
+    if not ident:
+        return ""
+    if ident != service.EPHEMERAL and not con.execute(
+            "select 1 from identities where name=? and parent is null and desired != 'deleted'", (ident,)).fetchone():
+        raise Refused(f"unknown profile: {ident!r}")
+    return ident
+
+
+def _with_identities(con, items: list[dict], identities: list[str]) -> list[dict]:
+    """The human's agent choices on a plan: one per item, validated before anything is marked created."""
+    if len(identities) != len(items):
+        raise Refused(f"expected {len(items)} agent choice(s), got {len(identities)}")
+    out = []
+    for item, wanted in zip(items, identities):
+        ident = _asked_identity(con, wanted)
+        if not ident:
+            out.append(item)
+            continue
+        fresh = dict(item)
+        fresh["identity"] = ident
+        fresh["missing"] = [m for m in (item.get("missing") or []) if m != "profile"]
+        out.append(fresh)
+    return out
+
+
+def create(con, aid: int, source: str, identities: list[str] | None = None) -> list[dict]:
+    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept).
+    identities: the agents picked in the card for items whose words named none (one value per item, '' = keep)."""
     a = get(con, aid)
     if a["status"] == "creee":
         raise Refused(f"already done: {a['message']}")
     if a["status"] != "prete" or not a["plan"]:
         raise Refused(f"request {a['status_fr']}: nothing to create")
+    items = a["plan"]["items"]
+    if identities is not None:
+        items = _with_identities(con, items, identities)
     if not con.execute("update asks set status='creee', updated_at=? where id=? and status='prete'", (time.time(), aid)).rowcount:
         raise Refused("already being created")   # a double tap: the first one creates
     con.commit()
     created = []
     try:
-        for item in a["plan"]["items"]:
+        for item in items:
             created.append(create_item(con, item, source))
     except Exception as exc:   # what exists is said; nothing created: « Créer » stays possible
         why = service_fr(exc) if isinstance(exc, Refused) else f"{type(exc).__name__}: {exc}"
