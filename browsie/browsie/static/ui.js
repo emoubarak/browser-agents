@@ -245,6 +245,8 @@ const state = {
   },
 
   activeAsk: null,
+  askPicks: {},                  // item index -> agent chosen in the ask card when the sentence named none
+  askNewAgent: null,             // item index waiting for « New agent » from the ask card
   composer: {
     engine: "",
     full: false,
@@ -1834,29 +1836,59 @@ function composerSearchMatches(q) {
   return out;
 }
 
+function askItemAgent(it, index) {
+  const missing = it.missing || [];
+  if (missing.includes("profile")) return (state.askPicks || {})[index] || it.identity || it.profile || "";
+  return it.identity || it.profile || "";
+}
+
+function askItemMissing(it, index) {
+  const agent = askItemAgent(it, index);
+  return (it.missing || []).filter((m) => !(m === "profile" && agent));
+}
+
 function renderAskCard() {
   const a = state.activeAsk;
   if (!a) return "";
   const items = a.plan?.items || [];
+  const picks = state.askPicks || {};
+  const ready = items.length > 0 && items.every((it, i) => askItemMissing(it, i).length === 0);
   return `
     <div class="ask-card">
       <div class="section-bar">
-        <strong>${a.status === "prete" ? "Ready to start" : a.status === "erreur" ? "Could not read your request" : "Choosing the agent..."}</strong>
+        <strong>${a.status === "prete" ? (ready ? "Ready to start" : "Choose an agent") : a.status === "erreur" ? "Could not read your request" : "Choosing the agent..."}</strong>
         <button type="button" class="icon-btn" id="btn-ask-close" aria-label="Dismiss">${icon("x", "sm")}</button>
       </div>
       ${a.status === "demandee" || a.status === "en_cours" ? `<div class="hc-detail">"${esc(a.text)}"</div>` : ""}
       ${a.status === "erreur" ? `<div class="hc-detail">${esc(a.message || "Pick an agent yourself, then send it again.")}</div>` : ""}
       ${a.status === "prete" ? `
-        ${items.map((it) => `
+        ${items.map((it, i) => {
+          const agent = askItemAgent(it, i);
+          const needsAgent = (it.missing || []).includes("profile") && !agent;
+          const missing = askItemMissing(it, i);
+          return `
           <div class="ask-item">
-            <strong>${esc(pname(it.identity || it.profile || ""))}</strong>
-            <span>${esc(it.goal || "")}</span>
+            ${agent ? `<strong>${esc(pname(agent))}</strong>` : ""}
+            ${it.goal ? `<span>${esc(it.goal)}</span>` : ""}
             ${it.cron ? `<span class="section-meta">Schedule: ${esc(it.cron)}</span>` : ""}
+            ${needsAgent ? `
+              <div class="ask-missing">
+                <strong>Which agent should do this?</strong>
+                <div class="hc-acts">
+                  ${(state.profiles || []).map((p) => `
+                    <button type="button" class="btn ${picks[i] === p.name ? "pri" : "subtle"} sm" data-ask-agent="${esc(p.name)}" data-ask-index="${i}">${esc(pname(p.name))}</button>
+                  `).join("")}
+                  <button type="button" class="btn ghost sm" data-ask-new-agent="${i}">New agent</button>
+                </div>
+              </div>
+            ` : ""}
+            ${missing.length ? `<span class="section-meta">Missing: ${esc(missing.join(", "))}</span>` : ""}
           </div>
-        `).join("")}
+        `;
+        }).join("")}
         ${a.plan?.note ? `<div class="hc-detail">${esc(a.plan.note)}</div>` : ""}
         <div class="hc-acts">
-          <button type="button" class="btn pri sm" id="btn-ask-confirm">Create ${items.length > 1 ? `${items.length} tasks` : "task"}</button>
+          <button type="button" class="btn pri sm" id="btn-ask-confirm"${ready ? "" : " disabled"}>Create ${items.length > 1 ? `${items.length} tasks` : "task"}</button>
           <button type="button" class="btn ghost sm" id="btn-ask-cancel">Cancel</button>
         </div>
       ` : ""}
@@ -3898,7 +3930,8 @@ function renderNewCompModal() {
   });
 }
 
-function openNewCompModal() {
+function openNewCompModal(askIndex = null) {
+  state.askNewAgent = Number.isInteger(askIndex) ? askIndex : null;
   state.newComp = { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" };
   $("#nc-name").value = ""; $("#nc-sites").value = ""; $("#nc-notes").value = ""; $("#nc-flock").value = "";
   $("#nc-appear-details").open = false;
@@ -4025,19 +4058,30 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     });
   });
 
-  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; render(); });
+  $("#btn-ask-close", root)?.addEventListener("click", () => { state.activeAsk = null; state.askPicks = {}; render(); });
+  root.querySelectorAll("[data-ask-agent]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.askIndex);
+    state.askPicks = { ...(state.askPicks || {}), [i]: b.dataset.askAgent };
+    render();
+  }));
+  root.querySelectorAll("[data-ask-new-agent]").forEach((b) => b.addEventListener("click", () => openNewCompModal(Number(b.dataset.askNewAgent))));
   $("#btn-ask-cancel", root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
     state.activeAsk = null;
+    state.askPicks = {};
     render();
     if (aid) apiCall("POST", `/api/asks/${aid}/cancel`).catch(() => {});
   });
   $("#btn-ask-confirm", root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
-    if (!aid) return;
+    const items = state.activeAsk?.plan?.items || [];
+    if (!aid || !items.length || !items.every((it, i) => askItemMissing(it, i).length === 0)) return;
     try {
-      const res = await apiCall("POST", `/api/asks/${aid}/create`);
+      const identities = items.map((it, i) => askItemAgent(it, i));
+      const body = items.some((_, i) => (state.askPicks || {})[i]) ? { identities } : undefined;
+      const res = await apiCall("POST", `/api/asks/${aid}/create`, body);
       state.activeAsk = null;
+      state.askPicks = {};
       await Promise.all([refreshInboxData(), refreshSchedules()]);
       const firstTask = Array.isArray(res?.created) ? res.created.find((c) => c.kind === "task") : null;
       const createdId = firstTask?.id || res?.tasks?.[0] || res?.task_ids?.[0] || res?.id;
@@ -4072,6 +4116,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
           quiet: state.composer.quiet,
         });
         state.composer.text = "";
+        state.askPicks = {};
         state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null };
         render();
         pollAsk(res.id);
@@ -5022,8 +5067,16 @@ function init() {
       });
       $("#modal-new-comp").close();
       await refreshProfiles();
-      await openAgent(raw, "threads");
-      toast(`Created ${raw}`);
+      const askIndex = state.askNewAgent;
+      state.askNewAgent = null;
+      if (Number.isInteger(askIndex) && state.activeAsk) {
+        state.askPicks = { ...(state.askPicks || {}), [askIndex]: raw };
+        render();
+        toast(`Created ${raw}`);
+      } else {
+        await openAgent(raw, "threads");
+        toast(`Created ${raw}`);
+      }
     } catch (err) {
       toast(err.message);
     } finally {

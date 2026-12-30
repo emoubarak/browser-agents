@@ -69,7 +69,7 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 
 ## How it works
 
-1. You ask, in one sentence.
+1. You ask, in one sentence. If it is not clear which agent it is for, Browsie asks before creating anything.
 2. The AI works in a copy of your agent's browser, already signed in.
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
 4. You tap **Done**. It carries on, and ends with a receipt.

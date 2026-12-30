@@ -696,6 +696,10 @@ def create_ask(body: NewAsk):
     return {"id": refused(orchestrator.add, body.text, "the back-office", defaults, body.parent)}
 
 
+class CreateAsk(BaseModel):
+    identities: list[str] = []   # one agent per item, chosen in the page when the sentence named none
+
+
 @app.get("/api/asks/{aid}")
 def get_ask(aid: int):
     from . import orchestrator
@@ -703,10 +707,11 @@ def get_ask(aid: int):
 
 
 @app.post("/api/asks/{aid}/create", status_code=201)
-def create_from_ask(aid: int):
+def create_from_ask(aid: int, body: CreateAsk | None = None):
     """« Créer » on what was understood: the tasks (launched when they name an engine) and schedules."""
     from . import orchestrator
-    created = refused(orchestrator.create, aid, "the back-office")
+    identities = body.identities if body and body.identities else None
+    created = refused(orchestrator.create, aid, "the back-office", identities)
     return {"created": created, "message": orchestrator.created_fr(created)}
 
 

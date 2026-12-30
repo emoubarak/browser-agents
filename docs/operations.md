@@ -316,7 +316,7 @@ lundi à 8 h 30 sur pro, avec Sonnet, relève les 10 derniers posts de r/selfhos
 then checks every field with the form's rules (profile, engine or a model named in words found in the OpenRouter catalog,
 date or cron, sites only when the sentence limits the task, way out, decision model, « My Claude » never taken from
 words) and shows what it understood with its warnings: « Create and run » (or « Create without running », « Schedule », « Create the N tasks »), « Correct » (read again with your correction),
-« Adjust in the form », « Close » (« Cancel » on Telegram). Nothing exists before that first button. One sentence may give several tasks (« et
+« Adjust in the form », « Close » (« Cancel » on Telegram). Nothing exists before that first button. When no agent matched the sentence, the card asks « Which agent should do this? » with the agents and « New agent », and « Create task » stays disabled until one is picked. One sentence may give several tasks (« et
 aussi… », one per profile). `admin ask "…" [--create]` does the same in the terminal (`-` reads stdin). Measured
 2026-10-16: the four harnesses gave the same plans on 5 sentences with several settings; 12 real goals of this
 instance came back word for word, layout included.

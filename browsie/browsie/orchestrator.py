@@ -428,7 +428,9 @@ def read(con, text: str, defaults: dict | None = None, previous: dict | None = N
 def create_item(con, item: dict, source: str) -> dict:
     """One checked item -> a task (launched when it names an engine) or a schedule. Refused like the form."""
     if item.get("missing"):
-        raise Refused(f"to fill in: {', '.join(item['missing'])}")
+        if item["missing"] == ["profile"]:
+            raise Refused("Which agent should do this? (missing profile)")
+        raise Refused(f"Missing: {', '.join(item['missing'])}")
     if item.get("launch"):
         from .decision import conflict
         why = conflict(service.engine_lookup(con, item["launch"]), item.get("decision") or "")
@@ -494,19 +496,35 @@ def get(con, aid: int) -> dict:
     return d
 
 
-def create(con, aid: int, source: str) -> list[dict]:
-    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept)."""
+def create(con, aid: int, source: str, identities: list[str] | None = None) -> list[dict]:
+    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept).
+    `identities` fills, per item, an agent chosen in the page when the sentence named none."""
     a = get(con, aid)
     if a["status"] == "creee":
         raise Refused(f"already done: {a['message']}")
     if a["status"] != "prete" or not a["plan"]:
         raise Refused(f"request {a['status_fr']}: nothing to create")
-    if not con.execute("update asks set status='creee', updated_at=? where id=? and status='prete'", (time.time(), aid)).rowcount:
+    plan = a["plan"]
+    for i, chosen in enumerate(identities or []):
+        if i >= len(plan["items"]):
+            break
+        item = plan["items"][i]
+        name = str(chosen or "").strip().lower()
+        if not name or "profile" not in item.get("missing", []):
+            continue
+        if name != service.EPHEMERAL:
+            if not con.execute("select 1 from identities where name=? and parent is null and desired != 'deleted'",
+                               (name,)).fetchone():
+                raise Refused(f"unknown agent: {name}")
+        item["identity"] = name
+        item["missing"] = [m for m in item["missing"] if m != "profile"]
+    if not con.execute("update asks set status='creee', plan=?, updated_at=? where id=? and status='prete'",
+                       (json.dumps(plan, ensure_ascii=False), time.time(), aid)).rowcount:
         raise Refused("already being created")   # a double tap: the first one creates
     con.commit()
     created = []
     try:
-        for item in a["plan"]["items"]:
+        for item in plan["items"]:
             created.append(create_item(con, item, source))
     except Exception as exc:   # what exists is said; nothing created: « Créer » stays possible
         why = service_fr(exc) if isinstance(exc, Refused) else f"{type(exc).__name__}: {exc}"
