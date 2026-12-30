@@ -91,6 +91,16 @@ HINT = {"a_verifier": "Read the result, then tap Done", "login": "Log in, then t
 TAKE_OVER = "the take-over page"   # the `source` given to human.*: it ends up in the journal ("… (from the take-over page)")
 
 
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of a JPEG, read from its first frame header."""
+    i = 2
+    while i + 9 <= len(data):
+        if data[i + 1] in (0xC0, 0xC1, 0xC2):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    return None
+
+
 def token(tid: int) -> str:
     TOKENS.mkdir(parents=True, exist_ok=True)
     path = TOKENS / f"{tid}.token"
@@ -1362,8 +1372,13 @@ class Handler(BaseHTTPRequestHandler):
                     # a page shown scaled down (a desktop page on a phone) has smaller letters: less compression on them
                     data = s.cdp.call("Page.captureScreenshot", format="jpeg", quality=90 if sharp else 75 if s.keep or s.view == "pc" or s.desktop else 62,
                                       optimizeForSpeed=True)["data"]
+                    if s.keep:   # a draft's page may be laid out smaller than its window (a jev step's 1120 x 780) while the capture is
+                        seen = jpeg_size(base64.b64decode(data))   # the whole window: a point of it is the window's
+                        s.size = (*seen, 1.0) if seen else s.size
                     fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
                     if fields is not None:
+                        if s.keep:   # the page places the fields on the image: by the image's size, like a touch
+                            fields["w"], fields["h"] = s.size[:2]
                         s.captcha = bool(fields.get("cap"))
                         if s.view == "phone" and (s.keep or s.desktop):   # shown scaled down: the page frames the form
                             from .human import final_click
@@ -1371,7 +1386,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 drop(tid)
                 return self._json(503, _error(exc))
-            import base64
             extra = {"X-Tr": json.dumps(tr_info(s)), "X-Layout": str(s.gen)}   # the page echoes it with a point (a layout changed since: refused)
             if fields is not None:
                 extra["X-Fields"] = json.dumps(fields, ensure_ascii=True, separators=(",", ":"))

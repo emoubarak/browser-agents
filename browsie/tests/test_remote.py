@@ -6,6 +6,7 @@ at a time, an ended task shows an English page, errors are English, a draft is n
 tap (the JS run in node)."""
 import html as htmllib
 import io
+import base64
 import json
 import re
 import shutil
@@ -296,6 +297,29 @@ def test_a_draft_keeps_its_desktop_size_on_the_phone(page, tmpdb):
     assert not any(m == "Emulation.setDeviceMetricsOverride" for m, _ in fake.calls)   # X drops its drafts on a relayout
     call(base + "/done", {})
     assert not any(m == "Emulation.setDeviceMetricsOverride" for m, _ in fake.calls)
+
+
+def test_a_touch_on_a_draft_is_mapped_by_the_capture_not_the_page(page, tmpdb, monkeypatch):
+    """A jev step leaves the page laid out at 1120 x 780 inside a 1440 x 813 window and the capture is the whole window: mapped by the
+    page's size, a touch landed up to a quarter of the screen away (2026-12-30)."""
+    tid, base, fake = page
+    tmpdb.execute("update tasks set status='a_valider' where id=?", (tid,))
+    tmpdb.commit()
+    jpeg = b"\xff\xd8\xff\xc0\x00\x0b\x08" + (813).to_bytes(2, "big") + (1440).to_bytes(2, "big") + b"\x01\x01\x11\x00"
+    plain = fake.call
+
+    def small_page(method, **params):
+        if method == "Page.captureScreenshot":
+            return {"data": base64.b64encode(jpeg).decode()}
+        if method == "Runtime.evaluate" and params.get("expression") == "[innerWidth, innerHeight]":
+            return {"result": {"value": [1120, 780]}}
+        return plain(method, **params)
+
+    monkeypatch.setattr(fake, "call", small_page)
+    assert call(base + "/shot?w=390&h=700&dpr=2")[0] == 200
+    assert call(base + "/tap", {"x": 0.5, "y": 0.5})[0] == 200
+    pressed = [p for m, p in fake.calls if m == "Input.dispatchMouseEvent" and p["type"] == "mousePressed"]
+    assert [(p["x"], p["y"]) for p in pressed] == [(720.0, 406.5)]
 
 
 # ---- the audit of 2026-10-10 --------------------------------------------------------------------------------------
