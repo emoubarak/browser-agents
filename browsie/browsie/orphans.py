@@ -22,6 +22,8 @@ The reconciler runs reap() about once a minute (and at its start), outside its l
   told once (#100: #156, a test planned on 12 October, waited 977 h);
 - an `en_attente` / `en_cours` task idle for IDLE_STOP whose copy still runs: the copy is stopped (one alert); the task
   stays as it is and its next command starts the copy again (service.ensure_worker);
+- the undercover browser of a task that has gone on at home for SPARE_STOP (egress.activate): stopped, it holds no login and
+  starts again when a page needs it. The other way round nothing is stopped: a form or a login may wait in that one;
 - a task waiting for a human (login, captcha...) for HUMAN_ALERT: one alert, the copy stays (the human needs it).
 
 Never a task someone drives right now: its worker's lock held (`admin read`, `admin jev`, `admin run`), a launch
@@ -37,6 +39,7 @@ from .runtime import BACKOFFICE_PORT, DATA, media_port
 
 BOOT_GRACE = 30 * 60     # s after the boot before a task last driven before it is called abandoned
 IDLE_STOP = 6 * 3600     # s without any activity before an idle task's copy is stopped
+SPARE_STOP = 10 * 60     # s after which the undercover browser of a task back at home gives its memory back
 HUMAN_ALERT = 24 * 3600  # s a task may wait for a human before the phone is told again
 STALE_END = 24 * 3600    # s an `en_cours` task nobody drives may stay without activity before it ends in echec (the doctor's « over a day »)
 WAIT_EXPIRE = 7 * 24 * 3600   # s an `en_attente` task may wait for its first run: a quiet one is then cancelled, another one told once
@@ -122,18 +125,25 @@ def reap(con, now: float | None = None, boot: float | None = None, held: set[int
     held = locked_inodes() if held is None else held
     out = {"released": [], "abandoned": [], "stale": [], "expired": [], "stopped": [], "gone": [], "alerted": []}
     # 1. copies of ended tasks: release_worker again (its lanes too); the reconciler deletes them on its next pass
-    for t in con.execute(f"select t.id, t.worker, t.updated_at from tasks t join identities i on i.name = t.worker "
+    for t in con.execute(f"select distinct t.id, t.worker, t.spare, t.updated_at from tasks t join identities i on i.name in (t.worker, t.spare) "
                          f"where i.parent is not null and i.desired != 'deleted' "
                          f"and t.status in ({','.join('?' * len(db.DONE))})", db.DONE).fetchall():
         # not in the minutes after the end: set_status is still telling the phone and copying the logins back into the
         # profile before it releases the copy itself; taking the copy now would lose a login made by hand
-        if driven(t["worker"], held) or now - (t["updated_at"] or 0) < RELEASE_DELAY:
+        if driven(t["worker"], held) or driven(t["spare"], held) or now - (t["updated_at"] or 0) < RELEASE_DELAY:
             continue
         try:
             service.release_worker(con, t["id"])
             out["released"].append(t["id"])
         except Exception as exc:   # one bad row must not stop the pass (its alerts would go again every minute)
             print(f"reap: release of task {t['id']} failed: {exc}", flush=True)
+    # 1b. undercover browsers waiting beside the one in use: the last change of side is their last use
+    for r in con.execute("select i.name, t.id, (select max(ts) from events e where e.task_id = t.id and e.kind = 'note' "
+                         "and e.message like 'Internet exit: this PC%') as since from tasks t join identities i on i.name = t.spare "
+                         "where i.parent is not null and i.proxy != '' and i.desired = 'running'").fetchall():
+        if not driven(r["name"], held) and now - (r["since"] or 0) > SPARE_STOP:
+            con.execute("update identities set desired='stopped' where name=? and desired='running'", (r["name"],))
+            con.commit()
     alerts = (db.get_meta(con).get(ALERTS_KEY) or {}).get("value") or {}
     marks = ",".join("?" * len(db.ACTIVE))
     rows = con.execute(f"select t.*, i.parent as copy_of, i.desired as copy_desired from tasks t "
@@ -155,7 +165,7 @@ def _reap_one(con, t, now, boot, held, alerts, out, set_status, states=None) -> 
     from . import service
     if t["wish"]:
         return   # the host is acting on it (stop, delete, end): never race a pending wish
-    if t["launch"] in ("demandee", "en_cours") or driven(t["identity"] if t["shared"] else t["worker"], held):   # a --shared task has no copy: cli locks the profile's name
+    if t["launch"] in ("demandee", "en_cours") or driven(t["identity"] if t["shared"] else t["worker"], held) or driven(t["spare"], held):   # a --shared task has no copy: cli locks the profile's name
         return
     idle = now - (t["updated_at"] or 0)
     before_boot = t["status"] == "en_cours" and (t["updated_at"] or 0) < boot
@@ -204,7 +214,8 @@ def _reap_one(con, t, now, boot, held, alerts, out, set_status, states=None) -> 
             out["alerted"].append(t["id"])
     elif (t["status"] in ("en_cours", "en_attente") and t["copy_of"] and t["copy_desired"] == "running"
           and idle > IDLE_STOP):
-        con.execute("update identities set desired='stopped' where name=? and parent is not null", (t["worker"],))
+        con.execute("update identities set desired='stopped' where name in (?,?) and parent is not null and desired='running'",
+                    (t["worker"], t["spare"]))
         db.add_event(con, t["id"], "note", f"Browser copy stopped: no activity for {_ago(idle)} "
                      "(it starts again on the next command on the task)")
         con.commit()

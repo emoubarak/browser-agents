@@ -185,6 +185,17 @@ def write_new(dst: Path, data: bytes) -> None:
         f.write(data)
 
 
+def share_files(worker: str, browsers: list[str]) -> None:
+    """A task with two browsers (egress.py) has one /files per browser: what is only in the other's is copied into this one's
+    (real files with a plain name, never a link, never over a file already there)."""
+    dst = files_dir(worker)
+    for other in browsers:
+        src = files_dir(other) if other != worker else None
+        for p in sorted(src.iterdir()) if src and src.is_dir() else []:
+            if NAME.match(p.name) and _regular(p) and not os.path.lexists(dst / p.name):
+                write_new(dst / p.name, read_nofollow(p))
+
+
 def place(worker: str, name: str, task_files: Path) -> Path:
     """The file `name` in the worker's /files (a real file, never a link), copied there from the task's attachments
     if it is only there."""

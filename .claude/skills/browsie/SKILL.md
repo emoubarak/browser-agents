@@ -25,7 +25,7 @@ Read the dedicated sheet before acting on that surface:
 - `bin/admin guide tiktok` (post, schedule, replies, bio, stats)
 - `bin/admin guide posts` (LinkedIn, Reddit, editing X posts)
 - `bin/admin guide leboncoin` (`--page-data`, <20 pages per slice)
-- `bin/admin guide egress` (residential proxy vs home IP, `task egress N auto|home|proxy`)
+- `bin/admin guide egress` (undercover or home IP, page by page; `--public`, `--account`, `task undercover N never|if-blocked|auto|always`)
 - `bin/admin guide fields` (unlabelled fields `#N`, `<select>`, drag-and-drop)
 - `bin/admin guide jev-loop` (recovering from 3x action loop)
 

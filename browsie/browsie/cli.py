@@ -218,6 +218,14 @@ def cmd_profile(a) -> None:
                 sys.exit("admin profile tag NAME TAG [TAG...] (e.g. Content), or --clear")
             print(f"{a.name}: {', '.join(service.set_tags(con, a.name, [] if a.clear else a.tags)) or 'no tags'}")
             return
+        if a.action == "undercover":   # the choice of its tasks, unless one says otherwise (egress.default_wish)
+            if a.tags:
+                egress.set_profile_wish(con, a.name, "" if a.tags[0] == "default" else a.tags[0])
+            own = con.execute("select egress from identities where name=?", (a.name,)).fetchone()
+            if not own:
+                sys.exit(f"unknown profile: {a.name!r}")
+            print(f"{a.name}: Undercover {egress.NAMES[egress.default_wish(con, a.name)]}" + ("" if own["egress"] else " (from Settings)"))
+            return
         if a.action == "write-back":   # when a task's copy renews the profile's cookies: handoff (default) | always (#145)
             if a.tags[:1] not in (["handoff"], ["always"]):
                 sys.exit("admin profile write-back NAME handoff|always")
@@ -363,8 +371,8 @@ def cmd_task(a) -> None:
     if a.action == "add":
         try:
             tid = service.add_task(con, a.identity, a.goal, a.sites, a.shared, getattr(a, "quiet", False),
-                                   getattr(a, "egress", "auto") == "proxy", getattr(a, "decision", "") or "",
-                                   egress=getattr(a, "egress", "auto"), depth=getattr(a, "depth", "") or "",
+                                   False, getattr(a, "decision", "") or "",
+                                   egress=getattr(a, "egress", "") or "", depth=getattr(a, "depth", "") or "",
                                    created_by=getattr(a, "by", "") or provenance.from_environment())   # --by, the variable, the unit, the session
             print(tid)
         except service.Refused as exc:
@@ -436,25 +444,17 @@ def cmd_task(a) -> None:
             print(service.set_depth(con, a.id, a.level))
         except service.Refused as exc:
             sys.exit(str(exc))
-    elif a.action == "egress":
+    elif a.action in ("egress", "undercover"):
         t = get_task(con, a.id)
-        held = None
-        if t["worker"]:   # dropping or swapping its copy: never while a read or a step drives it
-            import fcntl
-            (DATA / "locks").mkdir(parents=True, exist_ok=True)
-            held = open(DATA / "locks" / f"{t['worker']}.lock", "w")
-            try:
-                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                sys.exit(f"worker {t['worker']!r} is driven by another `admin jev` / `admin read` / `admin run`: wait for it to finish")
+        held = _hold(egress.browsers_of(con, t))   # dropping its browsers: never while a read or a step drives one
         try:
             t = egress.rewish(con, t, a.way)
         except service.Refused as exc:
             sys.exit(str(exc))
         finally:
-            if held:
-                held.close()
-        print(json.dumps({"egress": t["egress"], "egress_used": t["egress_used"], "worker": t["worker"]}))
+            for f in held:
+                f.close()
+        print(json.dumps({"undercover": egress.NAMES[t["egress"]], "egress": t["egress"], "egress_used": t["egress_used"], "worker": t["worker"]}))
     elif a.action == "sync":
         get_task(con, a.id)
         print(service.sync_cookies_back(con, a.id))
@@ -472,6 +472,8 @@ def cmd_task(a) -> None:
             from . import media
             t = get_task(con, a.id)
             try:
+                if t["worker"]:
+                    media.share_files(t["worker"], egress.browsers_of(con, t))
                 got = {n: media.read_nofollow(media.own_file(t["worker"] or "", n)) for n in a.attach}
             except media.MediaError as exc:
                 sys.exit(str(exc))
@@ -508,9 +510,26 @@ def _refuse_ended(t) -> None:
                  + (f" (or reopen it: admin task set {t['id']} en_cours)" if t["status"] == "echec" else ""))
 
 
-def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read"):
-    """The guard rails shared by `admin jev` and `admin read`: a live task, its way out decided (egress.py), its worker
-    up and reachable, the worker's lock. Returns (task, worker row, lock); the lock is held until the process exits."""
+def _hold(names) -> list:
+    """The locks of these browsers, taken now or refused: another command drives one of them."""
+    import fcntl
+    held = []
+    (DATA / "locks").mkdir(parents=True, exist_ok=True)
+    for name in names:
+        held.append(open(DATA / "locks" / f"{name}.lock", "w"))
+        try:
+            fcntl.flock(held[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            for f in held:
+                f.close()
+            sys.exit(f"worker {name!r} is already driven by another `admin jev` / `admin read` / `admin run`: wait for it to finish")
+    return held
+
+
+def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", chosen: tuple[str, str] | None = None):
+    """The guard rails shared by `admin jev` and `admin read`: a live task, the side its pages are read on (egress.py; `chosen`:
+    already decided, with its reason), its browser there up and reachable, that browser's lock. Returns (task, worker row,
+    lock); the lock is held until the process exits. One command at a time drives a task, whichever of its two browsers."""
     t = get_task(con, tid)
     _refuse_ended(t)
     import fcntl
@@ -518,22 +537,15 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read"):
         with service.preparing(tid):
             t = get_task(con, tid)   # re-read under the lock: the command before us may have decided and made the worker
             _refuse_ended(t)
-            held = None
-            if t["worker"]:   # deciding may drop the current worker: never while another command drives it
-                (DATA / "locks").mkdir(parents=True, exist_ok=True)
-                held = open(DATA / "locks" / f"{t['worker']}.lock", "w")
-                try:
-                    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError:
-                    sys.exit(f"worker {t['worker']!r} is already driven by another `admin jev` / `admin read` / `admin run`: wait for it to finish")
+            held = _hold(egress.browsers_of(con, t))   # never while another command drives one of them
             try:
-                t = egress.ensure_decided(con, t, urls, mode)
+                t = egress.ensure_decided(con, t, urls, mode, chosen=chosen)
             finally:
-                if held:
-                    held.close()   # taken again below, on whichever worker the task now runs
-            if not t["worker"] and con.execute("select 1 from identities where name=? and desired='deleted'",
-                                               (f"{t['identity']}-t{tid}",)).fetchone():
-                reconciler.reconcile_once()   # its blank proxy copy goes first: the profile copy takes the same name
+                for f in held:
+                    f.close()   # taken again below, on the browser the task now uses
+            if not t["worker"] and con.execute("select 1 from identities where name in (?,?) and desired='deleted'",
+                                               (f"{t['identity']}-t{tid}", f"{t['identity']}-t{tid}-u")).fetchone():
+                reconciler.reconcile_once()   # a browser it dropped goes first: the new one takes the same name
             ident = service.ensure_worker(con, t)   # its own browser (a copy of the profile), unless --shared
             t = egress.check_worker(con, t, ident)   # what the browser really does against what the task says (#67)
     except service.Refused as exc:
@@ -682,6 +694,8 @@ def _handoff(con, tid: int, ident, needs: str, url: str, start: str = "") -> Non
     load_env()
     if needs == "login":
         service.snapshot_login(con, tid, ident["cdp_port"], [url, start])
+    if service.has_site(start or url) and ident["parent"]:   # what the human does there is in this browser: the site stays on it
+        egress.pin(con, tid, [service.site_of(start or url)], "proxy" if ident["proxy"] else "home", "human")
     if needs == "blocked" and not ident["proxy"]:   # a refusal on a proxy IP is that IP's: another one is taken (#124)
         service.start_cooldown(con, url, f"task #{tid}", float(os.environ.get("BLOCK_COOLDOWN_MIN", 120)))
     set_status(con, tid, "bloque" if needs == "blocked" else needs, f"on {url}")
@@ -757,7 +771,7 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         "actions": out.get("actions") or [], "needs": out.get("needs"), "calls": out.get("model_calls") or 0,
         "ms": out["ms"], "prep_ms": prep_ms, "model_ms": out.get("model_ms"), "waited_ms": out.get("waited_ms"),
         "shot": out.get("shot"), "error": out.get("error"), "seen": out.get("seen"), "decided": out.get("decided"),
-        "ip": out.get("ip")},
+        "ip": out.get("ip"), "side": "proxy" if ident["proxy"] else "home"},
         ensure_ascii=False))
     con.commit()
     if out.get("ip") and out.get("ip_home") is not None:   # the IP the browser was seen with: the timeline says it (#67)
@@ -779,12 +793,19 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         con.commit()
         return execute_step(con, ident, tid, url, goal, budget=budget, links=links, text_chars=text_chars, pause=pause,
                             prep_ms=prep_ms, keep=keep, _attempt=_attempt + 1, continue_target=continue_target)
-    if out.get("needs") == "login" and _leave_proxy(con, tid, ident, url):   # the site asked for, not a sign-in redirect
+    untouched = not keep and not out.get("actions")   # nothing clicked or typed: the step may be done again on the other side
+    if out.get("needs") and _refused_twice(con, tid, ident, url):
+        out["needs"] = get_task(con, tid)["status"].replace("bloque", "blocked")   # what the human does, on the profile's browser
+    elif out.get("needs") == "login" and _leave_proxy(con, tid, ident, url):   # the site asked for, not a sign-in redirect
         out["switched"] = "home"   # the caller redoes the step on a copy of the profile; nobody is notified
+    elif untouched and _try_home(con, tid, ident, [url], out.get("needs")):
+        out["switched"] = "home"
+    elif untouched and _try_undercover(con, tid, ident, url, out.get("needs")):
+        out["switched"] = "proxy"
     elif out.get("needs"):
         _handoff(con, tid, ident, out["needs"], out.get("url") or url, url)
     elif out.get("status") == "error" and egress.proxy_error(out.get("error")):
-        if _proxy_failed(con, tid, ident, out["error"]):
+        if _proxy_failed(con, tid, ident, out["error"], [url]):
             out["switched"] = "home"   # the proxy itself failed: the same step on a copy of the profile
         elif ident["proxy"]:
             out["error"] = _proxy_error_fr(tid, out["error"])
@@ -808,30 +829,33 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
                  text_chars: int = 3000, pause: str = "6-11", prep_ms: int = 0, asked: int | None = None,
                  echo: bool = True, link_cards: bool = False, images: bool = False,
                  click: list[str] | None = None, page_data: bool = False, rotations: int | None = None,
-                 wait_for: str | None = None, keep: bool = False, _attempt: int = 0, _scout: bool = True) -> tuple[list[dict], dict]:
+                 wait_for: str | None = None, keep: bool = False, order: list[str] | None = None, _attempt: int = 0,
+                 _scout: bool = True) -> tuple[list[dict], dict]:
     """Read pages on a worker already prepared, without a model: one `read` event, hand-off on the first page that
     needs a human. Pages on a paused site must have been dropped by the caller. Shared by `admin read` and `admin run`.
     On the residential proxy, the pages are spread over browser contexts, one residential IP each (lanes.py), and come
     back in the order asked. `end["unread"]`: the pages to read again elsewhere when the task was sent home (a login
     page and what was not read). A site of the profile's accounts not yet read on this proxied task is scouted first:
-    its first page alone, then the rest in parallel (egress.py). `rotations`: the IP swaps a refused page gets on the
+    its first page alone, then the rest in parallel (egress.py). `order`: the pages of the whole command, when this is a part of
+    it (egress.plan): they are numbered there. `end["switched"]`: the side the task moved to (home | proxy). `rotations`: the IP swaps a refused page gets on the
     proxy (`admin read --rotations N`); None = a test task none, any other the environment's IP_ROTATIONS (#70)."""
     import tempfile
     rotations = _read_rotations(con, tid, rotations)
     opts = dict(links=links, scroll=scroll, text_chars=text_chars, pause=pause, link_cards=link_cards, images=images,
                 click=click, page_data=page_data, rotations=rotations, wait_for=wait_for)
+    order = order or urls
     scout = _scout_page(con, tid, ident, urls) if _scout else None
     if scout and len(urls) > 1:
         first, end = execute_read(con, ident, tid, [scout], **opts, prep_ms=prep_ms, echo=False, _scout=False)
         if end.get("switched"):   # a login wall (or the proxy failed): the task went home, every page is read there
             end["unread"] = list(urls)
-            return _merged(urls, [], first, echo), end
+            return _merged(order, [], first, echo), end
         if end.get("offline") or end.get("needs") or any(p.get("needs") for p in first):   # a human step: stop there
-            return _merged(urls, [], first, echo), end
+            return _merged(order, [], first, echo), end
         _scouted(con, tid, scout, first, end)   # a page that merely failed (a timeout) does not hold the others back
         rest = [u for u in urls if u != scout]
         more, end = execute_read(con, ident, tid, rest, **opts, asked=(asked or len(urls)) - 1, echo=False, _scout=False)
-        return _merged(urls, [], first + more, echo), end
+        return _merged(order, [], first + more, echo), end
     started, since = time.monotonic(), time.time()
     a = SimpleNamespace(text_chars=text_chars, links=links, link_cards=link_cards, images=images, click=click,
                         page_data=page_data, rotations=rotations, wait_for=wait_for)
@@ -849,6 +873,9 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
             if "end" in rec:
                 end = rec["end"]
                 continue
+            if order is not urls and rec.get("url") in order:
+                rec["page"] = order.index(rec["url"]) + 1
+                line = json.dumps(rec, ensure_ascii=False)
             pages.append(rec)
             if echo:
                 print(line.rstrip(), flush=True)
@@ -876,6 +903,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
         "asked": asked if asked is not None else len(urls), "skipped": (asked or len(urls)) - len(urls), "ms": ms,
         "empty": sum(1 for p in pages if p.get("empty")),   # pages that stayed blank: not read (#117)
         "prep_ms": prep_ms, "needs": needs, "shot": end.get("shot"), "error": end.get("error"),
+        "side": "proxy" if ident["proxy"] else "home",   # undercover, or with the account's browser (the task's page counts them)
         "ips": [end["egress"]] if isinstance(end.get("egress"), str) else end.get("egress") or [],
         **({"lanes": end["contexts"], "ips": len(end.get("egress") or [])} if many else {})}, ensure_ascii=False))
     con.commit()
@@ -899,18 +927,26 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
         more, end2 = execute_read(con, ident, tid, unread, links=links, scroll=scroll, text_chars=text_chars, pause=pause,
                                   echo=False, link_cards=link_cards, images=images, click=click, page_data=page_data,
                                   rotations=rotations, wait_for=wait_for, keep=keep, _attempt=_attempt + 1)
-        return _merged(urls, [p for p in pages if p["url"] in done], more, echo), end2
-    if needs == "login" and hit and _leave_proxy(con, tid, ident, hit["url"]):   # requested URL, not the redirect
-        end["switched"] = "home"   # the caller reads the rest (this page included) on a copy of the profile
-        end["unread"] = [u for u in urls if u not in done]
-    elif (cap := next((p for p in pages if p.get("refused") == "captcha"), None)) \
-            and _captcha_home(con, tid, ident, cap["url"]):   # a captcha kept at every proxy IP, on a site of the profile's accounts
-        end["switched"] = "home"   # the logged-in profile reads them, at a person's pace, nobody is asked
+        return _merged(order, [p for p in pages if p["url"] in done], more, echo), end2
+    refused = [p["url"] for p in pages if p.get("refused")]
+    fine = {service.site_of(u) for u in done}   # sites this side read something on: one refused page there is that page's problem
+    walls = [u for u in refused if service.site_of(u) not in fine]   # the site itself refuses this side
+    if stuck := next((u for u in ([hit["url"]] if needs and hit else []) + walls if _refused_twice(con, tid, ident, u)), None):
+        end["needs"] = get_task(con, tid)["status"].replace("bloque", "blocked")   # both sides refuse: the human, on the profile's browser
+        end["refused_twice"] = service.site_of(stuck)
+    elif needs == "login" and hit and _leave_proxy(con, tid, ident, hit["url"]):   # requested URL, not the redirect
+        end["switched"] = "home"   # the caller reads the rest (this page included) with the account
+        end["unread"] = [u for u in urls if u not in done and (u not in refused or service.site_of(u) == service.site_of(hit["url"]))]
+    elif not keep and (moved := _try_home(con, tid, ident, [p["url"] for p in pages if p.get("refused") == "captcha"], "captcha", walls)):
+        end["switched"] = "home"   # read at a person's pace, nobody is asked
+        end["unread"] = [u for u in urls if u not in done and (u not in refused or service.site_of(u) in moved)]
+    elif needs and hit and not keep and _try_undercover(con, tid, ident, hit["url"], needs):
+        end["switched"] = "proxy"   # a public page this PC's IP was refused: read again without the account
         end["unread"] = [u for u in urls if u not in done]
     elif needs and hit:
         _handoff(con, tid, ident, needs, hit.get("final_url") or hit["url"], hit["url"])
     elif not done and egress.proxy_error(failed):   # nothing read and the proxy itself failed (task 113)
-        if _proxy_failed(con, tid, ident, failed):
+        if _proxy_failed(con, tid, ident, failed, urls):
             end["switched"], end["unread"] = "home", list(urls)
         elif ident["proxy"]:
             end["error"] = _proxy_error_fr(tid, failed)
@@ -921,7 +957,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
 
 def _account_sites(con, tid: int, ident) -> set[str]:
     """The sites of the profile's accounts, when this task reads them on a blank proxied copy (its own exit IP) that
-    can still go home: a task of an identity on the automatic rule or --egress proxy, not a --proxy profile."""
+    can still go home: a task of an identity on Auto, If blocked or Always, not a --proxy profile."""
     if not ident["proxy"] or not ident["parent"]:
         return set()
     if (con.execute("select proxy from identities where name=?", (ident["parent"],)).fetchone() or {"proxy": ""})["proxy"]:
@@ -990,7 +1026,7 @@ def _read_after_outage(con, ident, tid: int, urls: list[str], pages: list[dict],
     return _merged(urls, kept, more, echo), end
 
 
-def _proxy_failed(con, tid: int, ident, error: str) -> bool:
+def _proxy_failed(con, tid: int, ident, error: str, urls: list[str]) -> bool:
     """The proxy itself refused a page (net::ERR_PROXY_*, a tunnel or 407 error) on a task that chose it by the automatic
     rule: the task goes on from this machine's IP, noted in its timeline, and the provider is remembered as failing for
     the next decisions (egress.PROBE_TTL). False on a profile that is proxied by design or a task asked on the proxy
@@ -999,9 +1035,10 @@ def _proxy_failed(con, tid: int, ident, error: str) -> bool:
         return False
     if (con.execute("select proxy from identities where name=?", (ident["parent"],)).fetchone() or {"proxy": ""})["proxy"]:
         return False
-    if get_task(con, tid)["egress"] != "auto":
+    if get_task(con, tid)["egress"] not in ("auto", "backup"):
         return False
     what = egress.proxy_error(error)
+    egress.pin(con, tid, egress.web_sites(urls), "home", "proxy")
     if not egress.site_side(what):   # a dead site gives a tunnel error too: only the proxy's own refusals mark it for all
         egress.note_proxy_failure(what)
     egress.switch_home(con, get_task(con, tid), f"residential proxy error: {what}")
@@ -1012,8 +1049,8 @@ def _proxy_failed(con, tid: int, ident, error: str) -> bool:
 
 def _proxy_error_fr(tid: int, error: str) -> str:
     return (f"the residential proxy is failing ({egress.proxy_error(error)}) and task #{tid} must go out through it "
-            "(--egress proxy): nothing is read on the machine's IP. Fix the proxy (credit, PROXY_* credentials in .env) "
-            "or recreate the task without \"proxy\"")
+            "(Undercover set to Always): nothing is read on the machine's IP. Fix the proxy (credit, PROXY_* credentials in .env) "
+            "or change Undercover on the task")
 
 
 def _leave_proxy(con, tid: int, ident, url: str) -> bool:
@@ -1027,30 +1064,76 @@ def _leave_proxy(con, tid: int, ident, url: str) -> bool:
     if get_task(con, tid)["egress"] == "proxy":   # the « proxy » box: never this machine's IP, a human logs in instead
         return False
     site = service.site_of(url)
-    if site in egress.profile_accounts(con, get_task(con, tid)["identity"]):
-        # the profile is logged in there: this page may want its account (its messages, its ads), not every page of
-        # the site. Only this task goes home; the next task scouts the proxy again (one page)
-        egress.switch_home(con, get_task(con, tid), f"{site} asks to log in: read on the logged-in profile")
-    else:
+    if service.has_site(url):
+        egress.pin(con, tid, [site], "home", "login")
+    if site not in egress.profile_accounts(con, get_task(con, tid)["identity"]):
+        # with an account there, this page may want it (its messages, its ads), not every page of the site: only this task
+        # reads the site at home, the next one scouts it again (one page). Without one, the site is learned for every task
         egress.learn_login(url, f"task #{tid}")
-        egress.switch_home(con, get_task(con, tid), f"{site} asks to log in")
+    egress.switch_home(con, get_task(con, tid), f"{site} asks to log in: read with the account")
     print(json.dumps({"switched": "home", "why": f"{service.site_of(url)} asks to log in: this page and the rest are "
                       "read again on a copy of the profile"}, ensure_ascii=False), flush=True)
     return True
 
 
-def _captcha_home(con, tid: int, ident, url: str) -> bool:
-    """A captcha kept through every new exit IP (bin/browser-attach ROTATIONS, cookies cleared each time) on a site of the
-    profile's accounts: the logged-in profile reads that page and the unread ones instead of asking a human. Task 217,
-    2026-10-17: logged out, Leboncoin challenges every search page from 20 on (pages 20-30 kept DataDome's captcha on
-    3 IPs each, fresh contexts), while the logged-in profile read page 25 in 3 s. Only this task goes home (an
-    automatic one); a task asked on the proxy, a --proxy profile or a site without an account gets the usual hand-off."""
-    site = service.site_of(url)
-    if (get_task(con, tid)["egress"] or "auto") != "auto" or site not in _account_sites(con, tid, ident):
+def _own_way(con, tid: int, ident) -> bool:
+    """This browser is one of the two of a task whose pages may change side (Auto, If blocked)."""
+    t = get_task(con, tid)
+    return bool(ident["parent"]) and not t["shared"] and (t["egress"] or "auto") in ("auto", "backup") \
+        and not egress.profile_proxy(con, t["identity"])
+
+
+def _try_home(con, tid: int, ident, urls: list[str], needs: str | None, walls: list[str] | None = None) -> set[str]:
+    """Pages refused undercover, on every new exit IP (bin/browser-attach ROTATIONS, cookies cleared each time): their sites are
+    read once on this PC's IP instead of asking a human. A site of the profile's accounts as soon as one page keeps a
+    captcha (task 217, 2026-10-17: logged out, Leboncoin challenges every search page from 20 on, while the logged-in
+    profile read page 25 in 3 s); another site only when it refuses that whole side (`walls`), never on a test task.
+    Once per site and per task. Returns the sites that moved, {} when none did."""
+    if not ident["proxy"] or needs not in ("captcha", "blocked") or not _own_way(con, tid, ident):
+        return set()
+    t = get_task(con, tid)
+    mine, walled = _account_sites(con, tid, ident), set(egress.web_sites(urls if walls is None else walls))
+    sites = {x for x in (*egress.web_sites(urls), *walled) if x not in egress.sides(t)
+             and (x in mine or (x in walled and not t["quiet"] and not service.cooldown_left(con, f"https://{x}/")[0]))}
+    if not sites:
+        return set()
+    names = ", ".join(sorted(sites))
+    egress.pin(con, tid, sites, "home", "refused", needs)
+    egress.switch_home(con, get_task(con, tid), f"{names} refuses the residential IPs: read on this PC's IP")
+    print(json.dumps({"switched": "home", "why": f"{names} refuses the residential IPs: read again on a copy of the profile"},
+                     ensure_ascii=False), flush=True)
+    return sites
+
+
+def _try_undercover(con, tid: int, ident, url: str, needs: str | None) -> bool:
+    """A public page this PC's IP was refused (a captcha, a block) is read undercover, once per site and per task
+    (egress.can_rescue): the site only ever sees a blank browser on another IP. A block pauses the site for this PC's IP."""
+    if ident["proxy"] or not _own_way(con, tid, ident):
         return False
-    egress.switch_home(con, get_task(con, tid), f"captcha on the proxy at every new IP ({site}): read on the logged-in profile")
-    print(json.dumps({"switched": "home", "why": f"{site} kept a captcha on every proxy IP: this page and the rest are "
-                      "read again on the logged-in profile"}, ensure_ascii=False), flush=True)
+    why = egress.can_rescue(con, get_task(con, tid), url, needs)
+    if not why:
+        return False
+    if needs == "blocked":
+        load_env()
+        service.start_cooldown(con, url, f"task #{tid}", float(os.environ.get("BLOCK_COOLDOWN_MIN", 120)))
+    egress.pin(con, tid, [service.site_of(url)], "proxy", "refused", needs)
+    egress.activate(con, get_task(con, tid), "proxy", why)
+    print(json.dumps({"switched": "undercover", "why": why}, ensure_ascii=False), flush=True)
+    return True
+
+
+def _refused_twice(con, tid: int, ident, url: str) -> bool:
+    """A site this PC's IP was refused on, then undercover too (or it asks for a login there): no third try. The human gets the
+    first refusal's page, in the profile's own copy, where a login or a captcha done by hand is worth something."""
+    t = get_task(con, tid)
+    site = service.site_of(url)
+    p = egress.sides(t).get(site)
+    if not ident["proxy"] or not p or (p["side"], p["why"]) != ("proxy", "refused"):
+        return False
+    egress.pin(con, tid, [site], "home", "human")
+    t = egress.switch_home(con, t, f"{site} refuses both sides: over to you")
+    home = service.ensure_worker(con, t)
+    _handoff(con, tid, home, p.get("needs") or "captcha", url, url)
     return True
 
 
@@ -1078,13 +1161,17 @@ def cmd_exec(a) -> None:
     if t["shared"]:
         sys.exit(f"task {a.id} runs on its profile's own browser (--shared): no terminal, add the task without --shared")
     _refuse_ended(t)
-    ident = con.execute("select * from identities where name=? and desired!='deleted'", (t["worker"] or "",)).fetchone()
+    drv = DRIVERS["compose"]
+    # its terminal stays beside the browser it was started with (/work is there), whichever is in use now
+    name = next((n for n in egress.browsers_of(con, t) if t["spare"] and drv.terminal_id(n)), t["worker"])
+    ident = con.execute("select * from identities where name=? and desired!='deleted'", (name or "",)).fetchone()
     if not ident or ident["observed"] != "running":
         _t, ident, lock = _prepare(con, a.id)   # its browser, started the usual way (the way out decided as for a read)
         lock.close()   # the terminal does not drive the browser: a read may run alongside
     if t["egress"] == "proxy" and not ident["proxy"]:
         sys.exit(f"task {a.id} asked for the proxy but runs on this machine's IP ({ident['name']}): refused")
-    drv = DRIVERS["compose"]
+    from . import media
+    media.share_files(ident["name"], egress.browsers_of(con, t))
     cid = drv.terminal_id(ident["name"])
     if not cid:
         try:
@@ -1223,6 +1310,7 @@ def cmd_upload(a) -> None:
     t, ident, target = _kept_page(con, a.id)
     data_dir = db.db_path().parent
     try:
+        media.share_files(ident["name"], egress.browsers_of(con, t))
         paths = [f"/files/{media.place(ident['name'], n, outputs.files_dir(data_dir, a.id)).name}" for n in a.files]
     except media.MediaError as exc:
         sys.exit(str(exc))
@@ -1241,18 +1329,29 @@ def cmd_upload(a) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
-def kept_page_open(con, tid: int) -> bool:
-    """A page this task left open (`admin jev --keep`, a hand-off) is still in its browser: what a_valider points at."""
+def _kept_in(con, t):
+    """(browser row, page) the task left open (`admin jev --keep`, a hand-off), in whichever of its browsers holds it, or
+    (None, None). That browser becomes the one in use: the human, the take-over page and the next click go there."""
     from . import media
-    t = get_task(con, tid)
-    ident = con.execute("select * from identities where name=?", (t["worker"] or t["identity"],)).fetchone()
-    if not ident or not ident["cdp_port"]:
-        return False
-    try:
-        owned = json.loads((service.TABS_DIR / f"{ident['name']}.json").read_text())
-        return bool(media.task_tab(ident["cdp_port"], owned if isinstance(owned, dict) else {}, tid))
-    except (OSError, ValueError):
-        return False
+    for name in (egress.browsers_of(con, t) or [t["identity"]]):
+        ident = con.execute("select * from identities where name=?", (name,)).fetchone()
+        if not ident or not ident["cdp_port"]:
+            continue
+        try:
+            owned = json.loads((service.TABS_DIR / f"{name}.json").read_text())
+            target = media.task_tab(ident["cdp_port"], owned if isinstance(owned, dict) else {}, t["id"])
+        except (OSError, ValueError):
+            continue
+        if target:
+            if name == t["spare"]:
+                egress.activate(con, t, "proxy" if ident["proxy"] else "home", "the page this task prepared is open there")
+            return ident, target
+    return None, None
+
+
+def kept_page_open(con, tid: int) -> bool:
+    """A page this task left open is still in one of its browsers: what a_valider points at."""
+    return bool(_kept_in(con, get_task(con, tid))[1])
 
 
 def note_gestures(tid: int, away: bool = False) -> None:
@@ -1275,6 +1374,8 @@ def _kept_page(con, tid: int):
             sys.exit(f"no page of task {tid} is open: profile {t['identity']!r}'s browser is not running; "
                      f"prepare the page with `admin jev {tid} URL \"goal\" --keep`")
     else:
+        if t["spare"] and t["status"] not in db.DONE:
+            _kept_in(con, t)   # the page may be in the browser that waits: it is the one in use from here on
         t, ident = _task_worker(con, tid)
     try:
         owned = json.loads((service.TABS_DIR / f"{ident['name']}.json").read_text())
@@ -1434,13 +1535,8 @@ def cmd_drag(a) -> None:
 def page_check(con, tid: int) -> dict | None:
     """What the task's kept page holds (media.page_text), or None when it cannot be read (no page, browser gone)."""
     from . import media
-    t = get_task(con, tid)
-    ident = con.execute("select * from identities where name=?", (t["worker"] or t["identity"],)).fetchone()
-    if not ident or not ident["cdp_port"]:
-        return None
+    ident, target = _kept_in(con, get_task(con, tid))
     try:
-        owned = json.loads((service.TABS_DIR / f"{ident['name']}.json").read_text())
-        target = media.task_tab(ident["cdp_port"], owned if isinstance(owned, dict) else {}, tid)
         return media.page_text(ident["cdp_port"], target) if target else None
     except (OSError, ValueError):
         return None
@@ -1485,6 +1581,89 @@ def cmd_page(a) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
+def _public_arg(a) -> bool | None:
+    """`--public` / `--account`: what the agent knows of the pages it asks (egress.decide); None when it says nothing."""
+    return True if getattr(a, "public", False) else False if getattr(a, "account", False) else None
+
+
+def _paused_message(con, url: str) -> str:
+    left, why = service.cooldown_left(con, url)
+    return (f"{service.site_of(url)} blocked us ({why}); pause for {left / 60:.0f} more min. "
+            f"A human can look at it (Neko link), or `admin cooldown clear {service.site_of(url)}` to override.")
+
+
+class Browser:
+    """The browser a command drives, among the two a task can have (egress.py): `to` puts the task on the side its next pages
+    are read on, ready and locked. Nothing happens when it is already there."""
+
+    def __init__(self, con, tid: int, mode: str = "read"):
+        self.con, self.tid, self.mode, self.ident, self.lock = con, tid, mode, None, None
+
+    def to(self, side: str, why: str, urls: list[str] | None = None) -> None:
+        if self.lock and side in (egress.PENDING, "proxy" if self.ident["proxy"] else "home"):
+            return
+        self.close()
+        _, self.ident, self.lock = _prepare(self.con, self.tid, urls, self.mode, (side, why))
+
+    def close(self) -> None:
+        if self.lock:
+            self.lock.close()
+        self.lock = None
+
+
+def run_step(browser: Browser, url: str, goal: str, public: bool | None = None, started: float | None = None, **opts) -> dict:
+    """One step on the side its page belongs to, done again on the other when that side was refused or asked to log in."""
+    con, tid, prep = browser.con, browser.tid, {}
+    for _ in range(3):   # home, undercover, and home again at most (egress.pin: a site changes side once)
+        side, why = egress.decide(con, get_task(con, tid), [url], browser.mode, public)
+        if side != "proxy" and service.cooldown_left(con, url)[0]:
+            raise service.Refused(_paused_message(con, url))
+        browser.to(side, why, [url])
+        if started is not None:
+            prep, started = {"prep_ms": round((time.monotonic() - started) * 1000)}, None
+        out = execute_step(con, browser.ident, tid, url, goal, **opts, **prep)
+        prep = {}
+        if not out.get("switched"):
+            break
+        browser.close()
+    return out
+
+
+def read_pages(browser: Browser, urls: list[str], public: bool | None = None, started: float | None = None, skip=None,
+               order: list[str] | None = None, **opts) -> tuple[list[dict], dict]:
+    """Read these pages, each on the side it belongs to (egress.plan), and again on the other the ones a side could not read.
+    A page that needs a human stops the read. `skip(url, why)`: told of the pages nobody loads (a site paused for this
+    PC's IP, or that refuses both sides). Returns (pages, end) as execute_read does."""
+    con, tid = browser.con, browser.tid
+    pages, end, kept, left = [], {}, {}, list(urls)
+    for _ in range(2 * len(egress.web_sites(urls)) + 2):   # each turn ends a side or settles a site
+        groups, dead = egress.plan(con, get_task(con, tid), left, browser.mode, public) if left else ([], {})
+        for u, why in dead.items():
+            skip and skip(u, why)
+        if not groups:
+            break
+        side, why, some = groups[0]
+        paused = [u for u in some if side != "proxy" and service.cooldown_left(con, u)[0]]
+        for u in paused:
+            skip and skip(u, _paused_message(con, u))
+        some, left = [u for u in some if u not in paused], [u for g in groups[1:] for u in g[2]]
+        if not some:
+            continue
+        browser.to(side, why, some)
+        prep = round((time.monotonic() - started) * 1000) if started is not None else 0
+        started = None
+        got, end = execute_read(con, browser.ident, tid, some, order=order or urls, asked=len(some) + len(paused), prep_ms=prep, **opts)
+        kept |= {k: end[k] for k in ("lanes", "lanes_low", "rotations_max") if k in end}
+        if end.get("switched"):
+            browser.close()
+            left = end["unread"] + left
+        pages += [p for p in got if p.get("url") not in (end.get("unread") or [])] if end.get("switched") else got
+        if end.get("offline") or (end.get("needs") and not end.get("switched")):
+            break
+    place = {u: i for i, u in enumerate(order or urls)}
+    return sorted(pages, key=lambda p: place.get(p.get("url"), len(place))), {**kept, **end}
+
+
 def cmd_jev(a) -> None:
     """One jev step on the task's identity worker. Detected login/captcha/2fa flips the task
     to that status and notifies; the calling agent must then stop and wait for the human."""
@@ -1507,22 +1686,22 @@ def cmd_jev(a) -> None:
     from .telegram import ignored_sites
     if service.site_of(a.url) in ignored_sites(a.id):
         sys.exit(f"{service.site_of(a.url)}: the user chose to ignore it on this task (Telegram « Ignorer »): go on without it")
-    left, why = service.cooldown_left(con, a.url)
-    if left:
-        sys.exit(f"{service.site_of(a.url)} blocked us ({why}); pause for {left / 60:.0f} more min. "
-                 f"A human can look at it (Neko link), or `admin cooldown clear {service.site_of(a.url)}` to override.")
-    mode = "act" if a.keep else "read"   # --keep opens a composer or a form: done in the profile's name (egress.py)
-    t, ident, lock = _prepare(con, a.id, [a.url], mode)
-    out = execute_step(con, ident, a.id, a.url, a.goal, budget=a.budget, links=a.links, text_chars=a.text_chars,
-                       pause=a.pause, prep_ms=round((time.monotonic() - started) * 1000), keep=a.keep, continue_target=resume)
-    if out.get("switched") and resume:   # the kept page lives in this browser only: another copy would start from nothing
-        sys.exit(f"the step on the kept page of task {a.id} needs another browser ({out['switched']}): "
-                 f"open the page again with `admin jev {a.id} URL \"goal\" --keep`")
-    if out.get("switched"):   # the page wants a login: the same step on a copy of the profile
-        lock.close()
-        t, ident, lock = _prepare(con, a.id, [a.url], mode)
-        out = execute_step(con, ident, a.id, a.url, a.goal, budget=a.budget, links=a.links, text_chars=a.text_chars,
-                           pause=a.pause, keep=a.keep)
+    browser = Browser(con, a.id, "act" if a.keep else "read")   # --keep opens a composer or a form: done in the profile's name (egress.py)
+    if resume:   # the kept page lives in its browser only
+        browser.to("proxy" if kept_ident["proxy"] else "home", "the page this task prepared is open there", [a.url])
+        if service.cooldown_left(con, a.url)[0] and not kept_ident["proxy"]:
+            sys.exit(_paused_message(con, a.url))
+        out = execute_step(con, browser.ident, a.id, a.url, a.goal, budget=a.budget, links=a.links, text_chars=a.text_chars,
+                           pause=a.pause, prep_ms=round((time.monotonic() - started) * 1000), keep=a.keep, continue_target=resume)
+        if out.get("switched"):   # another browser would start from nothing
+            sys.exit(f"the step on the kept page of task {a.id} needs another browser ({out['switched']}): "
+                     f"open the page again with `admin jev {a.id} URL \"goal\" --keep`")
+    else:
+        try:
+            out = run_step(browser, a.url, a.goal, public=_public_arg(a), started=started, budget=a.budget, links=a.links,
+                           text_chars=a.text_chars, pause=a.pause, keep=a.keep)
+        except service.Refused as exc:
+            sys.exit(str(exc))
     print(json.dumps(out, ensure_ascii=False))
     if out.get("offline"):   # the agent stops its run on this exit (browsie skill), the launcher relaunches it
         print(out["error"], file=sys.stderr)
@@ -1597,11 +1776,8 @@ def _read(a) -> int:
     from .telegram import ignored_sites
     ignored = ignored_sites(a.id)
     for u in a.urls:
-        left, why = service.cooldown_left(con, u)
         if service.site_of(u) in ignored:
             print(json.dumps({"url": u, "skipped": f"{service.site_of(u)} ignoré sur cette tâche (Telegram)"}, ensure_ascii=False))
-        elif left:
-            print(json.dumps({"url": u, "skipped": f"{service.site_of(u)} paused for {left / 60:.0f} more min ({why})"}))
         else:
             urls.append(u)
     keep = getattr(a, "keep", False)
@@ -1645,23 +1821,21 @@ def _read(a) -> int:
                 show(page)
     if not urls and not cached:
         sys.exit("every page is on a paused or ignored site: nothing read")
-    pages, end = [], {}
+    pages, end, skipped = [], {}, []
     if urls:
-        t, ident, lock = _prepare(con, a.id, urls)
-        pages, end = execute_read(con, ident, a.id, urls, links=a.links, scroll=a.scroll, text_chars=a.text_chars,
-                                  pause=a.pause, prep_ms=round((time.monotonic() - started) * 1000), asked=len(a.urls),
-                                  link_cards=a.link_cards, images=a.images, click=a.click, page_data=a.page_data,
-                                  rotations=rotations, wait_for=getattr(a, "wait_for", None), keep=keep,
-                                  echo=not (out or cached))
-        if end.get("switched"):   # a page wants a login: that page and the unread ones, on a copy of the profile
-            lock.close()
-            rest = end["unread"]
-            t, ident, lock = _prepare(con, a.id, rest)
-            more, end = execute_read(con, ident, a.id, rest, links=a.links, scroll=a.scroll, text_chars=a.text_chars,
-                                     pause=a.pause, link_cards=a.link_cards, images=a.images, click=a.click,
-                                     page_data=a.page_data, rotations=rotations, wait_for=getattr(a, "wait_for", None),
-                                     keep=keep, echo=not (out or cached))
-            pages = [p for p in pages if p.get("url") not in rest] + more
+        def skip(u, why):
+            skipped.append(u)
+            print(json.dumps({"url": u, "skipped": why}, ensure_ascii=False), flush=True)
+        try:
+            pages, end = read_pages(Browser(con, a.id, "act" if keep else "read"), urls, _public_arg(a), started, skip, a.urls,
+                                    links=a.links, scroll=a.scroll,
+                                    text_chars=a.text_chars, pause=a.pause, link_cards=a.link_cards, images=a.images, click=a.click,
+                                    page_data=a.page_data, rotations=rotations, wait_for=getattr(a, "wait_for", None), keep=keep,
+                                    echo=not (out or cached))
+        except service.Refused as exc:
+            sys.exit(str(exc))
+        if len(skipped) == len(urls) and not cached:
+            sys.exit("every page is on a paused or ignored site: nothing read")
         if out or cached:   # numbered as asked, among the cached ones
             for p in pages:
                 if p.get("url") in a.urls:
@@ -1699,10 +1873,11 @@ def _to_files(con, tid: int, name: str) -> str:
     """Mirror the run's `--out` file into the task's /files (its browser's and its terminal's folder), never through a
     link or a fifo the terminal planted there. Returns the path the terminal sees."""
     from . import media
-    worker = get_task(con, tid)["worker"]
-    if not worker:
+    workers = egress.browsers_of(con, get_task(con, tid))
+    if not workers:
         return str(_outs_file(tid, name))
-    media.write_new(media.files_dir(worker) / name, _outs_file(tid, name).read_bytes())
+    for worker in workers:   # its terminal may be beside either of them
+        media.write_new(media.files_dir(worker) / name, _outs_file(tid, name).read_bytes())
     return f"/files/{name}"
 
 
@@ -1734,7 +1909,13 @@ def cmd_run(a) -> None:
         sys.exit(f"every site of the task was ignored by the user ({', '.join(sorted(skipped))}): nothing to do")
     con.execute("update tasks set sites=? where id=?", (json.dumps(sites), a.id))
     con.commit()
-    if all(service.cooldown_left(con, f"https://{s}/")[0] for s in sites):
+    def pause_left(url):   # minutes this PC's IP is paused there; a site read undercover is not concerned
+        left = service.cooldown_left(con, url)[0] / 60
+        try:
+            return 0 if left and egress.decide(con, get_task(con, a.id), [url], a.mode)[0] == "proxy" else left
+        except service.Refused:
+            return left or 60
+    if all(pause_left(f"https://{s}/") for s in sites):
         sys.exit("every allowed site is paused after a refusal (admin cooldown list): nothing to do now")
     try:
         brain = Brain(parse_specs(a.models) if a.models else None)
@@ -1749,30 +1930,24 @@ def cmd_run(a) -> None:
         raise SystemExit(128 + signum)
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, stop)
-    t, ident, lock = _prepare(con, a.id, mode=a.mode)   # worker up, lock held until the run ends
-    cur = {"ident": ident, "lock": lock}   # the hooks read it at each call: a task sent home changes worker mid-run
-
-    def rehome():
-        cur["lock"].close()
-        _, cur["ident"], cur["lock"] = _prepare(con, a.id, mode=a.mode)
+    # the hooks move it to the side each page belongs to, lock held until the run ends (egress.py)
+    browser = Browser(con, a.id, a.mode)
+    try:
+        browser.to(*egress.decide(con, t, None, a.mode))
+    except service.Refused as exc:
+        sys.exit(str(exc))
 
     def read(urls, links, scroll):
-        pages, end = execute_read(con, cur["ident"], a.id, urls, links=links, scroll=scroll, text_chars=a.text_chars,
-                                  pause=a.pause, echo=False)
-        if end.get("switched"):   # a page wants a login: that page and the rest, on a copy of the profile
-            rehome()
-            rest = end["unread"]
-            more, end = execute_read(con, cur["ident"], a.id, rest, links=links, scroll=scroll,
-                                     text_chars=a.text_chars, pause=a.pause, echo=False)
-            pages = [p for p in pages if p.get("url") not in rest] + more
-        return pages, end
+        try:
+            return read_pages(browser, urls, links=links, scroll=scroll, text_chars=a.text_chars, pause=a.pause, echo=False)
+        except service.Refused as exc:
+            return [], {"error": str(exc)}
 
     def step(url, goal):
-        out = execute_step(con, cur["ident"], a.id, url, goal, budget=a.step_budget, links="", pause=a.pause)
-        if out.get("switched"):
-            rehome()
-            out = execute_step(con, cur["ident"], a.id, url, goal, budget=a.step_budget, links="", pause=a.pause)
-        return out
+        try:
+            return run_step(browser, url, goal, budget=a.step_budget, links="", pause=a.pause)
+        except service.Refused as exc:
+            return {"status": "error", "needs": None, "url": url, "actions": [], "text": "", "error": str(exc)}
     if get_task(con, a.id)["status"] != "en_cours":   # a human step done, a proposal to refine, an echec retried
         set_status(con, a.id, "en_cours", "resumed by the pilot")
     run_minutes = a.max_minutes if a.max_minutes is not None else depth.RUN_MINUTES.get(t["depth"], 20)
@@ -1781,7 +1956,7 @@ def cmd_run(a) -> None:
                          limits=autopilot.Limits(decisions=a.max_decisions, pages=a.max_pages, steps=a.max_steps,
                                                  seconds=run_minutes * 60, dollars=a.max_cost),
                          notes=earlier["notes"], history=earlier["history"], read_urls=earlier["read_urls"],
-                         resumed=bool(earlier["history"]), paused=lambda url: service.cooldown_left(con, url)[0] / 60)
+                         resumed=bool(earlier["history"]), paused=pause_left)
     from . import pages as kept
     autopilot.resume_pages(st, kept.load(a.id))   # the texts and links earlier runs read, not only their URLs
 
@@ -2312,13 +2487,15 @@ def cmd_skill(a) -> None:
 
 
 def main() -> None:
+    WAYS = ("auto", "never", "if-blocked", "always", *egress.CHOICES[1:])   # as the app shows them, then as stored
     p = argparse.ArgumentParser(prog="admin")
     sub = p.add_subparsers(dest="cmd", required=True)
-    pp = sub.add_parser("profile"); pp.add_argument("action", choices=["add", "list", "rm", "start", "stop", "rename", "export", "import", "avatar", "tag", "write-back"])
+    pp = sub.add_parser("profile"); pp.add_argument("action", choices=["add", "list", "rm", "start", "stop", "rename", "export", "import", "avatar", "tag", "write-back", "undercover"])
     pp.add_argument("--to", help="with rename: the new name (the profile must be stopped)")
     pp.add_argument("name", nargs="?"); pp.add_argument("--file", help="export/import: the .tar.gz archive; avatar: the image");
     pp.add_argument("--clear", action="store_true", help="with avatar: remove the photo (the card shows the initials); with tag: remove every tag"); pp.add_argument("--notes"); pp.add_argument("--no-start", action="store_true")
-    pp.add_argument("tags", nargs="*", help="with tag: the profile's categories (e.g. Content Agency), replacing its list; with write-back: handoff|always")
+    pp.add_argument("tags", nargs="*", help="with tag: the profile's categories (e.g. Content Agency), replacing its list; with write-back: handoff|always; with "
+                    "undercover: never|if-blocked|auto|always|default, when the pages of its tasks are read on another IP (docs/proxy.md)")
     pp.add_argument("--purge", action="store_true", help="no effect: rm always erases the profile folder (kept for old scripts)")
     pp.add_argument("--proxy", choices=["residential"], help="with add: leave through a residential proxy (PROXY_* in .env), "
                     "each task copy on its own exit IP, instead of this machine's IP. For pages without a login")
@@ -2333,9 +2510,10 @@ def main() -> None:
     x.add_argument("--decision", default="", help="decision model of its jev steps (decision.DECISIONS): jev "
                    "(TypeSafe) or openrouter/<model> (any OpenRouter chat model, OPENROUTER_API_KEY); left out: what "
                    "the configuration says (docs/engines.md)")
-    x.add_argument("--egress", choices=egress.CHOICES, default="auto",
-                   help="which way it leaves: auto (default: a residential proxy for reads that need no login, see "
-                        "egress.py), home (this machine's IP, a copy of the profile), proxy (a blank browser on its own IP)")
+    x.add_argument("--egress", "--undercover", choices=WAYS, default="",
+                   help="when its pages are read undercover (another IP through the proxy, a blank browser, many pages at once): "
+                        "auto (the rule of egress.py, page by page), never (home), if-blocked (backup), always (proxy). Left out: "
+                        "what its profile says, else Settings")
     x.add_argument("--depth", choices=depth.CHOICES, default=depth.DEFAULT,
                    help="how far a launched run goes: rapide (does what is asked, ~10 min), normal (default, ~20 min), "
                         "fond (every result page, measured values, up to 60 min), see depth.py")
@@ -2357,10 +2535,9 @@ def main() -> None:
                       "again, in the task's own session when it has one")
     x.add_argument("id", type=int); x.add_argument("text", help="the instructions, or - to read them from stdin")
     x.add_argument("--engine", help="the model (launcher.ENGINES); default: the one of the task's last run")
-    x = ts.add_parser("egress", help="change a task's way out: auto (a proxy scout first, home when a page asks to log "
-                      "in), home (this machine's IP, the profile's logins), proxy (never this machine's IP). A task at "
-                      "home that goes auto/proxy drops its copy and decides again at its next read")
-    x.add_argument("id", type=int); x.add_argument("way", choices=egress.CHOICES)
+    x = ts.add_parser("egress", aliases=["undercover"], help="change when a task's pages are read undercover: auto, never (home), "
+                      "if-blocked (backup), always (proxy). never and always drop a browser it has on the other side")
+    x.add_argument("id", type=int); x.add_argument("way", choices=WAYS)
     x = ts.add_parser("sync", help="copy the cookies of a task's browser back into its profile (automatic at the end of a task that needed a login/2FA/captcha)"); x.add_argument("id", type=int)
     x = ts.add_parser("log"); x.add_argument("id", type=int); x.add_argument("message")
     x = ts.add_parser("result", help="the answer: a Markdown text, plus typed data the back-office draws (outputs.py)")
@@ -2499,6 +2676,11 @@ def main() -> None:
                     help="a page this task read less than MIN minutes ago is given from its kept text, not loaded again "
                          "(checking a read result; never to check an action)")
     pr.add_argument("--out", metavar="FILE", help="write each page's JSON line to FILE and print only a short line per page; in a « Lancer avec » run, a bare name (pages.jsonl) appended to the task's /files, digested with admin exec")
+    for cmd in (pj, pr):   # what the agent knows of the pages; left out, egress.py decides from the site
+        g = cmd.add_mutually_exclusive_group()
+        g.add_argument("--public", action="store_true", help="anyone can read these pages: undercover, many at once, even on a site "
+                       "the profile has an account on")
+        g.add_argument("--account", action="store_true", help="these pages need the profile's account (its messages, its prices)")
     pa = sub.add_parser("run", help="the autopilot: a fast model drives the task, the code checks every step; "
                                      "it ends at a result to verify (a_verifier), a human step, or hands back")
     pa.add_argument("id", type=int)
@@ -2536,7 +2718,7 @@ def main() -> None:
                    "without it the task waits for the terminal")
     x.add_argument("--sites", nargs="+", metavar="SITE"); x.add_argument("--shared", action="store_true")
     x.add_argument("--quiet", action="store_true", help="never notify the phone (tests)")
-    x.add_argument("--egress", choices=egress.CHOICES, default="auto"); x.add_argument("--decision", default="")
+    x.add_argument("--egress", "--undercover", choices=WAYS, default=""); x.add_argument("--decision", default="")
     x.add_argument("--depth", choices=depth.CHOICES, default=depth.DEFAULT)
     ss.add_parser("list")
     for name in ("rm", "pause", "resume", "run"):

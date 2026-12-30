@@ -149,7 +149,7 @@ def test_the_monthly_proxy_budget_sends_reads_home(tmpdb, proxy_env, monkeypatch
     assert choice == "home" and "budget" in why
 
 
-def test_a_site_that_refuses_home_still_uses_the_proxy_over_the_budget(tmpdb, proxy_env, monkeypatch):
+def test_the_budget_is_a_hard_limit_even_for_a_site_that_refuses_home(tmpdb, proxy_env, monkeypatch):
     monkeypatch.setenv("PROXY_BUDGET_GB", "1")
     sh = db.shared()
     sh.execute("insert or replace into proxy_usage_day (day, worker, bytes) values (?,?,?)",
@@ -157,8 +157,11 @@ def test_a_site_that_refuses_home_still_uses_the_proxy_over_the_budget(tmpdb, pr
     sh.commit()
     sh.close()
     feed("data-dome-shop.com", "home", 6, ok=False)
-    choice, why = egress.decide(tmpdb, task_row(tmpdb, sites=["data-dome-shop.com"]), ["https://data-dome-shop.com/"])
-    assert choice == "proxy", "a site that refuses this PC's IP is read on the proxy even over budget"
+    t = task_row(tmpdb, sites=["data-dome-shop.com"])
+    choice, why = egress.decide(tmpdb, t, ["https://data-dome-shop.com/"])
+    assert choice == "home" and "budget" in why
+    with pytest.raises(egress.Refused, match="budget"):   # always undercover: it stops, it does not go on through this PC's IP
+        egress.decide(tmpdb, {**dict(t), "egress": "proxy"}, ["https://data-dome-shop.com/"])
 
 
 # ---- the residential IPs an identity keeps (lease_ports) ----------------------------------------------------------

@@ -1,38 +1,66 @@
-# Residential proxy and parallel reads
+# Undercover: the proxy, and reading many pages at once
 
-Reading the web at scale has two failure modes: getting your own IP (and the accounts behind it) flagged, and
-being slow because one browser loads one page at a time. browsie separates the two, and this page explains
-the mechanism.
+A proxy is another internet address, rented from a provider. browsie uses it for two things:
 
-## The short version
+- **It protects your own address.** Public pages are opened from other addresses, so a site that blocks robots does not
+  block your home connection, nor the accounts you use on it.
+- **It saves time.** On your own address, pages of a site are read one by one, 6 to 11 seconds apart, like a person.
+  Undercover, each page has its own address, so up to 50 pages load at the same time. Measured on
+  `books.toscrape.com`: 50 pages on 50 addresses in 16 seconds; one by one, the pauses alone would take over 5 minutes.
 
-- **A task that reads public pages leaves through a residential proxy, in a blank browser.** Nothing of your
-  profile is in it: no cookies, no logged-in session, no account. Each task gets its own exit IP and its own pace.
+## When it goes undercover
+
+One setting, **Undercover**, with four choices:
+
+| Choice | What happens |
+|---|---|
+| **Never** | Only your own address, with your accounts signed in. |
+| **If blocked** | Your own address. A public page that refuses it is opened undercover. |
+| **Auto** (default) | Your accounts on your own address; public pages undercover, many at the same time. |
+| **Always** | Never your address, never your accounts. If the proxy is missing, fails or reached its limit, the task stops. |
+
+It can be set in three places, and the most precise wins: on a task (Options), else on an agent (its Settings tab), else
+for the whole app (Settings, Undercover). *Always* is refused on an agent that has accounts, because undercover never
+uses one.
+
+**The address is chosen page by page, not once per task.** A task can have two browsers: one with your account, on your
+address, and a blank one undercover, opened only when a page needs it. "Compare my favourites to the market and prepare a
+message to the cheapest seller" reads the favourites with your account, the 40 listings undercover, then writes the message
+with your account again. The rule of *Auto*, with no model involved:
+
+1. an action, or something about your account (your messages, your listings, your orders): your account, always;
+2. a site where the agent has an account: your account, except when 5 public pages or more are asked at once: undercover,
+   because reading them one by one would be slow. The first page is read alone, to check the site shows it without a login;
+3. any other site: undercover. If it asks to sign in, that site goes back to your account;
+4. a public page refused on one side is tried once on the other. Refused on both, the agent stops and tells you.
+
+On the task's page, the ball is black while it works undercover, the timeline has one line per change with its reason, and
+the summary counts the pages: "3 pages with your account, 40 undercover".
+
+## What is guaranteed
+
+- **The cookies of your accounts never go through the proxy.** The undercover browser is blank: no profile, no session.
+- **Nothing done with your account is moved undercover**: neither an action nor a page about your account.
+- **Always never falls back to your address**, whatever fails.
 - **Pages are read in parallel over separate browser contexts,** one per exit IP: one browser process, up to
-  `BROWSIE_LANES` contexts (50 by default), each on its own relay slot and therefore its own residential IP.
-  A read of 200 pages can use up to 50 IPs at once. Measured on `books.toscrape.com`: 50 pages on 50 distinct IPs
-  in 16 seconds. Contexts cost tabs, not containers.
-- **Your account stays on your own connection.** A task about your profile's account (its listings, messages,
-  orders, a post in your name) runs at home on the profile's copy. A site the profile has an account on is scouted
-  first (one page alone on the proxied blank browser); if that page asks to log in, the task switches back to your
-  logged-in profile by itself.
+  `BROWSIE_LANES` contexts (50 by default). Contexts cost tabs, not containers.
 - **What each site answered on each exit is learned page by page.** A site that refused this PC's IP is read on the
   proxy. A site that refused residential IPs is read at home. A site that refused both is left alone: the workers
   stop instead of burning retries. A refused page can be retried on new proxy IPs (`--rotations N`, or stealth
   mode's default of 3), and refused sites are paused machine-wide instead of hammered.
-- **A monthly byte budget** (`PROXY_BUDGET_GB`) caps what the proxy can bill; past it, reads go back to your own IP
-  unless a site refuses it. The relay inside each proxied worker counts every byte and keeps Chrome's background
+- **A monthly limit** (`PROXY_BUDGET_GB`) caps what the proxy can bill, whatever a site answers: past it, tasks go on
+  with your own address, and a task set to *Always* stops. The relay inside each proxied worker counts every byte and keeps Chrome's background
   traffic off the proxy.
 
 ## Why a marketplace research task does not get your account flagged
 
 1. You already have a logged-in profile (say `work`) for the marketplace. Its cookies are never sent to the proxy:
    the proxied worker is a **blank browser**.
-2. A search or listing read that needs no login is scouted on the proxy: one page alone. If the page works logged
-   out, the rest of the pages are read in parallel across residential IPs, each with its own pacing.
-3. If a page wants your account (a message box, your own ads, a checkout), the task goes home and continues in a
-   copy of your logged-in profile. It does not try to log in on the proxy.
-4. If the site refuses this machine's IP, that is learned for the site, so the next read goes to the proxy directly.
+2. A search of many pages (5 or more at once) is scouted undercover: one page alone. If it works logged out, the others
+   are read in parallel across residential IPs, each with its own pacing. A few pages are simply read with your account.
+3. If a page wants your account (a message box, your own ads, a checkout), that site is read in the copy of your
+   logged-in profile. It does not try to log in on the proxy. The other sites of the task stay undercover.
+4. If the site refuses this machine's IP, that is learned for the site, so the next read goes undercover directly.
    If it refuses residential IPs too, it is left alone and `admin doctor` can tell you which sites are in that state.
 5. If you turn on the opt-in stealth mode (`STEALTH=1`, off by default), a refused page is loaded again on up to 3
    new residential IPs, and the pacing mirrors a person on the sites that score behaviour.
@@ -44,17 +72,18 @@ pages at once from rotating residential IPs, archives the raw pages and links (`
 ## Configure it
 
 Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-setup) (affiliate link, see below). You need three values in `.env` (or the back-office's **Settings**, section
-"Proxy (optional)"):
+"Undercover (optional)"):
 
 ```bash
 PROXY_HOST=gw.dataimpulse.com        # the provider's gateway
 PROXY_USER=your-login
 PROXY_PASS=your-password
 PROXY_PARAMS=__cr.fr;sessttl.120     # provider-specific username parameters (optional)
-PROXY_BUDGET_GB=5                    # monthly cap; past it, reads go home
+PROXY_BUDGET_GB=5                    # monthly limit in GB
+UNDERCOVER=auto                      # never | if-blocked | auto | always
 ```
 
-`PROXY_AUTO=0` turns the automatic home/proxy rule off. `admin proxy usage` shows what the proxy spent, by day and
+`PROXY_AUTO=0` (older installs) keeps *Auto* on your own address. `admin proxy usage` shows what the proxy spent, by day and
 by site. `admin doctor` checks the configuration and the budget.
 
 ### Recommended provider (affiliate link)
@@ -73,9 +102,14 @@ bin/admin task add research "Compare prices for these 40 references" --sites mar
 bin/admin read 42 https://marketplace.example/search?page=1 https://marketplace.example/search?page=2 ... \
   --links '/item/' --out listings.jsonl
 
-# force one way for a task
-bin/admin task add research "..." --egress proxy     # blank proxied browser (no account)
-bin/admin task add work "..." --egress home          # this machine's IP, copy of the profile
+# choose for a task, for an agent (the app-wide choice is UNDERCOVER in .env)
+bin/admin task add research "..." --undercover always
+bin/admin task undercover 42 if-blocked
+bin/admin profile undercover work never              # default = follow Settings
+
+# say what one read is about, when you know better than the rule
+bin/admin read 42 <url> <url> --public               # nothing of the account is needed: undercover, faster
+bin/admin read 42 <url> --account                    # it shows something of the account
 
 # a profile that always leaves through the proxy
 bin/admin profile add research --proxy residential
@@ -100,7 +134,7 @@ STEALTH=1
 - The proxy relay blocks Chrome's own background hosts (`gvt1.com`, `gstatic.com`, Google sign-in) by default, which
   are a large share of what an unconfigured proxy bills. `RELAY_BLOCK_HOSTS` adds more.
 - Pages read without a model (`admin read`) do not pay for a click decision: you pay for proxy bytes only.
-- `PROXY_BUDGET_GB` is a hard ceiling; past it reads stop using the proxy unless a site refuses this machine's IP.
+- `PROXY_BUDGET_GB` is a hard ceiling: past it, nothing uses the proxy until the month's use goes down.
 
 ## Limits and safety
 

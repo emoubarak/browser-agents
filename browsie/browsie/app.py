@@ -30,7 +30,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import db, outputs, remote, schedule, service, signin
+from . import db, egress, outputs, remote, schedule, service, signin
 from .runtime import WORKSPACES
 
 basic = HTTPBasic(realm="browsie", auto_error=False)
@@ -207,6 +207,7 @@ def _enrich_tasks(c, rows) -> list[dict]:
         t["launch_waiting_until"] = db.waiting_text(wait_at) if wait_at else None
         t["launch_error"] = ""
         t["last_step"] = None
+        t["pages_home"] = t["pages_proxy"] = 0   # pages opened with the account's browser, and undercover
         t["duration_s"] = round(max(0.0, (t["updated_at"] if t["status"] in db.DONE else now) - t["created_at"]))
         t["cost_usd"] = 0.0
         out.append(t)
@@ -220,6 +221,8 @@ def _enrich_tasks(c, rows) -> list[dict]:
                 v = jev_event(e["message"])
                 if e["kind"] == "jev":
                     t["model_calls"] += v.get("calls", 0)
+                if v.get("side") in ("home", "proxy"):
+                    t[f"pages_{v['side']}"] += len(v["pages"]) if isinstance(v.get("pages"), list) else 1
                 if isinstance(v.get("shot"), str) and SHOT.match(v["shot"]):
                     t["last_shot"] = v["shot"]
                 txt = _step_preview(e["kind"], e["message"])
@@ -468,11 +471,12 @@ def health():
         running = c.execute("select count(*) from identities where observed='running'").fetchone()[0]
         copies = c.execute("select count(*) from identities where observed='running' and parent != ''").fetchone()[0]
         total, quiet = c.execute("select count(*), coalesce(sum(quiet), 0) from tasks").fetchone()
+        undercover = {"choice": egress.app_wish(c), "proxy": egress.proxy_configured()}   # what a new task gets when nobody chose
         pending = db.pending_wishes(c)   # wishes the host has not acted on for a minute: shown when the PC is silent
     finally:
         c.close()
     beat = (meta.get("reconciler_beat") or {}).get("value")
-    return {"now": time.time(), "reconciler_beat": beat, "public_ip": (meta.get("public_ip") or {}).get("value"),
+    return {"now": time.time(), "undercover": undercover, "reconciler_beat": beat, "public_ip": (meta.get("public_ip") or {}).get("value"),
             "doctor": meta.get("doctor"), "workers_running": running, "workers_copies": copies, "tasks_total": total, "tasks_quiet": quiet, "workers_error": errors, "pending": pending,
             "bypass": str((((meta.get("settings") or {}).get("value") or {}).get("BYPASS_APPROVALS") or {}).get("hint") or "").lower()
                       in ("1", "true", "on", "yes")}
@@ -505,7 +509,7 @@ class NewTask(BaseModel):
     launch: str = ""       # also ask the host to run Claude Code on it right away, with this engine (launcher.ENGINES)
     quiet: bool = False    # never notify the phone about it (a test)
     proxy: bool = False    # old spelling of egress="proxy"
-    egress: str = "auto"   # which way it leaves (egress.CHOICES): auto | home (this machine's IP) | proxy (residential)
+    egress: str = ""       # Undercover (egress.py): never | if-blocked | auto | always; '' = the profile's choice, else Settings
     decision: str = ""     # the decision model of its jev steps (decision.DECISIONS), '' = the configured default
     depth: str = ""        # how far a launched run goes (depth.CHOICES), '' = normal
     created_by: str = ""   # who creates it (provenance.py): the page says `backoffice`, a script says who it is; '' = an API client that did not (`api`)
@@ -811,9 +815,10 @@ def get_settings():
     harnesses = [h for h in HARNESSES if h == "pi" or not local_only()]
     # the reader of plain-words tasks: a list for its harness, suggestions for its model (any id stays allowed)
     on_off = [["", "Off"], ["1", "On"]]
+    undercover = [["never", "Never"], ["if-blocked", "If blocked"], ["auto", "Auto"], ["always", "Always"]]
     extra = {"ORCHESTRATOR_HARNESS": {"choices": [["", "Default"]] + [[h, HARNESSES[h]] for h in harnesses]},
              "ORCHESTRATOR_MODEL": {"suggest": _model_suggestions(meta)},
-             "BYPASS_APPROVALS": {"choices": on_off},
+             "BYPASS_APPROVALS": {"choices": on_off}, "UNDERCOVER": {"choices": undercover, "default": "auto"},
              "STEALTH": {"choices": on_off}, "SIGNUP": {"choices": on_off}}
     return {"groups": [{"key": g, "label": label, "help": settings.GROUP_HELP.get(g, ""), **({"cta": settings.GROUP_CTA[g]} if g in settings.GROUP_CTA else {})} for g, label in settings.GROUPS.items()],
             "items": [{"key": k, "group": g, "label": lab, "secret": sec, "help": hlp, **(known.get(k) or {"set": False, "from": "", "hint": ""}),
@@ -1009,6 +1014,16 @@ class Watch(BaseModel):
 def put_watch(name: str, body: Watch):
     """The bell on an account: a Telegram message with the browser's link when its login goes."""
     return {"watch": refused(service.set_watch, name, body.site, body.on)}
+
+
+class Undercover(BaseModel):
+    choice: str = ""   # never | if-blocked | auto | always; '' = follow Settings
+
+
+@app.put("/api/profiles/{name}/undercover")
+def put_undercover(name: str, body: Undercover):
+    """When the tasks of this profile go undercover, unless the task says otherwise (egress.default_wish)."""
+    return {"choice": refused(egress.set_profile_wish, name, body.choice)}
 
 
 class Reconnect(BaseModel):

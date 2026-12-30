@@ -58,13 +58,17 @@ CATALOG = [
     ("LOCAL_MODEL_URL", "local", "Local model server (llama-swap)", False, "E.g. http://localhost:8089. Empty: no local model."),
     ("LOCAL_MODEL", "local", "Default local model", False, "Its name in llama-swap."),
     ("DECISION_LOCAL_URL", "local", "Local decision model (optional)", False, "A local server for a decision model. Empty: Jev (TypeSafe), OpenRouter or your engine (config.toml)."),
-    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. A residential proxy lets public reads run on many IPs in parallel; recommended provider link above, setup in docs/proxy.md."),
+    ("UNDERCOVER", "proxy", "When to go undercover", False,
+     "Never: only your own internet address. If blocked: undercover when a public page refuses your address. Auto: also when "
+     "no account is needed, and to read many pages at the same time (faster). Always: never your address, never your accounts. "
+     "An agent or a task can have its own choice."),
+    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. How to set it up: docs/proxy.md."),
     ("PROXY_USER", "proxy", "Proxy username", True, "From your proxy provider's dashboard."),
     ("PROXY_PASS", "proxy", "Proxy password", True,
      "Same dashboard. Browsers already open on the proxy keep the old one until they restart."),
     ("PROXY_BUDGET_GB", "proxy", "Gigabytes of proxy allowed in a month", False,
-     "Empty: no limit. When the month's bytes reach it, reads go through this PC's IP instead of the proxy "
-     "(`admin proxy usage` shows what was spent)."),
+     "Your provider bills by the gigabyte. When the limit is reached, tasks go on with your own address, except those set to "
+     "Always, which stop. Empty: no limit."),
     ("PROXY_PARAMS", "proxy", "Provider parameters carried in the proxy username", False,
      "Depends on your provider: extra parameters appended to the username. Empty: none."),
     ("RELAY_BLOCK_HOSTS", "proxy", "Hosts never sent through the billed proxy", False,
@@ -107,7 +111,7 @@ CATALOG = [
 ]
 GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links, access and language",
           "approvals": "Approvals", "launch": "Runs from the back-office", "local": "Local models (optional)",
-          "orch": "One-sentence tasks (optional)", "proxy": "Proxy (optional)", "stealth": "Stealth (optional)",
+          "orch": "One-sentence tasks (optional)", "proxy": "Undercover (optional)", "stealth": "Stealth (optional)",
           "mail": "Account creation (optional)"}
 GROUP_HELP = {
     "ai": "At least one model provider drives tasks: Jev (TypeSafe) or the model you name picks the clicks, OpenRouter runs the autopilot and the other models.",
@@ -117,7 +121,9 @@ GROUP_HELP = {
     "launch": "How many runs and how long they may last when started from the back-office.",
     "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
     "orch": "The tool that reads a task typed as one sentence (new-task form or Telegram).",
-    "proxy": "Optional. A residential or datacenter proxy for pages read without an account. Our recommended provider is DataImpulse (affiliate link):",
+    "proxy": "Undercover, pages are opened from another internet address (a proxy, rented from a provider), in a blank browser without your accounts. "
+             "It keeps your own address from being blocked, and it saves time: many pages are read at the same time instead of one by one. "
+             "The provider we recommend is DataImpulse (affiliate link):",
     "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
     "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you unless approvals are bypassed.",
 }
@@ -154,6 +160,8 @@ CHECK = {"CLAUDE_MAX_PARALLEL": _INT, "CLAUDE_MAX_MINUTES": _INT,
          "STEALTH": (r"[01]", "1 for on, 0 for off"), "SIGNUP": (r"[01]", "1 for on, 0 for off"),
          "ORCHESTRATOR_MODEL": (r"[\w.\-/:@~]+(,[\w.\-/:@~]+)*", "a model identifier, or several separated by commas, without spaces"),
          "NTFY_URL": _URL, "TEXT_MODEL_BASE_URL": _URL, "LOCAL_MODEL_URL": _URL, "DECISION_LOCAL_URL": _URL,
+         "UNDERCOVER": (r"never|if-blocked|auto|always", "never, if-blocked, auto or always"),
+         "PROXY_BUDGET_GB": (r"[0-9]{1,5}([.][0-9]+)?", "a number of gigabytes, e.g. 5"),
          "PROXY_HOST": (r"[A-Za-z0-9.-]+(:[0-9]+)?", "a server name, e.g. proxy.example.com"),
          "BROWSER_LANG": (r"[a-z]{2,3}(-[A-Z]{2})?", "a language, e.g. en-US or fr-FR"),
          "WORKER_TZ": _TZ, "PROXY_TZ": _TZ}

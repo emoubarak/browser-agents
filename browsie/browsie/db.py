@@ -99,8 +99,10 @@ create table if not exists tasks (
   worker text,                                 -- identity name of this task's own worker (a copy of `identity`), once created
   shared integer not null default 0,           -- 1 = run on the profile's own browser instead of a copy
   sites text not null default '[]',            -- JSON: the only sites the autopilot may visit for this task (admin run --sites)
-  egress text not null default 'auto',         -- the user's wish: auto | home | proxy (egress.py)
-  egress_used text not null default '',       -- what it runs on, once decided: home | proxy ('attente' = waits for its first URL, on a provisional copy)
+  spare text not null default '',              -- its browser on the other side (home / undercover), waiting (egress.activate); '' = none
+  site_sides text not null default '{}',       -- JSON: the sites this task settled on one side (egress.pin)
+  egress text not null default 'auto',         -- the user's wish: auto | home (never) | backup (if blocked) | proxy (always) (egress.py)
+  egress_used text not null default '',       -- the side of its browser in use: home | proxy ('attente' = waits for its first URL, on a provisional copy)
   launch text not null default '',            -- a run asked from the back-office (launcher.py): '' | demandee | en_cours | finie | erreur
   launch_at real,                             -- when `launch` last changed
   launch_engine text not null default '',     -- which model it runs with: sonnet | haiku | sonnet-moi | haiku-moi (« mon Claude », Anthropic only) | deepseek | luna (favorites, opencode) | openrouter/… | opencode/… (catalog picks, opencode) | local… (pi)
@@ -166,9 +168,11 @@ MIGRATIONS = {
                    "lang": "text not null default ''",
                    "signed": "text",   # JSON: the sites this profile was ever signed in to; null on a profile older than 2026-12-30: not known
                    "appearance": "text not null default '{}'",
+                   "egress": "text not null default ''",   # the way out of its tasks (egress.CHOICES); '' = what Settings says
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",
               "egress": "text not null default 'auto'", "egress_used": "text not null default ''",
+              "spare": "text not null default ''", "site_sides": "text not null default '{}'",
               "launch": "text not null default ''", "launch_at": "real",
               "launch_engine": "text not null default ''", "decision_engine": "text not null default ''", "quiet": "integer not null default 0",
               "output": "text not null default ''", "wish": "text not null default ''",

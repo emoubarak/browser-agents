@@ -215,7 +215,7 @@ def test_the_scout_page_is_capped_too(proxied, monkeypatch):
 def test_the_summary_line_says_which_cap_the_read_had(proxied, monkeypatch, capsys):
     _commands(monkeypatch)
     tid, ident = _task(proxied, quiet=True)
-    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls=None, mode="read": (cli.get_task(con, t), ident, SimpleNamespace(close=lambda: None)))
+    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls=None, mode="read", chosen=None: (cli.get_task(con, t), ident, SimpleNamespace(close=lambda: None)))
     cli.cmd_read(SimpleNamespace(id=tid, urls=URLS, links=None, pause="6-11", scroll=0, text_chars=100, link_cards=False,
                                  images=False, click=None, page_data=False, rotations=None, no_rotate=False))
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
@@ -279,7 +279,7 @@ def test_a_blocked_page_on_a_proxy_ip_pauses_nothing(proxied):
 def test_a_blocked_page_on_the_home_ip_still_pauses_the_site(proxied):
     """--egress home: the IP is shared by every identity of the machine, so the pause stays."""
     tid, _ = _task(proxied)
-    cli._handoff(proxied, tid, {"cdp_port": 1, "name": "home", "proxy": ""}, "blocked", "https://www.google.com/search?q=x", "")
+    cli._handoff(proxied, tid, {"cdp_port": 1, "name": "home", "proxy": "", "parent": "pro"}, "blocked", "https://www.google.com/search?q=x", "")
     assert _cooldowns() == ["google.com"]
     assert cli.get_task(proxied, tid)["status"] == "bloque"
 

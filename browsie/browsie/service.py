@@ -349,11 +349,11 @@ def learn_login_cookies(con, task_id: int) -> str | None:
     day, are its login cookies (saved machine-wide). Looks in the task's copy and in the profile: the human may sign in
     on either. A snapshot that finds nothing stays for the next try; set_status drops it when the task ends."""
     snaps = con.execute("select site, names from login_snapshots where task_id=?", (task_id,)).fetchall()
-    t = con.execute("select worker, identity from tasks where id=?", (task_id,)).fetchone()
+    t = con.execute("select worker, spare, identity from tasks where id=?", (task_id,)).fetchone()
     if not snaps or not t:
         return None
-    ports = [r["cdp_port"] for r in con.execute("select cdp_port from identities where name in (?,?) and observed='running'",
-                                                (t["worker"] or "", t["identity"]))]
+    ports = [r["cdp_port"] for r in con.execute("select cdp_port from identities where name in (?,?,?) and observed='running'",
+                                                (t["worker"] or "", t["spare"], t["identity"]))]
     cookies = []
     for port in ports:
         try:
@@ -679,24 +679,20 @@ def set_depth(con, task_id: int, value: str) -> str:
 
 
 def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shared: bool = False,
-             quiet: bool = False, proxy: bool = False, decision: str = "", egress: str = "auto", depth: str = "",
+             quiet: bool = False, proxy: bool = False, decision: str = "", egress: str = "", depth: str = "",
              created_by: str = "") -> int:
     """A task, waiting for the terminal (the back-office and the CLI both write it; neither ever runs it).
     created_by: who creates it (provenance.py), written down with the task; every caller says it (a test fails on one that does not).
     quiet: never notify the phone about it (a test). Raises Refused for an unknown profile, an empty goal or a bad site:
     the caller shows the message. identity EPHEMERAL: tied to no profile (a blank browser). egress: which way it leaves
-    (egress.CHOICES): auto (the rule), home (this machine's IP), proxy (always the residential proxy); proxy=True is the
-    old spelling of egress="proxy". depth: how far a launched run goes (depth.CHOICES), '' = normal."""
+    (egress.CHOICES, or as shown: never, if-blocked, auto, always); "" = what its profile says, else Settings. proxy=True is
+    the old spelling of always. depth: how far a launched run goes (depth.CHOICES), '' = normal."""
     from .autopilot import normalize_sites
     from . import egress as eg
     depth = _depth(depth)
-    egress = (egress or "auto").strip().lower()
-    if egress not in eg.CHOICES:
-        raise Refused(f"unknown internet exit: {egress!r} (auto, home or proxy)")
-    if proxy:
-        egress = "proxy"
-    proxy = egress == "proxy"
     identity = (identity or "").strip().lower()
+    egress = "proxy" if proxy else eg.check_wish(egress) or eg.default_wish(con, identity)
+    proxy = egress == "proxy"
     if identity == EPHEMERAL:
         if shared:
             raise Refused("an ephemeral task has no profile browser: untick “In the profile's own browser”")
@@ -778,6 +774,8 @@ def reconnect_profile(con, name: str, site: str, source: str = "the back-office"
         return {"id": open_["id"], "site": site, "existing": True}
     first = any(p["name"] == name and any(a["site"] == site and a["state"] == "new" for a in p["account_status"]) for p in list_profiles(con))
     tid = add_task(con, name, f"{'Sign in' if first else 'Log back in'} to {site}", sites=[site], shared=True,
+                   egress="" if (con.execute("select proxy from identities where name=?", (name,)).fetchone() or {"proxy": ""})["proxy"]
+                   else "home",   # the person signs in on the profile's own browser, whatever Undercover says for its tasks
                    created_by=provenance.of_source(source))
     wake(con, name)   # a sleeping profile: the human signs in on its own browser, the reconciler starts it
     db.add_event(con, tid, "watch", site)
@@ -789,7 +787,7 @@ def reconnect_profile(con, name: str, site: str, source: str = "the back-office"
 
 
 def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | None = None, engine: str = "",
-                 sites: list[str] | None = None, shared: bool = False, quiet: bool = False, egress: str = "auto",
+                 sites: list[str] | None = None, shared: bool = False, quiet: bool = False, egress: str = "",
                  decision: str = "", depth: str = "") -> int:
     """A task to create on a cron expression or on one date (schedule.py); the reconciler creates it, and launches it
     with `engine` when given. The task's own settings are checked now, as add_task would: a mistake shows here, not at 3 am."""
@@ -807,9 +805,7 @@ def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | 
     if engine and not engine_lookup(con, engine):
         raise Refused(f"unknown engine: {engine!r}")
     depth = _depth(depth)
-    egress = (egress or "auto").strip().lower()
-    if egress not in eg.CHOICES:
-        raise Refused(f"unknown internet exit: {egress!r} (auto, home or proxy)")
+    egress = eg.check_wish(egress)   # "" = decided when each task is created: its profile's choice, else Settings
     if identity == EPHEMERAL and shared:
         raise Refused("an ephemeral task has no profile browser")
     try:
@@ -1130,10 +1126,6 @@ def ensure_worker(con, task) -> "sqlite3.Row":
     if have:
         return have
     parent = _get(con, task["identity"])
-    name = f"{parent['name']}-t{task['id']}"
-    src, dst = PROFILES_DIR / parent["name"], PROFILES_DIR / name
-    if con.execute("select 1 from identities where name=?", (name,)).fetchone():
-        raise Refused(f"worker “{name}” already exists (being deleted?): try again in a few seconds")
     # on the residential proxy (egress.py): a BLANK browser, never the identity's cookies on a foreign IP. The way out is
     # the one the task decided (egress_used): a --proxy profile's copy leaves through the proxy unless the task chose home
     # (#67: the profile's own proxy used to win over `--egress home`). Not decided yet (an older row): the profile's.
@@ -1142,6 +1134,12 @@ def ensure_worker(con, task) -> "sqlite3.Row":
     # A --proxy profile's copy is on the proxy unless the TASK chose home: a row written by the code before #67 says
     # egress_used=home for an automatic task of such a profile, and its copy, made again after a purge, must not leave from here.
     proxied = used == "proxy" or (bool(parent["proxy"]) and wish != "home")
+    # one name per side, so that a task can have both: `<profile>-t<N>`, and `-u` (undercover) when it is not the profile's own way
+    # out. bin/humanize.py gives `-u` a screen of its own: it does not look like the profile's other browsers.
+    name = f"{parent['name']}-t{task['id']}" + ("-u" if proxied and not parent["proxy"] else "")
+    src, dst = PROFILES_DIR / parent["name"], PROFILES_DIR / name
+    if con.execute("select 1 from identities where name=?", (name,)).fetchone():
+        raise Refused(f"worker “{name}” already exists (being deleted?): try again in a few seconds")
     if src.exists() and not proxied and not parent["proxy"]:   # a --proxy profile's cookies stay behind its proxy, at home too
         _copy_profile(src, dst)
     else:
@@ -1239,17 +1237,27 @@ def _copy_cookies(src_port: int, dst_port: int, sessions: bool) -> int:
                 x.close()
 
 
-def _task_browsers(con, task_id: int):
-    """(copy, profile) identity rows of a task that runs on its own copy, else None. None too for a copy on the
-    residential proxy: a blank browser, whose cookies never go to the profile nor come from it."""
-    t = con.execute("select * from tasks where id=?", (task_id,)).fetchone()
-    if not t or t["shared"] or not t["worker"]:
+def home_copy(con, t) -> str | None:
+    """The task's copy of its profile, the one with its accounts, in use or waiting (egress.activate). Never its undercover
+    browser: a blank one, whose cookies never go to the profile nor come from it."""
+    if t["shared"]:
         return None
-    if (con.execute("select proxy from identities where name=?", (t["worker"],)).fetchone() or {"proxy": ""})["proxy"]:
+    for name in (t["worker"], t["spare"]):
+        r = con.execute("select proxy from identities where name=?", (name,)).fetchone() if name else None
+        if name and not (r and r["proxy"]):
+            return name
+    return None
+
+
+def _task_browsers(con, task_id: int):
+    """(copy, profile) identity rows of a task that has a copy of its profile (home_copy), else None."""
+    t = con.execute("select * from tasks where id=?", (task_id,)).fetchone()
+    name = home_copy(con, t) if t else None
+    if not name:
         return None
     if (con.execute("select proxy from identities where name=?", (t["identity"],)).fetchone() or {"proxy": ""})["proxy"]:
         return None   # a blank copy of a --proxy profile taken home (--egress home): nothing of it goes to the profile (#67)
-    return (con.execute("select cdp_port, observed from identities where name=?", (t["worker"],)).fetchone(),
+    return (con.execute("select cdp_port, observed from identities where name=?", (name,)).fetchone(),
             con.execute("select cdp_port, observed, desired, used_at, name from identities where name=?", (t["identity"],)).fetchone())
 
 
@@ -1554,13 +1562,12 @@ def close_task_tabs(con, task_id: int) -> int:
 
 
 def release_worker(con, task_id: int) -> None:
-    """The task is over: schedule its copy for deletion (folder included). Profiles are never touched."""
-    con.execute("update identities set desired='deleted', purge=1 where parent is not null and name="
-                "(select worker from tasks where id=?)", (task_id,))
-    from .lanes import names_of   # its parallel lanes on the proxy go with it
-    worker = (con.execute("select worker from tasks where id=?", (task_id,)).fetchone() or [None])[0]
-    for name in names_of(con, worker):
-        con.execute("update identities set desired='deleted', purge=1 where name=?", (name,))
+    """The task is over: schedule its copies for deletion (folders included). Profiles are never touched."""
+    from .lanes import names_of   # its parallel lanes on the proxy (an older version's) go with it
+    t = con.execute("select worker, spare from tasks where id=?", (task_id,)).fetchone()
+    for worker in (t["worker"], t["spare"]) if t else ():
+        for name in (worker, *names_of(con, worker)) if worker else ():
+            con.execute("update identities set desired='deleted', purge=1 where parent is not null and name=?", (name,))
     con.commit()
 
 

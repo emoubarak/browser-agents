@@ -24,6 +24,7 @@ MIRROR = {
     "POST /api/profiles": ["np"],
     "PUT /api/profiles/{name}/accounts": ["pax", "paa", "pX"],
     "PUT /api/profiles/{name}/watch": ["pw"],
+    "PUT /api/profiles/{name}/undercover": ["pu"],
     "POST /api/profiles/{name}/reconnect": ["pR"],
     "POST /api/profiles/{name}/start": ["ps"],
     "POST /api/profiles/{name}/stop": ["pp"],

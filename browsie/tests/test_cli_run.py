@@ -37,13 +37,13 @@ class FakeBrain:
 def wired(tmpdb, monkeypatch):
     FakeBrain.script, FakeBrain.seen = [], []
     monkeypatch.setattr("browsie.brain.Brain", FakeBrain)
-    ident = {"name": "p-t1", "cdp_port": 9999, "novnc_port": 6999, "parent": "p", "desired": "running", "observed": "running"}
+    ident = {"name": "p-t1", "cdp_port": 9999, "novnc_port": 6999, "parent": "p", "proxy": "", "desired": "running", "observed": "running"}
 
-    def prepare(con, tid, urls=None, mode="read"):
+    def prepare(con, tid, urls=None, mode="read", chosen=None):
         t = cli.get_task(con, tid)
         if t["status"] == "en_attente":
             cli.set_status(con, tid, "en_cours")
-        return cli.get_task(con, tid), ident, None
+        return cli.get_task(con, tid), ident, SimpleNamespace(close=lambda: None)
     monkeypatch.setattr(cli, "_prepare", prepare)
     calls = SimpleNamespace(reads=[], steps=[], pages=None)
 
@@ -216,7 +216,7 @@ def test_task_add_sites(tmpdb, capsys, monkeypatch):
 def test_a_hand_off_detail_names_its_site_for_the_human_step_code(tmpdb):
     """cli._handoff writes the detail the human step reads its site from (Skip on Telegram, « done by hand on X »)."""
     tid = add_task(tmpdb)
-    ident = {"cdp_port": 1, "name": "p", "proxy": ""}
+    ident = {"cdp_port": 1, "name": "p", "proxy": "", "parent": ""}
     for needs, status in (("captcha", "captcha"), ("2fa", "2fa"), ("blocked", "bloque")):
         cli._handoff(tmpdb, tid, ident, needs, "https://www.example.fr/login?x=1", "https://start.example.fr/")
         t = cli.get_task(tmpdb, tid)

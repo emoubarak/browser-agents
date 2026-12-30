@@ -249,7 +249,7 @@ const state = {
     engine: "",
     full: false,
     repeat: "once",
-    egress: "auto",
+    egress: "",   // "" = the agent's choice, else the one of Settings (undercoverDefault)
     sites: "",
     quiet: false,
     shared: false,
@@ -1910,6 +1910,7 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
 
 function renderNewTaskComposer(targetProfileName, inline = false) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
+  const undercover = composerUndercover(targetProfileName);
   const targetLabel = isAuto ? "Any agent" : pname(targetProfileName || state.composer.target);
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
@@ -1926,7 +1927,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
   if (state.composer.full && hasMyClaudeVariant(state.composer.engine)) activeChips.push({ key: "full", label: "My Claude" });
   if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
   if (!isAuto && state.composer.repeat !== "once") activeChips.push({ key: "repeat", label: state.composer.repeat === "daily" ? "Daily" : "Weekdays" });
-  if (!isAuto && state.composer.egress !== "auto") activeChips.push({ key: "egress", label: state.composer.egress === "proxy" ? "Undercover" : "This computer's connection" });
+  if (!isAuto && state.composer.egress) activeChips.push({ key: "egress", label: `Undercover: ${undercoverLabel(state.composer.egress)}` });
   if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
   if (state.composer.quiet) activeChips.push({ key: "quiet", label: "No phone alert" });
   if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Agent's own browser" });
@@ -2005,13 +2006,13 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                         ` : ""}
                       </div>
                       <div class="opt-block">
-                        <span class="opt-lbl">Internet connection</span>
-                        <div class="seg-group" role="radiogroup" aria-label="Internet connection">
-                          ${[["auto", "Auto"], ["home", "This computer"], ["proxy", "Undercover"]].map(([id, lbl]) => `
-                            <button type="button" class="seg-btn${state.composer.egress === id ? " active" : ""}" data-pick-egress="${id}">${lbl}</button>
+                        <span class="opt-lbl">Undercover</span>
+                        <div class="seg-group" role="radiogroup" aria-label="Undercover">
+                          ${UNDERCOVER.map(([id, lbl]) => `
+                            <button type="button" class="seg-btn${undercover === id ? " active" : ""}" role="radio" aria-checked="${undercover === id}" data-pick-egress="${id}">${lbl}</button>
                           `).join("")}
                         </div>
-                        <p class="opt-note">${{ auto: "Your own address when an account is needed, undercover to read many pages.", home: "Sites see your own internet address.", proxy: "Sites see another internet address, not yours. Needs a proxy in Settings." }[state.composer.egress]}</p>
+                        <p class="opt-note">${esc(undercoverNote(undercover))}</p>
                       </div>
                     `}
                     <div class="hc-acts">
@@ -2243,6 +2244,30 @@ function extractLaunchError(events, fallback = "") {
   return lastAny;
 }
 
+// When a task goes undercover (egress.py): the stored values and the words shown for them
+const UNDERCOVER = [["home", "Never"], ["backup", "If blocked"], ["auto", "Auto"], ["proxy", "Always"]];
+const undercoverLabel = (id) => (UNDERCOVER.find(([k]) => k === id) || ["", "Auto"])[1];
+const undercoverDefault = (name) => state.profiles.find((p) => p.name === name)?.egress || state.health?.undercover?.choice || "auto";
+const composerUndercover = (agent) => state.composer.egress || undercoverDefault(agent || state.composer.target);
+
+function undercoverNote(id) {
+  const has = state.health?.undercover?.proxy !== false;
+  if (id === "proxy") return `Sites never see your own internet address, and no account is used.${has ? " If the proxy fails, the task stops." : " Add a proxy in Settings first."}`;
+  if (id === "home") return "Sites see your own internet address, and your accounts are signed in.";
+  if (!has) return "No proxy in Settings yet: every page uses your own internet address, one at a time.";
+  return id === "backup" ? "Your own address first. A public page that refuses it is opened undercover, without your accounts."
+    : "Your accounts stay on your own address. Public pages are opened undercover, many at the same time, so the task is faster.";
+}
+
+// « 3 pages with your account, 40 undercover »: nothing to say while no page went undercover
+function pagesBySide(t) {
+  const away = t.pages_proxy || 0, home = t.pages_home || 0;
+  const n = (k) => `${k} ${k === 1 ? "page" : "pages"}`;
+  if (!away) return "";
+  if (!home) return `${n(away)} undercover`;
+  return `${n(home)} ${t.identity === "ephemere" ? "on your own address" : "with your account"}, ${away} undercover`;
+}
+
 function formatStepEvent(e, taskId) {
   const ts = e.ts ? new Date(e.ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
   let msg = e.message || "";
@@ -2265,7 +2290,7 @@ function formatStepEvent(e, taskId) {
             if (hm && !hosts.includes(hm[1])) hosts.push(hm[1]);
           }
           const sec = j.ms ? ` (${(j.ms / 1000).toFixed(1)}s)` : "";
-          msg = `Read ${pages.length} ${pages.length === 1 ? "page" : "pages"}${hosts.length ? ` on ${hosts.slice(0, 2).join(", ")}` : ""}${sec}`;
+          msg = `Read ${pages.length} ${pages.length === 1 ? "page" : "pages"}${hosts.length ? ` on ${hosts.slice(0, 2).join(", ")}` : ""}${j.side === "proxy" ? ", undercover" : ""}${sec}`;
         } else {
           msg = j.url || j.error || "Read page";
         }
@@ -2372,6 +2397,7 @@ function renderThreadScreen() {
 
   // a finished task ends on its receipt: result, proof, files, time and cost in one place
   const receiptIdx = eff.ended && t.status === "termine" && outputTurnIdx === turns.length - 1 ? outputTurnIdx : -1;
+  const pagesLine = pagesBySide(t);
   const spent = [t.duration_s ? dur(t.duration_s) : "", t.cost_usd > 0 ? usd(t.cost_usd) : ""].filter(Boolean);
   const inCard = waiting || eff.failed || eff.paused || eff.key === "paused_limit";   // the card below holds the buttons
   const hasPage = t.needs_human && !t.human?.nopage;   // a task set with --no-page has only a text to use
@@ -2380,7 +2406,7 @@ function renderThreadScreen() {
 
   const initOpts = [];
   if (Array.isArray(t.sites) && t.sites.length) initOpts.push(`Sites: ${t.sites.join(", ")}`);
-  if (t.egress && t.egress !== "auto") initOpts.push(t.egress === "proxy" ? "Undercover (proxy)" : "This computer's connection");
+  if (t.egress && t.egress !== "auto") initOpts.push(`Undercover: ${undercoverLabel(t.egress)}`);
   if (t.decision_engine) initOpts.push(`Clicks: ${shortDecisionLabel(t.decision_engine)}`);
   if (t.quiet) initOpts.push("Quiet");
 
@@ -2474,6 +2500,7 @@ function renderThreadScreen() {
                       </div>
                     </details>
                   ` : ""}
+                  ${pagesLine && idx === turns.length - 1 ? `<div class="hc-detail">${esc(pagesLine)}</div>` : ""}
 
                   ${turn.results.length > 1 ? `
                     <details class="steps-disclosure" data-det-key="prev-${t.id}-${idx}">
@@ -2913,6 +2940,18 @@ function renderAgentScreen(profile) {
           </section>
 
           <section class="set-card">
+            <div class="set-card-head"><div><h2>Undercover</h2><p>When its tasks use another internet address than yours. A task can have its own choice.</p></div></div>
+            ${profile.proxy ? `<p class="hc-detail">This agent was created on the proxy: it always goes through it.</p>` : `
+            <div class="seg-group seg-fit" role="radiogroup" aria-label="Undercover">
+              ${[["", `Default (${undercoverLabel(state.health?.undercover?.choice)})`], ...UNDERCOVER].map(([id, lbl]) => {
+                const no = id === "proxy" && accs.length > 0 && profile.egress !== "proxy";
+                return `<button type="button" class="seg-btn${(profile.egress || "") === id ? " active" : ""}" role="radio" aria-checked="${(profile.egress || "") === id}" data-ag-undercover="${id}" ${no ? "disabled" : ""}>${esc(lbl)}</button>`;
+              }).join("")}
+            </div>
+            <p class="opt-note">${esc(undercoverNote(profile.egress || state.health?.undercover?.choice || "auto"))}${accs.length ? " Always is for agents without an account, because undercover never uses one." : ""}</p>`}
+          </section>
+
+          <section class="set-card">
             <div class="section-bar">
               <div><h2 style="font-size:15px;font-weight:500">Agent skills (${(profile.skills || []).length} of ${state.skills.length})</h2></div>
               ${filteredSkills.length > 12 && !skillQ ? `<button type="button" class="btn ghost sm" id="ag-toggle-skills">${state.showAllSkills ? "Show fewer" : `Show all ${filteredSkills.length}`}</button>` : ""}
@@ -3328,7 +3367,7 @@ function renderAddEngineBuilder() {
 // ---------- SCREEN 7: SETTINGS ----------
 function settingPreValue(it) {
   const own = it.set && it.from === ".env";
-  return !it.secret && own && it.hint && !it.hint.includes("…") ? it.hint : "";
+  return !it.secret && own && it.hint && !it.hint.includes("…") ? it.hint : it.default || "";
 }
 
 function settingStateChip(it, pending) {
@@ -3351,7 +3390,7 @@ function renderSettingControl(item) {
   const canClear = item.set && item.from === ".env";
 
   let ctrl = "";
-  if (item.choices && item.choices.length <= 3) {
+  if (item.choices && item.choices.length <= 4) {
     ctrl = `
       <div class="seg-group" role="radiogroup" aria-label="${esc(item.label)}">
         ${item.choices.map(([val, lbl]) => `
@@ -3359,7 +3398,7 @@ function renderSettingControl(item) {
         `).join("")}
       </div>
     `;
-  } else if (item.choices && item.choices.length > 3) {
+  } else if (item.choices && item.choices.length > 4) {
     const pid = `picker-${item.key}`;
     const curLbl = (item.choices.find(([v]) => v === curVal) || item.choices[0])[1];
     ctrl = `
@@ -3392,6 +3431,18 @@ function renderSettingControl(item) {
   }
 
   return `${ctrl}${canClear ? `<button type="button" class="btn ghost sm" data-set-erase="${esc(item.key)}">${isErase ? "Undo" : "Clear"}</button>` : ""}`;
+}
+
+// a proxy without a monthly limit: the bill has none either, so one is proposed (it is saved with the rest)
+function renderProxyCap(items) {
+  const has = (k) => (items.find((i) => i.key === k)?.set && !state.settingsErase.has(k)) || Boolean(state.settingsDirty[k]);
+  if (!has("PROXY_HOST") || has("PROXY_BUDGET_GB")) return "";
+  return `
+    <div class="calm-strip" id="proxy-cap">
+      <span>No monthly limit on the proxy yet. 5 GB is plenty for daily use.</span>
+      <button type="button" class="btn subtle sm" id="btn-proxy-cap">Limit to 5 GB</button>
+    </div>
+  `;
 }
 
 function renderSettingRow(item, pending) {
@@ -3710,7 +3761,7 @@ function renderSettingsScreen() {
                   </div>
                   ${g.cta ? `<a class="btn subtle sm" href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${icon("external", "sm")} Provider</a>` : ""}
                 </div>
-                ${gItems.map((item) => renderSettingRow(item, pending)).join("")}
+                ${gItems.map((item) => renderSettingRow(item, pending) + (item.key === "PROXY_BUDGET_GB" ? renderProxyCap(items) : "")).join("")}
               </section>
             `;
           }).join("")}
@@ -4006,7 +4057,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     reopenPickerById("picker-options");
   }));
   root.querySelectorAll("[data-pick-repeat]").forEach((b) => b.addEventListener("click", () => { state.composer.repeat = b.dataset.pickRepeat; render(); reopenPickerById("picker-options"); }));
-  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { state.composer.egress = b.dataset.pickEgress; render(); reopenPickerById("picker-options"); }));
+  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pickEgress; state.composer.egress = id === undercoverDefault(targetProfileName || state.composer.target) ? "" : id; render(); reopenPickerById("picker-options"); }));
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
   $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; render(); reopenPickerById("picker-options"); });
   $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; render(); reopenPickerById("picker-options"); });
@@ -4016,7 +4067,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       const k = b.dataset.clearOpt;
       if (k === "full") state.composer.full = false;
       if (k === "repeat") state.composer.repeat = "once";
-      if (k === "egress") state.composer.egress = "auto";
+      if (k === "egress") state.composer.egress = "";
       if (k === "decision") state.composer.decision = "";
       if (k === "sites") state.composer.sites = "";
       if (k === "quiet") state.composer.quiet = false;
@@ -4338,6 +4389,12 @@ function bindStageEvents() {
       catch (err) { toast(err.message); }
     });
 
+    stage.querySelectorAll("[data-ag-undercover]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/undercover`, { choice: b.dataset.agUndercover }); await refreshProfiles(); render(); toast("Saved. It applies to its next tasks."); }
+        catch (err) { toast(err.message); }
+      });
+    });
     stage.querySelectorAll("[data-watch-site]").forEach((b) => {
       b.addEventListener("click", async () => {
         const site = b.dataset.watchSite, nextOn = b.dataset.watchOn !== "1";
@@ -4821,6 +4878,11 @@ function bindStageEvents() {
       else { state.settingsErase.add(k); delete state.settingsDirty[k]; }
       render();
     });
+  });
+  $("#btn-proxy-cap", stage)?.addEventListener("click", () => {
+    state.settingsErase.delete("PROXY_BUDGET_GB");
+    state.settingsDirty.PROXY_BUDGET_GB = "5";
+    render();
   });
   $("#btn-discard-set", stage)?.addEventListener("click", () => {
     state.settingsDirty = {}; state.settingsErase.clear(); render(); toast("Changes discarded");

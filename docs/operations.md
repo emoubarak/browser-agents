@@ -285,7 +285,7 @@ tab (its address check, a slot of the proxy relay) are never shown. Several page
 in the corner, only its eyes read; a page stays 2.6 s at least, then fades into the next; the other pages are a row of small balls. Nothing
 bounces, on purpose: fifty pages a minute are tiring enough. A page still blank is not shown. A proxied tab pushes
 no picture of its own, so those pages are photographed (about 50 ms each, every 0.8 s, only while someone watches).
-**Undercover** is the app's word for a task that leaves through the proxy (`egress_used = proxy`): the ball turns black, here and in the lists, and
+**Undercover** is the app's word for the proxy: while the browser in use is the proxied one (`egress_used = proxy`): the ball turns black, here and in the lists, and
 the page says « another internet address, not yours ». « Full browser » still opens Neko. With reduced motion the ball goes straight to its place.
 
 ## Back-office
@@ -479,9 +479,10 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
 ## Residential proxy (pages without a login)
 
 **Nothing to set up per task.** With the credentials in `.env` (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`; the proxy provider,
-1 $/GB), every task that reads pages (even on a site the profile is logged in on: scouted first) leaves through a residential proxy on its own, in a blank
-temporary browser (below, « Which way a task leaves »), and a read of many pages fans out over as many residential IPs
-at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only, never for accounts.
+1 $/GB), public pages leave through a residential proxy on their own, in a blank temporary browser (below, « Which way a page
+leaves »). It keeps this machine's IP clean, and it saves time: a read of many pages fans out over as many residential IPs
+at once, 200 pages on up to 50 IPs together (« Parallel reads »), where one IP reads them one by one. For public pages
+only, never for accounts.
 - A blank browser leaves through its own sticky provider port (`10000 + CDP port % 10000`): its own French residential
   IP for up to 120 min, and its own pacing key (`site|px:port`), without touching this machine's rhythm. Another machine
   on the same provider account uses the same ports, so the same IPs: give it its own account.
@@ -502,8 +503,8 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   the change and that start a profile and its task copies can show two zones. No lookup ever happens while the compose file
   is written.
 - **A task tied to no profile**: « Ephemeral » in the back-office's profile list (`admin task add ephemere "..."`). It
-  runs on a blank browser (the hidden identity `ephemere`, never started, no folder). The « proxy » box (`--egress
-  proxy`) makes any task leave through the residential proxy whatever the rule says. This replaced the `anon` profile
+  runs on a blank browser (the hidden identity `ephemere`, never started, no folder). Undercover « Always » (`--undercover
+  always`) makes any task leave through the residential proxy whatever the rule says. This replaced the `anon` profile
   (2026-10-09). On such a task a login page is an ordinary hand-off: it never sends the task to this machine's IP.
 - **Every task's terminal**: `admin exec N -- 'curl -s URL | head'` runs a command in a container next to the task's
   browser (`term-<worker>`, started on first use, removed with the worker; not for a `--shared` task). No network at
@@ -584,46 +585,50 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
 - A refusal that survives the swaps still pauses the site for everyone (cooldowns stay per site).
 - No leak on browserleaks (IP, WebRTC), 2026-10-08.
 
-### Which way a task leaves (automatic)
+### Which way a page leaves (Undercover)
 
 Commands started together on a task that has no worker yet (`admin read N a & admin read N b`) take turns for that
 decision and the copy of the profile (`service.preparing`, `data/locks/task-N.lock`, #55): the first one writes the way
 out and makes the copy, the next finds them, and the usual « already driven » refusal says which of them drives.
 
-With `PROXY_*` set, every task picks its way out at its first read or step (`browsie/egress.py`, a fixed rule, no
-model), and says it in its timeline (« Internet exit: … »):
-- **this machine's IP, on a copy of the profile** when the task runs `--shared`, prepares an action (`admin run --mode
-  act`, `admin jev --keep`), has a goal about the profile's own account or an action in its name on a site the profile
-  has an account on (« mes annonces », « mon compte », « poster », « Vinted connecté ? »: `ACCOUNT_GOAL` in
-  `egress.py`; accounts are declared with the Edit button, or a session cookie the reconciler saw), or names a
-  site learned to ask for a login;
-- **a blank browser on the residential proxy** otherwise: reading pages. Nothing of the identity enters it (no profile
-  copy, no cookie sync either way), and its pages are read in parallel (« Parallel reads »).
-- **A site the profile has an account on is scouted** (task 215: Leboncoin was logged in on the profile, so a search
-  read from this machine's IP, one page every 6 to 11 s): its first page is read alone on the proxy, then the rest in
-  parallel. « Scout: … » in the timeline says it read fine. If a page asks to log in, or keeps a captcha on every
-  new IP (`IP_ROTATIONS`, the context's cookies cleared before each one), only this task goes home to the logged-in
-  profile, nobody is asked; the site is not learned for the others (that page may have wanted the account: messages,
-  own ads). Leboncoin logged out challenges every search page from 20 on (task 217); the logged-in profile reads them. Measured 2026-10-17: 6 Leboncoin search pages in 33 s (scout 8 s, then 5 pages on 5 IPs in 25 s).
-- A page that asks to log in on the proxy, on a site without an account, sends the task home without an alert,
-  re-reads that page there, and the site is remembered machine-wide (`login_sites` in `shared.db`). Never the other way
-  within a run; `admin task egress N auto|home|proxy` changes it by hand (a task at home that goes `auto` drops its
-  copy and decides again at its next read), and an instruction on an ended task decides again by itself.
-- **The proxy itself failing** (`net::ERR_PROXY_*`, a tunnel or 407 error, the provider refusing the account) on a task
-  that chose it by this rule sends the task home the same way, noted in the timeline (« residential proxy error »),
-  and the provider is remembered as failing for 5 min (the next automatic decisions stay home). Task 113 died on
-  `ERR_PROXY_AUTH_UNSUPPORTED`; now it reads on. A task asked on the proxy (`--egress proxy`) fails clearly in French
-  instead: it never leaves from this machine's IP.
+With `PROXY_*` set, the way out is picked **page by page** (`browsie/egress.py`, a fixed rule, no model), never once for the
+whole task. A task has up to two browsers: `tasks.worker`, in use, and `tasks.spare`, waiting (`egress.activate` swaps them
+and writes one « Internet exit: … » line with the reason). The home one is a copy of the profile, `<profile>-t<N>`; the
+undercover one is blank, `<profile>-t<N>-u`, made at the first page that needs it, stopped after 10 min of waiting
+(`orphans.SPARE_STOP`), started again when needed. Both end with the task.
+- **The choice** (`tasks.egress`, `schedules.egress`, `identities.egress`, `UNDERCOVER` in `.env`; the most precise wins,
+  resolved when the task is created, `egress.default_wish`; a schedule resolves it at each firing): `home` « Never »,
+  `backup` « If blocked », `auto` « Auto », `proxy` « Always ». Always is refused on a profile with accounts, and without
+  `PROXY_*`: a task asked undercover never runs on this machine's IP, one written in plain words included.
+- **The rule of Auto** (`egress.plan`, for the pages of each site in one command):
+  1. `--shared`, an action (`admin run --mode act`, `admin jev --keep`), a goal about the profile's own account or in its
+     name on a site it has an account on (`ACCOUNT_GOAL`; accounts are declared, or a session cookie the reconciler saw), a
+     site learned to ask for a login (`login_sites`), `--account`: home;
+  2. a site that refuses one side lately (`exit_rep`, or a pause on this machine's IP): the other;
+  3. a site the profile has an account on: home, except 5 pages or more in one command (`egress.BATCH`, an estimate to tune) or
+     `--public`: undercover, the first page read alone as a scout, then the rest in parallel. Measured 2026-10-17: 6 Leboncoin
+     search pages in 33 s (scout 8 s, then 5 pages on 5 IPs in 25 s), against one page every 6 to 11 s at home;
+  4. any other site: undercover.
+  One `admin read` whose pages belong to both sides is split, undercover first; its output keeps the order numbers.
+- **A page's answer moves its site, once per task** (`tasks.site_sides`): a login page undercover sends the site home (and
+  is learned machine-wide when the profile has no account there); a public page refused at home is read undercover (Auto and If
+  blocked); a site refused undercover on every new IP is tried at home. Refused on both sides, the task stops for the
+  human, on the profile's copy. Never moved: an action, a step that already clicked, a page about the account. A `--quiet`
+  test task tries no other side.
+- **The proxy itself failing** (`net::ERR_PROXY_*`, a tunnel or 407 error, the provider refusing the account) or **the
+  month's limit reached** (`PROXY_BUDGET_GB`, a hard cap): the pages go on at home, noted in the timeline, and a failing
+  provider is remembered for 5 min. On « Always » the command fails with a clear message instead.
 - **A command with no URL** (`admin exec`, `admin image`, `admin upload` before the first read) fixes nothing: when the
-  task names no site (`--sites` or a domain in its goal), `egress_used` is `attente` and the task runs on a provisional
-  copy of the profile; the first URL decides, and a decision for the proxy drops that copy (nothing was read on it; a
-  terminal's `/work` goes with it). The back-office shows « internet exit: waiting for the first address ».
+  task names no site (`--sites` or a domain in its goal), `egress_used` is `attente` and the task runs on a copy of the
+  profile; the first URL decides, and that copy stays as the home browser.
 - **What is written is checked** (#67): `egress.check_worker` compares a task's way out with its worker's own (a task that asked
   `home` or `proxy` and runs on the other is refused, an automatic one is corrected, with a note), and `bin/browser-attach` measures the IP
   the browser itself is seen with (a page that shows it, cached 10 min per browser process, never blocking: no answer
   within 5 s, nothing written) for a home worker as for a proxied one. The timeline then says `Internet exit measured: <ip> (this PC's IP)` or
   `(residential proxy)`, or `WARNING` when the two disagree (a proxy not applied, a VPN on the line).
-- `admin task add ... --egress home|proxy` overrides the rule (`proxy` without `PROXY_*` in `.env` is refused, never run from this machine's IP); `PROXY_AUTO=0` in `.env` turns it off. A site where a
+- By hand: `admin task add ... --undercover never|if-blocked|auto|always` (`--egress` is the older name, with the stored
+  values), `admin task undercover N WAY` (Never and Always drop the browser of the other side), `admin profile undercover NAME
+  WAY|default`. `PROXY_AUTO=0` in `.env` (older installs) keeps Auto at home. A site where a
   profile is logged in but that is neither declared nor in `LOGIN_COOKIES` cannot be seen: declare it, or a goal about
   that account (« mes annonces ») reads it logged out.
 - my-project stays on its IP until its own `.env` gets `PROXY_*`.
@@ -639,7 +644,7 @@ model), and says it in its timeline (« Internet exit: … »):
   google.com for 120 min on the whole machine). After its IP swaps a refused page says `refused: "captcha"|"blocked"` in its line
   (`needs` null, counted in `refused` of the summary, never in `read`), nothing is paused, the task is not `bloque` and the read
   goes on; if more than 10 of a site's last 20 pages were refused the read of that site stops with a clear `error` (`refused_site`
-  in the end line), still without a pause. A page refused on this machine's IP (`--egress home`) pauses the site as before.
+  in the end line), still without a pause. A page refused on this machine's IP pauses the site there; undercover goes on.
   **A blank page is not a page read** (#117). Google Maps searches read on 33 to 50 lanes came back `text: ""`, `needs: null`,
   no error for 12 % to 90 % of the pages (the 22/11 phone-number survey: 177 of 196 at 50 lanes), counted in `"read"`. Three
   causes, all closed in `bin/browser-attach`: the text was read right after the consent click, while the new document was
@@ -689,7 +694,7 @@ model), and says it in its timeline (« Internet exit: … »):
 The rule above is a prior. The machine also **keeps what each exit did on each site** (`exit_rep` in `shared.db`: ok
 and refused pages per domain per exit, with the time of the last of each). Every page a worker reads writes one line,
 whichever exit it came from, and the next decision follows the evidence:
-- the home IP refused the site and the proxy got a page through → the site goes on the proxy (the user's line is one IP
+- the home IP refused the site lately and the proxy did not → its public pages go undercover (the user's line is one IP
   for every identity: a site that blocks it blocks the whole fleet);
 - the proxy refused it and the home IP got a page through → it is read at home: residential IPs are not welcome
   everywhere (LinkedIn, reddit);

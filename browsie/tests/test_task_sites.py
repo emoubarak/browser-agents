@@ -208,7 +208,7 @@ def test_jev_dash_without_a_kept_page_says_so_and_touches_nothing(tmpdb, agent, 
     """`admin jev N - "goal"`: no page kept by an earlier --keep step is an error, with no browser prepared, no step run
     and no page closed (task 1892: « - » was passed to Chrome as a URL and the kept page was closed)."""
     t = task(tmpdb)
-    monkeypatch.setattr(cli, "_task_worker", lambda con, tid: (t, {"name": "p", "cdp_port": 9999}))
+    monkeypatch.setattr(cli, "_task_worker", lambda con, tid: (t, {"name": "p", "cdp_port": 9999, "proxy": ""}))
     monkeypatch.setattr(media, "task_tab", lambda port, owned, tid: None)
     monkeypatch.setattr(cli, "_prepare", lambda *a, **k: pytest.fail("a browser was prepared"))
     monkeypatch.setattr(cli, "execute_step", lambda *a, **k: pytest.fail("a step ran"))
@@ -219,10 +219,10 @@ def test_jev_dash_without_a_kept_page_says_so_and_touches_nothing(tmpdb, agent, 
 def test_jev_dash_goes_on_in_the_kept_page_without_navigating(tmpdb, agent, monkeypatch, capsys):
     t = task(tmpdb)
     seen = {}
-    monkeypatch.setattr(cli, "_kept_page", lambda con, tid: (t, {"name": "p", "cdp_port": 9999}, "TARGET1"))
+    monkeypatch.setattr(cli, "_kept_page", lambda con, tid: (t, {"name": "p", "cdp_port": 9999, "proxy": ""}, "TARGET1"))
     monkeypatch.setattr(media, "tab_url", lambda port, target: "https://manager.example/account-creation/")
-    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls, mode: seen.update(urls=urls, mode=mode) or
-                        (t, {"name": "p", "cdp_port": 9999}, open(os.devnull)))
+    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls, mode, chosen: seen.update(urls=urls, mode=mode) or
+                        (t, {"name": "p", "cdp_port": 9999, "proxy": ""}, open(os.devnull)))
     monkeypatch.setattr(cli, "execute_step", lambda con, ident, tid, url, goal, **kw: seen.update(url=url, kw=kw) or
                         {"status": "done", "url": url})
     cli.cmd_jev(jev_args(t))
@@ -234,7 +234,7 @@ def test_jev_dash_goes_on_in_the_kept_page_without_navigating(tmpdb, agent, monk
 def test_a_jev_step_with_a_url_still_opens_its_own_page(tmpdb, agent, monkeypatch):
     t = task(tmpdb)
     seen = {}
-    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls, mode: (t, {"name": "p", "cdp_port": 9999}, open(os.devnull)))
+    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls, mode, chosen: (t, {"name": "p", "cdp_port": 9999, "proxy": ""}, open(os.devnull)))
     monkeypatch.setattr(cli, "execute_step", lambda con, ident, tid, url, goal, **kw: seen.update(url=url, kw=kw) or {"status": "done"})
     cli.cmd_jev(jev_args(t, "https://books.toscrape.com/"))
     assert seen["url"] == "https://books.toscrape.com/" and seen["kw"].get("continue_target") is None

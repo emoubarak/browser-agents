@@ -806,16 +806,19 @@ DEPTH = """- go all the way with the request: a search reads ALL the result page
   then the detail of every item that may matter; a value the site lets you measure (price, median of comparable
   listings, each term of a calculation) is measured, never estimated. No `termine` while a possible measurement is
   still a guess; what stays unread or estimated goes in `missing`, with the reason;
-- many pages: send them all in ONE `bin/admin read {tid} URL... --out pages.jsonl` (on the proxy, one IP per page, in
+- many pages: send them all in ONE `bin/admin read {tid} URL... --out pages.jsonl` (undercover, one IP per page, in
   parallel; the file goes to the task's /files), then digest it in the terminal:
   `bin/admin exec {tid} -- 'python3 -c "..."'` ;
-- the user asks for the proxy or for parallel reads and the task leaves through the machine's IP
-  (`egress_used`: home): `bin/admin task egress {tid} auto`, then read again;
+- each page leaves the right way by itself: with the account, or undercover (proxy, no account, many pages at once). You know
+  better: `--public` (nothing of the account is needed: faster) or `--account` (the page shows something of the account) on
+  `read` and `jev`;
+- the user asks for the proxy or for parallel reads on this task: read again with `--public`; a task set to Never
+  (`egress`: home) stays on this machine's IP: `bin/admin task undercover {tid} auto` first, only because the user asked;
 """
-DEPTH_FULL = DEPTH.replace("""- many pages: send them all in ONE `bin/admin read {tid} URL... --out pages.jsonl` (on the proxy, one IP per page, in
+DEPTH_FULL = DEPTH.replace("""- many pages: send them all in ONE `bin/admin read {tid} URL... --out pages.jsonl` (undercover, one IP per page, in
   parallel; the file goes to the task's /files), then digest it in the terminal:
   `bin/admin exec {tid} -- 'python3 -c "..."'` ;
-""", """- many pages: send them all in ONE `bin/admin read {tid} URL... --out <your scratchpad>/pages.jsonl` (on the proxy,
+""", """- many pages: send them all in ONE `bin/admin read {tid} URL... --out <your scratchpad>/pages.jsonl` (undercover,
   one IP per page, in parallel), then digest the file with a short script;
 """)
 DEPTH_SLOT = "@@DEPTH@@\n"   # where rules_for() puts the level's paragraph
@@ -1061,11 +1064,11 @@ def _proxied(r) -> bool:
 def _holds(r, con=None) -> set[str]:
     """What a run on this machine's IP occupies: the task's sites (saved, or written in its goal), or, when none is
     known, its profile (one run per profile at a time: two Claude on one identity would hit the same site together,
-    audit M6). A task on the proxy holds nothing (its own IP, its own pace), except, on the automatic rule, the sites
-    of its profile's accounts: a login page or a lasting captcha there sends it home mid-run (egress.py)."""
+    audit M6). A task on the proxy holds nothing (its own IP, its own pace), except, when it may also use this machine's IP (any
+    choice but Always), the sites of its profile's accounts: their pages are opened with the account mid-run (egress.py)."""
     from .egress import profile_accounts, task_sites
     if _proxied(r):
-        if con is None or (r["egress"] or "auto") != "auto":
+        if con is None or r["egress"] == "proxy":
             return set()
         return set(task_sites(r)) & profile_accounts(con, r["identity"])
     return set(task_sites(r)) or {f"profil:{r['identity']}"}

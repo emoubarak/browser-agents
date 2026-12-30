@@ -384,7 +384,7 @@ def _read_with(proxied, monkeypatch, capsys, lines, urls, **extra):
     ident = service.ensure_worker(proxied, proxied.execute("select * from tasks where id=?", (tid,)).fetchone())
     monkeypatch.setattr(cli, "_run_child", lambda cmd, **kw: SimpleNamespace(
         stdout=iter([json.dumps(x) + "\n" for x in lines]), wait=lambda: 0, returncode=0))
-    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls=None, mode="read": (cli.get_task(con, t), ident, SimpleNamespace(close=lambda: None)))
+    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls=None, mode="read", chosen=None: (cli.get_task(con, t), ident, SimpleNamespace(close=lambda: None)))
     cli.cmd_read(SimpleNamespace(id=tid, urls=urls, links=None, pause="6-11", scroll=0, text_chars=100, link_cards=False,
                                  images=False, click=None, page_data=False, rotations=None, no_rotate=False, **extra))
     out = [json.loads(x) for x in capsys.readouterr().out.strip().splitlines()]
@@ -507,7 +507,7 @@ def test_a_successful_read_on_a_failed_task_ends_it_termine(proxied, monkeypatch
     proxied.commit()
     ident = service.ensure_worker(proxied, proxied.execute("select * from tasks where id=?", (tid,)).fetchone())
     seen = {}
-    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls=None, mode="read": (seen.setdefault("during", cli.get_task(con, t)["status"]),
+    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls=None, mode="read", chosen=None: (seen.setdefault("during", cli.get_task(con, t)["status"]),
                                                                                   (cli.get_task(con, t), ident, SimpleNamespace(close=lambda: None)))[1])
     for lines, final in (([{"page": 1, "url": url, "text": "ok"}], "termine"), ([{"page": 1, "url": url, "text": "", "empty": True}], "echec")):
         proxied.execute("update tasks set status='echec' where id=?", (tid,))

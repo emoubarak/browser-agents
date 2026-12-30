@@ -144,8 +144,9 @@ def sweep_leaks() -> dict:
         con = db.connect()
         try:
             rows = {r["name"]: r["desired"] for r in con.execute("select name, desired from identities")}
-            ended = [r[0] for r in con.execute(f"select worker from tasks where worker is not null "
-                                               f"and status in ({','.join('?' * len(db.DONE))})", db.DONE)]
+            over = f"status in ({','.join('?' * len(db.DONE))})"
+            ended = [r[0] for r in con.execute(f"select worker from tasks where worker is not null and {over} "
+                                               f"union select spare from tasks where spare != '' and {over}", db.DONE * 2)]
             drv = DRIVERS["compose"]
             alive = {*drv.states(), *drv.terminals()}
             out["folders"] = [w for w in ended if w not in rows and ((PROFILES_DIR / w).is_dir() or relay_dir(w).is_dir())]
@@ -186,8 +187,8 @@ def sweep_leaks() -> dict:
     return out
 
 
-# A task's own copy of its profile: `profiles/<profile>-t<N>`, N the task's id (service.ensure_worker).
-TASK_COPY = re.compile(r"^(?P<profile>.+)-t(?P<task>\d+)$")
+# A task's own browsers: `profiles/<profile>-t<N>` and `-t<N>-u` (undercover), N the task's id (service.ensure_worker).
+TASK_COPY = re.compile(r"^(?P<profile>.+)-t(?P<task>\d+)(?:-u)?$")
 COPY_QUIET_S = 3600   # an interrupted copy is only taken for dead once nothing has touched it for this long
 
 
@@ -329,7 +330,7 @@ def _rename(con, driver, name: str, new: str) -> None:
     if (WORKSPACES / name).exists() and not (WORKSPACES / new).exists():
         (WORKSPACES / name).rename(WORKSPACES / new)
     for sql in ("update identities set name=?, rename_to='' where name=?", "update identities set parent=? where parent=?",
-                "update tasks set identity=? where identity=?", "update tasks set worker=? where worker=?",
+                "update tasks set identity=? where identity=?", "update tasks set worker=? where worker=?", "update tasks set spare=? where spare=?",
                 "update exports set name=? where name=?"):
         con.execute(sql, (new, name))
     con.commit()

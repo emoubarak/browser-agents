@@ -686,6 +686,8 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .picker-search:focus { outline: none; border-color: var(--fg-muted); }
 .opt-block { display: flex; flex-direction: column; gap: 6px; }
 .opt-lbl { font-size: 12px; font-weight: 500; color: var(--fg-muted); }
+.seg-fit { align-self: flex-start; }
+.seg-btn:disabled { opacity: .45; cursor: not-allowed; }
 .opt-note { font-size: 12px; color: var(--fg-dim); line-height: 1.4; }
 .opt-chip { height: 28px; padding: 0 9px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--bg-inset); color: var(--fg-2); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
 .opt-chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-text); }

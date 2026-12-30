@@ -62,8 +62,8 @@ def test_what_the_model_got_wrong_is_said_never_invented(profiles, monkeypatch):
         {"profile": "acme", "goal": "poste ça", "engine": "?modele qui n'existe pas", "when": {"kind": "at", "at": past},
          "egress": "proxy", "sites": ["pas un site !"]}))
     it = plan["items"][0]
-    assert it["identity"] == "" and it["missing"] == ["profile"] and it["launch"] == ""
-    assert it["egress"] == "auto" and it["sites"] == [] and it["run_at"] is None   # no proxy set: never asked silently
+    assert it["identity"] == "" and it["missing"] == ["profile", "a proxy in Settings"] and it["launch"] == ""
+    assert it["egress"] == "proxy" and it["sites"] == [] and it["run_at"] is None   # no proxy set: never turned into a run on this PC's IP
     notes = " ".join(it["notes"])
     assert "acme" in notes and "not found" in notes and "passed" in notes and "proxy" in notes
 

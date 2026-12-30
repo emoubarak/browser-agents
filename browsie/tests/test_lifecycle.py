@@ -109,7 +109,7 @@ def test_a_proxy_error_on_a_step_switches_home_and_cmd_read_exits_on_the_explici
     assert out["switched"] == "home" and cli.get_task(tmpdb, t["id"])["egress_used"] == "home"
     # cmd_read on a --egress proxy task: the summary, then a clear exit (no silent empty read)
     t2 = task(tmpdb, ["github.com"], egress="proxy")
-    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls=None, mode="read": (cli.get_task(con, tid), ident, SimpleNamespace(close=lambda: None)))
+    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls=None, mode="read", chosen=None: (cli.get_task(con, tid), ident, SimpleNamespace(close=lambda: None)))
     monkeypatch.setattr(cli, "execute_read", lambda con, ident, tid, urls, **kw: ([], {"error": cli._proxy_error_fr(tid, PROXY_ERR)}))
     with pytest.raises(SystemExit, match="the residential proxy is failing"):
         cli.cmd_read(SimpleNamespace(id=t2["id"], urls=["https://github.com/a"], links=None, pause="6-11", scroll=0, text_chars=100,
@@ -134,9 +134,9 @@ def test_a_command_without_a_url_waits_for_the_first_one(tmpdb, profile, proxy_e
     assert t["egress_used"] == egress.PENDING and t["worker"] == row["name"]
     t = egress.ensure_decided(tmpdb, t, ["https://quotes.toscrape.com/"])   # first URL, no account: the proxy
     assert t["egress_used"] == "proxy" and t["worker"] is None
-    assert tmpdb.execute("select desired from identities where name=?", (row["name"],)).fetchone()[0] == "deleted"
+    assert t["spare"] == row["name"]                             # the provisional copy (its terminal's /work) waits beside it
     notes = [m for (m,) in tmpdb.execute("select message from events where task_id=? and kind='note'", (t["id"],))]
-    assert notes[0].startswith("Internet exit: not decided yet") and "provisional" in notes[-1]
+    assert notes[0].startswith("Internet exit: not decided yet") and notes[-1].startswith("Internet exit: undercover")
 
 
 def test_the_first_url_can_also_fix_home_and_the_goal_s_sites_count(tmpdb, profile, proxy_env):
@@ -146,9 +146,11 @@ def test_the_first_url_can_also_fix_home_and_the_goal_s_sites_count(tmpdb, profi
     row = service.ensure_worker(tmpdb, t)
     t = egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t["id"]), ["https://x.com/compose"])
     assert t["egress_used"] == "home" and t["worker"] == row["name"]   # the copy stays, nothing dropped
-    t3 = egress.ensure_decided(tmpdb, task(tmpdb, [], goal="lire"))    # a read: the account site is scouted on the proxy
+    t3 = egress.ensure_decided(tmpdb, task(tmpdb, [], goal="lire"))    # a read: a few pages with the account, many undercover
     service.ensure_worker(tmpdb, t3)
-    assert egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t3["id"]), ["https://x.com/explore"])["egress_used"] == "proxy"
+    assert egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t3["id"]), ["https://x.com/explore"])["egress_used"] == "home"
+    many = [f"https://x.com/explore?{i}" for i in range(egress.BATCH)]
+    assert egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t3["id"]), many)["egress_used"] == "proxy"
     t2 = egress.ensure_decided(tmpdb, task(tmpdb, [], goal="poster sur x.com"))   # the goal names the site: decided at once
     assert t2["egress_used"] == "home"
 

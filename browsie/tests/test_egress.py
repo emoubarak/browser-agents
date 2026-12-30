@@ -104,7 +104,7 @@ def test_a_proxied_task_gets_a_blank_browser_and_no_cookie_sync(tmpdb, profile, 
     t = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"]))
     assert t["egress_used"] == "proxy"
     note = tmpdb.execute("select message from events where task_id=? and kind='note'", (t["id"],)).fetchone()[0]
-    assert note.startswith("Internet exit: residential proxy")
+    assert note.startswith("Internet exit: undercover, residential proxy")
     row = service.ensure_worker(tmpdb, t)
     assert row["proxy"] == "residential"
     assert not (profile / row["name"] / "Default" / "Cookies").exists()            # nothing of the identity copied
@@ -122,14 +122,18 @@ def test_a_home_task_still_copies_the_profile(tmpdb, profile, proxy_env):
     assert (profile / row["name"] / "Default" / "Cookies").read_text() == "the identity's cookies"
 
 
-def test_an_action_sends_a_proxied_task_home_never_the_other_way(tmpdb, profile, proxy_env):
+def test_an_action_goes_home_and_the_undercover_browser_waits(tmpdb, profile, proxy_env):
     t = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"]))
-    service.ensure_worker(tmpdb, t)
-    t = egress.ensure_decided(tmpdb, tmpdb.execute("select * from tasks where id=?", (t["id"],)).fetchone(), mode="act")
-    assert t["egress_used"] == "home" and t["worker"] is None
-    assert tmpdb.execute("select desired from identities where name=?", (f"pro-t{t['id']}",)).fetchone()[0] == "deleted"
-    t = egress.ensure_decided(tmpdb, t)                                             # a later read stays home
-    assert t["egress_used"] == "home"
+    under = service.ensure_worker(tmpdb, t)["name"]
+    form = ["https://quotes.toscrape.com/form"]
+    t = egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t["id"]), form, mode="act")
+    assert t["egress_used"] == "home" and t["worker"] is None and t["spare"] == under
+    home = service.ensure_worker(tmpdb, t)["name"]
+    assert home != under and (profile / home / "Default" / "Cookies").exists()
+    t = egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t["id"]), form)              # the form is in that browser: a later read too
+    assert t["egress_used"] == "home" and t["worker"] == home
+    t = egress.ensure_decided(tmpdb, t, ["https://books.toscrape.org/"])              # another site: undercover again, same browser
+    assert (t["egress_used"], t["worker"], t["spare"]) == ("proxy", under, home)
 
 
 # ---- a page asks to log in on the blank browser ---------------------------------------------------------------------
@@ -160,8 +164,8 @@ def test_cmd_read_rereads_from_the_login_page_at_home(tmpdb, profile, proxy_env,
     rows = {"proxy": {"name": f"pro-t{t['id']}", "proxy": "residential", "parent": "pro"},
             "home": {"name": f"pro-t{t['id']}", "proxy": "", "parent": "pro"}}
 
-    def prepare(con, tid, urls=None, mode="read"):
-        cur = egress.ensure_decided(con, cli.get_task(con, tid), urls, mode)
+    def prepare(con, tid, urls=None, mode="read", chosen=None):
+        cur = egress.ensure_decided(con, cli.get_task(con, tid), urls, mode, chosen)
         return cur, rows[cur["egress_used"]], SimpleNamespace(close=lambda: None)
     reads = []
 
@@ -189,9 +193,9 @@ def test_a_task_started_before_the_rule_keeps_its_home_copy(tmpdb, profile, prox
     row = service.ensure_worker(tmpdb, t)                       # the old way: a copy of the profile, egress undecided
     assert row["proxy"] == "" and cli.get_task(tmpdb, t["id"])["egress_used"] == ""
     t = egress.ensure_decided(tmpdb, cli.get_task(tmpdb, t["id"]))
-    assert t["egress_used"] == "home" and t["worker"] == row["name"]
-    t = egress.switch_home(tmpdb, t, "test")                    # nothing proxied to drop: the worker stays
-    assert t["worker"] == row["name"]
+    assert t["egress_used"] == "proxy" and t["worker"] is None and t["spare"] == row["name"]   # kept: it goes undercover beside it
+    t = egress.switch_home(tmpdb, t, "test")
+    assert t["worker"] == row["name"] and not t["spare"]
     assert tmpdb.execute("select desired from identities where name=?", (row["name"],)).fetchone()[0] == "running"
 
 
@@ -201,7 +205,7 @@ def test_no_switch_while_another_command_drives_the_worker(tmpdb, profile, proxy
     t = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"]))
     service.ensure_worker(tmpdb, t)
     (tmp_path / "locks").mkdir()
-    lock = open(tmp_path / "locks" / f"pro-t{t['id']}.lock", "w")
+    lock = open(tmp_path / "locks" / f"pro-t{t['id']}-u.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)             # `admin run` holds it
     with pytest.raises(SystemExit, match="already driven"):
         cli._prepare(tmpdb, t["id"], mode="act")                # would send it home and drop the running copy
@@ -254,20 +258,24 @@ def test_a_tunnel_error_is_not_the_providers_fault():
 
 # ---- a site of the profile's accounts: scouted on the proxy first (task 215) ---------------------------------------
 
-def test_an_account_site_is_scouted_on_the_proxy(tmpdb, profile, proxy_env):
-    """Task 215: Leboncoin is logged in on the profile, its listings read the same logged out. A search goes on the
-    proxy (its pages in parallel); a goal about the profile's own account stays home."""
+def test_an_account_site_is_read_with_the_account_but_many_pages_undercover(tmpdb, profile, proxy_env):
+    """A logged-out page can differ without saying so (prices, a feed): a few pages of a site the profile has an account on are
+    read with it. BATCH pages at once, or pages the agent calls public, go undercover, in parallel (task 215)."""
     tmpdb.execute("update identities set sites=? where name='pro'", (json.dumps(["leboncoin.fr"]),))
     tmpdb.commit()
-    way, why = egress.decide(tmpdb, task(tmpdb, [], goal="Trouve moi des PC fixes en vente sur leboncoin.fr"))
-    assert way == "proxy" and why.startswith("scout on leboncoin.fr")
+    many = [f"https://www.leboncoin.fr/recherche?page={i}" for i in range(egress.BATCH)]
+    t = task(tmpdb, [], goal="Trouve moi des PC fixes en vente sur leboncoin.fr")
+    assert egress.decide(tmpdb, t, many[:-1])[0] == "home" and egress.decide(tmpdb, t, many)[0] == "proxy"
+    assert egress.decide(tmpdb, t, many[:1], public=True)[0] == "proxy" and egress.decide(tmpdb, t, many, public=False)[0] == "home"
     for goal in ("Poste l'annonce de mon compte leboncoin.fr", "Publie l'annonce des rayneo de mon leboncoin sur leboncoin.fr",
                  "regarde mes messages sur leboncoin.fr", "[test] leboncoin.fr connecté ?"):
-        assert egress.decide(tmpdb, task(tmpdb, [], goal=goal))[0] == "home", goal
-    assert egress.decide(tmpdb, task(tmpdb, [], goal="une montre connectée sur leboncoin.fr"))[0] == "proxy"
-    assert egress.decide(tmpdb, task(tmpdb, [], goal="annonce leboncoin.fr"), mode="act")[0] == "home"
+        t = task(tmpdb, [], goal=goal)
+        assert egress.decide(tmpdb, t, many)[0] == "home", goal
+        assert egress.decide(tmpdb, t, many, public=True)[0] == "proxy", goal          # its public part, said by the agent
+        assert egress.decide(tmpdb, t, many, mode="act", public=True)[0] == "home", goal
+    assert egress.decide(tmpdb, task(tmpdb, [], goal="une montre connectée sur leboncoin.fr"), many)[0] == "proxy"
     egress.learn_login("https://www.leboncoin.fr/x", "test")                     # learned: home, no scout
-    assert egress.decide(tmpdb, task(tmpdb, [], goal="PC sur leboncoin.fr"))[0] == "home"
+    assert egress.decide(tmpdb, task(tmpdb, [], goal="PC sur leboncoin.fr"), many)[0] == "home"
 
 
 def _attach_stub(monkeypatch, answer):
@@ -287,7 +295,8 @@ def _attach_stub(monkeypatch, answer):
 def _scout_task(tmpdb, monkeypatch):
     tmpdb.execute("update identities set sites=? where name='pro'", (json.dumps(["leboncoin.fr"]),))
     tmpdb.commit()
-    t = egress.ensure_decided(tmpdb, task(tmpdb, ["leboncoin.fr"], goal="PC sur leboncoin.fr"))
+    many = [f"https://www.leboncoin.fr/{i}" for i in range(egress.BATCH)]
+    t = egress.ensure_decided(tmpdb, task(tmpdb, ["leboncoin.fr"], goal="PC sur leboncoin.fr"), many)
     assert t["egress_used"] == "proxy"
     return t, service.ensure_worker(tmpdb, t)
 
@@ -322,11 +331,14 @@ def test_the_user_moves_a_home_task_to_the_proxy(tmpdb, profile, proxy_env):
     t = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"], egress="home"))
     row = service.ensure_worker(tmpdb, t)
     t = egress.rewish(tmpdb, cli.get_task(tmpdb, t["id"]), "auto")
-    assert t["egress"] == "auto" and t["egress_used"] == "" and t["worker"] is None
-    assert tmpdb.execute("select desired from identities where name=?", (row["name"],)).fetchone()[0] == "deleted"
-    assert egress.ensure_decided(tmpdb, t)["egress_used"] == "proxy"
-    t = egress.rewish(tmpdb, cli.get_task(tmpdb, t["id"]), "home")
-    assert t["egress_used"] == "home"
+    assert t["egress"] == "auto" and t["worker"] == row["name"]                     # nothing lost: the next page decides
+    t = egress.ensure_decided(tmpdb, t)
+    assert t["egress_used"] == "proxy" and t["spare"] == row["name"]
+    under = service.ensure_worker(tmpdb, t)["name"]
+    t = egress.rewish(tmpdb, cli.get_task(tmpdb, t["id"]), "never")                 # never: its undercover browser goes
+    assert t["egress"] == "home" and t["worker"] is None and not t["spare"]
+    assert {r[0] for r in tmpdb.execute("select desired from identities where name in (?,?)", (row["name"], under))} == {"deleted"}
+    assert egress.ensure_decided(tmpdb, t)["egress_used"] == "home"
     with pytest.raises(egress.Refused):
         egress.rewish(tmpdb, task(tmpdb, ["toscrape.com"], shared=1), "proxy")
 
@@ -339,7 +351,8 @@ def test_a_consigne_on_an_ended_task_decides_its_way_out_again(tmpdb, profile, p
     service.request_followup(tmpdb, t["id"], "va jusqu'au bout", engine="sonnet")
     t = cli.get_task(tmpdb, t["id"])
     assert t["egress_used"] == "" and t["worker"] is None and t["launch"] == "demandee"
-    assert egress.ensure_decided(tmpdb, t)["egress_used"] == "proxy"
+    many = [f"https://www.leboncoin.fr/{i}" for i in range(egress.BATCH)]
+    assert egress.ensure_decided(tmpdb, t, many)["egress_used"] == "proxy"
     kept = task(tmpdb, ["leboncoin.fr"], egress="home", egress_used="home", status="termine")   # asked home: kept
     service.request_followup(tmpdb, kept["id"], "encore", engine="sonnet")
     assert cli.get_task(tmpdb, kept["id"])["egress_used"] == "home"
@@ -352,7 +365,7 @@ def test_out_in_a_launched_run_goes_to_the_tasks_files(tmpdb, profile, proxy_env
     monkeypatch.setattr(media, "files_dir", lambda worker: tmp_path / "relay" / worker / "files")
     t = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"]))
     ident = service.ensure_worker(tmpdb, t)
-    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls=None, mode="read": (cli.get_task(con, tid), ident,
+    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls=None, mode="read", chosen=None: (cli.get_task(con, tid), ident,
                                                                                    SimpleNamespace(close=lambda: None)))
     _attach_stub(monkeypatch, lambda urls: [{"url": u, "text": "x" * 50} for u in urls])
     a = SimpleNamespace(id=t["id"], urls=["https://books.toscrape.com/1", "https://books.toscrape.com/2"], links=None,
@@ -380,13 +393,14 @@ def test_a_captcha_kept_on_every_proxy_ip_is_read_on_the_logged_in_profile(tmpdb
     pages, end = cli.execute_read(tmpdb, ident, t["id"], urls, echo=False)
     assert end["switched"] == "home" and end["unread"] == [deep]
     assert cli.get_task(tmpdb, t["id"])["egress_used"] == "home" and egress.login_sites() == set()
-    # a site without an account, or a task asked on the proxy: the page is noted refused, no hand-off, no pause (#124)
+    # a site without an account: one refused page among others is that page's problem (#124); all of them, it is tried at home once
     asked = []
     monkeypatch.setattr(cli, "_handoff", lambda *a: asked.append(a[3]))
-    t2 = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"]))
-    _attach_stub(monkeypatch, lambda urls: [{"url": u, "refused": "captcha"} for u in urls])
-    pages, end = cli.execute_read(tmpdb, service.ensure_worker(tmpdb, t2), t2["id"], ["https://toscrape.com/x"], echo=False)
-    assert asked == [] and not end.get("switched") and pages[0]["refused"] == "captcha"
+    for cols, all_refused, moved in (({}, False, None), ({}, True, "home"), ({"quiet": 1}, True, None), ({"egress": "proxy"}, True, None)):
+        t2 = egress.ensure_decided(tmpdb, task(tmpdb, ["toscrape.com"], **cols))
+        _attach_stub(monkeypatch, lambda urls: [{"url": u, **({"refused": "captcha"} if all_refused or u.endswith("x") else {"text": "ok"})} for u in urls])
+        pages, end = cli.execute_read(tmpdb, service.ensure_worker(tmpdb, t2), t2["id"], ["https://toscrape.com/x", "https://toscrape.com/y"], echo=False)
+        assert asked == [] and end.get("switched") == moved and pages[0]["refused"] == "captcha", (cols, all_refused)
 
 
 def test_a_launched_run_never_takes_a_task_off_the_proxy(tmpdb, profile, proxy_env, monkeypatch):

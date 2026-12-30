@@ -182,7 +182,7 @@ def test_tasks_give_their_duration_and_cost(tmpdb):
 
 
 def test_new_task_chooses_its_way_out_and_a_long_goal(tmpdb):
-    """« Sortie internet » (auto, ma connexion, IP masquée): the task's egress; the old `proxy` flag still maps to it;
+    """« Undercover » (never, if blocked, auto, always): the task's egress; the old `proxy` flag still maps to it;
     a goal has no length limit."""
     from browsie import service
     tmpdb.execute("insert into identities (name,cdp_port,novnc_port,created_at) values ('p',9301,6301,?)", (time.time(),))

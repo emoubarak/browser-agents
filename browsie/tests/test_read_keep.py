@@ -24,7 +24,7 @@ def fake_worker(monkeypatch, tid):
     """cli._prepare and cli._run_child faked: the browser-attach command is captured, its one page arrives read."""
     ident = {"name": f"pro-t{tid}", "cdp_port": 9301, "proxy": "", "parent": None}
 
-    def prepare(con, t, urls=None, mode="read"):
+    def prepare(con, t, urls=None, mode="read", chosen=None):
         return cli.get_task(con, t), ident, SimpleNamespace(close=lambda: None)
     monkeypatch.setattr(cli, "_prepare", prepare)
 

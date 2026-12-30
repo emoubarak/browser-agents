@@ -38,8 +38,8 @@ what it refuses to do; site terms and local law remain your responsibility.
    - `SIGNUP=1` turns on the account-creation helpers (alias addresses, generated passwords, mailbox code reading).
      Off, `admin account new` refuses. Nothing sends mail, and the final click stays with you unless
      approvals are bypassed.
-   - A residential proxy is used only when you configure `PROXY_*`; a task with an account stays on your own
-     connection unless you explicitly ask for the proxy.
+   - A residential proxy is used only when you configure `PROXY_*`, for public pages, in a blank browser. The cookies of
+     your accounts never go through it, and what is done with an account stays on your own connection.
 6. **Do not use it to** mass-create accounts, post or engage at scale, bypass a site's access control after it
    refused you, or automate a site whose terms you have not checked. Stealth mode retries a refused page
    from another IP: turn it on only where automated access is allowed.

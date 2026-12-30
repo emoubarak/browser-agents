@@ -86,9 +86,10 @@ def test_menu_creates_a_profile_then_gives_it_a_task_launched_with_an_engine(bot
     assert "▶️ Add and run (Sonnet 5.5)" in bot.labels() and "⚙️ Model: Claude Sonnet 5.5 · Claude Code" in bot.labels()   # T1: one button, not seven
     bot.tap("Sites")
     bot.text("leboncoin.fr, https://www.lacentrale.fr/x")
-    bot.tap("Internet exit")   # automatic → my connection
-    text, _ = bot.tap("Internet exit")   # → masked IP
-    assert "Internet exit: masked IP" in text
+    assert "Undercover: Auto (default)\n" in bot.last()[0] and "Undercover: Never\n" in bot.tap("Undercover")[0]
+    for shown in ("If blocked", "Auto", "Always"):   # one tap each: never, if blocked, auto, always, then back to the default
+        text, _ = bot.tap("Undercover")
+        assert f"Undercover: {shown}\n" in text
     bot.tap("Test, no notification")
     bot.tap("Model:")
     text, _ = bot.tap("Haiku")
@@ -132,8 +133,8 @@ def test_refusals_are_shown_with_the_typed_text_and_nothing_is_created(bot, tmpd
     bot.text("/tache do something")
     bot.tap("pro")
     bot.tap("In the profile's own browser")
-    bot.tap("Internet exit")
-    bot.tap("Internet exit")
+    for _ in range(4):   # default → never → if blocked → auto → always
+        bot.tap("Undercover")
     bot.tap("Add and run")
     assert bot.toast()["text"] and bot.toast()["show_alert"]
     assert tmpdb.execute("select count(*) from tasks").fetchone()[0] == 0
@@ -158,6 +159,9 @@ def test_profile_card_actions_accounts_site_by_site(bot, tmpdb):
     assert "✓ fiverr.com" in text
     bot.tap("🔕 fiverr.com")
     assert json.loads(tmpdb.execute("select watch from identities").fetchone()[0]) == ["fiverr.com"]
+    for stored in ("home", "backup", "auto", ""):   # it has an account: Always is skipped
+        bot.tap("Undercover")
+        assert tmpdb.execute("select egress from identities").fetchone()[0] == stored
     text, _ = bot.tap("Accounts")
     assert "✖ fiverr.com" in bot.labels() and "+ Add" in bot.labels()   # T9: no retyping of the whole list
     bot.tap("+ Add")

@@ -65,8 +65,9 @@ semaine" without a day: Monday. "Every monday at 8:30" and "tous les lundis à 8
 9:00" and "demain 9 h" are an "at" on the next day.
 - sites: only if the user forbids any other site ("only on leboncoin.fr", "uniquement sur leboncoin.fr"); a site only \
 mentioned does not count; otherwise [].
-- egress: "proxy" if they ask for a masked IP, the proxy, to stay anonymous ("masked IP", "IP masquée"); "home" if \
-they say "my connection", "my IP", "ma connexion", "mon IP"; otherwise "".
+- egress: "proxy" if they ask for undercover, a masked IP, the proxy, to stay anonymous ("undercover", "masked IP", "IP \
+masquée"); "backup" if they want that only when a site blocks them ("proxy only if blocked", "proxy seulement si bloqué"); \
+"home" if they say "my connection", "my IP", "no proxy", "ma connexion", "mon IP", "sans proxy"; otherwise "".
 - depth: how far the task goes. "fond" if the request wants it exhaustive or precise ("thoroughly", "all the pages", \
 "every", "compare", "measure", "investigate", "as precise as possible", "à fond", "toutes les pages", "tous les", \
 "compare", "mesure", "enquête", "le plus précis possible"); "rapide" if it wants speed or a quick look ("quickly", \
@@ -354,12 +355,13 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         if decision and entry and dec.conflict(entry, decision):
             notes.append(dec.conflict(entry, decision))
             decision = ""
-        egress = str(t.get("egress") or "").strip().lower()
-        if egress not in eg.CHOICES:
-            egress = "auto"
-        if egress == "proxy" and not eg.proxy_configured():
-            notes.append("masked IP requested but no proxy is set: automatic exit")
-            egress = "auto"
+        try:
+            egress = eg.check_wish(str(t.get("egress") or ""))   # "" = what the profile, then Settings say (service.add_task)
+        except Refused:
+            egress = ""
+        no_proxy = egress == "proxy" and not eg.proxy_configured()   # never turned into a run on this PC's IP
+        if no_proxy:
+            notes.append("you asked for undercover, but no proxy is set: add one in Settings, or choose another option")
         try:   # what the words say, else the form's choice, else normal
             level = depth.check(t.get("depth") or defaults.get("depth"))
         except depth.BadDepth:
@@ -374,9 +376,9 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         shared = bool(t.get("shared")) and ident != service.EPHEMERAL
         if shared and egress == "proxy":
             shared = False
-            notes.append("the profile's own browser cannot be used with a masked IP: a copy of the profile is used")
+            notes.append("the profile's own browser cannot be used undercover: a blank one is used")
         cron, run_at = _when(t.get("when"), notes)
-        missing = [k for k, v in (("profile", ident), ("goal", goal)) if not v]
+        missing = [k for k, v in (("profile", ident), ("goal", goal), ("a proxy in Settings", not no_proxy)) if not v]
         items.append({"identity": ident, "goal": goal, "sites": sites, "launch": launch,
                       "launch_label": _elabel(con, launch) if launch else "", "decision": decision, "egress": egress,
                       "depth": level, "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
@@ -437,11 +439,11 @@ def create_item(con, item: dict, source: str) -> dict:
     if item.get("cron") or item.get("run_at"):
         sid = service.add_schedule(con, item["identity"], item["goal"], item.get("cron") or "", item.get("run_at"),
                                    item.get("launch") or "", item.get("sites") or [], bool(item.get("shared")),
-                                   bool(item.get("quiet")), item.get("egress") or "auto", item.get("decision") or "",
+                                   bool(item.get("quiet")), item.get("egress") or "", item.get("decision") or "",
                                    item.get("depth") or "")
         return {"kind": "schedule", "id": sid}
     tid = service.add_task(con, item["identity"], item["goal"], item.get("sites") or [], bool(item.get("shared")),
-                           bool(item.get("quiet")), decision=item.get("decision") or "", egress=item.get("egress") or "auto",
+                           bool(item.get("quiet")), decision=item.get("decision") or "", egress=item.get("egress") or "",
                            depth=item.get("depth") or "", created_by=provenance.of_source(source))
     db.add_event(con, tid, "note", f"Created from a request in plain words ({source})")
     con.commit()

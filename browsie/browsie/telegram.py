@@ -63,7 +63,7 @@ STALE_S = 600        # a tap or text older than this (nobody read the bot meanwh
 DEPTH_NAME = {"rapide": "Quick", "normal": "Normal", "fond": "Thorough"}   # the page's words (ui.js DEPTHS)
 DEPTH_FR = {"rapide": "quick (does what is asked, ~10 min)", "normal": "normal (~20 min)",
             "fond": "thorough (every page, real measurements, up to 60 min)"}
-EGRESS_FR = {"auto": "automatic", "home": "my connection (this PC's IP)", "proxy": "masked IP (residential proxy)"}
+EGRESS_NEXT = {"": "home", "home": "backup", "backup": "auto", "auto": "proxy", "proxy": ""}   # what a tap on « Undercover » gives
 CRON_PRESETS = [("0 9 * * *", "Every day at 9:00"), ("0 9 * * 1-5", "Monday to Friday at 9:00"), ("0 9 * * 1", "Every Monday at 9:00"),
                 ("0 9 1 * *", "1st of every month at 9:00"), ("0 * * * *", "Every hour"), ("*/30 * * * *", "Every 30 minutes")]
 RESULT_CUT = 1500    # characters of a result on the task screen; « Full result » sends the rest
@@ -93,7 +93,7 @@ _STATUS_RX = re.compile(r"(?<![\w/.])(" + "|".join(sorted(TASK_FR, key=len, reve
 _PLAIN_WORDS = ("login",)   # also an ordinary English word ("the login page"): replaced only where a status stands alone
 # taps that stop, delete, skip, end or launch something: refused when the update is older than STALE_S
 DESTRUCTIVE = {"tSx", "tDx", "tix", "tVx", "tL", "pdk", "pdx", "pp", "cdx", "sN", "sDx", "ac"}   # ee/eo on a task: _apply_engine
-PROFILE_ACTIONS = {"p", "ps", "pp", "pd", "pdk", "pdx", "pr", "pa", "paa", "pax", "pw", "pX", "pR", "nt", "dp"}
+PROFILE_ACTIONS = {"p", "ps", "pp", "pd", "pdk", "pdx", "pr", "pa", "paa", "pax", "pw", "pu", "pX", "pR", "nt", "dp"}
 
 # the update being handled: the chat's state (prefs, the list a task was opened from), the chat, its age
 _ctx: dict = {"st": {}, "chat": "", "stale": False}
@@ -535,6 +535,7 @@ def profile(con, name: str) -> tuple[str, list]:
               for i, a in enumerate(accs) if a["state"] == "lost" and (live or asleep)]
     return "\n".join(lines), _rows(first + [_btn("➕ New task", "nt", ref)],
                                    [_btn("📋 Tasks", "tl", "@" + ref, 0), _btn("✏️ Accounts", "pa", ref)],
+                                   [None if p["proxy"] else _btn(f"🔀 Undercover: {_undercover(con, p | {'identity': name})}", "pu", ref, p["egress"] or "-")],
                                    *[bells[i:i + 2] for i in range(0, len(bells), 2)],
                                    *[[b] for b in fixes],
                                    [_btn("⏹ Stop", "pp", ref) if p["desired"] in ("running", "sleeping") else None,
@@ -932,12 +933,18 @@ def cooldown_confirm(key: str, back: tuple) -> tuple[str, list]:
                    ("cdx", key), back, "Yes, lift the pause")
 
 
+def _undercover(con, d: dict) -> str:
+    """The draft's Undercover choice as the app names it; not chosen: what its profile, then Settings say."""
+    from . import egress as eg
+    return eg.NAMES[d["egress"]] if d.get("egress") else f"{eg.NAMES[eg.default_wish(con, d.get('identity') or '')]} (default)"
+
+
 def draft(con, st: dict) -> tuple[str, list]:
     d, eng = st["draft"], _engines()
     eph = d.get("identity") == service.EPHEMERAL
     who = "Ephemeral (no profile)" if eph else d.get("identity") or "to choose"
     launch = d.get("launch") if d.get("launch") and (d["launch"] in eng or service.engine_lookup(con, d["launch"])) else ""
-    egress = d.get("egress") or ("proxy" if d.get("proxy") else "auto")
+    egress = d.get("egress") or ("proxy" if d.get("proxy") else "")
     level = d.get("depth") or "normal"
     dec_label = _decision_label(d.get("decision") or "")
     lines = ["<b>New task</b>", f"Profile: <b>{_esc(who)}</b>",
@@ -945,18 +952,17 @@ def draft(con, st: dict) -> tuple[str, list]:
              f"Allowed sites: {_esc(', '.join(d.get('sites') or [])) or 'no limit'}",
              f"Run with: {_esc(_eng_label(launch)) if launch else NO_RUN}",
              f"When: <b>{_esc(_when_fr(d))}</b>",
-             f"Internet exit: {EGRESS_FR[egress]}",
+             f"Undercover: {_undercover(con, {**d, 'egress': egress})}",
              f"Level: {DEPTH_FR[level]}"]
     lines.append(f"Clicks picked by: {_esc(dec_label)}")
     chk = lambda on: "☑️" if on else "☐"
     planned = bool(d.get("cron") or d.get("run_at"))
     go = ("🗓 Schedule" if planned else f"▶️ Add and run ({_short(launch)})" if launch else "➕ Add task, don't run")
     from .runtime import local_only
-    short_egress = {"auto": "automatic", "home": "my connection", "proxy": "masked IP (proxy)"}[egress]
     return "\n".join(lines), _rows([_btn("👤 Profile", "dP"), _btn("✏️ Goal", "dg"), _btn("🌐 Sites", "dS")],
                                    [_btn(f"⚙️ Model: {_eng_label(launch) if launch else NO_RUN.split(' (')[0]}"[:60], "dE")],
                                    [_btn(f"🕑 When: {_when_fr(d)}"[:60], "dW")],
-                                   [_btn(f"🔀 Internet exit: {short_egress}", "dx"),
+                                   [_btn(f"🔀 Undercover: {_undercover(con, {**d, 'egress': egress})}", "dx"),
                                     _btn(f"🎚 Level: {DEPTH_NAME[level]}", "dd")],
                                    [_btn(f"🖱 Clicks: {dec_label}"[:60], "dK")],
                                    [None if eph else _btn(f"{chk(d.get('shared'))} In the profile's own browser", "ds"),
@@ -1084,13 +1090,14 @@ def new_ask(con, st: dict, text: str, parent: int | None = None) -> tuple[str, l
 
 
 def _item_lines(it: dict, n: int | None = None, cut: int = 500) -> list[str]:
+    from .egress import NAMES
     head = f"<b>{n}.</b> " if n else ""
     who = "Ephemeral (no profile)" if it["identity"] == service.EPHEMERAL else it["identity"] or "<i>to choose</i>"
     lines = [f"{head}Profile: <b>{_esc(who) if it['identity'] else who}</b> · When: <b>{_esc(it['when'])}</b>",
              f"Run with: {_esc(it['launch_label']) if it['launch'] else NO_RUN}",
              f"What to do: {_esc(it['goal'][:cut]) + ('…' if len(it['goal']) > cut else '') or '<i>to write</i>'}"]
     extra = ([f"sites: {', '.join(it['sites'])}"] if it["sites"] else []) + \
-            ([f"internet exit: {EGRESS_FR[it['egress']]}"] if it["egress"] != "auto" else []) + \
+            ([f"undercover: {NAMES[it['egress']].lower()}"] if it["egress"] else []) + \
             ([f"level: {DEPTH_NAME[it.get('depth', 'normal')].lower()}"] if it.get("depth", "normal") != "normal" else []) + \
             (["in the profile's own browser"] if it["shared"] else []) + (["test, no notification"] if it["quiet"] else []) + \
             ([f"clicks: {it['decision']}"] if it["decision"] else [])
@@ -1159,7 +1166,7 @@ def _new_draft(st: dict, identity: str = "", goal: str = "") -> None:
         launch = first if not eng.get(first, {}).get("full") else ""
     st["draft"] = {"identity": identity or prefs.get("profile", ""), "goal": goal, "sites": [],
                    "launch": launch if launch in eng else "", "shared": False, "proxy": False, "quiet": False,
-                   "egress": "auto", "depth": "normal", "decision": "", "cron": "", "run_at": None}
+                   "egress": "", "depth": "normal", "decision": "", "cron": "", "run_at": None}
     st["waiting"], st["instance"] = None, INSTANCE
 
 
@@ -1180,7 +1187,7 @@ def _draft_next(con, st: dict) -> tuple[str, list]:
 
 def _submit(con, st: dict) -> tuple[str, list, str]:
     d = st["draft"]
-    egress = d.get("egress") or ("proxy" if d.get("proxy") else "auto")
+    egress = d.get("egress") or ("proxy" if d.get("proxy") else "")
     if d.get("launch"):   # refused before anything exists, like the page: a local engine and a local decision model on one GPU
         from .decision import conflict
         why = conflict(service.engine_lookup(con, d["launch"]), d.get("decision") or "")
@@ -1308,6 +1315,14 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
             raise Refused("The accounts have changed: reopen the profile")
         service.set_accounts(con, a0, [s for s in p["accounts"] if s != site])
         return (*accounts(con, a0), f"Removed: {site}")
+    if action == "pu":   # « Undercover » turns; Always only on a profile without an account (egress.set_profile_wish)
+        from . import egress as eg
+        p = _profile_row(con, a0)
+        if args[1:] != [p["egress"] or "-"]:   # a stale button, or a second tap on a slow phone: the card as it is now
+            return (*profile(con, a0), "")
+        wish = EGRESS_NEXT[p["egress"] or ""]
+        eg.set_profile_wish(con, a0, "" if wish == "proxy" and eg.profile_accounts(con, a0) else wish)
+        return (*profile(con, a0), f"Undercover: {_undercover(con, _profile_row(con, a0) | {'identity': a0})}")
     if action == "pw":
         p = _profile_row(con, a0)
         accs = p["account_status"]
@@ -1498,9 +1513,9 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
     elif action in ("ds", "dq"):
         key = {"ds": "shared", "dq": "quiet"}[action]
         d[key] = not d.get(key)
-    elif action == "dx":   # « Internet exit » turns: automatic → my connection → masked IP
-        cur = d.get("egress") or ("proxy" if d.get("proxy") else "auto")
-        d["egress"], d["proxy"] = {"auto": "home", "home": "proxy", "proxy": "auto"}[cur], False
+    elif action == "dx":   # « Undercover » turns: default → never → if blocked → auto → always
+        cur = d.get("egress") or ("proxy" if d.get("proxy") else "")
+        d["egress"], d["proxy"] = EGRESS_NEXT[cur], False
     elif action == "dd":   # « Level » turns: normal → thorough → quick
         d["depth"] = {"normal": "fond", "fond": "rapide", "rapide": "normal"}[d.get("depth") or "normal"]
     elif action == "dK":
