@@ -278,7 +278,8 @@ an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for
 on the click, follows the typing, runs along the lines of a page being read, and sits on the field or button that waits for you. The gestures
 are the real ones, written by the process that sends them (`bin/livefeed.py`, `data/live/<task>.jsonl`): kind, tab, site, position; never the
 text typed nor the full address; deleted an hour after the last gesture (`sweep_leaks`), or with the task. Browsie's own errands in a
-tab (its address check, a slot of the proxy relay) are never shown. Several pages read together: the ball splits into one per page (pictures of the first 9), then gathers.
+tab (its address check, a slot of the proxy relay) are never shown. Several pages read together: the ball splits into one per page (pictures of the first 9), then gathers. A proxied tab pushes
+no picture of its own, so those pages are photographed (about 50 ms each, every 0.8 s, only while someone watches).
 **Undercover** is the app's word for a task that leaves through the proxy (`egress_used = proxy`): the ball wears a hat and dark glasses, and
 the page says « another internet address, not yours ». « Full browser » still opens Neko. With reduced motion the ball moves without bouncing.
 

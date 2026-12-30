@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from types import SimpleNamespace
 
@@ -173,3 +174,51 @@ def test_the_pages_script_parses(tmp_path):
 def test_a_deleted_task_takes_its_gestures_with_it():
     from browsie import launcher
     assert any(p.parts[-2:] == ("live", "12.jsonl") for p in launcher._task_files(12))
+
+
+def test_a_tab_browsie_uses_for_itself_sends_no_picture_until_its_page_answers(tmp_path, monkeypatch):
+    """A proxied tab loads the relay's slot and its address check first: neither may reach the page that watches."""
+    monkeypatch.setattr(watch, "DATA", tmp_path)
+    monkeypatch.setattr(watch, "own_tabs", lambda *a: ["A", "B"])
+    monkeypatch.setattr(watch, "_worker", lambda t: "w")
+    (tmp_path / "live").mkdir()
+    path, now, sent, looks = tmp_path / "live" / "1.jsonl", time.time(), [], []
+
+    class Fake:
+        def __init__(self, port, tab, *a):
+            self.tab, self.stopped, self.cond, self.size = tab, False, threading.Lock(), (10, 10)
+        seq = property(lambda self: len(looks))
+        at = property(lambda self: time.time())
+        frame = property(lambda self: f"{self.tab}{len(looks)}".encode())
+        def stop(self): self.stopped = True
+
+    monkeypatch.setattr(watch, "Snaps", Fake)
+    row = {"id": 1, "status": "en_cours", "egress_used": "proxy", "final_click": None, "cdp_port": 1}
+    con = SimpleNamespace(execute=lambda *a: SimpleNamespace(fetchone=lambda: row), close=lambda: None)
+    monkeypatch.setattr(watch.db, "connect", lambda **k: con)
+    path.write_text(json.dumps({"t": now, "k": "own", "tab": "A"}) + "\n")
+
+    def nap(_):
+        looks.append(1)
+        monkeypatch.setattr(watch, "GAP_MANY", 0)
+        if len(looks) == 5:
+            assert {t for t, _ in sent} == {"B"}   # A still belongs to Browsie
+            with open(path, "a") as f:
+                f.write(json.dumps({"t": time.time(), "k": "read", "tab": "A"}) + "\n")
+            monkeypatch.setattr(watch, "PAINT_S", 0)
+        if len(looks) == 9:
+            row["status"] = "termine"
+            monkeypatch.setattr(watch, "TABS_S", 0)
+
+    monkeypatch.setattr(watch.time, "sleep", nap)
+
+    def write(raw):
+        if raw.startswith(b"event: frame"):
+            m = json.loads(raw.split(b"data: ")[1])
+            sent.append((m["tab"], m["img"]))
+
+    h = SimpleNamespace(send_response=lambda c: None, send_header=lambda *a: None, end_headers=lambda: None, connection=SimpleNamespace(settimeout=lambda s: None),
+                        wfile=SimpleNamespace(write=write, flush=lambda: None))
+    watch.stream(h, row)
+    assert "A" in {t for t, _ in sent}
+    assert len(set(sent)) == len(sent)   # the same picture is never sent twice

@@ -151,8 +151,9 @@ function draw(id, m) {
   img.src = "data:image/jpeg;base64," + m.img;
 }
 const many = () => front.length > 1;
+const strip = () => Math.min(120, stage.clientHeight * .18);   // room under the pictures for the balls that have none
 function lay() {   // one page as large as it fits; several in the grid that makes them the largest
-  const W = stage.clientWidth, H = stage.clientHeight, gap = 12, shown = front.filter((id) => tiles.get(id)?.seen);
+  const W = stage.clientWidth, gap = 12, H = stage.clientHeight - (open_.size > front.length && many() ? strip() : 0), shown = front.filter((id) => tiles.get(id)?.seen);
   const ids = shown.length ? shown : past && tiles.has(past) ? [past] : [];
   const n = many() ? front.length : 1, ratio = many() ? 1.6 : 0;
   let best = { s: 0, c: 1 };
@@ -241,7 +242,7 @@ function wander(b, now, i, n) {   // where a ball is between two gestures: at it
   if (b.mood === "need") b.be("think");
   if (b.mood === "do" && now - b.busy > 1500) b.be("think");
   const p = tiles.get(b.id)?.seen && front.includes(b.id) ? boxOf(b.id) : solo ? boxOf(front[0]) : null;
-  if (!p) { const a = now / 900 + (i / Math.max(1, n)) * 6.28, W = stage.clientWidth, H = stage.clientHeight; return b.go(W / 2 + Math.cos(a) * W * .3, H - 46 + Math.sin(a * 2 + b.seed) * 20); }
+  if (!p) { const a = now / 900 + (i / Math.max(1, n)) * 6.28, W = stage.clientWidth, H = stage.clientHeight; return b.go(W / 2 + Math.cos(a) * W * .42, H - strip() * .45 + Math.sin(a * 2 + b.seed) * strip() * .2); }
   if (b.mood === "read") {   // line after line, down the page
     const line = Math.floor(t / 1.15), f = (t / 1.15) % 1, m = solo ? .2 : .24;
     return b.go(p.x + p.w * (m + (1 - 2 * m) * (line % 2 ? 1 - f : f)), p.y + p.h * (.2 + .13 * (line % 5)));
@@ -269,6 +270,7 @@ function words(now) {
   else if (!state) what = "Connecting...";
   else if (state.waiting) { what = state.label; more = "The agent waits for you"; need = true; }
   else if (s.length) { what = `${s.length} pages at once`; more = plan ? `${Math.min(done, plan)} of ${plan} read` : done ? `${done} read` : "Reading"; }
+  else if (plan > 1 && !done && !front.length) what = `Getting ${plan} pages ready`;
   else {
     const m = b?.mood;
     what = m === "open" ? `Opening ${site}` : m === "read" ? `Reading ${site}` : m === "do" ? `Working on ${site || "the page"}` : "Thinking";

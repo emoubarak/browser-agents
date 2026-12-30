@@ -10,6 +10,7 @@ One stream per page that watches (/h/<task>/<token>/live, server-sent events), a
   over   {}                                the task ended"""
 import base64
 import json
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -23,8 +24,11 @@ TILES = 9          # pages shown at once: past that, a page is a ball without a 
 LOOK_S = 0.08      # between two looks at the gestures and the pictures
 TABS_S = 0.7       # between two looks at the open tabs and the task's row
 ONE = (1280, 800, 72)     # largest picture (width, height, JPEG quality) of a page shown alone
-MANY = (520, 340, 50)     # and of one page among several
-GAP_ONE, GAP_MANY = 0.12, 0.45   # s between two pictures of the same page
+MANY = 40                 # JPEG quality of one page among several
+GAP_ONE, GAP_MANY = 0.12, 0.8    # s between two pictures of the same page
+MUTE_S = 1.5       # a page alone that pushed no picture by then is photographed instead (Snaps)
+PAINT_S = 0.25     # from a page's answer to its first picture
+IDLE_S = 4         # a tab Browsie keeps for itself this long is not a page of the task any more
 PING_S = 12
 STUCK_S = 20        # a page that watches and reads nothing any more is let go
 BLANK = ("", "about:blank", "chrome://newtab/", "chrome://new-tab-page/")
@@ -114,6 +118,35 @@ class Gestures:
         return out
 
 
+class Snaps:
+    """One page photographed again and again, with the same face as remote.ScreenCast. A tab in a proxied context pushes no
+    picture of its own (measured 2026-12-30: 9 screencasts, 0 frame in 10 s) but answers a screenshot in about 50 ms."""
+
+    def __init__(self, port: int, target: str, gap: float, quality: int):
+        self.c, self.gap, self.quality = CDP(port, timeout=5, target=target), gap, quality
+        self.cond, self.frame, self.seq, self.size, self.at, self.stopped = threading.Condition(), None, 0, (0, 0), 0.0, False
+        threading.Thread(target=self._run, daemon=True, name="snaps").start()
+
+    def _run(self) -> None:
+        try:
+            while not self.stopped:
+                began = time.time()
+                v = self.c.call("Page.getLayoutMetrics").get("cssLayoutViewport") or {}
+                img = self.c.call("Page.captureScreenshot", format="jpeg", quality=self.quality, optimizeForSpeed=True)["data"]
+                with self.cond:
+                    self.frame, self.size = base64.b64decode(img), (v.get("clientWidth") or 0, v.get("clientHeight") or 0)
+                    self.at, self.seq = began, self.seq + 1
+                time.sleep(self.gap)
+        except (OSError, KeyError, ValueError):
+            pass   # the tab is closed, or too busy to answer: the stream takes another one if it is still there
+        finally:
+            self.stopped = True
+            self.c.close()
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
 def last_picture(tid: int) -> bytes | None:
     try:
         return max((DATA / "shots" / str(tid)).glob("*.jpg"), key=lambda p: p.stat().st_mtime).read_bytes()
@@ -142,7 +175,9 @@ def stream(h, t) -> None:
         h.wfile.flush()
 
     h.connection.settimeout(STUCK_S)
-    casts, sent, state, shown, tabs, hushed = {}, {}, None, None, [], set()
+    casts, sent, state, shown, tabs = {}, {}, None, None, []
+    spent, left = set(), 0   # the tabs of a read that is over, still being closed; its pages not read yet
+    mine, clear = {}, {}   # tab -> since when Browsie uses it for itself; tab -> from when its pictures are the task's again
     gestures, looked, pinged = Gestures(tid), 0.0, time.time()
     con = db.connect(readonly=True)
     try:
@@ -162,16 +197,19 @@ def stream(h, t) -> None:
                     tabs = own_tabs(_worker(t), port, tid, known) if port else []
                 except (OSError, ValueError):
                     pass   # its browser is starting, or just went: the last picture stays
+                tabs = [x for x in tabs if now - mine.get(x, now) < IDLE_S and (x not in spent or t["status"] != "en_cours")]
                 many = len(tabs) > 1
                 front = tabs[:TILES]
                 for x in [x for x, c in casts.items() if x not in front or c.stopped or c.many != many]:
                     casts.pop(x).stop()
                 for x in front:
+                    if (c := casts.get(x)) and not many and not c.seq and now - c.since > MUTE_S and not isinstance(c, Snaps):
+                        casts.pop(x).stop()
                     if x not in casts:
                         try:
-                            casts[x] = ScreenCast(port, x, *(MANY if many else ONE))
-                            casts[x].many = many
-                            sent[x] = (0, 0.0)
+                            casts[x] = Snaps(port, x, GAP_MANY, MANY) if many else Snaps(port, x, GAP_ONE * 3, ONE[2]) if c else ScreenCast(port, x, *ONE)
+                            casts[x].many, casts[x].since = many, now
+                            sent[x] = (0, 0.0, sent.get(x, (0, 0, b""))[2])
                         except OSError:
                             pass   # closed between the list and now
                 if tabs != shown:
@@ -190,21 +228,29 @@ def stream(h, t) -> None:
             for g in gestures.new():
                 x = g.get("tab")
                 if g["k"] == "own":
-                    hushed.add(x)
+                    mine.setdefault(x, now)
                     continue
-                if g["k"] == "go" and x in hushed:   # what the tab showed until now was not a page of the task
-                    hushed.discard(x)
-                    if x in casts:
-                        sent[x] = (casts[x].seq, 0.0)
+                if g["k"] == "plan":
+                    spent, left = set(), (g.get("n") or 0) - (g.get("done") or 0)
+                elif g["k"] == "page":
+                    left -= 1
+                    if left == 0:   # all read: the balls gather now, not when the last tab is closed (up to half a minute)
+                        spent = set(tabs)
+                elif g["k"] != "close":
+                    spent.discard(x)
+                if g["k"] == "read" and mine.pop(x, None):   # what the tab showed until now was not a page of the task
+                    clear[x] = now + PAINT_S
                 say("act", g)
             for x, c in casts.items():
-                if x in hushed:
+                if x in mine or getattr(c, "at", now) < clear.get(x, 0):
                     continue
-                seq, at = sent.get(x, (0, 0.0))
+                seq, at, old = sent.get(x, (0, 0.0, b""))
                 if c.seq > seq and now - at >= (GAP_MANY if c.many else GAP_ONE):
                     with c.cond:
                         seq, img, size = c.seq, c.frame, c.size
-                    sent[x] = (seq, now)
+                    sent[x] = (seq, now, img)
+                    if img == old:
+                        continue   # a page being read hardly moves: nothing to send again
                     say("frame", {"tab": x, "w": size[0], "h": size[1], "img": base64.b64encode(img).decode()})
             if now - pinged > PING_S:
                 pinged = now
