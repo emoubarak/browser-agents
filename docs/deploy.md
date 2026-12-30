@@ -12,6 +12,14 @@
   for p in $(seq 6301 6400); do tailscale serve --bg --https=$p http://127.0.0.1:$p; done   # Neko UIs
   for p in $(seq 7301 7400); do tailscale serve --bg --tcp=$p tcp://127.0.0.1:$p; done      # WebRTC media
   ```
+  **One address** (optional): route `/h` on the back-office's address to the take-over page, and port 8095 needs no
+  exposure of its own. On a phone where the app is installed, « Take over » then stays inside the app:
+  ```bash
+  tailscale serve --bg --https=8090 --set-path=/h http://127.0.0.1:8095/h
+  ```
+  Any reverse proxy that sends `/h/` to the same path on port 8095 works too. The reconciler checks it every 5 minutes and
+  the links follow; without it they keep using port 8095. If the app is on https, `PUBLIC_BASE` must be too (a browser
+  refuses an http Neko inside an https page), otherwise the links stay on port 8095.
   Neko streams over WebRTC: the media does not go through the HTTPS port. Set `NEKO_NAT1TO1` in `.env` to the
   address your browser reaches this host on (its LAN or VPN IP) so the browser connects to the media port, and
   `PUBLIC_BASE` to the address links should open (`https://host.example.com` or `http://192.168.1.20`; never a bare

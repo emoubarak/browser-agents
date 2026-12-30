@@ -10,18 +10,24 @@
 <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
 <title>{{SITE_TITLE}} - take over</title>
+<script>
+// the back-office gives its own theme (?theme=) when it shows this page in its panel; opened alone, the page follows the device
+(() => { const asked = new URLSearchParams(location.search).get("theme"), dark = matchMedia("(prefers-color-scheme:dark)");
+  const set = () => { document.documentElement.dataset.theme = ["light", "dark"].includes(asked) ? asked : dark.matches ? "dark" : "light"; };
+  set(); dark.addEventListener("change", set); })();
+</script>
 <style>
-@font-face{font-family:"Geist";src:url("/static/vendor/fonts/Geist.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Geist";src:url("/h/geist.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
 :root{color-scheme:light;--font:"Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 --bg:#fcfcfc;--zone:rgba(9,9,11,.06);--zone2:rgba(9,9,11,.10);--card:#f1f1f2;--fg:#09090b;--mut:#52525b;--line:rgba(9,9,11,.08);
 --acc:#09090b;--accfg:#fafafa;--accsoft:rgba(9,9,11,.085);--warn:#b45309;--warnb:rgba(180,83,9,.11);--ok:#15803d;--okb:rgba(21,128,61,.10);
 --bad:#dc2626;--badb:rgba(220,38,38,.10);--glass:rgba(252,252,252,.82);--scrim:rgba(9,9,11,.36);
 --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.06);--shadow2:0 2px 6px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.14);
---r:12px;--ease:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);--kb:0px;--bar:48px}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#09090b;--zone:rgba(255,255,255,.06);--zone2:#1b1b1f;--card:#121215;
+--onwarn:#fff;--void:#000;--r:12px;--ease:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);--kb:0px;--bar:48px}
+:root[data-theme=dark]{color-scheme:dark;--bg:#09090b;--zone:rgba(255,255,255,.06);--zone2:#1b1b1f;--card:#121215;
 --fg:#fafafa;--mut:#a1a1aa;--line:rgba(255,255,255,.08);--acc:#fafafa;--accfg:#09090b;--accsoft:rgba(255,255,255,.10);--warn:#f59e0b;--warnb:rgba(245,158,11,.13);
 --ok:#22c55e;--okb:rgba(34,197,94,.12);--bad:#ef4444;--badb:rgba(239,68,68,.13);--glass:rgba(18,18,21,.84);--scrim:rgba(0,0,0,.64);
---shadow:0 0 0 1px rgba(255,255,255,.08);--shadow2:0 0 0 1px rgba(255,255,255,.12),0 18px 44px rgba(0,0,0,.6)}}
+--shadow:0 0 0 1px rgba(255,255,255,.08);--shadow2:0 0 0 1px rgba(255,255,255,.12),0 18px 44px rgba(0,0,0,.6)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 var(--font);letter-spacing:-.01em;-webkit-font-smoothing:antialiased}
@@ -33,13 +39,14 @@ button:disabled{opacity:.45;cursor:default}
 button:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .main{background:var(--acc);color:var(--accfg)}
-.main.arm{background:var(--warn);color:#fff}
+.main.arm{background:var(--warn);color:var(--onwarn)}
 .second{background:var(--zone2);color:var(--fg)}
 .ib{background:none;color:var(--fg);width:44px;padding:0;border-radius:50%}
 @media (hover:hover) and (pointer:fine){.ib:hover{background:var(--zone)}.second:hover{background:var(--zone2)}}
 
 /* ---- the bar: the site and the state in one word, the keyboard when a field waits for it, the menu ---- */
 #bar{flex:none;height:var(--bar);display:flex;align-items:center;gap:4px;padding:0 4px 0 14px}
+#goback:not([hidden]){margin-left:-10px}
 .where{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 #site{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 #state{flex:none;border-radius:99px;padding:3px 9px 3px 8px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;
@@ -50,6 +57,10 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #kbd.nudge{animation:nudge .9s var(--ease) 2}
 @keyframes nudge{50%{background:var(--accsoft);color:var(--acc)}}
 #donetop{display:none;margin-left:6px}
+/* in the back-office's panel, whose header already names the task and says what to do: a thinner bar */
+body.embed{--bar:44px}
+body.embed #site{font-size:14px}
+body.embed #donetop{min-height:34px;font-size:14px;border-radius:8px;padding:0 14px}
 
 /* ---- the tab ---- */
 #view{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--zone);touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
@@ -77,6 +88,7 @@ body.keep #shot{object-position:center}
 #note{position:absolute;inset:auto 12px 12px;background:var(--card);box-shadow:var(--shadow2);border-radius:var(--r);padding:12px 14px;font-size:14px;display:none;user-select:text}
 #note details{margin-top:6px;color:var(--mut);font-size:12px}
 #note a{color:var(--acc);font-weight:600;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;margin-top:2px}
+#note a.btn{background:var(--fg);color:var(--bg);display:flex;width:max-content;margin-top:10px}
 #note summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 #held{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--bg)}
 #held p{margin:0;max-width:320px;color:var(--mut)}
@@ -87,7 +99,7 @@ body.held #held{display:flex}
 #nopage pre:empty::before{content:"No text in the task's result yet: look at it in the back-office.";color:var(--mut)}
 body.nopage #nopage{display:flex}
 body.nopage #view,body.held #view,body.neko #view{touch-action:auto}
-#neko{display:none;width:100%;height:100%;border:0;background:#000}
+#neko{display:none;width:100%;height:100%;border:0;background:var(--void)}
 body.neko #neko{display:block}
 body.neko #shot,body.neko #tapdot,body.held #shot,body.held #neko,body.over #shot,body.over #neko,body.over #hint,body.held #hint{display:none}
 body.over #view{background:var(--bg)}
@@ -179,6 +191,7 @@ body.pc #view{cursor:default}
 </head>
 <body>
 <header id="bar">
+  <button id="goback" class="ib" type="button" hidden aria-label="Back to the app" title="Back to the app"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
   <div class="where"><strong id="site">{{SITE_TITLE}}</strong><span id="state">{{STATE}}</span></div>
   <button id="kbd" class="ib" type="button" hidden aria-label="Open the keyboard" title="Open the keyboard"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/></svg></button>
   <button id="donetop" class="main" type="button">{{DONE}}</button>
@@ -256,14 +269,17 @@ const STATUS = "{{STATUS}}", SKIP = "{{SKIP}}", BACK = "{{BACK}}", NOPAGE = "{{N
 const DONE_LABEL = $("done").textContent, CONFIRM = "{{CONFIRM}}";
 // which page: "phone" (touch: the phone's screen and browser), "pc" (mouse and keyboard on the same capture, at the window's size),
 // "neko" (the worker's whole desktop, from the menu). ?mode= forces one; otherwise a wide window without a coarse pointer is a PC.
-const want = new URLSearchParams(location.search).get("mode");
+const ARGS = new URLSearchParams(location.search), want = ARGS.get("mode");
+const EMBED = window.parent !== window ? ARGS.get("embed") || "" : "";   // the origin of the back-office showing this page in its panel
+const tell = (what, text) => { if (EMBED) try { parent.postMessage({browsie: what, text: text || ""}, EMBED); } catch (e) {} };
+const modeUrl = m => { const p = new URLSearchParams(location.search); p.set("mode", m); return "?" + p; };   // another view, same panel, same theme
 const MODE = ["phone", "pc", "neko"].includes(want) ? want : (innerWidth >= 900 && !matchMedia("(pointer:coarse)").matches ? "pc" : "phone");
 const PHONE = MODE === "phone", NEKO = MODE === "neko", TOUCH = PHONE || matchMedia("(pointer:coarse)").matches;   // a touch screen types through the relay, « Version PC » included
 let LAYOUT = null;   // the number of the layout the latest frame shows (the server refuses a point from another one: « tap again »)
 let alive = true, busy = false, lastUrl = null, wake = null, held = false, TR = null, FIELDS = {f: [], a: null, w: 0, h: 0, z: 1, cap: false, caps: []};
 let CID = ""; try { CID = sessionStorage.getItem("cid") || ""; if (!CID) { CID = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)).slice(0, 16); sessionStorage.setItem("cid", CID); } } catch (e) { CID = Math.random().toString(36).slice(2, 18); }
 const B = document.body;
-B.classList.add(MODE); B.classList.toggle("keep", KEEP); B.classList.toggle("nopage", !!NOPAGE);
+B.classList.add(MODE); B.classList.toggle("embed", !!EMBED); B.classList.toggle("keep", KEEP); B.classList.toggle("nopage", !!NOPAGE);
 // the main button follows the device's own pointer, not the view: a touch screen keeps it at the thumb in the phone view, « PC version » and
 // Neko alike; a mouse keeps it in the bar, a narrow PC window's phone view included (audit of 2026-11-22: it jumped between views)
 B.classList.toggle("thumb", matchMedia("(pointer:coarse)").matches);
@@ -272,17 +288,23 @@ $("pwhelp").hidden = STATUS !== "login" || !TOUCH;
 if (!$("detail").textContent.trim()) $("detail").hidden = $("detailh").hidden = true;
 if (KEEP) { $("detailh").textContent = "What is left to do"; $("gestures").textContent = "The desktop as it is (the draft stays): pinch or double-tap to zoom, one finger to move around, tap to click."; }
 if (!PHONE) $("gestures").textContent = NEKO ? "The full desktop of the task's browser: keyboard and clipboard like on a real PC."
-  : "Mouse, wheel and keyboard go straight into the page. Ctrl+V pastes your clipboard, Ctrl+C copies the page's selection.";
+  : "Mouse, wheel and keyboard go straight into the page. Ctrl+V pastes your clipboard, Ctrl+C copies the page's selection." + (EMBED ? " F6 goes back to the panel's buttons." : "");
 $("m-mode").querySelector("span").textContent = PHONE ? "PC version" : NEKO ? "Back to the page" : "Phone version";
-$("m-mode").onclick = () => { location.search = "?mode=" + (PHONE ? "pc" : NEKO ? (innerWidth >= 900 ? "pc" : "phone") : "phone"); };
-$("m-neko").hidden = NEKO;
+$("m-mode").onclick = () => { location.replace(modeUrl(PHONE ? "pc" : NEKO ? (EMBED || innerWidth >= 900 ? "pc" : "phone") : "phone")); };   // replace: "Back" leaves the page
+$("m-neko").hidden = NEKO; $("m-neko").href = modeUrl("neko");
+$("m-neko").addEventListener("click", e => { if (e.defaultPrevented || e.ctrlKey || e.metaKey) return; e.preventDefault(); location.replace(modeUrl("neko")); });
+$("goback").hidden = ARGS.get("from") !== "app" || !!EMBED;
+$("goback").addEventListener("click", () => { if (history.length > 1) history.back(); else location.href = OFFICE; });
+// in the panel, "the task in the back-office" is right behind: the panel closes instead of loading the app inside itself
+document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("a"); if (EMBED && a && a.getAttribute("href") === OFFICE) { e.preventDefault(); tell("close"); } });
 $("copy").addEventListener("click", async e => { const t = $("result").textContent;
   try { await navigator.clipboard.writeText(t); e.target.textContent = "Copied"; }
   catch (x) { const r = document.createRange(); r.selectNodeContents($("result")); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = "Selected: copy it"; } });
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
 // ---- small feedback: the fading instruction, a toast, the error note ----
-const hint = $("hint"); let hintTimer = setTimeout(() => hint.classList.add("gone"), 5000);
+const hint = $("hint"); if (EMBED) hint.textContent = "";   // the panel's own header says it, and keeps it
+let hintTimer = setTimeout(() => hint.classList.add("gone"), 5000);
 const hideHint = () => { clearTimeout(hintTimer); hint.classList.add("gone"); };
 hint.addEventListener("click", e => { e.stopPropagation(); openDialog($("info")); });
 hint.addEventListener("pointerdown", e => e.stopPropagation());
@@ -316,7 +338,14 @@ async function post(action, body, quiet) {
   } catch (e) { say("Connection lost: the request was not sent.", undefined, String(e)); return {}; }
   finally { if (!quiet) lock(false); refresh(action === "tap" ? 30 : 120); }   // a click has settled when it is answered: its frame at once
 }
-function stop(msg, link, pill) { alive = false; Q.length = 0; closeAll(); relay.blur(); B.classList.add("over"); setHeld(false); say(msg, true, undefined, link || OFFICE, pill); buttons().forEach(x => { x.disabled = true; }); }
+function stop(msg, link, pill) { alive = false; Q.length = 0; closeAll(); relay.blur(); B.classList.add("over"); setHeld(false); say(msg, true, undefined, link || OFFICE, pill); tell("over", msg); buttons().forEach(x => { x.disabled = true; }); }
+// the page this step was on has been closed: the step is not over, the full browser is still there (in the panel too)
+function lostPage(why) {
+  alive = false; Q.length = 0; closeAll(); relay.blur(); B.classList.add("over"); setHeld(false);
+  say(why + " Open the full browser to go on, or hand the task back to the AI.", undefined, "From a terminal: admin task set N <status> --tab <targetId>");
+  const a = document.createElement("a"); a.className = "btn"; a.href = modeUrl("neko"); a.textContent = "Open the full browser"; note.append(a); $("state").textContent = "Page closed";
+  $("m-back").disabled = $("i-back").disabled = $("backsend").disabled = $("backcancel").disabled = false;
+}
 function gone(j) { stop(j.status === "supprimee" ? "This task has been deleted." : "This task is finished. Nothing left to do here." + (j.detail ? " " + j.detail : "")); }
 function setHeld(on) { held = on; if (on) { Q.length = 0; closeAll(); relay.blur(); } B.classList.toggle("held", on && alive); }   // keys typed meanwhile never go later
 $("take").addEventListener("click", async () => { setHeld(false); if (NEKO) await openNeko(true); else { clearTimeout(wake); await shot(true); } });
@@ -626,7 +655,7 @@ function openControl(c) {
   if (c.kind === "select" || c.kind === "list") listSheet(c);
   else if (c.kind === "file") {
     sNote.hidden = false;
-    sNote.innerHTML = "The file has to be on the task's browser, not on this device: upload it from the full browser.<br><a class=\"btn second\" href=\"?mode=neko\">Full browser (Neko)</a>";
+    sNote.innerHTML = "The file has to be on the task's browser, not on this device: upload it from the full browser.<br><a class=\"btn second\" href=\"" + modeUrl("neko") + "\">Full browser (Neko)</a>";
   } else nativeSheet(c);
   openDialog(sheet);
   const cur = sList.querySelector("[aria-selected=true]"); if (cur) cur.scrollIntoView({block: "center"});
@@ -734,7 +763,7 @@ async function shot(take) {
       const u = URL.createObjectURL(await r.blob()); img.src = u; if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u;
       if (note.dataset.err) { say(""); delete note.dataset.err; }
     }
-    else if ((await r.clone().json().catch(() => ({}))).fatal) { const j = await r.json(); stop(j.error + " Attach one: admin task set N <status> --tab <targetId>."); }
+    else if ((await r.clone().json().catch(() => ({}))).fatal) { const j = await r.json(); lostPage(j.error); }
     else { const j = await r.json().catch(() => ({})); say((j.error || "The page is not responding.") + " Retrying…", undefined, j.raw); note.dataset.err = 1; }
   } catch (e) { say("Connection lost, retrying…"); note.dataset.err = 1; }
   busy = false;
@@ -764,7 +793,15 @@ async function openNeko(take) {   // the task's tab to the front (and its deskto
   } catch (e) { say("The PC's service is not responding: Neko opens anyway.", undefined, String(e)); }
   const nk = $("neko"); nk.src = nk.dataset.src;
 }
+// a hidden window lets the full browser go after a minute (it streams video even unseen); it comes back with the window
+let nekoPark = 0;
+if (NEKO) document.addEventListener("visibilitychange", () => {
+  clearTimeout(nekoPark);
+  if (document.hidden) nekoPark = setTimeout(() => { $("neko").src = "about:blank"; nekoPark = -1; }, 60000);
+  else if (nekoPark === -1) { nekoPark = 0; if (alive && !held) openNeko(false); }
+});
 if (NOPAGE) {} else if (NEKO) openNeko(false); else setInterval(shot, 450);
+tell("ready");
 setInterval(async () => {   // the task's state every 1.5 s where no frame says it: Neko, a held page (it takes over as soon as it is free), a text to copy
   if (!alive || document.hidden || (!NEKO && !held && !NOPAGE)) return;
   try { const r = await fetch(base + "/state?c=" + CID, {cache: "no-store"}); const j = await r.json();
@@ -943,6 +980,7 @@ const PASS = new Set(["F5", "F11", "F12"]);
 view.addEventListener("keydown", e => {
   if (NEKO || held || !alive || busyDialog() || e.isComposing) return;
   const mod = (e.ctrlKey || e.metaKey) && !(e.getModifierState && e.getModifierState("AltGraph"));
+  if (EMBED && e.key === "F6") { e.preventDefault(); tell("leave"); return; }   // the keyboard's way out of the page, to the panel's own buttons
   const k = e.key, lk = k.length === 1 ? k.toLowerCase() : k;
   if (PASS.has(k) || (mod && ["r", "l", "t", "w", "n", "+", "-", "0"].includes(lk))) return;   // the browser's own shortcuts
   if (mod && lk === "v") return;   // the paste event brings the PC's clipboard

@@ -1126,6 +1126,19 @@ dialog::backdrop { background: var(--bg-overlay); }
 .modal-head h2 { font-size: 15px; font-weight: 600; color: var(--fg); }
 .modal-form { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .modal-body { flex: 1; min-height: 0; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+/* the live panel: 70% of the window, the app stays visible on its left; "wide" fills the window */
+.live { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(100vw, max(860px, 70vw)); height: 100dvh; background: var(--bg-canvas); border-left: 1px solid var(--border-strong); }
+.live[open] { display: flex; flex-direction: column; animation: live-in 0.22s var(--ease); }
+.live.wide { width: 100vw; border-left: 0; }
+@keyframes live-in { from { transform: translateX(28px); opacity: 0; } }
+.live-head { flex: none; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); }
+.live-info { flex: 1; min-width: 0; }
+.live-info h2 { font-size: 14px; font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-info p { font-size: 13px; color: var(--fg-muted); line-height: 1.4; }
+.live-body { flex: 1; min-height: 0; position: relative; }
+.live-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.live-wait { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--fg-muted); font-size: 13.5px; }
+.live-head .btn[hidden], .live-wait[hidden] { display: none; }
 .modal-foot-bar { flex: none; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--bg-surface); display: flex; justify-content: flex-end; gap: 8px; }
 .cf-msg { font-size: 13.5px; color: var(--fg-2); line-height: 1.5; }
 

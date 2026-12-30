@@ -62,8 +62,10 @@ LAYOUT_S = 1.5  # how often the page of a held tab is measured again: another ad
 TALL_MAX = 3200 # the tallest a page laid out wider than the screen is made (its height follows the screen's proportions)
 TOUCH_S = 0.04  # a tap's finger stays down this long (a shorter touch is not always taken for a tap)
 PAGE_FILE = Path(__file__).parent / "remote.html"
-FONTS = {f"/static/vendor/fonts/{n}": Path(__file__).parent / "static" / "vendor" / "fonts" / n for n in ("Geist.woff2",)}
+_GEIST = Path(__file__).parent / "static" / "vendor" / "fonts" / "Geist.woff2"
+FONTS = {"/h/geist.woff2": _GEIST, "/static/vendor/fonts/Geist.woff2": _GEIST}   # under /h: with one address, /static asks for the app's password
 _PAGE: tuple[float, str] = (0.0, "")
+PROBE = secrets.token_urlsafe(18)   # answered on /h/0/<PROBE>: how check_base() knows an address leads here
 
 
 def page_html() -> str:
@@ -100,7 +102,46 @@ def token(tid: int) -> str:
 
 def link(tid: int) -> str:
     from .service import public_base
-    return f"{public_base()}:{REMOTE_PORT}/h/{tid}/{token(tid)}"
+    return f"{one_address() or f'{public_base()}:{REMOTE_PORT}'}/h/{tid}/{token(tid)}"
+
+
+def one_address() -> str:
+    """The back-office's own address when /h there leads to this page (docs/deploy.md, "One address"), else "". The host
+    writes it (check_base): the back-office container reads it to build the same links."""
+    try:
+        return (TOKENS / "base").read_text().strip()
+    except OSError:
+        return ""
+
+
+def check_base() -> str:
+    """Ask the back-office's address for /h/0/<PROBE>, which only this process answers. No answer at all (network down)
+    changes nothing; another answer means /h is not routed here: the links use this page's own port. Never raises."""
+    import http.client
+    import urllib.error
+    import urllib.request
+    from .service import backoffice_base, public_base
+    base, path = backoffice_base(), TOKENS / "base"
+    try:
+        with urllib.request.urlopen(f"{base}/h/0/{PROBE}", timeout=5) as r:
+            here = r.read(200).decode("latin-1") == PROBE
+        if base.startswith("https:") and not public_base().startswith("https:"):
+            here = False   # Neko stays on http there: a browser refuses to show it inside an https page
+    except urllib.error.HTTPError:
+        here = False
+    except (OSError, ValueError, http.client.HTTPException):
+        if one_address() in ("", base):
+            return one_address()
+        here = False   # another address than the one checked last time
+    try:
+        if here:
+            TOKENS.mkdir(parents=True, exist_ok=True)
+            path.write_text(base)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return one_address()
 
 
 def office_link(tid: int) -> str:
@@ -1031,6 +1072,9 @@ def gone_page(tid: int, t) -> bytes:
         if t["detail"]:
             text += f" {_esc(t['detail'][:200])}"
         more = f'<a href="{_esc(office_link(tid))}">See the task in the back-office</a>'
+    # in the back-office's panel (?embed=<its origin>) there is nothing to show: the panel closes and says it
+    more += ("<script>(() => { const app = new URLSearchParams(location.search).get('embed'); if (app && parent !== window) "
+             "parent.postMessage({browsie: 'over', text: document.querySelector('h1').textContent + '.'}, app); })();</script>")
     return GONE.format(title=title, text=text, more=more).encode()
 
 
@@ -1040,7 +1084,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):   # one line per page load and action, never the token, never the frames
         # a malformed request (a scanner, TLS on this plain port) is logged before path/command/headers exist
         raw, headers = getattr(self, "path", "") or "", getattr(self, "headers", None)
-        if ("/shot" in raw or "/hover" in raw) and not fmt.startswith("code"):
+        if ("/shot" in raw or "/hover" in raw or raw.startswith("/h/0/")) and not fmt.startswith("code"):
             return
         path = re.sub(r"^(/h/\d+/)[^/?]+", r"\1…", raw.split("?")[0])
         full = (headers.get("User-Agent") or "") if headers else ""
@@ -1090,6 +1134,8 @@ class Handler(BaseHTTPRequestHandler):
         font = FONTS.get(self.path.split("?")[0])   # public files of the engine, no token: the page's own typeface
         if font:
             return self._send(200, font.read_bytes(), "font/woff2", {"Cache-Control": "public, max-age=604800"})
+        if self.path == f"/h/0/{PROBE}":
+            return self._send(200, PROBE.encode(), "text/plain; charset=utf-8")
         tid, action, ok = self._auth()
         if tid is None:
             return self._send(404, b"not found", "text/plain; charset=utf-8")

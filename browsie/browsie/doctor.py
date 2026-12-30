@@ -528,9 +528,13 @@ def check_public_base() -> None:
         return rec("OK", "`tailscale serve status` unreadable for this user: the PUBLIC_BASE scheme not checked")
     from .service import NOVNC_BASE, PORT_SPAN
     tls = https_ports(status)
-    interfaces = [str(p) for p in (BACKOFFICE_PORT, REMOTE_PORT)]
+    from .remote import one_address
+    one = one_address()   # /h on the back-office's address leads to the take-over page: its own port need not be served
+    interfaces = [str(p) for p in ((BACKOFFICE_PORT,) if one else (BACKOFFICE_PORT, REMOTE_PORT))]
     serve_https = (f"for p in {BACKOFFICE_PORT} {REMOTE_PORT} $(seq {NOVNC_BASE} {NOVNC_BASE + PORT_SPAN - 1}); do "
                    f"tailscale serve --bg --https=$p http://127.0.0.1:$p; done")
+    rec("OK", f"take-over page on the app's own address ({one}/h)" if one else
+        f"take-over page on its own port {REMOTE_PORT}: works, one more port to serve (one address: docs/deploy.md)")
     if host.endswith(".ts.net") and url.scheme != "https":
         rec("WARN", f"PUBLIC_BASE is http://{host}: browsers force https on every *.ts.net link (#10)",
             "the take-over page and the Neko links close the connection from the phone and from the other PCs "

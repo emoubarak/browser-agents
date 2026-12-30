@@ -677,3 +677,37 @@ def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():
 
 
 
+
+
+def test_live_panel_links_and_what_it_can_show():
+    """« Take over » opens the task's page in the app: the right link for each state, and a tab where a browser would refuse the frame."""
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    pkg = Path(app.__file__).parent
+    ui = (pkg / "static" / "ui.js").read_text()
+    cut = lambda name: re.search(rf"export (function {name}\(.*?\n}}\n)", ui, re.S).group(1)
+    js = cut("taskLive") + cut("canFrame") + """
+    const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(m + ': ' + JSON.stringify(a)); };
+    const t = { id: 4, identity: 'shop', vnc_url: 'http://h:1/', takeover_url: 'http://h:2/h/4/x', human: {} };
+    eq(taskLive(t).url, 'http://h:2/h/4/x', 'waiting'); eq(taskLive(t).takeover, true, 'waiting kind');
+    eq(taskLive({ ...t, human: { nopage: true } }).takeover, false, 'nothing to click');
+    eq(taskLive({ ...t, takeover_url: null }).url, 'http://h:1/', 'running');
+    eq(taskLive({ ...t, takeover_url: null, vnc_url: null }).url, '/wake/shop', 'asleep');
+    const ok = (u, p, want) => eq(canFrame(u, p), want, u + ' in ' + p);
+    ok('http://127.0.0.1:8095/h/1/x', 'http://127.0.0.1:8090/', true);
+    ok('/h/1/x', 'https://app.tail.ts.net/', true);
+    ok('https://pc.tail.ts.net:6301/', 'https://app.tail.ts.net/', true);
+    ok('http://pc.tail.ts.net:6301/', 'https://app.tail.ts.net/', false);
+    ok('https://pc.tail.ts.net:6301/', 'http://127.0.0.1:8090/', false);
+    ok('http://192.168.1.20:6301/', 'http://10.168.1.20:8090/', false);
+    ok('https://a.com/', 'https://b.com/', false);
+    """
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    page = (pkg / "page.html").read_text()
+    for ident in re.findall(r'\$\("#(live[a-z-]*)"\)', ui):   # every part the script drives is in the page
+        assert f'id="{ident}"' in page, ident

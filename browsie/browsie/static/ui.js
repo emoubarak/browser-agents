@@ -41,6 +41,9 @@ const PATHS = {
   "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   "bell-off": '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><line x1="2" x2="22" y1="2" y2="22"/>',
   "external": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  "panel": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  "expand": '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
+  "shrink": '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>',
   "book": '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
   "send": '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   "refresh": '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
@@ -568,6 +571,8 @@ async function openReconnect(profileName, site, back) {
     toast(r.existing ? `Login task #${r.id} is already open` : `Login task #${r.id} opened for ${r.site}`);
     await refreshInboxData();
     await openThread(r.id, back);
+    state.liveWanted = { id: r.id, until: Date.now() + LOGIN_OPENS_MS };   // once its page is shown: any drawing before would drop it
+    openWantedLogin();
   } catch (err) { toast(err.message); }
 }
 
@@ -1493,23 +1498,165 @@ function renderOutput(taskId, o) {
   `;
 }
 
+// ---------- LIVE PANEL: the task's page or an agent's browser, on the right of the app ----------
+const live = { frame: null, url: "", task: null, agent: "", takeover: false, ready: false, from: null, wait: 0, park: 0 };
+const LIVE_PARK_MS = 60000;      // a hidden window lets a live screen go after this: it streams video even unseen
+const LIVE_READY_MS = 9000;      // the take-over page says when it is there; past this, the panel says what to do
+const LOGIN_OPENS_MS = 90000;    // "Log back in": the page opens by itself if its browser is ready within this
+
+export function taskLive(t) {
+  const takeover = Boolean(t.takeover_url) && !t.human?.nopage;
+  return { url: takeover ? t.takeover_url : t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`, takeover, task: t.id, agent: t.identity };
+}
+
+function liveAttrs(l) {   // a real link: a middle click, or a page the panel cannot hold, opens a tab as before
+  return `href="${esc(l.url)}" target="_blank" rel="noopener" data-live="${l.takeover ? "takeover" : "screen"}" data-live-agent="${esc(l.agent)}"${l.task ? ` data-live-task="${l.task}"` : ""}`;
+}
+
+const panelFits = () => innerWidth >= 900 && !matchMedia("(pointer: coarse)").matches;   // the take-over page draws the same line
+
+// a browser shows a page inside another only under some conditions: no http inside https, and Neko's login cookie needs the
+// same site (the same host, or two names under one domain). Anything else opens a tab.
+export function canFrame(url, page) {
+  const u = new URL(url, page), p = new URL(page);
+  if (p.protocol === "https:" && u.protocol !== "https:") return false;
+  const parent = (h) => (/^[\d.]+$|:/.test(h) ? h : h.split(".").slice(1).join("."));
+  return u.hostname === p.hostname || (parent(u.hostname).includes(".") && parent(u.hostname) === parent(p.hostname) && !/^[\d.]+$/.test(u.hostname));
+}
+
+function frameable(l) {   // the wake page is ours, but it ends on the agent's own screen
+  const last = new URL(l.url, location.href).pathname.startsWith("/wake/") ? state.profiles.find((p) => p.name === l.agent)?.vnc_url : "";
+  return canFrame(last || l.url, location.href);
+}
+
+function followLive(e) {
+  const a = e.target.closest?.("a[data-live]");
+  if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const l = { url: a.href, takeover: a.dataset.live === "takeover", task: Number(a.dataset.liveTask) || null, agent: a.dataset.liveAgent };
+  if (panelFits() && frameable(l)) { e.preventDefault(); openLive(l); return; }
+  if (l.takeover && !panelFits()) {   // a phone: the page takes the whole screen of this tab, its arrow comes back here
+    e.preventDefault();
+    const u = new URL(l.url, location.href);
+    u.searchParams.set("from", "app");
+    location.assign(u.href);
+  }
+}
+
+function liveFrame() {
+  const u = new URL(live.url, location.href);
+  if (live.takeover) {
+    u.searchParams.set("embed", location.origin);
+    u.searchParams.set("theme", state.theme);
+    if (!u.searchParams.has("mode")) u.searchParams.set("mode", "pc");
+  }
+  const f = document.createElement("iframe");
+  f.title = live.takeover ? "The page this task is on" : "Live screen";
+  f.allow = "clipboard-read; clipboard-write; autoplay; fullscreen";
+  f.src = u.href;
+  f.addEventListener("load", () => { if (!live.takeover) $("#live-wait").hidden = true; f.focus(); });
+  return f;
+}
+
+function mountLive() {
+  live.frame?.remove();
+  live.ready = false;
+  $("#live-wait").hidden = false;
+  $("#live-wait").textContent = "Opening the page...";
+  live.frame = liveFrame();
+  $("#live-body").append(live.frame);
+  clearTimeout(live.wait);
+  if (live.takeover) live.wait = setTimeout(() => { if (!live.ready) $("#live-wait").textContent = "The page does not answer yet. Keep waiting, or open it in a new tab with the arrow above."; }, LIVE_READY_MS);
+}
+
+function openLive(l) {
+  const dlg = $("#live");
+  Object.assign(live, l, { from: document.activeElement?.closest?.("[data-live]") ? { task: l.task, agent: l.agent } : null });
+  setLiveWide(localStorage.getItem("live_wide") === "1");
+  $("#live-tab").href = l.url;
+  syncLive();
+  mountLive();
+  if (!dlg.open) showModalClean(dlg);
+}
+
+function setLiveWide(on) {
+  $("#live").classList.toggle("wide", on);
+  const b = $("#live-wide");
+  b.innerHTML = icon(on ? "shrink" : "expand", "sm");
+  b.title = on ? "Back to the side" : "Full window";
+  b.setAttribute("aria-label", b.title);
+  b.setAttribute("aria-pressed", String(on));
+}
+
+// the header follows the task: what to do now, and "Take over" when the AI stops while its screen is being watched
+function syncLive() {
+  if (!live.url) return;
+  const t = live.task ? findTaskById(live.task) : null;
+  const eff = t ? effectiveTaskState(t) : null;
+  $("#live-orb").innerHTML = renderOrb(getProfileOrb(live.agent), 28, eff ? eff.mood : profileMood(live.agent), `live-${live.agent}`);
+  $("#live-title").textContent = t ? taskTitle(t.goal) : pname(live.agent);
+  $("#live-say").textContent = live.takeover ? t?.human?.todo || "The page this task is on"
+    : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "The AI is working on this page. Watch, or stop the task to act yourself." : eff.label) : "This agent's browser, with its tabs and address bar";
+  $("#live-take").hidden = live.takeover || !t || !eff.waiting || !taskLive(t).takeover;
+}
+
+function closeLive() { const d = $("#live"); if (d.open) d.close(); }
+
+function liveClosed() {
+  const from = live.from;
+  live.frame?.remove();   // its page lets the tab go (pagehide): the AI, or another device, has it back at once
+  clearTimeout(live.wait); clearTimeout(live.park);
+  Object.assign(live, { frame: null, url: "", task: null, agent: "", takeover: false, from: null });
+  if (from && document.activeElement === document.body) $(`#stage a[data-live]${from.task ? `[data-live-task="${from.task}"]` : ""}`)?.focus();   // the browser gives the focus back itself, unless the list was drawn again meanwhile
+}
+
+function liveMessage(e) {   // what the take-over page says to the panel that shows it
+  if (!live.frame || e.source !== live.frame.contentWindow || !e.data || !e.data.browsie) return;
+  if (e.data.browsie === "ready") { live.ready = true; $("#live-wait").hidden = true; return; }
+  if (e.data.browsie === "leave") { $("#live [data-close-dialog]").focus(); return; }
+  const id = live.task;
+  if (e.data.browsie === "over" || e.data.browsie === "close") {
+    closeLive();
+    if (e.data.browsie === "over" && e.data.text) toast(String(e.data.text).slice(0, 200));
+    if (id && !(state.screen === "inbox" && e.data.browsie === "over")) openThread(id);
+    else refreshInboxData().then(scheduleRender).catch(() => {});
+  }
+}
+
+function parkLive() {
+  clearTimeout(live.park);
+  if (!live.url || live.takeover) return;   // the take-over page stops by itself when hidden
+  if (document.hidden) live.park = setTimeout(() => { live.frame?.remove(); live.frame = null; }, LIVE_PARK_MS);
+  else if (!live.frame) mountLive();
+}
+
+function openWantedLogin() {   // "Log back in" was pressed: its page opens as soon as the agent's browser is ready
+  const w = state.liveWanted;
+  if (!w) return;
+  if (Date.now() > w.until || state.screen !== "thread" || state.selectedTaskId !== w.id) { state.liveWanted = null; return; }
+  const t = findTaskById(w.id);
+  if (!t?.takeover_url || $("dialog[open]")) return;
+  state.liveWanted = null;
+  const l = taskLive(t);
+  if (l.takeover && panelFits() && frameable(l)) openLive(l);
+}
+
 // ---------- SHARED LIST COMPONENTS (NO INLINE ACCORDIONS: EVERY CLICK OPENS A THREAD) ----------
 function renderInboxCard(t) {
   const eff = effectiveTaskState(t);
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
-  const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
+  const liveLink = liveAttrs(taskLive(t));
   const liveStart = (eff.running || eff.key === "starting") ? (t.launch_at || t.updated_at || t.created_at) : 0;
   const btn = eff.waiting && t.human?.nopage
     ? `<button type="button" class="btn pri sm" data-open-thread="${t.id}">See the text</button>`
     : eff.waiting && t.needs_human
-    ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>`
+    ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} Take over</a>`
     : eff.waiting
       ? `<button type="button" class="btn pri sm" data-open-thread="${t.id}">See the result</button>`
       : canLaunchTask(t, eff)
         ? `<button type="button" class="btn ${eff.failed || eff.paused ? "pri" : "subtle"} sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.key === "paused" ? "Resume" : "Run now"}</button>`
         : eff.running
-          ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Watch live</a>`
+          ? `<a class="btn subtle sm" ${liveLink}>${icon("monitor", "sm")} Watch live</a>`
           : "";
 
   return `
@@ -2128,7 +2275,7 @@ function renderThreadScreen() {
   const waiting = eff.waiting;
   const isEnded = eff.ended;
   const isActive = eff.running || eff.queued || waiting;
-  const liveHref = t.takeover_url || t.vnc_url || `/wake/${encodeURIComponent(t.identity)}`;
+  const liveLink = liveAttrs(taskLive(t));
   const shotBase = t.last_shot ? `/api/shots/${t.id}/${encodeURIComponent(t.last_shot)}` : "";
   const shotUrl = shotBase ? (liveShotSrc.get(shotBase) || shotBase) : "";
   const canLaunch = canLaunchTask(t, eff);
@@ -2184,7 +2331,7 @@ function renderThreadScreen() {
           </div>
         </div>
         <div class="vh-right">
-          ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm" href="${esc(liveHref)}" target="_blank" rel="noopener" aria-label="Watch live">${icon("monitor", "sm")} <span class="btn-lbl">Watch live</span></a>` : ""}
+          ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm" ${liveLink} aria-label="Watch live">${icon("monitor", "sm")} <span class="btn-lbl">Watch live</span></a>` : ""}
           ${canLaunch && !inCard ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
           ${!isEnded && !t.wish && (waiting || !inCard) ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}" aria-label="Stop">${icon("square", "sm")} <span class="btn-lbl">Stop</span></button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy the command that reopens this session in a terminal" aria-label="Copy session command">${icon("copy", "sm")}</button>` : ""}
@@ -2269,7 +2416,7 @@ function renderThreadScreen() {
                   ` : ""}
                   ${showShotHere ? `
                     <figure class="shot-frame${isReceipt ? " proof" : ""}">
-                      <a href="${esc(eff.running || waiting ? liveHref : shotBase)}" target="_blank" rel="noopener" aria-label="${isReceipt ? "Open the last screenshot" : "Open the page"}">
+                      <a ${eff.running || waiting ? liveLink : `href="${esc(shotBase)}" target="_blank" rel="noopener"`} aria-label="${isReceipt ? "Open the last screenshot" : "Open the page"}">
                         <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="${isReceipt ? "Page at the end of the task" : "Page this task is on"}">
                       </a>
                       ${isReceipt ? `<figcaption>Page at the end of the task</figcaption>` : ""}
@@ -2295,7 +2442,7 @@ function renderThreadScreen() {
             <p class="takeover-say">${esc(t.status === "a_verifier" ? "Read the result, then tap Done." : t.human?.todo || eff.label)}</p>
             ${ownDetail(t, eff.label) ? `<div class="hc-detail">${esc(ownDetail(t, eff.label))}</div>` : ""}
             <div class="hc-acts">
-              ${hasPage ? `<a class="btn pri sm" href="${esc(liveHref)}" target="_blank" rel="noopener">${icon("external", "sm")} Take over</a>` : ""}
+              ${hasPage ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} Take over</a>` : ""}
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">Done</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
             </div>
@@ -2516,10 +2663,11 @@ function renderAgentScreen(profile) {
   const isStarting = profile.desired === "running" && profile.observed !== "running";
   const canStop = profile.observed === "running" || profile.desired === "running";
 
+  const screenOf = (url) => liveAttrs({ url, takeover: false, task: null, agent: profile.name });
   const openScreenBtn = isRunning && profile.vnc_url
-    ? `<a class="btn subtle sm" href="${esc(profile.vnc_url)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Open screen</a>`
+    ? `<a class="btn subtle sm" ${screenOf(profile.vnc_url)}>${icon("monitor", "sm")} Open screen</a>`
     : isAsleep
-      ? `<a class="btn subtle sm" href="/wake/${encodeURIComponent(profile.name)}" target="_blank" rel="noopener">${icon("monitor", "sm")} Wake screen</a>`
+      ? `<a class="btn subtle sm" ${screenOf(`/wake/${encodeURIComponent(profile.name)}`)}>${icon("monitor", "sm")} Wake screen</a>`
       : isStarting
         ? `<button type="button" class="btn subtle sm" disabled>Starting...</button>`
         : `<button type="button" class="btn subtle sm" id="btn-ag-start">${icon("play", "sm")} Start browser</button>`;
@@ -4557,6 +4705,8 @@ function render(force = true) {
   const openDetKeys = sameView ? new Set($$("details[open][data-det-key]", stage).map((d) => d.dataset.detKey)) : null;
 
   updateSidebarChrome();
+  syncLive();
+  openWantedLogin();
   let nextHtml = "";
   if (state.screen === "inbox") nextHtml = renderInboxScreen();
   else if (state.screen === "new") nextHtml = renderNewThreadScreen();
@@ -4647,6 +4797,13 @@ function init() {
   $("#btn-theme-mob").addEventListener("click", flipTheme);
 
   $$("[data-close-dialog]").forEach((b) => b.addEventListener("click", () => b.closest("dialog")?.close()));
+  document.addEventListener("click", followLive);
+  document.addEventListener("visibilitychange", parkLive);
+  window.addEventListener("message", liveMessage);
+  $("#live").addEventListener("close", liveClosed);
+  $("#live-wide").addEventListener("click", () => { const on = !$("#live").classList.contains("wide"); localStorage.setItem("live_wide", on ? "1" : "0"); setLiveWide(on); live.frame?.focus(); });
+  $("#live-tab").addEventListener("click", () => setTimeout(closeLive, 0));   // one place drives the page at a time
+  $("#live-take").addEventListener("click", () => { const t = findTaskById(live.task); if (t) openLive(taskLive(t)); });
   $$("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
   // New Agent modal live inputs
@@ -4742,6 +4899,7 @@ function init() {
   const syncFromHistory = async () => {
     if (location.hash === lastHistHash) return;
     lastHistHash = location.hash;
+    closeLive();
     await applyInitialHash(false);
     render();
   };

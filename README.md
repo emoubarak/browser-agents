@@ -25,7 +25,7 @@
 ## Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Browsie walkthrough: the To do list, a task paused before the final click, the Done confirmation, the receipt of a finished task, and Settings" width="860">
+  <img src="docs/assets/demo.gif" alt="Browsie walkthrough: the To do list, a task paused before the final click and taken over in a panel beside the list, the Done confirmation, the receipt of a finished task, and Settings" width="860">
   <br><sub>Real back-office capture with sample tasks: a task pauses before Publish, you check it and tap Done, and its receipt keeps the result.</sub>
 </p>
 
@@ -42,7 +42,7 @@ Most browser automation breaks the moment a session expires or a site asks for a
   </picture>
 </p>
 
-When a run hits a login, captcha, 2FA prompt, or final button, tap **Take over** in the back-office (or open `/wake/<name>` to wake a profile browser) to control the live tab from your phone with **Task details**, **Done**, **Skip** (`Skip this step`), or **Hand back to the AI**. Expired sessions and blocked sites also expose **Log back in** in the back-office, plus **Full result** and **Lift pause** in Telegram alerts.
+When a run hits a login, captcha, 2FA prompt, or final button, tap **Take over** in the back-office (or open `/wake/<name>` to wake a profile browser) to control the live tab, in a panel beside your tasks on a computer or full screen on your phone, with **Task details**, **Done**, **Skip** (`Skip this step`), or **Hand back to the AI**. Expired sessions and blocked sites also expose **Log back in** in the back-office, plus **Full result** and **Lift pause** in Telegram alerts.
 
 ### Any harness, any provider, any model
 

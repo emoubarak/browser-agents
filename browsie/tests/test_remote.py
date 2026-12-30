@@ -5,6 +5,7 @@ emulated size goes when the page is done with. Then the audit of 2026-10-10 (R1-
 at a time, an ended task shows an English page, errors are English, a draft is never dragged, a lone tap waits for a possible double
 tap (the JS run in node)."""
 import html as htmllib
+import io
 import json
 import re
 import shutil
@@ -1812,3 +1813,67 @@ def test_the_page_font_is_served_without_a_token_and_nothing_else_is():
         assert get("/static/vendor/fonts/../../../remote.py")[0] == 404
     finally:
         srv.shutdown()
+
+
+def test_the_links_follow_the_one_address_only_when_it_leads_here(page, monkeypatch):
+    """/h on the back-office's own address routed to this page: the links use it. The check asks for a word only this process knows."""
+    tid, base, _ = page
+    here = base.split("/h/")[0]
+    monkeypatch.setenv("PUBLIC_BASE", "http://127.0.0.1")
+    own = f"http://127.0.0.1:{remote.REMOTE_PORT}/h/{tid}/"
+    assert remote.link(tid).startswith(own)
+    monkeypatch.setenv("BACKOFFICE_URL", here)
+    assert remote.check_base() == here and remote.link(tid).startswith(f"{here}/h/{tid}/")
+    monkeypatch.setattr(remote, "PROBE", "another-process")
+    monkeypatch.setattr(remote.Handler, "do_GET", lambda self: self._send(404, b"not found"))   # /h is no longer routed here
+    assert remote.check_base() == "" and remote.link(tid).startswith(own)
+    (remote.TOKENS / "base").write_text(here)
+    monkeypatch.setenv("BACKOFFICE_URL", "http://127.0.0.1:9")   # another address, and it does not answer
+    assert remote.check_base() == ""
+    (remote.TOKENS / "base").write_text("http://127.0.0.1:9")   # the network is down for a moment: nothing changes
+    assert remote.check_base() == "http://127.0.0.1:9"
+
+
+def test_the_one_address_is_refused_when_neko_would_not_show_there(page, monkeypatch):
+    monkeypatch.setenv("BACKOFFICE_URL", "https://app.example.net")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=0: io.BytesIO(remote.PROBE.encode()))
+    monkeypatch.setenv("PUBLIC_BASE", "http://100.1.2.3")
+    assert remote.check_base() == ""
+    monkeypatch.setenv("PUBLIC_BASE", "https://pc.example.net")
+    assert remote.check_base() == "https://app.example.net"
+
+
+def test_an_address_that_does_not_speak_http_never_raises(page, monkeypatch):
+    import http.client
+    monkeypatch.setenv("BACKOFFICE_URL", "http://127.0.0.1:9")
+
+    def broken(url, timeout=0):
+        raise http.client.BadStatusLine("SSH-2.0")
+    monkeypatch.setattr(urllib.request, "urlopen", broken)
+    assert remote.check_base() == ""
+
+
+def test_an_ended_task_closes_the_panel_and_the_font_needs_no_password(page, tmpdb):
+    tid, base, _ = page
+    here = base.split("/h/")[0]
+    assert urllib.request.urlopen(f"{here}/h/geist.woff2").headers["Content-Type"] == "font/woff2"
+    assert '"/h/geist.woff2"' in remote.page_html() and "/static/" not in remote.page_html()
+    gone = remote.gone_page(tid, tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()).decode()
+    assert "browsie: 'over'" in gone and "{browsie" in gone
+
+
+def test_the_probe_word_opens_nothing_else(page):
+    _, base, _ = page
+    here = base.split("/h/")[0]
+    assert urllib.request.urlopen(f"{here}/h/0/{remote.PROBE}").read().decode() == remote.PROBE
+    for path in ("/h/0/wrong", f"/h/0/{remote.PROBE}/shot"):
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(here + path)
+        assert err.value.code == 404
+
+
+def test_the_page_knows_when_the_app_shows_it():
+    html = remote.page_html()
+    assert 'tell("ready")' in html and 'tell("over", msg)' in html and 'tell("close")' in html
+    assert "postMessage({browsie: what, text: text || \"\"}, EMBED)" in html   # only to the page that asked, never "*"
+    assert 'location.search = "?mode=' not in html and 'href="?mode=neko\\"' not in html   # a view switch keeps the panel and its theme

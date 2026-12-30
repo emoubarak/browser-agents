@@ -246,13 +246,22 @@ service before), so an older version left in a tab is replaced, never kept. On t
 focused. In Neko nothing changes: Neko streams the whole screen, the native list shows in its video and is usable there (measured). A draft to validate keeps its desktop size (X drops its drafts when the layout turns mobile): the phone
 shows it scaled down, pinch or double-tap to zoom, one finger to pan, a swipe past the edge scrolls the page. Every view has
 the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; on a final click to validate, it ends the task; both ask a second tap), « Hand back to the AI » (a text, the IA takes the page back), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
-`?mode=pc`, `?mode=neko`). One device drives at a time: another one that opens the link sees « Page already open on another device »
+`?mode=pc`, `?mode=neko`). **Where it opens**: in the back-office on a computer (a window 900 px wide or more, no touch screen), « Take over »,
+« Watch live », « Open screen » and « Wake screen » open a panel on the right of the app (70 % of the window, a button for the full
+window, remembered). Its header keeps the task's title and the sentence of what to do; the page is loaded with `?embed=<the app's origin>`
+and tells the panel when it is there and when the step is over (`postMessage`): the panel then closes on its own. While the AI works, the
+panel shows Neko; when the task stops for a human, « Take over » appears in the same header. « Log back in » opens the site's login page by
+itself once the agent's browser is up (90 s at most). Closing the panel lets the page go at once; a hidden window lets a live screen go after
+a minute (Neko opened from « Full browser » too). F6 brings the keyboard back from the page to the panel's buttons. When the task's page was closed
+meanwhile, the panel stays and offers the full browser. On a phone the page takes the whole tab, with an arrow back to the app (`?from=app`). A Ctrl+click, or a screen the browser would
+refuse to show inside the app (another site, http inside https), opens a tab. One device drives at a time: another one that opens the link sees « Page already open on another device »
 and « Take over here »; it gets the page by itself once the first one has been silent for 8 s (it asks every 1.5 s), or at once when the
 first one's page closes (`pagehide` sends `/leave`, honoured only from the device that holds the page; switching apps to read an SMS is
 not a close). Served by the reconciler on `127.0.0.1:REMOTE_PORT` (the page is read again when its file changes; new engine code waits for a
 take-over in use before the reconciler restarts, at most 30 min, acting on nothing meanwhile: #95)
 (the back-office port + 5: 8095 here, 8195 for my-project) and reached over Tailscale like the other ports (the page and
-Neko must share the host of `PUBLIC_BASE`: Neko's login cookie is not sent cross-site); a link holds a random token per
+Neko must share the host of `PUBLIC_BASE`: Neko's login cookie is not sent cross-site), or under the back-office's own address when `/h`
+is routed there (« One address » in `docs/deploy.md`: the reconciler checks every 5 min, the links follow); a link holds a random token per
 task and works only while the task waits for a human. The tab gets its desktop size back when the page is done with
 (or after 2 min alone), and Neko resets it. Tried 2026-10-09 on an iPhone, in Telegram, on eBay's sign-in
 page; 2026-10-10 on a PC on an X composer; the 2026-11-21 page on a test task (Taobao mobile login) in a headless Chrome playing the Pixel 8 Pro

@@ -630,6 +630,8 @@ def doctor_summary() -> dict:
 def _slow_facts() -> None:
     con = db.connect()
     try:
+        from . import remote
+        remote.check_base()   # does the back-office's own address lead to the take-over page (/h)? the links follow
         for key, fn in (("public_ip", public_ip), ("exit_tz", refresh_exit_tz), ("doctor", doctor_summary)):
             try:
                 db.set_meta(con, key, fn())

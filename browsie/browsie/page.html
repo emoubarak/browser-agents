@@ -206,6 +206,26 @@
     </form>
   </dialog>
 
+  <!-- LIVE PANEL: a task's page, or an agent's browser -->
+  <dialog class="live" id="live" aria-labelledby="live-title" aria-describedby="live-say">
+    <header class="live-head">
+      <div id="live-orb"></div>
+      <div class="live-info">
+        <h2 id="live-title"></h2>
+        <p id="live-say" role="status"></p>
+      </div>
+      <button type="button" class="btn pri sm" id="live-take" hidden>Take over</button>
+      <button type="button" class="icon-btn" id="live-wide"></button>
+      <a class="icon-btn" id="live-tab" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">
+        <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+      </a>
+      <button type="button" class="icon-btn" data-close-dialog title="Close" aria-label="Close">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </header>
+    <div class="live-body" id="live-body"><p class="live-wait" id="live-wait" role="status"></p></div>
+  </dialog>
+
   <!-- MODAL: CONFIRM -->
   <dialog class="modal modal-sm" id="modal-confirm" aria-labelledby="cf-title">
     <div class="modal-head">
