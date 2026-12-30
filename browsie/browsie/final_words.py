@@ -4,7 +4,16 @@ bin/browser-attach, which is the one that clicks): one list, one rule, so a word
 
 Standard library only and nothing run at import: bin/browser-attach loads this file on its own (it never imports media.py,
 which pulls in runtime.py and its environment)."""
+import os
 import re
+
+
+def bypass() -> bool:
+    """« Bypass all approvals » (BYPASS_APPROVALS=1 in Settings, off by default): the user chose to let the agent make
+    the final clicks itself, on every site. The rule below then refuses nothing. runtime.bypass_enabled() is the same
+    switch with the instance's .env loaded first."""
+    return (os.environ.get("BYPASS_APPROVALS") or "").strip().lower() in ("1", "true", "on", "yes")
+
 
 # Neither `admin click` nor `admin upload --click` nor `admin read --click` ever presses a control that says one of
 # these (its own text and aria-label are read, not only the label asked for).
@@ -34,12 +43,21 @@ def _read_by_final(words: str, reading: bool) -> str:
     return _SECTION.sub(" ", words) if reading else words
 
 
-def is_final(words: str, reading: bool = False) -> bool:
+def says_final(words: str, reading: bool = False) -> bool:
+    """The words alone, whatever the bypass switch says (what the timeline records, media.click's X check)."""
     return bool(FINAL.search(_read_by_final(words, reading)))
 
 
+def is_final(words: str, reading: bool = False) -> bool:
+    """A click kept for the human: words of a final action, unless the user turned approvals off."""
+    return not bypass() and says_final(words, reading)
+
+
 def final_word(words: str, reading: bool = False) -> str | None:
-    """The word that makes `words` a final click (for the message), or None."""
+    """The word that makes `words` a final click (for the message), or None (always None when approvals
+    are bypassed)."""
+    if bypass():
+        return None
     m = FINAL.search(_read_by_final(words, reading))
     return m.group(0).lower() if m else None
 

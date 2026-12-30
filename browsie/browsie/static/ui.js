@@ -502,6 +502,28 @@ export function effectiveTaskState(t) {
   return { key: "waiting_cli", label: "Waiting", tone: "mut", mood: "idle", active: false, queued: true, running: false, failed: false, waiting: false, paused: false, ended: false };
 }
 
+// quiet tests are hidden from every list, so the counts leave them out too, unless the list shows them
+function runCount(withQuiet = false) {
+  const h = state.health;
+  return h ? Math.max(0, (h.tasks_total || 0) - (withQuiet ? 0 : (h.tasks_quiet || 0))) : 0;
+}
+const fmtCount = (n) => (n ? Number(n).toLocaleString("en-US") : "");
+
+// accounts whose session expired, one line per site, minus those a waiting login task already shows
+function lostSessions() {
+  return state.profiles.flatMap((p) => (p.account_status || []).filter((a) => a.state === "lost").map((a) => ({ profile: p.name, site: a.site })))
+    .filter((l) => !state.activeTasks.some((t) => t.identity === l.profile && `${t.goal || ""} ${t.detail || ""}`.includes(l.site) && effectiveTaskState(t).waiting));
+}
+
+async function openReconnect(profileName, site, back) {
+  try {
+    const r = await apiCall("POST", `/api/profiles/${encodeURIComponent(profileName)}/reconnect`, { site });
+    toast(r.existing ? `Reconnect thread #${r.id} already open` : `Reconnect thread #${r.id} opened for ${r.site}`);
+    await refreshInboxData();
+    await openThread(r.id, back);
+  } catch (err) { toast(err.message); }
+}
+
 function needsTasks(profileName = null) {
   return state.activeTasks.filter((t) => {
     if (profileName && t.identity !== profileName) return false;
@@ -1190,7 +1212,7 @@ function updateSidebarChrome() {
   $("#nav-inbox-count").textContent = String(needsN);
   $("#nav-inbox-count").classList.toggle("warn", needsN > 0);
   $("#nav-room-count").textContent = String(state.profiles.length);
-  $("#nav-runs-count").textContent = state.health?.tasks_total ? Number(state.health.tasks_total).toLocaleString("en-US") : "";
+  $("#nav-runs-count").textContent = fmtCount(runCount());
   $("#mob-inbox-dot").classList.toggle("hidden", needsN === 0);
 
   $("#nav-inbox").classList.toggle("active", state.screen === "inbox");
@@ -1777,6 +1799,7 @@ function renderNewTaskComposer(targetProfileName, inline = false) {
                 <span>${esc(c.label)}</span>${icon("x", "sm")}
               </button>
             `).join("")}
+            ${state.health?.bypass ? `<span class="state-chip warn" title="The agent makes final clicks without asking. Change it in Settings, Approvals.">Bypass on</span>` : ""}
           </div>
           <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
         </div>
@@ -1823,6 +1846,7 @@ function renderThreadReplyComposer(t) {
 function renderInboxScreen() {
   const needs = needsTasks();
   const running = runningTasks();
+  const lost = lostSessions();
   const activeCount = state.profiles.filter((p) => p.observed === "running").length;
   const asleepCount = state.profiles.length - activeCount;
 
@@ -1832,7 +1856,7 @@ function renderInboxScreen() {
         <div class="vh-left">
           <div>
             <h1 class="vh-title">Inbox</h1>
-            <div class="vh-sub">${needs.length ? `${needs.length} waiting on your action` : running.length ? `${running.length} active right now` : "Nothing waiting on you"}</div>
+            <div class="vh-sub">${needs.length ? `${needs.length} waiting on your action` : lost.length ? `${lost.length} expired ${lost.length === 1 ? "session" : "sessions"}` : running.length ? `${running.length} active right now` : "Nothing waiting on you"}</div>
           </div>
         </div>
         <div class="vh-right">
@@ -1849,7 +1873,7 @@ function renderInboxScreen() {
               <div class="section-bar"><span class="section-title">Needs your action</span><span class="section-meta">${needs.length} waiting</span></div>
               ${needs.map((t) => renderInboxCard(t)).join("")}
             `
-            : !running.length
+            : !running.length && !lost.length
               ? `<div class="calm-strip">
                    <div class="calm-strip-left">
                      <span class="live-dot ok"></span>
@@ -1861,6 +1885,22 @@ function renderInboxScreen() {
               : ""
         }
 
+        ${state.loaded && lost.length ? `
+          <div class="section-bar"><span class="section-title">Expired sessions</span><span class="section-meta">${lost.length}</span></div>
+          ${lost.map((l) => `
+            <div class="run-row">
+              <div class="run-top">
+                <span class="live-dot warn"></span>
+                <div class="run-info">
+                  <div class="run-goal">${esc(pname(l.profile))} is signed out of ${esc(l.site)}</div>
+                  <div class="run-sub">Its tasks on this site will stop at the login page.</div>
+                </div>
+                <div class="acct-acts"><button type="button" class="btn subtle sm" data-inbox-reconnect="${esc(l.profile)}" data-site="${esc(l.site)}">Log back in</button></div>
+              </div>
+            </div>
+          `).join("")}
+        ` : ""}
+
         ${running.length ? `
           <div class="section-bar"><span class="section-title">Running and queued</span><span class="section-meta">${running.length} active</span></div>
           ${running.map((t) => renderInboxCard(t)).join("")}
@@ -1869,7 +1909,7 @@ function renderInboxScreen() {
         ${!needs.length && state.inboxPreview.length ? `
           <div class="section-bar">
             <span class="section-title">Recent threads</span>
-            <button type="button" class="btn ghost sm" id="btn-jump-runs-2">All ${state.health?.tasks_total ? Number(state.health.tasks_total).toLocaleString("en-US") : ""} runs</button>
+            <button type="button" class="btn ghost sm" id="btn-jump-runs-2">All ${fmtCount(runCount())} runs</button>
           </div>
           ${renderThreadRowList(state.inboxPreview, true)}
         ` : ""}
@@ -2161,10 +2201,10 @@ function renderThreadScreen() {
               : ""
           }
           ${canLaunch ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.paused ? "Resume" : "Run now"}</button>` : ""}
-          ${!isEnded && !t.wish ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Stop</button>` : ""}
+          ${!isEnded && !t.wish ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}" aria-label="Stop">${icon("square", "sm")} <span class="btn-lbl">Stop</span></button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy CLI session" aria-label="Copy session">${icon("copy", "sm")}</button>` : ""}
           ${isEnded && t.wish !== "delete" ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete thread" aria-label="Delete thread">${icon("trash", "sm")}</button>` : ""}
-          <button type="button" class="btn ghost sm" id="btn-thread-new">${icon("plus", "sm")} New</button>
+          <button type="button" class="btn ghost sm" id="btn-thread-new" aria-label="New task">${icon("plus", "sm")} <span class="btn-lbl">New</span></button>
         </div>
       </div>
     </header>
@@ -2362,7 +2402,7 @@ function renderRunsScreen() {
         <div class="vh-left">
           <div>
             <h1 class="vh-title">Runs</h1>
-            <div class="vh-sub">${state.health?.tasks_total ? `${Number(state.health.tasks_total).toLocaleString("en-US")} recorded threads across ${state.profiles.length} agents` : "Search and inspect task history"}</div>
+            <div class="vh-sub">${runCount(f.quiet) ? `${fmtCount(runCount(f.quiet))} recorded threads across ${state.profiles.length} agents` : "Search and inspect task history"}</div>
           </div>
         </div>
       </div>
@@ -2540,7 +2580,7 @@ function renderAgentScreen(profile) {
           ` : ""}
 
           <div class="section-bar">
-            <span class="section-title">Threads (${profile.tasks || 0})</span>
+            <span class="section-title">Threads (${Math.max(0, (profile.tasks || 0) - (state.agentShowQuiet ? 0 : (profile.tasks_quiet || 0)))})</span>
             <button type="button" class="skill-chip${state.agentShowQuiet ? " active" : ""}" id="btn-ag-quiet">Include quiet tests</button>
           </div>
 
@@ -3157,7 +3197,7 @@ function renderSettingsScreen() {
                   ? (state.revealIp ? `<span>${esc(h.public_ip)}</span><button type="button" class="btn ghost sm" id="btn-toggle-ip">Hide</button>` : `<span>Hidden</span><button type="button" class="btn subtle sm" id="btn-toggle-ip">Reveal IP</button>`)
                   : "Not reported"}
               </div>
-              <div class="out-k">Total history</div><div class="out-v">${h ? Number(h.tasks_total).toLocaleString("en-US") : "..."} runs</div>
+              <div class="out-k">Total history</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} runs${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
               <div class="out-k">Pending updates</div><div class="out-v">${h?.pending?.count || 0}</div>
             </div>
           </section>
@@ -3200,7 +3240,7 @@ function renderSettingsScreen() {
     const items = sd?.items || [];
     const pending = sd?.pending || [];
     const q = state.settingsSearch.trim().toLowerCase();
-    const coreIds = new Set(["ai", "phone", "links", "launch", "local", "orch"]);
+    const coreIds = new Set(["ai", "phone", "links", "approvals", "launch", "local", "orch"]);
     const visibleGroups = groups.filter((g) => {
       const gItems = items.filter((i) => i.group === g.key && (!q || i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q)));
       if (!gItems.length) return false;
@@ -3808,6 +3848,9 @@ function bindStageEvents() {
   $("#btn-room-new", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-create", stage)?.addEventListener("click", openNewCompModal);
   $("#btn-day1-settings", stage)?.addEventListener("click", () => navigateTo("settings"));
+  stage.querySelectorAll("[data-inbox-reconnect]").forEach((b) => {
+    b.addEventListener("click", () => openReconnect(b.dataset.inboxReconnect, b.dataset.site, { screen: "inbox" }));
+  });
   $("#btn-jump-runs", stage)?.addEventListener("click", () => navigateTo("runs"));
   $("#btn-jump-runs-2", stage)?.addEventListener("click", () => navigateTo("runs"));
   $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
@@ -3957,15 +4000,7 @@ function bindStageEvents() {
       });
     });
     stage.querySelectorAll("[data-reconnect-site]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const site = b.dataset.reconnectSite;
-        try {
-          const r = await apiCall("POST", `/api/profiles/${encodeURIComponent(pName)}/reconnect`, { site });
-          toast(r.existing ? `Reconnect thread #${r.id} already open` : `Reconnect thread #${r.id} opened for ${r.site}`);
-          await refreshInboxData();
-          await openThread(r.id, { screen: "agent", agent: pName });
-        } catch (err) { toast(err.message); }
-      });
+      b.addEventListener("click", () => openReconnect(pName, b.dataset.reconnectSite, { screen: "agent", agent: pName }));
     });
     stage.querySelectorAll("[data-rm-site]").forEach((b) => {
       b.addEventListener("click", async () => {
@@ -4461,7 +4496,10 @@ function bindStageEvents() {
       } catch (err) { toast(err.message); }
     };
     const erased = keys.filter((k) => payload[k] === null);
-    if (erased.length) confirmAction("Clear settings from .env?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
+    if (payload.BYPASS_APPROVALS === "1") confirmAction("Turn on bypass?",
+      "The agent will publish, send, buy and delete without asking, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick the agent." + (erased.length ? ` This also clears from .env: ${erased.join(", ")}.` : ""),
+      doSave, "Bypass approvals");
+    else if (erased.length) confirmAction("Clear settings from .env?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
     else await doSave();
   });
 }

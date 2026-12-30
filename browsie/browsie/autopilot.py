@@ -6,7 +6,8 @@ Nothing here trusts the model. Every answer goes through `validate`:
 - several pages at once only from links actually seen on pages (a bulk read of invented URLs is refused);
 - a jev goal that publishes, posts, sends, buys, pays, orders or deletes becomes `a_valider` (the human clicks); in a
   read-only run, a goal that fills, types, logs in or contacts is refused; every goal gets a code-owned suffix that
-  forbids such buttons, and a step whose actions show one anyway stops the run;
+  forbids such buttons, and a step whose actions show one anyway stops the run. With approvals bypassed
+  (BYPASS_APPROVALS=1) and `--mode act`, none of that applies: the run makes the click the task asks for;
 - a result must cite pages that were read (evidence), and it is only PROPOSED (`a_verifier`): never `termine`;
 - budgets (decisions, pages, jev steps, wall time, dollars), loop detection, task status re-read every turn.
 After each step the landing page is checked again: a click or a redirect that left the allowed sites stops the run,
@@ -66,6 +67,7 @@ class State:
     sites: list[str]
     mode: str = "read"
     hint: str | None = None
+    bypass: callable = bool  # the user turned approvals off (runtime.bypass_enabled, asked at each step); a read-only run stays read-only
     limits: Limits = field(default_factory=Limits)
     notes: str = ""
     history: list = field(default_factory=list)
@@ -80,6 +82,11 @@ class State:
     resumed: bool = False
     paused: callable = None                        # url -> minutes left of a site's cooldown (0 if none)
     summary: dict | None = None                    # the run's last summary, kept even when a signal cuts it short
+
+    @property
+    def free(self) -> bool:
+        """The run may publish, send, buy or delete by itself."""
+        return self.mode == "act" and bool(self.bypass())
 
 
 # ---- sites and URLs ------------------------------------------------------------------------------------------------
@@ -260,7 +267,7 @@ def validate(raw: dict, st: State) -> dict:
             raise Refused("jev needs \"goal\": one narrow goal with its stop condition")
         if len(goal) > 500:
             raise Refused("the jev goal is too long: one narrow goal, under 500 characters")
-        if IRREVERSIBLE_GOAL.search(goal) and not CONSENT.search(goal):   # a cookie banner's "Confirmer mes choix" is browsing
+        if not st.free and IRREVERSIBLE_GOAL.search(goal) and not CONSENT.search(goal):   # a cookie banner's "Confirmer mes choix" is browsing
             return {"action": "a_valider", "why": d["why"], "notes": d["notes"], "url": url,
                     "detail": f"ready, the final click is yours: {goal}", "converted": True}
         if st.mode == "read" and FORM_GOAL.search(goal):
@@ -383,6 +390,10 @@ def context(st: State, elapsed: float, cost: float) -> dict:
                        "(keep titles, names and quotes as the pages show them), unless the task itself asks for a text in another language")
     if st.mode == "read":
         ctx["mode_rules"] = "read-only: no filling, typing, logging in, contacting or posting; jev only to navigate"
+    if st.free:
+        ctx["approvals"] = ("off: the user lets you publish, post, send, submit, buy, pay, order or delete without asking. This "
+                            "replaces the rule about irreversible actions: when the task asks for one, do it with a jev step "
+                            "instead of a_valider, and only what the task asks")
     if st.hint:
         ctx["hint_from_supervisor"] = st.hint
     if st.resumed:
@@ -520,7 +531,7 @@ def run(st: State, h: Hooks) -> dict:
             elif d["action"] == "jev":
                 st.executed[action_key(d)] = st.steps + 1
                 st.steps += 1
-                out = h.step(d["url"], d["goal"] + GOAL_SUFFIX)
+                out = h.step(d["url"], d["goal"] + ("" if st.free else GOAL_SUFFIX))
                 final = out.get("url")
                 clicked = [a for a in out.get("actions") or []
                            if isinstance(a, str) and IRREVERSIBLE_BUTTON.search(a) and not CONSENT.search(a)]
@@ -535,7 +546,7 @@ def run(st: State, h: Hooks) -> dict:
                     outcome, reason, stop = "offline", out["error"], True
                 elif out.get("needs"):
                     outcome, reason, stop = "human", f"{out['needs']} at {final}", True
-                elif clicked:
+                elif clicked and not st.free:
                     outcome, reason, stop = "escalate", f"the agent clicked {clicked[0]!r}: check what it did", True
                 elif final and not allowed(final, st.sites):
                     outcome, reason, stop = "escalate", f"the step landed off the allowed sites: {final}", True

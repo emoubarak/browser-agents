@@ -1206,6 +1206,8 @@ def cmd_upload(a) -> None:
     """Put files into the page the task's last `admin jev --keep` step left open: its file input, or the file chooser
     a button opens (--click LABEL; intercepted, no dialog). Files by name, from the task's files or /files."""
     from . import media
+    from .runtime import bypass_enabled
+    bypass_enabled()   # .env loaded: media.py reads the switch
     con = db.connect()
     if get_task(con, a.id)["shared"]:   # before looking for its page: the files could never reach that browser
         sys.exit(f"task {a.id} {SHARED_NO_FILES}")
@@ -1271,8 +1273,12 @@ def _kept_page(con, tid: int):
 
 def cmd_click(a) -> None:
     """Click a button of the page the task's last `admin jev --keep` step left open (« Next » in a site's own media
-    editor...). The final click (Post, Send, Buy, Delete...) is refused: it stays the human's (a_valider)."""
+    editor...). The final click (Post, Send, Buy, Delete...) is refused: it stays the human's (a_valider), unless the
+    user turned approvals off (runtime.bypass_enabled)."""
     from . import media
+    from .final_words import says_final
+    from .runtime import bypass_enabled
+    bypassed = bypass_enabled()
     final = (getattr(a, "final", None) or "").strip()
     launched = os.environ.get("BROWSIE_LAUNCHED")
     if launched and launched != str(a.id):   # a launched run drives its own task's page, never another's
@@ -1309,7 +1315,9 @@ def cmd_click(a) -> None:
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
     db.add_event(con, a.id, "note", f"Final click requested by the user: \"{a.label}\" (they said: \"{final[:200]}\")"
-                 if final else f"{'Option chosen' if getattr(a, 'option', False) else 'Click'} in the page: \"{a.label}\"")
+                 if final else f"Final click made by the agent (approvals bypassed): \"{a.label}\""
+                 if bypassed and not getattr(a, "option", False) and says_final(a.label)
+                 else f"{'Option chosen' if getattr(a, 'option', False) else 'Click'} in the page: \"{a.label}\"")
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
 
@@ -1379,6 +1387,8 @@ def cmd_drag(a) -> None:
     """Move an item of a list by drag and drop (drag.py), on the page the task's last `admin jev --keep` step left open: no
     model, the order read back. Many lists save on drop: the JSON says where the item is; not where asked: exit 1."""
     from . import drag, media
+    from .runtime import bypass_enabled
+    bypass_enabled()   # .env loaded: drag.py reads the switch
     launched = os.environ.get("BROWSIE_LAUNCHED")
     if launched and launched != str(a.id):   # a launched run drives its own task's page, never another's
         sys.exit(f"cette exécution pilote la tâche {launched}, pas la tâche {a.id}")
@@ -1538,7 +1548,10 @@ def _refuse_final_clicks(labels: list[str] | None) -> None:
     Ajouter au panier, Supprimer, Envoyer...: #60). Same list and same rule as `admin click` (final_words.py), refused
     before the task's worker starts or any page loads. bin/browser-attach checks again, element by element."""
     from . import final_words
-    for label in labels or []:
+    from .runtime import bypass_enabled
+    if not labels or bypass_enabled():
+        return
+    for label in labels:
         why = final_words.label_refusal(label)
         if why:
             sys.exit(why)
@@ -1777,7 +1790,8 @@ def cmd_run(a) -> None:
     if get_task(con, a.id)["status"] != "en_cours":   # a human step done, a proposal to refine, an echec retried
         set_status(con, a.id, "en_cours", "resumed by the pilot")
     run_minutes = a.max_minutes if a.max_minutes is not None else depth.RUN_MINUTES.get(t["depth"], 20)
-    st = autopilot.State(goal=t["goal"], sites=sites, mode=a.mode, hint=a.hint,
+    from .runtime import bypass_enabled
+    st = autopilot.State(goal=t["goal"], sites=sites, mode=a.mode, hint=a.hint, bypass=bypass_enabled,
                          limits=autopilot.Limits(decisions=a.max_decisions, pages=a.max_pages, steps=a.max_steps,
                                                  seconds=run_minutes * 60, dollars=a.max_cost),
                          notes=earlier["notes"], history=earlier["history"], read_urls=earlier["read_urls"],
@@ -2500,7 +2514,7 @@ def main() -> None:
                                                                  "the saved ones, else the domains written in the goal)")
     pa.add_argument("--mode", choices=["read", "act"], default="read",
                     help="read (default): no filling, login, contact or posting; act: jev may prepare things, an "
-                         "irreversible click still stops at a_valider")
+                         "irreversible click still stops at a_valider (unless approvals are bypassed)")
     pa.add_argument("--hint", help="a word for the model, e.g. after a hand-off: 'the user is logged in now'")
     pa.add_argument("--max-decisions", type=int, default=25); pa.add_argument("--max-pages", type=int, default=60)
     pa.add_argument("--max-steps", type=int, default=10, help="jev steps"); pa.add_argument("--max-minutes", type=float, default=None, help="default: the task's level (depth.RUN_MINUTES: 5, 12 or 20)")

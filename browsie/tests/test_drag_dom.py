@@ -129,3 +129,10 @@ def test_a_row_named_with_a_final_word_is_a_place_not_a_click(page):
     js("document.querySelectorAll('#todo .card')[0].textContent = 'Delete'")
     drag("Gamma", "Delete")
     assert rows(js, "#todo .card") == ["Gamma", "Delete", "Beta"]
+
+
+def test_with_approvals_bypassed_a_final_zone_takes_the_drop(page, monkeypatch):
+    monkeypatch.setenv("BYPASS_APPROVALS", "1")
+    drag, js = page
+    drag("Alpha", "Delete")
+    assert js("drops.length") == 1

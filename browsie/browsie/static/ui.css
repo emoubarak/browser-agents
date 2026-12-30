@@ -1262,6 +1262,13 @@ body.in-hub #btn-theme-set { display: none; }
   .view-head.thread-head { padding: 6px 10px; }
   .thread-head .vh-left { gap: 8px; }
   .thread-head-info { flex-direction: column; align-items: flex-start; gap: 0; }
+  /* the state goes under the name instead of running below the buttons */
+  .thread-head .vh-row { flex-wrap: nowrap; }
+  .thread-head .vh-left { min-width: 0; flex: 1; }
+  .thread-head .vh-right { flex: none; }
+  .thread-head .vh-right .btn-lbl, .thread-head .vh-left > .orb-wrap, .thread-head .vh-left > .orb { display: none; }
+  .thread-head-who { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; gap: 0 6px; }
+  .thread-head-meta { max-width: 100%; }
   .thread-head-meta { font-size: 11.5px; line-height: 1.25; }
   .thread-head-meta::before { content: none; margin-right: 0; }
   .feed-scroll { padding: 14px 14px 28px; }

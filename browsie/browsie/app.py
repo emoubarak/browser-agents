@@ -456,13 +456,15 @@ def health():
         errors = [dict(r) for r in c.execute("select name, message from identities where observed='error'")]
         running = c.execute("select count(*) from identities where observed='running'").fetchone()[0]
         copies = c.execute("select count(*) from identities where observed='running' and parent != ''").fetchone()[0]
-        total = c.execute("select count(*) from tasks").fetchone()[0]
+        total, quiet = c.execute("select count(*), coalesce(sum(quiet), 0) from tasks").fetchone()
         pending = db.pending_wishes(c)   # wishes the host has not acted on for a minute: shown when the PC is silent
     finally:
         c.close()
     beat = (meta.get("reconciler_beat") or {}).get("value")
     return {"now": time.time(), "reconciler_beat": beat, "public_ip": (meta.get("public_ip") or {}).get("value"),
-            "doctor": meta.get("doctor"), "workers_running": running, "workers_copies": copies, "tasks_total": total, "workers_error": errors, "pending": pending}
+            "doctor": meta.get("doctor"), "workers_running": running, "workers_copies": copies, "tasks_total": total, "tasks_quiet": quiet, "workers_error": errors, "pending": pending,
+            "bypass": str((((meta.get("settings") or {}).get("value") or {}).get("BYPASS_APPROVALS") or {}).get("hint") or "").lower()
+                      in ("1", "true", "on", "yes")}
 
 
 DOCS = Path(os.environ.get("BROWSIE_DOCS") or Path(__file__).resolve().parents[2] / "docs" / "index.html")
@@ -793,6 +795,7 @@ def get_settings():
     on_off = [["", "Off"], ["1", "On"]]
     extra = {"ORCHESTRATOR_HARNESS": {"choices": [["", "Default"]] + [[h, HARNESSES[h]] for h in harnesses]},
              "ORCHESTRATOR_MODEL": {"suggest": _model_suggestions(meta)},
+             "BYPASS_APPROVALS": {"choices": on_off},
              "STEALTH": {"choices": on_off}, "SIGNUP": {"choices": on_off}}
     return {"groups": [{"key": g, "label": label, "help": settings.GROUP_HELP.get(g, ""), **({"cta": settings.GROUP_CTA[g]} if g in settings.GROUP_CTA else {})} for g, label in settings.GROUPS.items()],
             "items": [{"key": k, "group": g, "label": lab, "secret": sec, "help": hlp, **(known.get(k) or {"set": False, "from": "", "hint": ""}),

@@ -78,6 +78,9 @@ def check_secrets() -> None:
         key = re.search(r"^\s*export\s+TYPESAFE_API_KEY=", rc.read_text(), re.M)
     rec("OK" if key else "FAIL", "TYPESAFE_API_KEY available to jev", "export TYPESAFE_API_KEY=… in ~/.bashrc")
     pw = os.environ.get("VNC_PASSWORD")
+    from .runtime import bypass_enabled
+    rec("OK", "approvals: " + ("bypassed, the agent makes the final clicks itself (BYPASS_APPROVALS=1)" if bypass_enabled()
+                               else "the final click stays with you"))
     rec("OK", "Neko login: " + ("password required" if pw else 'default login "jev" (ports on loopback only)'))
     # the autopilot (admin run): config only, never a live call (doctor runs every 5 min inside the reconciler)
     from .brain import NO_ENGINE, OWN, api_key, parse_specs

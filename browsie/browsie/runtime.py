@@ -35,13 +35,14 @@ ROOT = CODE   # kept for code paths (bin/, worker/, browsie/)
 MAIN = HOME == CODE   # the engine's own instance: historical names and ports
 
 
-def _load_file(path: Path) -> None:
+def _load_file(path: Path, skip: tuple = ()) -> None:
     if path.exists():
         for line in path.read_text().splitlines():
             if line.strip() and not line.lstrip().startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 k = k.strip().removeprefix("export ").strip()   # `export KEY=v` (a .env shared with a shell) counts too
-                os.environ.setdefault(k, v.strip())
+                if k not in skip:
+                    os.environ.setdefault(k, v.strip())
 
 
 _load_file(HOME / "instance.env")   # non-secret settings of this instance (committed in its repo)
@@ -224,9 +225,13 @@ def engine() -> str:
     return "docker" if compose_cmd()[0] == "docker" else "podman"
 
 
+BYPASS = "BYPASS_APPROVALS"
+_bypass_ours: str | None = None   # the value bypass_enabled() took from .env, to tell it from one set in the shell
+
+
 def load_env() -> None:
     """Load secrets from the instance's .env (gitignored) without overriding the shell."""
-    _load_file(ENV_FILE)
+    _load_file(ENV_FILE, skip=(BYPASS,))   # bypass_enabled reads that one, live
 
 
 def compose_files(workers: bool = True) -> list[str]:
@@ -329,6 +334,27 @@ def stealth_enabled() -> bool:
     """The opt-in stealth mode (STEALTH=1): human-like automation and fingerprint variation. Off by default."""
     load_env()
     return (os.environ.get("STEALTH") or "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def bypass_enabled() -> bool:
+    """The opt-in « Bypass all approvals » switch (BYPASS_APPROVALS=1): the agent makes the final clicks. Off by default."""
+    from .final_words import bypass
+    from .settings import read_env
+    global _bypass_ours
+    # Read from .env at every call, never remembered: turning it off in Settings stops a run already under way at its next
+    # command. Copied into the environment for what reads it there (final_words, bin/browser-attach).
+    if os.environ.get(BYPASS) in (None, _bypass_ours):
+        _bypass_ours = read_env(ENV_FILE).get(BYPASS)
+        if _bypass_ours is None:
+            os.environ.pop(BYPASS, None)
+        else:
+            os.environ[BYPASS] = _bypass_ours
+    return bypass()
+
+
+def bypass_from_file() -> bool:
+    """The switch in the environment comes from .env: a launched run must not inherit it (it reads .env itself)."""
+    return _bypass_ours is not None and os.environ.get(BYPASS) == _bypass_ours
 
 
 def host_tz() -> str:

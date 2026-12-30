@@ -16,7 +16,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from .final_words import FINAL, WORDS_JS, _DRAFT_STEP, control_words, is_final   # noqa: F401  (re-exported: FINAL, is_final)
+from .final_words import FINAL, WORDS_JS, _DRAFT_STEP, bypass, control_words, is_final, says_final   # noqa: F401  (re-exported: FINAL, is_final)
 from .runtime import CODE, relay_dir
 
 # No model is built in: --model, else [use] image (engines.py). GPT Image models use the images endpoint (with
@@ -361,6 +361,15 @@ def _control_oid(c, label: str, nth: int | None = None, strict: bool = True) -> 
     return res.get("objectId")
 
 
+def _guard_bypassed(c, words: str) -> None:
+    """Approvals are bypassed and this control sends something: not an approval, but never the « Post » button that replaced
+    an X « Edit post » (#176). Judged on the control's own words, whatever label or selector found it."""
+    if bypass() and says_final(words):
+        why = x_edit_refusal((c.call("Runtime.evaluate", expression=_X_STATE, returnByValue=True).get("result") or {}).get("value"))
+        if why:
+            raise MediaError(why)
+
+
 def _press(c, label: str, near: str | None = None, nth: int | None = None) -> None:
     """Find the control labelled `label` (with `near`: the one in the row holding that text), refuse it if it or its
     label is a final click, else click it as a user."""
@@ -379,6 +388,7 @@ def _press(c, label: str, near: str | None = None, nth: int | None = None) -> No
     if is_final(words):
         raise MediaError(f"« {label} » désigne « {' '.join(words.split())[:60]} », un clic final de l'utilisateur : "
                          "passe la tâche en a_valider")
+    _guard_bypassed(c, words)
     _mouse_click(c, oid, f"“{label}”")
 
 
@@ -739,10 +749,12 @@ def _css_target(c, selector: str, near: str | None, final: bool, nth: int | None
                .get("result") or {}).get("value")
         opener = bool((c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_IS_OPENER, returnByValue=True)
                        .get("result") or {}).get("value")) and not words.strip()
-        if not final and not box and (is_final(words) or (not words.strip() and not opener
+        if not final and not bypass() and not box and (is_final(words) or (not words.strip() and not opener
                                                           and not CSS_NO_WORDS_OK.fullmatch(selector))):
             raise MediaError(f"« {selector} » désigne « {' '.join(words.split())[:60] or 'un bouton sans texte'} », traité comme "
                              "un clic final de l'utilisateur : passe la tâche en a_valider")
+        if not final:
+            _guard_bypassed(c, words)
         return box
 
     if not oid:
@@ -769,7 +781,8 @@ def click(port: int, target: str, label: str, shot: Path | None = None, near: st
     """Click the control labelled `label` in the page `target` (the open dialog first): a « Next » in a site's own
     editor, never a final click (FINAL, on the label and on the control's own words), except the one button of a
     known consent step (STEP_DIALOGS). `final`: the user, at the terminal, asked for this final click in so many words
-    (`admin click --final`, refused in launched runs): the control is pressed whatever it says."""
+    (`admin click --final`, refused in launched runs): the control is pressed whatever it says. With approvals bypassed
+    (final_words.bypass) no control is refused for its words."""
     if not final and is_final(label) and label.strip().lower() not in {allowed for _, allowed in STEP_DIALOGS}:
         raise MediaError(f"« {label} » est le clic final de l'utilisateur : passe la tâche en a_valider")
     from .cdp import CDP

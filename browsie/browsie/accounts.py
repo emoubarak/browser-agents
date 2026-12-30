@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import mail
 from .db import shared
+from .runtime import bypass_enabled
 
 PASSWORD_CHARS = string.ascii_letters + string.digits + "!@#$%&*"
 PASSWORD_LENGTH = 16
@@ -155,7 +156,8 @@ def new_account(identity: str, site: str, email: str | None = None, phone: str =
         sh.commit()
         return {"ok": True, "site": site, "identity": identity, "email": address, "phone": phone,
                "password_file": str(credentials_path()), "password_length": len(password),
-               "note": "the final « Create account » click stays with a human (docs/policy.md)"}
+               "note": "approvals are bypassed: the final « Create account » click is the agent's" if bypass_enabled() else
+                       "the final « Create account » click stays with a human (docs/policy.md)"}
     finally:
         sh.close()
 

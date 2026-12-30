@@ -70,11 +70,11 @@ flowchart LR
 1. **Queue a task** from the back-office (`#tasks`), the CLI (`bin/admin task add`), or any coding agent.
 2. **A local reconciler starts a worker**: rootless podman or Docker launches a throwaway copy of that profile's Chromium container, streamed via Neko and driven over CDP.
 3. **Click or read**: the configured click model ([jev-ultrafast](https://github.com/browser-use/jev-ultrafast), pinned in `bin/browser-attach`) picks each UI action, while plain page reads (`admin read`) use no model at all.
-4. **Pause on human steps, return artifacts**: logins, captchas, and final clicks pause for **Take over** on your phone or PC; text, files, screenshots, and costs land in the task thread.
+4. **Pause on human steps, return artifacts**: logins, captchas, and (by default) final clicks pause for **Take over** on your phone or PC; text, files, screenshots, and costs land in the task thread.
 
 ## Install
 
-Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is bundled: pick any OpenAI-compatible API, local server (such as llama-swap or Ollama), or CLI agent in **Settings** or `config.toml` ([`docs/engines.md`](docs/engines.md)). Plain reads (`admin read`) need no model.
+Requirements: Linux, [`uv`](https://docs.astral.sh/uv/), and `podman` (+ `podman-compose`) **or** Docker with the compose plugin. No model is bundled: pick any OpenAI-compatible API, local server (such as llama-swap or Ollama), or CLI agent in **Settings** or `config.toml` ([`docs/engines.md`](docs/engines.md)). Plain reads (`admin read`) need no model. The default click model, Jev, needs a `TYPESAFE_API_KEY` in your environment; any other model can take its place.
 
 ```bash
 git clone https://github.com/mahdidaemon/browsie.git
@@ -109,7 +109,7 @@ It links the skill into `~/.claude/skills/` and `~/.agents/skills/` and creates 
 | Agent / Engine | Discovers open skill in | **Run with** in the back-office |
 |---|---|---|
 | OpenCode | `~/.claude/skills/`, `~/.agents/skills/` | Built-in + cascading Provider/Model picker in Settings |
-| Claude Code | `~/.claude/skills/`, `.claude/skills/` | Built-in (sandboxed: `bin/admin` only) |
+| Claude Code | `~/.claude/skills/`, `.claude/skills/` | Built-in, sandboxed (`bin/admin` only). The optional **My Claude** switch removes the sandbox: full access to your machine, with your own skills, MCP servers and keys |
 | Antigravity | `~/.agents/skills/`, `.agents/skills/` | Built-in + model picker in Settings |
 | Pi | `~/.agents/skills/` | Built-in (local llama-swap / Ollama or API) |
 | Codex / Gemini CLI / custom CLI | `~/.agents/skills/`, `.agents/skills/` | Terminal via skill, or add as Custom CLI command in Settings (opt-in `unguarded = true`) |
@@ -146,7 +146,7 @@ Browsie uses Browser Use's [jev-ultrafast](https://github.com/browser-use/jev-ul
 ## Built-in guardrails
 
 - **Throwaway copies, additive cookies.** Every task runs on a disposable copy of the profile. Cookies write back only after a human hand-off, add or extend only, never delete.
-- **Final clicks stay with you.** Launched runs pause at `a_valider` (`Ready to send`), and `admin click` refuses Post / Send / Buy / Delete buttons unless explicitly confirmed at the terminal. This relies on a [word list](browsie/browsie/final_words.py) (English and French) and goal patterns, so it is a guardrail rather than a hard sandbox: unusual phrasing, other languages, or bare icons can slip past.
+- **Final clicks stay with you by default.** Launched runs pause at `a_valider` (`Ready to send`), and `admin click` refuses Post / Send / Buy / Delete buttons unless explicitly confirmed at the terminal. This relies on a [word list](browsie/browsie/final_words.py) (English and French) and goal patterns, so it is a guardrail rather than a hard sandbox: unusual phrasing, other languages, or bare icons can slip past. **Bypass all approvals** (Settings, off by default) removes it: the agent publishes, sends, buys and deletes without asking.
 - **Cookie banners refused.** Consent dialogs are rejected by default, never blindly accepted.
 - **Site refusal pacing.** A blocked page pauses that site instead of hammering it and escalates to a human step.
 - **Self-audit.** `bin/admin doctor` checks `.env` permissions, services, workers, ports, disk usage, and config health.
@@ -162,7 +162,7 @@ Run `bin/admin config` at any time to inspect the active configuration without p
 ## Optional modules (off by default)
 
 - **Stealth mode (`STEALTH=1`)**: human-like input pacing, per-profile screen size and CPU count, exit-IP time zone matching, mobile browser emulation on the take-over page, and IP rotation on blocks. Off by default.
-- **Account creation helpers (`SIGNUP=1`)**: IMAP verification-code reading and alias generation for `admin account new`. Off by default; the final account creation click stays with you.
+- **Account creation helpers (`SIGNUP=1`)**: IMAP verification-code reading and alias generation for `admin account new`. Off by default; the final account creation click stays with you by default.
 - **Residential proxy (`PROXY_*`)**: unauthenticated reads can route through your HTTP proxy while logged-in profiles remain on your own IP.
 
 Enable optional modules only on sites where automated access is permitted. Read [`docs/policy.md`](docs/policy.md) first.

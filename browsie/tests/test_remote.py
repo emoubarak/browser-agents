@@ -1790,3 +1790,25 @@ setTimeout(() => console.log(JSON.stringify(log)), TAP_MS + 100);   // and the t
     out = subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=20)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == ["click", "typed"]
+
+
+def test_the_page_font_is_served_without_a_token_and_nothing_else_is():
+    """remote.html names Geist at /static/...: this server, not the back-office, answers it (it was a 404)."""
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), remote.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        def get(path):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+            c.request("GET", path)
+            r = c.getresponse()
+            return r.status, r.getheader("Content-Type"), r.read()
+        for path in re.findall(r'url\("(/static/[^"]+)"\)', remote.page_html()):
+            st, ctype, body = get(path)
+            assert (st, ctype, body[:4]) == (200, "font/woff2", b"wOF2")
+        assert get("/static/ui.js")[0] == 404
+        assert get("/static/vendor/fonts/../../../remote.py")[0] == 404
+    finally:
+        srv.shutdown()

@@ -154,9 +154,9 @@ def list_profiles(con) -> list[dict]:
     out, learned = [], learned_login_cookies()
     for r in con.execute("select * from identities where parent is null and name != ? order by name", (EPHEMERAL,)):
         p = dict(r)
-        t = con.execute(f"select count(*) n, sum(status in ({','.join('?' * len(ACTIVE))})) a, "
+        t = con.execute(f"select count(*) n, coalesce(sum(quiet), 0) q, sum(status in ({','.join('?' * len(ACTIVE))})) a, "
                         "max(updated_at) last from tasks where identity=?", (*ACTIVE, r["name"])).fetchone()
-        p.update(tasks=t["n"], active_tasks=t["a"] or 0, last_activity=t["last"], vnc_url=novnc_url(r["novnc_port"]))
+        p.update(tasks=t["n"], tasks_quiet=t["q"], active_tasks=t["a"] or 0, last_activity=t["last"], vnc_url=novnc_url(r["novnc_port"]))
         def _list(v):
             try:
                 x = json.loads(v or "[]")

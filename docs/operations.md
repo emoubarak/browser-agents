@@ -489,7 +489,8 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   low: 0.006 $, 16 s measured on 2.5, same per-token price for 2.6 checked 18/11/2026; `--model`, `--quality`; never in the terminal) into the task's files and `/files`; `admin upload N post.png [--click "Media"]` puts it into
   the page's file input or the chooser a button opens (intercepted: no dialog); `admin click N "Next"` presses a step
   of the site's own flow, never the final Post/Send/Buy/Delete (unless the user, at the terminal, asks for it: `--final "<their
-  words>"`, refused in a launched run).
+  words>"`, refused in a launched run). `BYPASS_APPROVALS=1` (Settings, Approvals) removes that rule for `admin click`, `upload`,
+  `drag` and `read --click`: launched runs and `admin run --mode act` then make the final click (a read-only run never does).
   `admin select N "<field>" "<option label>" [--nth K]` chooses an option of a native `<select>` list, or of a web-component
   list in an open shadow root (OVHcloud ODS: an `ods-select` over a tom-select goes through `tomselect.setValue` then `input`, `change`
   and the host's `odsChange`; an `ods-combobox` takes the item by its visible text; `admin page --fields` and `admin click --css` reach
@@ -732,7 +733,7 @@ guard rails that keep a fleet from looking like a farm — one account per ident
 `ACCOUNTS_PER_DAY` (3) creations on a site machine-wide, at most `ALIASES_PER_DAY` (5) new aliases on a domain, and
 a domain a site flagged (`mail_rep`) is not used again. `admin account otp SITE IDENTITY` reads the code, and
 `admin account verify` marks the account seen. The final « Create account » click stays with a human
-(`docs/policy.md`).
+by default (`docs/policy.md`).
 
 The SMS pipe is live too: both phones (Pixel and phone) run SMS Forwarder, which POSTs every SMS, HMAC-signed, to
 `sms-relais` on the machine (`http://127.0.0.1:8470/sms?device=a16`), which mails it to the mailbox with the subject

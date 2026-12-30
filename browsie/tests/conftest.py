@@ -82,6 +82,7 @@ def isolated_shared(tmp_path, monkeypatch):
     # every engine commit on one before adopting it, tools/private-instance/update-engine)
     from browsie import runtime
     monkeypatch.setattr(runtime, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.setattr(runtime, "_bypass_ours", None)
     config = tmp_path / "instance-config.toml"
     config.write_text(MIGRATED)
     monkeypatch.setenv("BROWSIE_CONFIG", str(config))
@@ -110,7 +111,7 @@ def isolated_shared(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "config", no_reader)
     # nor the Claude session running the tests: `admin` would note it on every task it drives (cli.note_terminal_session)
     for k in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS", "PROXY_AUTO", "WORKER_TZ", "PROXY_TZ", "LAUNCH_ENGINES", "LOCAL_ONLY", "BRAIN_MODELS",
-              "CLAUDE_CODE_SESSION_ID", "BROWSIE_LAUNCHED", "STEALTH", "SIGNUP", "HUMAN_INPUT"):
+              "CLAUDE_CODE_SESSION_ID", "BROWSIE_LAUNCHED", "STEALTH", "SIGNUP", "HUMAN_INPUT", "BYPASS_APPROVALS"):
         monkeypatch.delenv(k, raising=False)
 
 

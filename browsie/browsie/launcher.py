@@ -878,10 +878,27 @@ Apply it to this task. """
 PROMPT, FOLLOWUP, FOLLOWUP_FRESH = GOAL + RULES, FOLLOW + RULES, FOLLOW_FRESH + RULES
 
 
+# « Bypass all approvals » (runtime.bypass_enabled): the two rules that hand the final click over, replaced
+_PREPARE = """- preparing a post or a message: `admin jev ... --keep`, `admin type`, `admin select`, `admin drag`, `admin image`, `admin upload` (rule 4 of the
+  skill), then `a_valider`: the user publishes it themselves;
+- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified;
+"""
+_BYPASSED = """- APPROVALS ARE OFF: the user chose « Bypass all approvals ». It replaces every rule of the skill that leaves the final click
+  to them. When the task asks to publish, send, buy or delete, prepare it (`admin jev ... --keep`, `admin type`, `admin select`,
+  `admin drag`, `admin image`, `admin upload`), check it with `admin page {tid}`, press the final button yourself with
+  `admin click {tid} "<label>"`, check on the page that it went through, then `termine` with the proof. No `a_valider`.
+  Do only what the task asks, and never press the final button twice;
+- stop at any `needs` (login, captcha, 2FA, blocked site): you cannot pass it alone, the user is already notified;
+"""
+
+
 def rules_for(engine: str, level: str) -> str:
     """The run's rules for one engine and one level of depth (depth.py): « fond » carries DEPTH, « rapide » QUICK, « normal »
-    neither."""
+    neither. With approvals bypassed, the run makes the final click itself."""
+    from .runtime import bypass_enabled
     rules = FULL_RULES if full(engine) else RULES
+    if bypass_enabled():
+        rules = rules.replace(_PREPARE, _BYPASSED)
     block = {"fond": DEPTH_FULL if full(engine) else DEPTH, "rapide": QUICK}.get(level, "")
     return rules.replace(DEPTH_SLOT, block)
 
@@ -1627,6 +1644,9 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     # PWD: opencode takes its project folder (where `bin/admin` is) from it, not from the process's cwd (measured, 2.2.5)
     env = {**os.environ, "BASH_DEFAULT_TIMEOUT_MS": limit_ms, "BASH_MAX_TIMEOUT_MS": limit_ms, "BROWSIE_LAUNCHED": str(tid),
            "PWD": str(HOME)}
+    from .runtime import BYPASS, bypass_from_file
+    if bypass_from_file():   # the run's own commands read .env: turning the switch off reaches them
+        env.pop(BYPASS)
     # BROWSIE_AGENT: `admin` then refuses every host path a page could talk the agent into (cli.agent_mode); « Mon
     # Claude » reads and writes the host anyway, and uploading a file of this machine is what it is for
     if full(engine):

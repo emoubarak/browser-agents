@@ -62,6 +62,7 @@ LAYOUT_S = 1.5  # how often the page of a held tab is measured again: another ad
 TALL_MAX = 3200 # the tallest a page laid out wider than the screen is made (its height follows the screen's proportions)
 TOUCH_S = 0.04  # a tap's finger stays down this long (a shorter touch is not always taken for a tap)
 PAGE_FILE = Path(__file__).parent / "remote.html"
+FONTS = {f"/static/vendor/fonts/{n}": Path(__file__).parent / "static" / "vendor" / "fonts" / n for n in ("Geist.woff2",)}
 _PAGE: tuple[float, str] = (0.0, "")
 
 
@@ -1086,6 +1087,9 @@ class Handler(BaseHTTPRequestHandler):
                                 "detail": (t["detail"] if t else "") or ""})
 
     def do_GET(self):
+        font = FONTS.get(self.path.split("?")[0])   # public files of the engine, no token: the page's own typeface
+        if font:
+            return self._send(200, font.read_bytes(), "font/woff2", {"Cache-Control": "public, max-age=604800"})
         tid, action, ok = self._auth()
         if tid is None:
             return self._send(404, b"not found", "text/plain; charset=utf-8")

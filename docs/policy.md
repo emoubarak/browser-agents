@@ -5,12 +5,19 @@ what it refuses to do; site terms and local law remain your responsibility.
 
 1. **You choose the engines and the accounts.** The CLI runs from your terminal. “Run with” in the back-office asks
    the reconciler to start a coding agent on one task with your own configuration (Claude Code on your own login,
-   opencode with your OpenRouter/Opencode key, pi against a local model). This project never reads or stores Claude
+   opencode with your OpenRouter/Opencode key, pi against a local model). Claude Code runs are limited to `bin/admin`,
+   except with the “My Claude” switch: that run has full access to your machine, with your skills, MCP servers and
+   keys, while it reads untrusted pages, and could change any setting, rule 2's included. Off by default, chosen task by task. This project never reads or stores Claude
    credentials or tokens; it never starts `claude` itself except through the launcher the user requested.
-2. **A final click stays with a human.** `admin click` refuses a final Post / Send / Buy / Delete word unless you type
+2. **A final click stays with a human by default.** `admin click` refuses a final Post / Send / Buy / Delete word unless you type
    it yourself at the terminal; a launched run never presses one and stops at `a_valider` for you to click.
+   `BYPASS_APPROVALS=1` (Settings, “Bypass all approvals”, off by default) turns this rule off: the agent then
+   publishes, sends, buys and deletes without asking, for every agent on every site, with your logged-in accounts. A
+   page that tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning
+   it off reaches a run under way at its next command.
 3. **Human steps stop and notify.** A login, captcha, 2FA code or blocked page pauses the step: you take over through
-   the take-over page (login/captcha/2FA) or decide Skip. Cookies from a hand-off you did may be copied back to the
+   the take-over page (login/captcha/2FA) or decide Skip. No run solves a captcha by itself; one command,
+   `admin captcha N`, tries to drag a slider captcha when it is called, and reports any other kind. Cookies from a hand-off you did may be copied back to the
    profile; cookies from a step you skipped are not.
 4. **Data leaves the machine only where you configured it.** The autopilot (`admin run`) sends the task goal and the
    text of the pages it read (including logged-in pages) to the model provider you configured. `admin read` sends
@@ -24,13 +31,13 @@ what it refuses to do; site terms and local law remain your responsibility.
      input, uses one screen and this PC's time zone, gives the take-over touch input without claiming a phone
      identity, and loads a refused page once.
    - `SIGNUP=1` turns on the account-creation helpers (alias addresses, generated passwords, mailbox code reading).
-     Off, `admin account new` refuses. Nothing sends mail or creates an account on its own: the final click stays
-     with you.
+     Off, `admin account new` refuses. Nothing sends mail, and the final click stays with you unless
+     approvals are bypassed.
    - A residential proxy is used only when you configure `PROXY_*`; a task with an account stays on your own
      connection unless you explicitly ask for the proxy.
 6. **Do not use it to** mass-create accounts, post or engage at scale, bypass a site's access control after it
-   refused you, or automate a site whose terms you have not checked. Turn stealth mode on only where automated access
-   is allowed.
+   refused you, or automate a site whose terms you have not checked. Stealth mode retries a refused page
+   from another IP: turn it on only where automated access is allowed.
 
 Template text and the project's own rules may change over time; when in doubt about a provider's terms, check the
 provider's current documentation.
