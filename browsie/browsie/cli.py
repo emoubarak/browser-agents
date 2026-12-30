@@ -1467,38 +1467,6 @@ def cmd_page(a) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
-
-def cmd_captcha(a) -> None:
-    """Detect (and, for a slider, drag) the captcha on the page the task's last `admin jev --keep` step left open: the
-    homemade first rung, before any paid solver. A non-slider captcha is reported, never guessed. Exits 1 when the
-    human (or the paid solver) takes it from there."""
-    from . import captcha, media
-    con = db.connect()
-    t, ident, target = _kept_page(con, a.id)
-    started = time.monotonic()
-    try:
-        found = captcha.detect(ident["cdp_port"], target)
-    except (media.MediaError, OSError, ValueError) as exc:
-        sys.exit(str(exc))
-    kind = found.get("kind") or "none"
-    if kind == "none":
-        print(json.dumps({"kind": "none", "solved": False}, ensure_ascii=False))
-        return
-    if kind != "slider":
-        db.add_event(con, a.id, "note", f"Captcha detected on the kept page: {kind} (not a slider: the human or the paid solver takes it)")
-        con.commit()
-        print(json.dumps({"kind": kind, "solved": False, "note": "not solvable by hand; the human or the paid solver takes it"}, ensure_ascii=False))
-        sys.exit(1)
-    try:
-        out = captcha.solve(ident["cdp_port"], target)
-    except (media.MediaError, OSError, ValueError) as exc:
-        sys.exit(str(exc))
-    out["ms"] = round((time.monotonic() - started) * 1000)
-    db.add_event(con, a.id, "note", f"Captcha solved by hand ({out.get('how')}): the slider is gone")
-    con.commit()
-    print(json.dumps(out, ensure_ascii=False))
-
-
 def cmd_jev(a) -> None:
     """One jev step on the task's identity worker. Detected login/captcha/2fa flips the task
     to that status and notifies; the calling agent must then stop and wait for the human."""
@@ -2459,8 +2427,6 @@ def main() -> None:
                      "(Send, Post...) himself: his words, quoted, go to the timeline; refused in a launched run")
     pc2.add_argument("--option", action="store_true", help="pick the radio option with exactly this label (« Programmer » "
                      "under « Quand publier »): only a radio is pressed, never a button, so a final word is allowed")
-    pc3 = sub.add_parser("captcha", help="detect (and, for a slider, drag) the captcha on the page a `admin jev --keep` step left open: the homemade first rung")
-    pc3.add_argument("id", type=int)
 
     pu = sub.add_parser("upload", help="put files into the page a `admin jev --keep` step left open (no file dialog)")
     pu.add_argument("id", type=int); pu.add_argument("files", nargs="+", metavar="NAME")
@@ -2611,7 +2577,7 @@ def main() -> None:
     pd = sub.add_parser("daemon", help="the reconciler as a service"); pd.add_argument("action", choices=["run", "install", "uninstall", "status"])
     a = p.parse_args()
     agent_gate(a)
-    {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "captcha": cmd_captcha, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "serve": cmd_serve,
+    {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
      "egress": cmd_egress, "claude": cmd_claude, "schedule": cmd_schedule, "ask": cmd_ask,

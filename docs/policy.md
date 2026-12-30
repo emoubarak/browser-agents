@@ -16,9 +16,9 @@ what it refuses to do; site terms and local law remain your responsibility.
    page that tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning
    it off reaches a run under way at its next command.
 3. **Human steps stop and notify.** A login, captcha, 2FA code or blocked page pauses the step: you take over through
-   the take-over page (login/captcha/2FA) or decide Skip. No run solves a captcha by itself; one command,
-   `admin captcha N`, tries to drag a slider captcha when it is called, and reports any other kind. Cookies from a hand-off you did may be copied back to the
-   profile; cookies from a step you skipped are not.
+   the take-over page (login/captcha/2FA) or decide Skip. Browsie has no captcha solver: it waits a
+   few seconds for a check that passes on its own, then hands over to you. Cookies from a hand-off you did may be
+   copied back to the profile; cookies from a step you skipped are not.
 4. **Data leaves the machine only where you configured it.** The autopilot (`admin run`) sends the task goal and the
    text of the pages it read (including logged-in pages) to the model provider you configured. `admin read` sends
    nothing to an LLM: it only loads the pages through the browser. The take-over page's translator sends the visible

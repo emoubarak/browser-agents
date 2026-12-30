@@ -14,7 +14,7 @@
 
 - **Sign in once, stay signed in.** Each agent owns a persistent Chromium profile on your machine. Tasks run on throwaway copies, and renewed cookies write back after a human hand-off (or on every run when `write-back` is set to `always`).
 - **Take over from your phone in one tap.** A login, captcha, 2FA code, or blocked page pauses the run and alerts you via Telegram, ntfy, or the web app.
-- **You keep the last click.** The agent is told to stop at the draft before Post, Send, Buy, or Delete, backed by word-list checks ([limits](#built-in-guardrails)).
+- **You keep the last click.** By default, the agent is told to stop at the draft before Post, Send, Buy, or Delete, backed by word-list checks ([limits](#built-in-guardrails)).
 
 <p align="center">
   <a href="#demo">Demo</a> · <a href="#the-back-office">Features</a> · <a href="#how-it-works">How it works</a> · <a href="#install">Install</a> · <a href="#use">Any agent</a> · <a href="#how-it-compares">Compare</a> · <a href="#built-in-guardrails">Guardrails</a> · <a href="#docs">Docs</a>
@@ -124,13 +124,7 @@ Inside this repository no skill install is needed. Any agent without native skil
 - **Automatic refusal memory.** A site blocked on one exit path is tried on the other; if both fail, it pauses cleanly. `PROXY_BUDGET_GB` caps monthly traffic.
 - **Zero LLM cost for reads.** `admin read` extracts text, links, structured page data, and images (`--out` archives them).
 
-### Recommended residential proxy
-
-Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`). We use and recommend **[DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie)**: $1/GB pay-as-you-go, no subscription, 90M+ IPs in 195 countries, sticky sessions, and a gateway that matches the setup above.
-
-**[Get your DataImpulse proxy](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-get)** · setup steps in [`docs/proxy.md`](docs/proxy.md)
-
-*Affiliate link: signing up through it supports the project at no extra cost to you. Any proxy provider works.*
+Any HTTP proxy works (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`): setup and budget in [`docs/proxy.md`](docs/proxy.md).
 
 ## How it compares
 
@@ -161,11 +155,10 @@ Run `bin/admin config` at any time to inspect the active configuration without p
 
 ## Optional modules (off by default)
 
-- **Stealth mode (`STEALTH=1`)**: human-like input pacing, per-profile screen size and CPU count, exit-IP time zone matching, mobile browser emulation on the take-over page, and IP rotation on blocks. Off by default.
 - **Account creation helpers (`SIGNUP=1`)**: IMAP verification-code reading and alias generation for `admin account new`. Off by default; the final account creation click stays with you by default.
 - **Residential proxy (`PROXY_*`)**: unauthenticated reads can route through your HTTP proxy while logged-in profiles remain on your own IP.
 
-Enable optional modules only on sites where automated access is permitted. Read [`docs/policy.md`](docs/policy.md) first.
+The full list, with what each module changes, is in [`docs/policy.md`](docs/policy.md): read it first, and enable them only on sites where automated access is permitted.
 
 ## Scope
 
@@ -180,7 +173,7 @@ Browsie owns the persistent browser profiles, the task queue and back-office, th
 | Click decisions (jev) | TypeSafe API or your configured model | [jev-ultrafast](https://github.com/browser-use/jev-ultrafast) UI targeting |
 | Phone notifications | Telegram Bot API, ntfy | Official push APIs for take-over alerts |
 | Signup codes (off by default) | IMAP on your mailbox | Standard mail protocol, parsed by regex |
-| Exit IP and time zone (stealth / proxy) | ipify, ipwho.is, ipinfo.io | Public IP metadata APIs |
+| Exit IP and time zone (optional modules) | ipify, ipwho.is, ipinfo.io | Public IP metadata APIs |
 | Chrome stable version | Google download metadata | Detects when a worker container image is outdated |
 
 Whenever a site provides an official API that fits your task, prefer that API over browser automation. Automating logged-in accounts can violate a site's terms and trigger restrictions: see [`docs/policy.md`](docs/policy.md).

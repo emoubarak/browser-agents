@@ -512,9 +512,7 @@ at once: 200 pages, up to 50 IPs together (« Parallel reads »). For reads only
   `~/.claude/skills/` (Claude Code) and in `~/.agents/skills/` (Codex, Gemini CLI, Antigravity, opencode and pi read it),
   plus `~/.local/bin/browsie`, a two-line script that runs this instance's `bin/admin`. It never replaces a link
   or file it did not write; `uninstall` removes only its own. Refused in a launched run.
-  `admin captcha N`
-  detects the captcha on the kept page (`{"kind": "slider"|"image"|"text"|"none"}`) and, for a slider, drags it by hand: a non-slider
-  is reported and never guessed (the human or the paid solver takes it); `admin page N [--field LABEL]` reads the kept page back
+  `admin page N [--field LABEL]` reads the kept page back
   without a model (URL, the composer's text, the open dialog, whether the last typed text is still there); `admin page N --text
   [--links REGEX] [--scroll K]` returns its whole text and links as it stands, without reloading it: a filter, a tab or a
   sort set by `admin click` stays (#37), in the same format `admin read` gives. Claude compares
