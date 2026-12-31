@@ -527,12 +527,12 @@ def test_read_and_sign_shows_the_whole_text_then_records_the_tap(bot, tmpdb):
     n = len(bot.sent_all)
     telegram.refresh()
     assert len(bot.sent_all) == n   # never redrawn under the thumb
-    bot.tap("Sign “Post”")
+    bot.tap("Approve and post")
     assert get(tmpdb, tid)["signing"] == "sign"
     assert tuple(tmpdb.execute("select task_id, source, outcome from signatures").fetchone()) == (tid, "Telegram", "")
-    assert "is pressing the button you signed" in bot.last()[0] and "✅ Done" not in bot.labels() and not any("Stop" in l for l in bot.labels())
+    assert "is pressing the button you approved" in bot.last()[0] and "✅ Done" not in bot.labels() and not any("Stop" in l for l in bot.labels())
     bot.sent_all.clear()
-    tmpdb.execute("update tasks set status='termine', signing='', seal='', result='“Post” pressed on x.com, signed by you.'")
+    tmpdb.execute("update tasks set status='termine', signing='', seal='', result='“Post” pressed on x.com, approved by you.'")
     tmpdb.commit()
     telegram.refresh()   # it went through: a new silent message, with confetti
     assert [m for m, _ in bot.sent_all] == ["deleteMessage", "sendMessage"]
@@ -546,12 +546,12 @@ def test_no_confetti_when_nothing_was_sent(bot, tmpdb):
     _to_sign(tmpdb)
     bot.text("/menu")
     bot.tap("✍️ pro")
-    bot.tap("Sign “Post”")
+    bot.tap("Approve and post")
     tmpdb.execute("update tasks set signing='', detail='Nothing was sent: the page changed after you read it. Check it again.'")
     tmpdb.commit()
     bot.sent_all.clear()
     telegram.refresh()
-    assert [m for m, _ in bot.sent_all] == ["editMessageText"] and "Nothing was sent" in bot.last()[0] and "✍️ Read and sign" in bot.labels()
+    assert [m for m, _ in bot.sent_all] == ["editMessageText"] and "Nothing was sent" in bot.last()[0] and "✅ Read and approve" in bot.labels()
 
 
 def test_a_text_changed_since_the_message_is_not_signed(bot, tmpdb):
@@ -560,7 +560,7 @@ def test_a_text_changed_since_the_message_is_not_signed(bot, tmpdb):
     bot.tap("✍️ pro")
     tmpdb.execute("update tasks set seal=replace(seal, ?, ?)", ("ab" * 32, "cd" * 32))
     tmpdb.commit()
-    bot.tap("Sign “Post”")
+    bot.tap("Approve and post")
     assert get(tmpdb, tid)["signing"] == ""
 
 
@@ -569,7 +569,7 @@ def test_what_does_not_fit_the_phone_is_not_signed_on_half_of_it(bot, tmpdb, kw)
     _to_sign(tmpdb, **kw)
     bot.text("/menu")
     text, _ = bot.tap("✍️ pro")
-    assert "too much to read here" in text and not any(l.startswith("✍️ Sign") for l in bot.labels())
+    assert "too much to read here" in text and not any("Approve" in l for l in bot.labels())
 
 
 # ---- words --------------------------------------------------------------------------------------------------------
@@ -646,7 +646,7 @@ def test_a_long_button_and_the_descriptions_are_said_whole(bot, tmpdb):
     _to_sign(tmpdb, button=label, prose="A mug made by hand & fired twice.")
     bot.text("/menu")
     text, _ = bot.tap("✍️ pro")
-    assert f"The button says: <b>{label}</b>" in text and "✍️ Sign" in bot.labels()
+    assert f"The button says: <b>{label}</b>" in text and "✅ Approve" in bot.labels()
     assert "<blockquote expandable>A mug made by hand &amp; fired twice.</blockquote>" in text
 
 

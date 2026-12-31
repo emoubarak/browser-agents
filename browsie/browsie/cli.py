@@ -53,7 +53,7 @@ def notify(title: str, message: str, url: str = "", ignore: int | None = None, t
            sign: str = "") -> None:
     """Push to the phone: Telegram (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID) and/or ntfy (NTFY_URL), whichever is set.
     `ignore`: a task in a human step; Telegram then also offers « Skip » (telegram.py).
-    `sign`: the button a tap would press; Telegram then offers « Read and sign » (nothing is signed from the notification itself).
+    `sign`: the button a tap would press; Telegram then offers « Read and approve » (nothing is approved from the notification itself).
     `task` + `status`: the notification is deleted from the chat once the task leaves that status (telegram.sweep)."""
     title, message = _for_phone(title), _for_phone(message)
     if _already_notified(title, message, url):
@@ -84,7 +84,7 @@ def _telegram(title: str, message: str, url: str, ignore: int | None = None, tas
             "text": f"<b>{telegram.no_link(html.escape(title))}</b>\n{html.escape(message)}"}
     row = []
     if sign and task:
-        row.append(telegram._btn("✍️ Read and sign", "tG", task, style="success"))
+        row.append(telegram._btn("✅ Read and approve", "tG", task, style="success"))
     if task and "/#tasks/" in url:   # its card, right there in the chat
         row.append(telegram._btn("👀 See it", "t", task))
     # a URL Telegram refuses on a button (loopback, host without a dot: telegram.link_ok) goes in the text
@@ -334,10 +334,10 @@ def set_status(con, tid: int, status: str, detail: str = "") -> None:
         from .launcher import drop_limit_relaunch
         drop_limit_relaunch(con, tid)   # with the status update: no tick can relaunch the automatic note in between
     from . import signing
-    if status == "a_valider":   # what « Sign » would approve, read before the status says it is ready
+    if status == "a_valider":   # what « Approve » would approve, read before the status says it is ready
         why = signing.prepare(con, tid)
         if why and con.execute("select 1 from tasks where id=? and final_click!=''", (tid,)).fetchone():
-            db.add_event(con, tid, "note", f"No Sign button, the last click is made on the page: {why}")
+            db.add_event(con, tid, "note", f"No Approve button, the last click is made on the page: {why}")
     else:
         signing.clear(con, tid)
     con.execute("update tasks set status=?, detail=?, updated_at=? where id=?", (status, detail, time.time(), tid))
@@ -416,7 +416,7 @@ def cmd_task(a) -> None:
             sys.exit(f"status must be one of {', '.join(db.STATUSES)}")
         t = get_task(con, a.id)
         if t["signing"] == "pressing":
-            sys.exit(f"task #{a.id}: the user signed it and its button is being pressed, wait a few seconds and look at its status")
+            sys.exit(f"task #{a.id}: the user approved it and its button is being pressed, wait a few seconds and look at its status")
         detail = a.detail or ""
         if a.status == "termine" and not t["result"] and not t["quiet"]:   # « terminé » = vérifié : with what was found
             sys.exit(f"termine refusé : la tâche #{a.id} n'a pas de résultat. D'abord `admin task result {a.id} \"<réponse + URL de "

@@ -75,14 +75,14 @@ Requirements: `uv`, and `podman` **or** Docker with the compose plugin (`podman-
 Secrets live in `.env` at the instance's root (gitignored, chmod 600; see `.env.example`):
 optional `VNC_PASSWORD` (your own password for the browser screens, below), `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL` (phone notifications: a
 human step with the worker's link, a result to check, a failed task; a task that ended well says nothing). `TYPESAFE_API_KEY` is read from your environment (jev's model).
-On Telegram a notification says who needs what in one line (« 🔑 pro needs you to log in to ebay.de »), then the words to sign, or the task
+On Telegram a notification says who needs what in one line (« 🔑 pro needs you to log in to ebay.de »), then the words to approve, or the task
 and what it says. Its buttons answer it: « Log in » / « Solve it » / « Enter the code » / « Take a look » (the take-over page) and « Skip »
-(asked first: the task goes on without that site), « Read and sign » and « Take over », or « See it » (the task's card, in the chat). The same
+(asked first: the task goes on without that site), « Read and approve » and « Take over », or « See it » (the task's card, in the chat). The same
 message for the same task goes once a minute, and the terminal's `claude --resume` line never reaches the phone. Test tasks (`--quiet`) send nothing.
 **The bot** (`browsie/telegram.py`) keeps what needs a quick answer; the app has the rest (2026-12-31: agents, accounts, schedules, paused
 sites, models, deletions left it; `tests/test_parity.py` holds the reason of each). One living message: `/menu` says who needs you, who is at
 work and what got done today; a notification you tap becomes that message, in place; an answer comes at the bottom of the chat. It follows the
-DB by itself every 3 s, never a text to sign, a question or a confirmation. A task's card has « Read and sign », « Take over », « Done », « Skip »,
+DB by itself every 3 s, never a text to approve, a question or a confirmation. A task's card has « Read and approve », « Take over », « Done », « Skip »,
 « Looks good », « Watch », « Start », « Reply » (hands it back to the AI with your words), « Stop », « Full result », « Open app »: what stops,
 skips or ends asks first. Any other text is a new task said in plain words, « Go » starts it (with no reader set up, the bot asks which agent);
 a text sent as Telegram's reply to a task's message goes to that task. What you type is read, then deleted; `/task`, `/tasks`, and `/clear`
@@ -105,18 +105,18 @@ instruction, and the task is `en_cours` again so nothing offers to end it while 
 a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the task, whether it was launched from the back-office or driven from a terminal, except « Skip » on a
 sign-in-only task, which ends the task instead: Claude is asked again with the task's engine (else the instance's default), or, when a
 run is still finishing its turn, told to go on at its end (a follow-up).
-**Sign** (`browsie/signing.py`): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
+**Approve** (`browsie/signing.py`; the button reads « Approve and post », after the site's own word): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
 and its fingerprint (`tasks.seal`): button, address, every field, list and box, attached pictures, the words around the button without
 relative times, and the account the site is logged in as when the page says it itself (X's account switcher, GitHub's tag, a button whose
 label opens with « Google Account: » or « Signed in as »; two different ones, or none: nothing is claimed). Of these words the card leaves out only the
 buttons that say no more than « Cancel » or « Open menu », and folds the long descriptions (one tap opens them) unless they hold a figure, an address or
-words of payment or renewal; nothing is cut, and the fingerprint covers it all. « Sign » writes `tasks.signing = sign` and a row in `signatures`; the reconciler starts `python -m browsie.signing N`,
+words of payment or renewal; nothing is cut, and the fingerprint covers it all. « Approve and post » writes `tasks.signing = sign` and a row in `signatures`; the reconciler starts `python -m browsie.signing N`,
 one at a time, which takes the browser's lock, waits the site's pace, reads the page again and presses once if the fingerprint is the same.
 The click went through when the site says so (« Your post was sent »), or, on a site that says nothing, when after 12 s the text has left
 the composer or the button is gone (greyed is not gone), with no refusal, new question, log-in or « Posting... »: the task ends `termine`. Else `signing = unsure`: Browsie presses nothing more by itself,
-and if the task is made ready again the card says it was already pressed once. No label, two buttons of that name or no page: no Sign button,
-« Take over » as before. « Edit » needs the text to be the one `admin type` left. « Sign all » and one-tap signing leave out
-buttons that pay or erase (`signing.CAREFUL`, or an amount next to the button): the back-office asks to confirm these, Telegram warns above « Sign ».
+and if the task is made ready again the card says it was already pressed once. No label, two buttons of that name or no page: no such button,
+« Take over » as before. « Edit » needs the text to be the one `admin type` left. « Approve all » and one-tap approval leave out
+buttons that pay or erase (`signing.CAREFUL`, or an amount next to the button): the back-office asks to confirm these, Telegram warns above « Approve and post ».
 « Done » on a final click or a result only writes `wish = termine`: the host ends the task the normal way (cookies kept, browser
 copy released, phone told), with a result saying what you did when the task had none. A step run again on a task left in
 `login`/`captcha`/`2fa`/`bloque` (you signed in through Neko without pressing « Done ») puts it back to `en_cours`
@@ -769,7 +769,7 @@ updates: agents privés refused all of them on 2026-10-09 for a test that leaned
 
 `en_attente` → `en_cours` → `termine` | `echec` | `annulee`, with three human hand-offs that carry a
 browser link: `login`, `captcha`, `2fa`, and `a_valider` (the agent prepared everything, the final
-click is yours: sign it from the list, or make it on the page). `a_verifier`: the autopilot proposed a result that Claude (or you) checks. `termine` means
+click is yours: approve it from the list, or make it on the page). `a_verifier`: the autopilot proposed a result that Claude (or you) checks. `termine` means
 **verified**, not "the agent said done": `admin task set N termine` is refused while the task has no result (`admin
 task result` first), except on a `--quiet` test task; a test ends `termine` with the result « essai », never `annulee`.
 

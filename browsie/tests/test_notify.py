@@ -75,7 +75,7 @@ def test_the_buttons_of_a_notification(phone):
     cli.notify("bare name", "x", "http://box:8090/")   # Telegram's 400 « Wrong HTTP URL »
     assert buttons(phone[0]) == [("Open", "http://host.ts.net:6302/")] and "&lt;b&gt;" in phone[0]["text"]
     assert buttons(phone[1]) == [("📱 Log in", take), ("Skip", "ti|7")]
-    assert buttons(phone[2]) == [("✍️ Read and sign", "tG|7"), ("📱 Take over", take)]
+    assert buttons(phone[2]) == [("✅ Read and approve", "tG|7"), ("📱 Take over", take)]
     assert len(phone[2]["reply_markup"]["inline_keyboard"]) == 2   # one under the other: Telegram cuts long labels side by side
     assert buttons(phone[3]) == [("👀 See it", "t|7")]   # its card, in the chat
     assert buttons(phone[4]) == [("Skip", "ti|7")] and "127.0.0.1:6302" in phone[4]["text"]   # « Skip » still works
@@ -90,7 +90,7 @@ def test_a_text_to_sign_is_told_with_its_own_words(tmpdb, monkeypatch):
     tmpdb.commit()
     out = sent(monkeypatch)
     cli._notify_status(tmpdb, tid, "a_valider", "on https://x.com/compose")
-    assert out[0][:2] == ("✍️ pro needs your signature on x.com", "“See you Monday”")
+    assert out[0][:2] == ("✍️ pro needs your approval on x.com", "“See you Monday”")
 
 
 def test_link_ok_is_what_telegram_takes_on_a_button():

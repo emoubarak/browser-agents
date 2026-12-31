@@ -117,7 +117,7 @@ create table if not exists tasks (
   wish text not null default '',              -- asked from the back-office or Telegram, done by the host (launcher.wishes): '' | stop | delete | termine
   followup text not null default '',          -- instructions added to a task, waiting for its next harness run (launcher.py)
   typed text not null default '',             -- the text of the last `admin type` on its kept page: a_valider checks it is still there
-  seal text not null default '',              -- JSON: what « Sign » would approve on its kept page, and its fingerprint (signing.py)
+  seal text not null default '',              -- JSON: what « Approve » would approve on its kept page, and its fingerprint (signing.py)
   signing text not null default '',           -- '' | sign | retype (asked by the human) | pressing | unsure (signing.py)
   retype text not null default '',            -- the text the human corrected, until the host has typed it
   final_click text not null default '',       -- the site's own label of the click left to the human (« Submit », « Post all »): a_valider's button says it
@@ -156,7 +156,7 @@ create table if not exists login_snapshots (  -- at a login hand-off, the cookie
   task_id integer not null, site text not null, names text not null, primary key (task_id, site));
 create table if not exists cookie_bases (    -- a task copy's persistent cookies as they were at its first command: {key: [sha256 prefix, expiry]},
   task_id integer primary key, taken_at real not null, data text not null);   -- never a value (service.sync_renewals, #145)
-create table if not exists signatures (      -- each « Sign » the human tapped (signing.py): what was shown, from where, what came of it
+create table if not exists signatures (      -- each « Approve » the human tapped (signing.py): what was shown, from where, what came of it
   id integer primary key autoincrement, task_id integer not null, digest text not null, button text not null, preview text not null,
   source text not null, device text not null default '', asked_at real not null, done_at real,
   outcome text not null default '',            -- '' = asked | done | unsure | changed | gone | covered | refused | busy | error | dropped

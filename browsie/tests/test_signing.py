@@ -78,7 +78,7 @@ def test_nothing_else_touches_a_signed_task(world):
     for ask in (lambda: human.finish(con, tid, "Telegram"), lambda: human.ignore(con, tid, "Telegram"),
                 lambda: human.send_back(con, tid, "no", "Telegram"), lambda: service.request_launch(con, tid, "sonnet"),
                 lambda: service.request_followup(con, tid, "add a word")):
-        with pytest.raises(service.Refused, match="signed"):
+        with pytest.raises(service.Refused, match="approved"):
             ask()
 
 
@@ -200,7 +200,7 @@ def test_sign_presses_once_and_ends_the_task(world, page):
     sign(con, tid)
     assert js("window.sent") == ["Hello world"]
     t = row(con, tid)
-    assert t["status"] == "termine" and "signed by you" in t["result"] and t["signing"] == "" and outcome(con) == "done"
+    assert t["status"] == "termine" and "approved by you" in t["result"] and t["signing"] == "" and outcome(con) == "done"
 
 
 @pytest.mark.parametrize("change", ["document.getElementById('post').value = 'Hello w0rld'", "document.getElementById('ai').click()",
@@ -562,3 +562,10 @@ def test_a_text_that_left_the_page_is_never_signed_empty(world, page):
     t = row(con, tid)
     assert js("window.sent") == [] and outcome(con) == "emptied" and "may already be sent" in t["detail"]
     assert signing.shown(t) is None   # nothing left to sign from the list
+
+
+def test_the_button_says_what_it_does_in_plain_words():
+    say = signing.approve_label
+    assert say("Post") == "Approve and post" and say(" Buy ") == "Approve and buy"
+    assert say("Publier") == "Approve and press “Publier”"   # the site's own word is quoted, never bent into a sentence
+    assert say("Place the order and pay 1,250.00 EUR every month") == "Approve"

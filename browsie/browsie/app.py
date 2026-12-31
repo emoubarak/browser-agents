@@ -633,7 +633,7 @@ class Sign(BaseModel):
 
 @app.post("/api/tasks/{task_id}/sign", status_code=202)
 def sign_task(task_id: int, body: Sign, request: Request):
-    """« Sign »: the human read the text and approves the click. Only recorded here: the host reads the page again, then
+    """« Approve »: the human read the text and approves the click. Only recorded here: the host reads the page again, then
     presses the button once (signing.py)."""
     from . import signing
     device = "phone" if "Mobi" in request.headers.get("user-agent", "") else "computer"
@@ -642,7 +642,7 @@ def sign_task(task_id: int, body: Sign, request: Request):
 
 @app.post("/api/tasks/{task_id}/edit", status_code=202)
 def edit_task(task_id: int, body: Sign):
-    """The human corrected the prepared text: the host types it on the page, then shows it again to sign."""
+    """The human corrected the prepared text: the host types it on the page, then shows it again to approve."""
     from . import signing
     return {"id": task_id, "message": refused(signing.request_edit, task_id, body.seen, body.text, "the back-office")}
 

@@ -1,4 +1,4 @@
-"""« Sign »: the human's final click, given from a list or a phone without opening the page.
+"""« Approve »: the human's final click, given from a list or a phone without opening the page.
 
 When a task stops on `a_valider` with a named button, the host reads its kept page and stores what the human is about to
 approve (`tasks.seal`: the button's own words, every text, list and box, the attached pictures, a picture of the page) with a
@@ -39,7 +39,7 @@ PROSE_MAX = 110        # a longer line is a description: folded on the card, unl
 STAY_S = 5             # and stays so this long at the end of it; 1.2 s is enough when the page says it went through
 EDIT_MAX = 20000
 
-# a tap on these also asks « are you sure », and they never go in « Sign all »
+# a tap on these also asks « are you sure », and they never go in « Approve all »
 _TELLS = re.compile(r"\d|@|\b(?:renew|subscri|recurring|automatic|every (?:day|week|month|year)|monthly|yearly|charge|bill|pay|refund|(?:to|cc|bcc|for|à|pour)\s*:|"
                     r"renouvel|abonne|mensuel|annuel|chaque (?:mois|année)|factur|prélev|rembours|destinataire)", re.I)
 CAREFUL = re.compile(r"\b(buy|pay|payer|paiement|payment|purchase|order|checkout|book|reserve|donate|transfer|withdraw|acheter|commander|"
@@ -178,7 +178,7 @@ _STATE = r"""((label) => { const flat = (v) => (v || '').replace(/\s+/g, ' ').tr
 
 
 class NoSign(Exception):
-    """This page cannot be signed from a list: the human opens it, as before. The message says why."""
+    """This page cannot be approved from a list: the human opens it, as before. The message says why."""
 
 
 def _value(res: dict):
@@ -301,7 +301,7 @@ def _seal(con, t, c) -> dict:
 
 
 def prepare(con, tid: int) -> str:
-    """A task stops on `a_valider`: store what « Sign » would approve. Returns why it cannot be signed from the list ('' when
+    """A task stops on `a_valider`: store what « Approve » would approve. Returns why it cannot be approved from the list ('' when
     it can); never raises, a task must reach its status whatever its page does."""
     from .cdp import CDP
     try:
@@ -327,7 +327,7 @@ def prepare(con, tid: int) -> str:
 
 
 def sealed(t) -> dict | None:
-    """What the page and Telegram show of a task ready to sign, None when it has to be opened."""
+    """What the page and Telegram show of a task ready to approve, None when it has to be opened."""
     try:
         if t["status"] != "a_valider" or not t["seal"] or t["signing"] == "unsure":
             return None
@@ -344,13 +344,27 @@ def busy(t) -> bool:
     return t["status"] == "a_valider" and t["signing"] in (*PENDING, "pressing")
 
 
+LABEL_MAX = 30       # characters of a site's button quoted on ours
+# the site's own word when it reads well after « Approve and », else the button is quoted as it is
+VERBS = {"post", "send", "publish", "reply", "comment", "submit", "share", "save", "delete", "buy", "pay", "order", "confirm", "schedule",
+         "tweet", "apply", "subscribe", "book", "update", "remove", "create", "upload", "accept", "invite", "connect", "follow"}
+
+
+def approve_label(button: str) -> str:
+    """The words on the button that approves (back-office, Telegram): « Approve and post », « Approve and press “Publier” »."""
+    word = button.strip().lower()
+    if word in VERBS:
+        return f"Approve and {word}"
+    return f"Approve and press “{button}”" if len(button) <= LABEL_MAX else "Approve"
+
+
 def shown(t) -> dict | None:
     """What a page shows of it (app._enrich_tasks, Telegram): the preview, a short fingerprint to send back with the tap."""
     p = sealed(t)
     if not p or t["signing"]:
         return None
     return {**{k: p.get(k) for k in ("button", "site", "who", "texts", "around", "prose", "boxes", "cut", "images", "videos", "careful", "again", "beyond")},
-            "seen": p["digest"][:16], "edit": bool(p.get("edit")), "text": t["typed"] if p.get("edit") else "", "shot": p.get("shot", "")}
+            "seen": p["digest"][:16], "approve": approve_label(p["button"]), "edit": bool(p.get("edit")), "text": t["typed"] if p.get("edit") else "", "shot": p.get("shot", "")}
 
 
 def clear(con, tid: int) -> None:
@@ -366,32 +380,32 @@ def _ready(con, tid: int, seen: str) -> tuple:
     if not t:
         raise Refused(f"task #{tid} not found")
     if t["status"] != "a_valider" or t["wish"]:
-        raise Refused(f"task #{tid} is not waiting for a signature any more")
+        raise Refused(f"task #{tid} is not waiting for your approval any more")
     if busy(t):
-        raise Refused(f"task #{tid} is already being signed")
+        raise Refused(f"task #{tid} is already approved")
     if t["launch"] == "demandee":   # `en_cours`: its run is ending its turn, tick() waits for it
         raise Refused(f"task #{tid}: its AI is starting again, try again in a moment")
     p = sealed(t)
     if not p:
-        raise Refused(f"task #{tid} cannot be signed from here: tap “Take over” to see its page")
+        raise Refused(f"task #{tid} cannot be approved from here: tap “Take over” to see its page")
     if len(seen or "") < 12 or not p["digest"].startswith(seen):
         raise Refused(f"task #{tid} changed since you read it: check it again")
     return t, p
 
 
 def request(con, tid: int, seen: str, source: str, device: str = "") -> str:
-    """The tap on « Sign »: `seen` is the fingerprint of what was on the screen (its first 12 characters at least)."""
+    """The tap on « Approve »: `seen` is the fingerprint of what was on the screen (its first 12 characters at least)."""
     _t, p = _ready(con, tid, seen)
     now = time.time()
     if con.execute("update tasks set signing='sign', updated_at=? where id=? and signing='' and status='a_valider' and wish='' and seal!=''",
                    (now, tid)).rowcount != 1:
         con.rollback()
-        raise Refused(f"task #{tid} is already being signed")
+        raise Refused(f"task #{tid} is already approved")
     con.execute("insert into signatures (task_id, digest, button, preview, source, device, asked_at) values (?,?,?,?,?,?,?)",
                 (tid, p["digest"], p["button"], json.dumps(p, ensure_ascii=False), source, device[:80], now))
-    db.add_event(con, tid, "note", f"Signed by you from {source_label(source)}: “{p['button']}”")
+    db.add_event(con, tid, "note", f"Approved by you from {source_label(source)}: “{p['button']}”")
     con.commit()
-    return f"Signed. Pressing “{p['button']}”..."
+    return f"Approved. Pressing “{p['button']}”..."
 
 
 def request_edit(con, tid: int, seen: str, text: str, source: str) -> str:
@@ -405,7 +419,7 @@ def request_edit(con, tid: int, seen: str, text: str, source: str) -> str:
     if con.execute("update tasks set signing='retype', retype=?, updated_at=? where id=? and signing='' and status='a_valider' and wish=''",
                    (text, time.time(), tid)).rowcount != 1:
         con.rollback()
-        raise Refused(f"task #{tid} is already being signed")
+        raise Refused(f"task #{tid} is already approved")
     db.add_event(con, tid, "note", f"Text corrected by you from {source_label(source)}")
     con.commit()
     return "Saving your text on the page..."
@@ -605,7 +619,7 @@ def run(tid: int) -> str:
         wrong, state = _outcome(c, seen["button"], seen, start)
         shot = _shoot(c, tid)
         url, ms = state.get("url") or "", round((time.monotonic() - started) * 1000)
-        db.add_event(con, tid, "jev", json.dumps({"goal": f"Press “{seen['button']}”, signed by you", "start": seen["url"], "url": url,
+        db.add_event(con, tid, "jev", json.dumps({"goal": f"Press “{seen['button']}”, approved by you", "start": seen["url"], "url": url,
                                                  "status": "unsure" if wrong else "done", "actions": [f"pressed “{seen['button']}”"],
                                                  "calls": 0, "needs": None, "ms": ms, "shot": shot}, ensure_ascii=False))
         if wrong:
@@ -618,13 +632,13 @@ def run(tid: int) -> str:
         if written:
             con.execute("update tasks set result=? where id=?", (after_the_click(written, seen["button"]), tid))
         con.execute("update tasks set signing='', seal='', result=iif(result='', ?, result) where id=?",
-                    (f"“{seen['button']}” pressed on {site}, signed by you.", tid))
+                    (f"“{seen['button']}” pressed on {site}, approved by you.", tid))
         con.commit()
         if con.execute("select status from tasks where id=?", (tid,)).fetchone()[0] != "a_valider":   # its agent moved it on meanwhile
             return f"task {tid}: signed and pressed in {ms} ms, the task had left its status"
         c.close()
         lock.close()   # the end of the task lets its browser go
-        cli.set_status(con, tid, "termine", f"“{seen['button']}” signed by you and pressed")
+        cli.set_status(con, tid, "termine", f"“{seen['button']}” approved by you and pressed")
         return f"task {tid}: signed and pressed in {ms} ms"
     finally:
         for x in (c, lock):

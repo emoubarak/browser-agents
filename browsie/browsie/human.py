@@ -127,7 +127,7 @@ def step_done(con, tid: int, source: str) -> str:
 def _not_signing(t) -> None:
     from .signing import busy
     if busy(t):
-        raise Refused(f"task #{t['id']}: you signed it, its button is being pressed")
+        raise Refused(f"task #{t['id']}: you approved it, its button is being pressed")
 
 
 def _is_sample(t) -> bool:
@@ -315,7 +315,7 @@ def actions(t, site: str = "") -> dict:
         except (KeyError, IndexError):   # a row read before the column was there
             out["sign"], unsure = None, False
         if out["sign"]:
-            out["todo"] = f"“Sign” in the conversation sends it. Or click “{click}” here yourself, then tap “Done”."
+            out["todo"] = f"“{out['sign']['approve']}” in the conversation does it. Or click “{click}” here yourself, then tap “Done”."
         if unsure:   # pressed once: only eyes can tell
             out["todo"] = f"“{click}” was pressed, but the site did not confirm it. Take over to look, then tap “Done” if it went through."
             out["confirm"] = "Did it go through on the site? The task ends. This button sends nothing."

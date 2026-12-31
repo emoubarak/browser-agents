@@ -2,7 +2,7 @@
 
 One living message. A notification says who needs what in a line or two, with the buttons that answer it; tapped, it becomes the
 screen itself, in place. /menu says what is going on (who needs you, who is at work, what got done today) and opens a task: its
-card, « Read and sign », « Take over », « Done », « Skip », « Reply », « Stop », « Run ». Any text is a new task said in plain words
+card, « Read and approve », « Take over », « Done », « Skip », « Reply », « Stop », « Run ». Any text is a new task said in plain words
 (orchestrator.py): the PC reads it, the bot says what it understood, one tap starts it; with no reader set up the text is the goal
 as it is, and the bot asks which agent. A text sent as Telegram's own reply to a task's message goes to that task. Profiles, accounts,
 schedules, paused sites, models and settings are the app's: tests/test_parity.py holds, for each action of the page, the button here
@@ -59,10 +59,9 @@ PAGE = 8             # tasks per screen
 HOME_MAX = 5         # tasks waiting for you on the first screen
 STALE_S = 600        # a tap or text older than this (nobody read the bot meanwhile) never stops, skips, signs or starts
 RESULT_CUT = 700     # characters of a result on the task's card; « Full result » sends the rest
-LABEL_MAX = 30       # characters of a site's button on « Sign »
 MSG_MAX = 4000       # one Telegram message (its limit is 4096)
 TOO_OLD = "That tap is too old (the PC was not reading the phone): do it again"
-CONFETTI = "5046509860389126442"   # Telegram's own 🎉 effect, on what you signed once it went through
+CONFETTI = "5046509860389126442"   # Telegram's own 🎉 effect, on what you approved once it went through
 COMMANDS = [{"command": "menu", "description": "What is going on"},
             {"command": "task", "description": "New task"},
             {"command": "tasks", "description": "All tasks"},
@@ -335,14 +334,14 @@ def no_link(s: str) -> str:
 
 
 def headline(t, rich: bool = True) -> str:
-    """The task in one line: « ✍️ pro needs your signature on x.com ». `rich`: for an HTML message."""
+    """The task in one line: « ✍️ pro needs your approval on x.com ». `rich`: for an HTML message."""
     from . import signing
     seal, st = signing.shown(t), t["status"]
     icon, (say, on) = ICON.get(st, "•"), SAY.get(st, ("{a}: " + st, ""))
     if signing.busy(t):
-        icon, say, on = "⏳", "{a} is " + ("saving your text" if t["signing"] == "retype" else "pressing the button you signed"), ""
+        icon, say, on = "⏳", "{a} is " + ("saving your text" if t["signing"] == "retype" else "pressing the button you approved"), ""
     elif seal:
-        say = "{a} needs your signature"
+        say = "{a} needs your approval"
     elif st == "a_valider":
         icon = "👆"
     elif db.can_resume(t):
@@ -436,7 +435,7 @@ def task(con, tid: int) -> tuple[str, list]:
     orphan = db.can_resume(t)
     if status in db.NEEDS_HUMAN and not busy:
         if signing.shown(t) and not launching:
-            rows.append([_btn("✍️ Read and sign", "tG", tid, style="success")])
+            rows.append([_btn("✅ Read and approve", "tG", tid, style="success")])
         rows.append([_url(TAKE.get(status, "📱 Take over"), remote.link(tid))])
         if not wish:
             rows.append([_btn("✅ Done", "tV" if status == "a_valider" else "tf", tid), _btn("Skip", "ti", tid)])
@@ -491,11 +490,11 @@ def task_sign_confirm(con, tid: int) -> tuple[str, list]:
     t = _task_row(con, tid)
     seal = signing.shown(t)
     if not seal:
-        raise Refused(f"Task #{tid}: nothing to sign ({TASK_FR.get(t['status'], t['status'])}), open its page")
+        raise Refused(f"Task #{tid}: nothing to approve ({TASK_FR.get(t['status'], t['status'])}), open its page")
     quote = lambda x: f"<blockquote>{_esc(x)}</blockquote>"
     named = len(seal["texts"]) > 1
     parts = [(f"<b>{_esc(x['name'])}</b>\n" if x["name"] and (named or not x["long"]) else "") + quote(x["text"]) for x in seal["texts"]]
-    if len(seal["button"]) > LABEL_MAX:   # a button cuts its own label: said whole here
+    if len(seal["button"]) > signing.LABEL_MAX:   # a button cuts its own label: said whole here
         parts.append(f"The button says: <b>{_esc(seal['button'])}</b>")
     parts += [_esc(seal["around"])] if seal["around"] else []
     parts += [f"<blockquote expandable>{_esc(seal['prose'])}</blockquote>"] if seal.get("prose") else []
@@ -503,7 +502,7 @@ def task_sign_confirm(con, tid: int) -> tuple[str, list]:
     extra = [service.plural(seal[k], one) for k, one in (("images", "image"), ("videos", "video")) if seal[k]]
     if extra:
         parts.append(f"🖼 With {' and '.join(extra)}")
-    warn = [w for on, w in ((seal["again"], "⚠️ Already pressed once, and the site did not confirm it. Signing sends it again."),
+    warn = [w for on, w in ((seal["again"], "⚠️ Already pressed once, and the site did not confirm it. Approving sends it again."),
                             (seal["careful"], "⚠️ This may spend money or erase something."),
                             (seal["beyond"], "<i>Only the form is shown here. Take over to see the whole page.</i>")) if on]
     head = f"✍️ <b>{_esc(_pname(t['identity']))}</b> on {no_link(_esc(_site(t, seal)))}" + (f", as <b>{no_link(_esc(seal['who']))}</b>" if seal.get("who") else "")
@@ -511,8 +510,8 @@ def task_sign_confirm(con, tid: int) -> tuple[str, list]:
     more = [_url("📱 Take over", remote.link(tid)), _btn("💬 Change it", "tc", tid)]
     last = [_btn("Skip", "ti", tid), _back_btn()]
     if len(text) > MSG_MAX - 50 or seal["cut"]:   # never signed on half a text
-        return head + "\n\nThere is too much to read here. Open the page, then sign it there.", _rows(more, last)
-    return text, _rows([_btn(f"✍️ Sign “{seal['button']}”" if len(seal["button"]) <= LABEL_MAX else "✍️ Sign", "tGx", tid, seal["seen"], style="success")], more, last)
+        return head + "\n\nThere is too much to read here. Open the page, then approve it there.", _rows(more, last)
+    return text, _rows([_btn(f"✅ {seal['approve']}", "tGx", tid, seal["seen"], style="success")], more, last)
 
 
 def draft(con, st: dict) -> tuple[str, list]:

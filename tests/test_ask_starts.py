@@ -160,7 +160,7 @@ const src = fs.readFileSync(process.argv[1], 'utf8')
   .replace(/^export /gm, '')
   .replace(/\ninit\(\);\s*$/, '\n');
 const fn = new Function('window', 'document', 'localStorage', 'location', 'history', 'navigator',
-  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen, sayAccount, siteLogo, LOGOS };');
+  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen, sayAccount, siteLogo, LOGOS, ACCOUNT_SORTS };');
 const noop = () => ({});
 const el = () => ({ dataset: {}, classList: { contains: () => false, toggle: noop }, addEventListener: noop,
   setAttribute: noop, getAttribute: () => null, querySelectorAll: () => [] });
@@ -182,6 +182,10 @@ h.state.accounts = [{ identity: 'browsie', site: 'clip.test', handle: '@lea', cl
   { identity: 'browsie-2', site: 'clip.test', handle: '@lea_two', client: '' }];
 must(h.renderNewThreadScreen(), ['@lea</span><span class="picker-hint">clip.test</span>', '@lea_two</span><span class="picker-hint">clip.test</span>', 'data-pick-account="mail.test"'], ['+1', '@lea, mail.test']);
 must(h.renderRoomScreen(), ['@lea_two', 'title="This account"'], ['Its browser']);
+// the list sorts three ways, and an account to sign in again never sorts last by its site's name
+{ const names = (k) => [{ site: 'a.test', handle: '@zoe', state: 'ok' }, { site: 'b.test', handle: '@bob', state: 'lost' }, { site: 'c.test', handle: 'u/al', state: 'new' }].sort(h.ACCOUNT_SORTS[k][1]).map((a) => a.site[0]).join('');
+  const got = ['site', 'name', 'signin'].map(names).join(' ');
+  if (got !== 'abc cba bca') throw new Error('sorted ' + got); }
 { const html = h.renderRoomScreen(); if (html.indexOf('@lea_two') > html.indexOf('mail.test')) throw new Error('the accounts of one site are not together'); }
 for (const [site, want] of [['x.com', '#logo-x.com'], ['www.tiktok.com', '#logo-tiktok.com'], ['twitter.com', '#logo-x.com'], ['studio.youtube.com', '#logo-youtube.com'], ['amazon.fr', '#logo-amazon.com'], ['leboncoin.fr', '>L<'], ['netflix.test', '#logo-netflix.com'], ['box.com', '>B<']])
   if (!h.siteLogo(site).includes(want)) throw new Error('logo of ' + site + ': ' + h.siteLogo(site));

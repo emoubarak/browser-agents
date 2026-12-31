@@ -1080,6 +1080,8 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .flat-row:first-child { padding-top: 12px; }
 .flat-row:last-child { padding-bottom: 2px; }
 .flat-row-info { flex: 1; min-width: 180px; }
+.acct-sort { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.acct-sort .picker-menu { left: auto; right: 0; min-width: 190px; }
 .acct-row > .flat-row-info { min-width: 150px; overflow-wrap: anywhere; }
 .set-card > .flat-list:first-child > .flat-row:first-child { border-top: 0; padding-top: 0; }
 @media (max-width: 560px) { .acct-row { column-gap: 10px; } .acct-row > .acct-acts:has([data-sign-in]) > .state-chip { display: none; } .acct-row > .acct-acts { gap: 4px; } }

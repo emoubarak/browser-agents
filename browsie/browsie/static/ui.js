@@ -485,7 +485,7 @@ export function effectiveTaskState(t) {
 
   // the human signed: the host presses the button (or types the corrected text), nothing else to do meanwhile
   if (t.status === "a_valider" && ["sign", "pressing", "retype"].includes(t.signing)) {
-    return { key: "signing", label: t.signing === "retype" ? "Saving your text..." : `Signed, pressing “${t.human?.click || "the button"}”...`, tone: "run", mood: "working", active: true, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false, stopping: true };
+    return { key: "signing", label: t.signing === "retype" ? "Saving your text..." : `Approved, pressing “${t.human?.click || "the button"}”...`, tone: "run", mood: "working", active: true, queued: false, running: false, failed: false, waiting: false, paused: false, ended: false, stopping: true };
   }
 
   // 1. Actively running on host (even if status is still en_attente or a 2nd follow-up is queued!)
@@ -572,10 +572,10 @@ export function cardLine(t, eff) {
 // ---------- SIGN: read what is about to leave, tap once, the host presses the site's own button ----------
 const signAsk = (t) => {
   const s = t.human.sign, d = ownDetail(t, "Ready to send");
-  return `${d ? `${d.replace(/[.\s]+$/, "")}. ` : ""}Sign to press “${s.button}” on ${s.site}.`;
+  return `${d ? `${d.replace(/[.\s]+$/, "")}. ` : ""}Approve, and Browsie presses “${s.button}” on ${s.site}.`;
 };
 const signPlain = (s) => !s.careful && !s.cut && !s.again && !s.texts.some((x) => x.text.length > 1200);
-const signRead = new Set();   // "id:seen" of the previews whose end was on the screen: « Sign all » wants them all
+const signRead = new Set();   // "id:seen" of the previews whose end was on the screen: « Approve all » wants them all
 
 // the sites whose logo is in static/logos.svg; another one shows its first letter
 const LOGOS = new Set("google.com tiktok.com x.com instagram.com facebook.com linkedin.com youtube.com reddit.com pinterest.com threads.net bsky.app mastodon.social discord.com telegram.org whatsapp.com snapchat.com twitch.tv github.com gitlab.com cloudflare.com stripe.com supabase.com resend.com ovhcloud.com proton.me ycombinator.com fiverr.com upwork.com malt.fr vinted.fr amazon.com ebay.com etsy.com airbnb.com shopify.com notion.so figma.com canva.com medium.com substack.com producthunt.com indeed.com glassdoor.com trello.com slack.com spotify.com netflix.com paypal.com openai.com claude.ai perplexity.ai gumroad.com wordpress.com vercel.com dropbox.com quora.com tumblr.com vk.com trustpilot.com tripadvisor.com booking.com uber.com apple.com hubspot.com mailchimp.com semrush.com crunchbase.com g2.com wellfound.com kickstarter.com patreon.com".split(" "));
@@ -626,7 +626,7 @@ function renderSignBox(t) {
       ${extra.length ? `<div class="sign-name">With ${esc(extra.join(" and "))}</div>` : ""}
       ${s.cut ? `<div class="sign-warn">There is more on the page than shown here. Take over to read it all.</div>` : ""}
       ${s.beyond && !s.cut ? `<div class="sign-name">Only the form is shown here. The picture shows the rest of the page.</div>` : ""}
-      ${s.again ? `<div class="sign-warn">Already pressed once, and the site did not confirm it. Signing sends it again.</div>` : ""}
+      ${s.again ? `<div class="sign-warn">Already pressed once, and the site did not confirm it. Approving sends it again.</div>` : ""}
       <i class="sign-end" data-sign-end="${t.id}:${esc(s.seen)}"></i>
     </div>`;
 }
@@ -634,7 +634,7 @@ function renderSignBox(t) {
 function renderSignActs(t, liveLink, inThread = false) {
   const s = t.human.sign;
   return `
-    <button type="button" class="btn pri sm" data-sign="${t.id}" data-seen="${esc(s.seen)}">${icon("check", "sm")} Sign${s.button.length > 32 ? "" : ` “${esc(s.button)}”`}</button>
+    <button type="button" class="btn pri sm" data-sign="${t.id}" data-seen="${esc(s.seen)}">${icon("check", "sm")} ${esc(s.approve)}</button>
     ${s.edit ? `<button type="button" class="btn subtle sm" data-sign-edit="${t.id}">Edit</button>` : ""}
     <a class="btn subtle sm" ${liveLink}>${icon("panel", "sm")} Take over</a>
     <button type="button" class="btn ghost sm" data-sign-refuse="${t.id}">Refuse</button>
@@ -642,7 +642,7 @@ function renderSignActs(t, liveLink, inThread = false) {
 }
 
 // Cards of one agent that can be signed stand together; two or more plain ones (no money, no deletion, whole text on
-// screen) end on « Sign all ».
+// screen) end on « Approve all ».
 function renderNeeds(needs) {
   const out = [], done = new Set();
   for (const t of needs) {
@@ -652,8 +652,8 @@ function renderNeeds(needs) {
     const plain = group.filter((x) => x.human?.sign && signPlain(x.human.sign));
     if (plain.length > 1) out.push(`
       <div class="sign-all">
-        <span>${esc(taskAgent(t))}: ${plain.length} ready to sign</span>
-        <button type="button" class="btn subtle sm" data-sign-all="${esc(plain.map((x) => `${x.id}:${x.human.sign.seen}`).join(","))}">Sign all ${plain.length}</button>
+        <span>${esc(taskAgent(t))}: ${plain.length} ready to approve</span>
+        <button type="button" class="btn subtle sm" data-sign-all="${esc(plain.map((x) => `${x.id}:${x.human.sign.seen}`).join(","))}">Approve all ${plain.length}</button>
       </div>`);
   }
   const key = needs.map((t) => `${t.id}:${t.human?.sign?.seen || ""}`).join(",");
@@ -665,7 +665,7 @@ function renderNeeds(needs) {
 const signLayout = { key: "", at: 0 };
 const signJustMoved = () => {
   const moved = state.screen === "new" && performance.now() - signLayout.at < 700;
-  if (moved) toast("The list just changed. Read it, then sign.");
+  if (moved) toast("The list just changed. Read it, then approve.");
   return moved;
 };
 
@@ -707,7 +707,7 @@ function bindSign(root, reload) {
     const send = async () => { b.disabled = true; await post(`/api/tasks/${id}/sign`, { seen: b.dataset.seen }); await reload(); };
     const mind = s && [s.careful && "This may spend money or erase something.", s.cut && "There is more on the page than shown here.",
       s.again && "It was already pressed once and the site did not confirm it: this sends it again."].filter(Boolean).join(" ");
-    if (mind) confirmAction(`Sign “${s.button}”?`, `Browsie presses it on ${s.site}. ${mind}`, send, "Sign", "pri");
+    if (mind) confirmAction(`${s.approve}?`, `Browsie presses it on ${s.site}. ${mind}`, send, "Approve", "pri");
     else send();
   }));
   root.querySelectorAll("[data-sign-all]").forEach((b) => b.addEventListener("click", () => {
@@ -720,15 +720,15 @@ function bindSign(root, reload) {
       return;
     }
     const lines = list.map(([id]) => { const s = findTaskById(Number(id))?.human?.sign; return s ? `“${s.button}” on ${s.site}: ${(s.texts.find((x) => x.long) || s.texts[0])?.text.slice(0, 80) || s.around.slice(0, 80)}` : `#${id}`; });
-    confirmAction(`Sign ${list.length} tasks?`, `Browsie presses these buttons one after the other.\n\n${lines.join("\n")}`, async () => {
+    confirmAction(`Approve ${list.length} tasks?`, `Browsie presses these buttons one after the other.\n\n${lines.join("\n")}`, async () => {
       b.disabled = true;
       let ok = 0, why = "";
       for (const [id, seen] of list) {
         try { await apiCall("POST", `/api/tasks/${id}/sign`, { seen }); ok++; } catch (err) { why = err.message; }
       }
-      toast(why ? `${ok} of ${list.length} signed. ${why}` : `${ok} signed`);
+      toast(why ? `${ok} of ${list.length} approved. ${why}` : `${ok} approved`);
       await reload();
-    }, "Sign all", "pri");
+    }, "Approve all", "pri");
   }));
   root.querySelectorAll("[data-sign-edit]").forEach((b) => b.addEventListener("click", () => {
     const id = Number(b.dataset.signEdit), s = findTaskById(id)?.human?.sign;
@@ -2828,7 +2828,14 @@ function renderThreadScreen() {
 // ---------- SCREEN: ACCOUNTS ----------
 const ACCOUNT_STATES = { ok: ["Signed in", "ok"], extra: ["Signed in", "ok"], said: ["Signed in", "ok"], lost: ["Signed out", "warn"], new: ["Not signed in", "mut"], unchecked: ["Not checked", "mut"], leaving: ["Signing out", "mut"] };
 
+const byName = (a, b) => (a.handle || a.site || "~").replace(/^(@|u\/)/, "").localeCompare((b.handle || b.site || "~").replace(/^(@|u\/)/, "")) || bySite(a, b);
+const TO_SIGN_IN = ["lost", "new", "unchecked"];   // in that order, then the accounts that work
+const stateRank = (a) => { const i = TO_SIGN_IN.indexOf(a.state); return i < 0 ? TO_SIGN_IN.length : i; };
+const ACCOUNT_SORTS = { site: ["Site", bySite], name: ["Name", byName], signin: ["To sign in first", (a, b) => stateRank(a) - stateRank(b) || bySite(a, b)] };
+const accountSort = () => { const k = localStorage.getItem("accounts_sort"); return Object.hasOwn(ACCOUNT_SORTS, k || "") ? k : "site"; };
+
 function renderRoomScreen() {
+  const sort = accountSort();
   const groups = new Map(clientNames().map((n) => [n.toLowerCase(), { name: n, rows: [] }]));
   const mine = { name: "", rows: [] };
   for (const p of state.profiles) {
@@ -2850,7 +2857,14 @@ function renderRoomScreen() {
     </header>
     <div class="feed-scroll"><div class="feed-inner">
       ${!n ? `<div class="calm-empty"><h3>No account yet</h3><p>You do not have to add one first. Ask for something, and Browsie opens the sign-in page when a site needs it.</p></div>` : ""}
-      ${[mine, ...groups.values()].filter((g) => g.rows.length).map((g) => (g.rows.sort(bySite), `
+      ${n > 1 ? `
+        <div class="acct-sort"><div class="picker" id="picker-sort">
+          <button type="button" class="picker-btn" data-picker-toggle="picker-sort" aria-haspopup="listbox" aria-expanded="false"><span>Sort: ${ACCOUNT_SORTS[sort][0]}</span>${icon("chevron-down", "sm")}</button>
+          <div class="picker-menu down" role="listbox" aria-label="Sort the accounts">${Object.entries(ACCOUNT_SORTS).map(([k, [label]]) => `
+            <button type="button" class="picker-opt ${k === sort ? "active" : ""}" role="option" aria-selected="${k === sort}" data-sort-accounts="${k}"><span>${label}</span></button>`).join("")}
+          </div>
+        </div></div>` : ""}
+      ${[mine, ...groups.values()].filter((g) => g.rows.length).map((g) => (g.rows.sort(ACCOUNT_SORTS[sort][1]), `
         <section class="set-card">
           ${g.name || groups.size ? `<div class="set-card-head"><h2>${esc(g.name || "Yours")}</h2></div>` : ""}
           <div class="flat-list">${g.rows.map((a) => {
@@ -4353,6 +4367,11 @@ function bindStageEvents() {
   });
   $("#btn-add-account", stage)?.addEventListener("click", () => openAccount());
   stage.querySelectorAll("[data-name-account]").forEach((b) => b.addEventListener("click", () => openAccount(state.accounts.find((a) => `${a.identity} ${a.site}` === b.dataset.nameAccount))));
+  stage.querySelectorAll("[data-sort-accounts]").forEach((b) => b.addEventListener("click", () => {
+    localStorage.setItem("accounts_sort", b.dataset.sortAccounts);
+    render();
+    $('[data-picker-toggle="picker-sort"]')?.focus();
+  }));
   stage.querySelectorAll("[data-sign-in]").forEach((b) => b.addEventListener("click", () => openReconnect(b.dataset.signIn, b.dataset.site, { screen: state.screen, agent: null })));
   stage.querySelectorAll("[data-sample]").forEach((b) => b.addEventListener("click", startSample));
   stage.querySelectorAll("[data-go-new]").forEach((b) => b.addEventListener("click", () => openNewTask()));
