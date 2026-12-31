@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Browsie
+Comment=Agents that do your online tasks and leave you the last click
+Exec=/usr/bin/browsie
+Icon=browsie
+Terminal=false
+StartupNotify=false
+Categories=Network;Utility;
+Keywords=browser;agent;automation;

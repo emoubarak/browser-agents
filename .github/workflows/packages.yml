@@ -1,0 +1,67 @@
+# What a user double-clicks: Browsie-Setup.exe, browsie.deb and browsie.rpm (packaging/). Each one is installed and opened here. They
+# only hold the icon and the install scripts: Browsie updates itself, so a release is needed only when these files change.
+name: packages
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [install.sh, install.ps1, "packaging/**", .github/workflows/packages.yml]
+
+permissions:
+  contents: read
+
+env:
+  VERSION: 0.2.0
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .deb and the .rpm
+        run: |
+          v=2.49.2; f=nfpm_${v}_Linux_x86_64.tar.gz; u=https://github.com/goreleaser/nfpm/releases/download/v$v
+          cd "$RUNNER_TEMP"; curl -fsSLO $u/$f; curl -fsSL $u/checksums.txt | grep " $f$" | sha256sum -c; tar -xzf $f nfpm; cd - >/dev/null
+          mkdir -p dist
+          for p in deb rpm; do "$RUNNER_TEMP/nfpm" package -f packaging/linux/nfpm.yaml -p $p -t dist/browsie.$p; done
+      - uses: actions/upload-artifact@v4
+        with: {name: linux, path: dist/*}
+      - name: Install the .deb, then click the icon
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq ./dist/browsie.deb xvfb xterm libgtk-3-bin desktop-file-utils
+          desktop-file-validate /usr/share/applications/browsie.desktop
+          # the user's web browser: a program that writes down the address it is given
+          printf '#!/bin/sh\necho "$1" >>/tmp/opened\n' | sudo tee /usr/local/bin/xdg-open; sudo chmod +x /usr/local/bin/xdg-open
+          Xvfb :9 >/dev/null 2>&1 & export DISPLAY=:9; sleep 2
+          click() { rm -f /tmp/opened; since=$(date +%s); gtk-launch browsie; until [ -s /tmp/opened ]; do [ $(($(date +%s) - since)) -lt $1 ] || { ps aux | grep -i browsie; tail -30 ~/browsie/data/start.log; exit 1; }; sleep 0.2; done; echo "opened after $(($(date +%s) - since)) s: $(cut -c1-40 /tmp/opened)"; }
+          export BROWSIE_BRANCH=$GITHUB_REF_NAME
+          click 900   # the first one: in a terminal window, everything to download
+          pgrep -af 'browsie --setup'
+          curl -s -o /dev/null -w '%{http_code}\n' "$(cat /tmp/opened)" | grep 303   # signed in
+          pkill -f 'browsie --setup'
+          click 15    # the next ones: no window
+          ! pgrep -af 'browsie --setup'
+          browsie doctor | tail -1
+      - name: The .rpm on Fedora
+        run: podman run --rm -v "$PWD/dist:/d:ro" registry.fedoraproject.org/fedora:43 sh -c 'dnf install -y -q /d/browsie.rpm && command -v podman git curl && rpm -ql browsie && browsie doctor; [ $? = 1 ]'
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Browsie-Setup.exe
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" packaging\windows\browsie.iss'
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: dist/*}
+      - name: Install it, then remove it
+        shell: powershell
+        run: |
+          Start-Process -Wait dist\Browsie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          $app = "$env:LOCALAPPDATA\Programs\Browsie"; $icon = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Browsie.lnk"
+          foreach ($f in "$app\install.ps1", "$app\open.ps1", $icon) { if (-not (Test-Path $f)) { throw "missing: $f" } }
+          foreach ($f in Get-ChildItem $app\*.ps1) { $e = $null; $null = [Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e) { throw "$f $e" } }
+          Start-Process -Wait "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          if (Test-Path $icon) { throw 'the icon is still there' }
