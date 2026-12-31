@@ -59,7 +59,7 @@ ENTER_OPENS = ("select", "color", "file")   # the controls on which Enter opens 
 CTL_RECHECK_S = 0.2   # a choice applied in the tab is read again after this: a site may put the old one back
 LOCK_S = 12     # how long closing a session waits for a /shot that holds it (a wedged capture is not waited for longer)
 SHOT_S = 3     # a capture that takes longer is lost, not slow: about 1 sign-in in 50 changed the page under it, and Chrome never answered
-SLOW_S = 60    # unless one was already lost this recently on the same task: a page really that slow gets the full time
+SLOW_S = 60    # the one retry after a loss gets the full time: a page really that slow is not cut off, the next frame starts at SHOT_S
 LAYOUT_S = 1.5  # how often the page of a held tab is measured again: another address, or a part grown wider than the screen
 TALL_MAX = 3200 # the tallest a page laid out wider than the screen is made (its height follows the screen's proportions)
 TOUCH_S = 0.04  # a tap's finger stays down this long (a shorter touch is not always taken for a tap)
@@ -554,7 +554,7 @@ class Session:
         """The page's picture (base64). Asked while the page changes, Chrome may never answer (measured 2026-12-30: 1 of 51 sign-ins, the
         phone frozen for 20 s and more, « Done » included): after SHOT_S the connection is closed, which lets everyone waiting for it go,
         and `Wedged` tells the caller to start again on a new one, which answers at once."""
-        c, again = self.cdp, time.time() - LOST.get(self.tid, 0) < SLOW_S
+        c, again = self.cdp, time.time() - LOST.pop(self.tid, 0) < SLOW_S   # one retry only: a later frame starts at SHOT_S
         c.sock.settimeout(c._timeout if again else SHOT_S)
         try:
             asked = time.monotonic()
