@@ -195,12 +195,13 @@ def _link() -> str:
 
 def open_app(serve, unit: str) -> int:
     """`admin open`, what an icon runs (packaging/), with nobody to read what it says: the app, signed in, at once when it runs.
-    Else it is started, but never set up from here: NOT_READY sends the icon to a window that shows the download."""
+    Else it is started, but never set up from here: NOT_READY sends the icon to a window that shows the download, or what is wrong."""
     runtime.load_env()
+    # before the app itself: it already answers while the browser downloads, and a setup cut there must go on at the next click
+    if runtime.image_id(WORKER_IMAGE) is None or port_problem():
+        return NOT_READY
     if wait_app(1):
         return 0 if _open(_link()) else 1
-    if runtime.image_id(WORKER_IMAGE) is None:
-        return NOT_READY
     return start(serve, unit)
 
 

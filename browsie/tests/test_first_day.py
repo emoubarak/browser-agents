@@ -143,12 +143,15 @@ def test_the_image_builds_with_an_old_podman():
 
 # --- the icon (packaging/) ---
 
-@pytest.mark.parametrize("runs, image, code, did", [
-    (True, None, 0, ["opened"]),                       # the app answers: at once, nothing started
-    (False, None, start.NOT_READY, []),                # 2.4 GB to download: in a window that shows it, never from a silent click
-    (False, "sha256:x", 0, ["started"])])
-def test_the_icon_opens_the_app_and_never_sets_it_up_in_silence(env_file, monkeypatch, runs, image, code, did):
+@pytest.mark.parametrize("runs, image, port, code, did", [
+    (True, "sha256:x", "", 0, ["opened"]),             # the app answers: at once, nothing started
+    (False, None, "", start.NOT_READY, []),            # 2.4 GB to download: in a window that shows it, never from a silent click
+    (True, None, "", start.NOT_READY, []),             # the first setup was cut during the download: the app runs, without a browser
+    (True, "sha256:x", "used", start.NOT_READY, []),   # another program answers there: it never gets a sign-in link
+    (False, "sha256:x", "", 0, ["started"])])
+def test_the_icon_opens_the_app_and_never_sets_it_up_in_silence(env_file, monkeypatch, runs, image, port, code, did):
     done = []
+    monkeypatch.setattr(start, "port_problem", lambda: port)
     monkeypatch.setattr(start, "wait_app", lambda s=60: runs)
     monkeypatch.setattr(start, "_link", lambda: "http://127.0.0.1:8090/signin/x")
     monkeypatch.setattr(start, "_open", lambda url: done.append("opened") or True)

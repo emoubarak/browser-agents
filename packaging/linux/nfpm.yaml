@@ -1,5 +1,5 @@
 # The .deb and the .rpm (.github/workflows/packages.yml): an icon, a `browsie` command, and what Browsie needs from the system.
-# Browsie itself is not inside: the first click puts it in the user's account, where it updates itself.
+# Browsie itself is not inside: the first click puts it in the user's account; `browsie update` updates it there.
 name: browsie
 arch: all
 version: ${VERSION}

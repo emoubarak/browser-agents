@@ -8,3 +8,8 @@ Terminal=false
 StartupNotify=false
 Categories=Network;Utility;
 Keywords=browser;agent;automation;
+Actions=update;
+
+[Desktop Action update]
+Name=Update Browsie
+Exec=/usr/bin/browsie --update

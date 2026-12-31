@@ -6,7 +6,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path ([Environment]::GetF
 Remove-ItemProperty -ErrorAction SilentlyContinue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name Browsie
 if ($where.Count -ge 3) {
     $distro, $user, $dir = $where
-    & wsl.exe -d $distro -u $user --cd '~' --exec sh -c "$dir/bin/admin uninstall; e=`$(command -v podman || command -v docker); `$e stop `$(`$e ps -q --filter name=^browsie_)" *> $null
+    & wsl.exe -d $distro -u $user --cd '~' --exec sh -c "$dir/bin/admin uninstall; e=`$(command -v podman || command -v docker); `$e stop `$(`$e ps -q --filter label=com.docker.compose.project=browsie)" *> $null
     $keep = "-d $distro --exec /bin/sleep infinity"
     Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | Where-Object { $_.CommandLine -like "*$keep*" } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

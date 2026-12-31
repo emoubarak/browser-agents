@@ -1,5 +1,6 @@
 ; Browsie-Setup.exe (.github/workflows/packages.yml): an icon in the Start menu, for this account only, no administrator needed. Its
-; first click runs install.ps1, the same script as the PowerShell command, in a window. Browsie itself lives in WSL and updates itself.
+; first click runs install.ps1, the same script as the PowerShell command, in a window. Browsie itself lives in WSL; the
+; second icon, Update Browsie, runs install.ps1 again.
 #ifndef Version
   #define Version "0.0.0"
 #endif
@@ -40,6 +41,7 @@ Source: "browsie.ico"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 ; conhost --headless: no black window behind the app
 Name: "{userprograms}\Browsie"; Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\open.ps1"""; IconFilename: "{app}\browsie.ico"; Comment: "Agents that do your online tasks and leave you the last click"
+Name: "{userprograms}\Update Browsie"; Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\open.ps1"" -Update"; IconFilename: "{app}\browsie.ico"; Comment: "Get the latest Browsie"
 Name: "{userdesktop}\Browsie"; Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\open.ps1"""; IconFilename: "{app}\browsie.ico"
 
 [Run]

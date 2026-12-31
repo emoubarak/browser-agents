@@ -1,26 +1,31 @@
 #!/bin/sh
 # The Browsie icon of the Linux packages, and the `browsie` command. The first time, it sets Browsie up in your account (~/browsie)
-# in a terminal window that shows where it is. Then it opens the app, already signed in. Browsie updates itself: this file only
-# opens it.
+# in a terminal window that shows where it is. Then it opens the app, already signed in.
 #   browsie            open the app
+#   browsie update     get the latest Browsie (also in the icon's right-click menu)
 #   browsie doctor     any command of ~/browsie/bin/admin
 DIR=${BROWSIE_DIR:-$HOME/browsie}
 SHARE=${BROWSIE_SHARE:-/usr/share/browsie}
 
 setup() {
   if [ -x "$DIR/bin/admin" ]; then "$DIR/bin/admin" start </dev/null
-  else BROWSIE_ADMIN=browsie sh "$SHARE/install.sh"; fi
+  else update; fi
 }
 
-in_a_window() {   # the first terminal this desktop has; each one has its own way to take a command
+update() {   # install.sh downloads Browsie, or updates the one that is there; its own copy is the newer one
+  sh=$DIR/install.sh; [ -f "$sh" ] || sh=$SHARE/install.sh
+  BROWSIE_ADMIN=browsie sh "$sh"
+}
+
+in_a_window() {   # $1: --setup or --update; the first terminal this desktop has; each one has its own way to take a command
   for t in xdg-terminal-exec ptyxis gnome-terminal kgx konsole xfce4-terminal mate-terminal x-terminal-emulator xterm; do
     command -v "$t" >/dev/null 2>&1 || continue
     case $t in
-      xdg-terminal-exec) exec "$t" "$0" --setup ;;
-      ptyxis) exec "$t" --new-window -- "$0" --setup ;;
-      gnome-terminal|kgx) exec "$t" -- "$0" --setup ;;
-      xfce4-terminal|mate-terminal) exec "$t" -x "$0" --setup ;;
-      *) exec "$t" -e "$0" --setup ;;
+      xdg-terminal-exec) exec "$t" "$0" "$1" ;;
+      ptyxis) exec "$t" --new-window -- "$0" "$1" ;;
+      gnome-terminal|kgx) exec "$t" -- "$0" "$1" ;;
+      xfce4-terminal|mate-terminal) exec "$t" -x "$0" "$1" ;;
+      *) exec "$t" -e "$0" "$1" ;;
     esac
   done
   notify-send -i browsie Browsie "Open a terminal and type: browsie" 2>/dev/null
@@ -28,15 +33,17 @@ in_a_window() {   # the first terminal this desktop has; each one has its own wa
 }
 
 case ${1:-} in
-  --setup)
-    setup || printf '\nBrowsie is not ready yet. What is missing is said above. Click its icon to try again.\n'
+  --setup|--update)
+    if [ -t 0 ]; then "${1#--}" || printf '\nBrowsie is not ready yet. What is missing is said above. Click its icon to try again.\n'
+    else in_a_window "$1"; fi
     printf '\nPress Enter to close this window. '
     read -r _ ;;
   '')
     [ "$(id -u)" != 0 ] || { echo "Run this as your normal user, not as root." >&2; exit 1; }
     # `open` says no when the first setup is not finished or something is wrong: then in a window, where it can be read
     if [ -x "$DIR/bin/admin" ] && "$DIR/bin/admin" open </dev/null >/dev/null 2>&1; then exit 0; fi
-    if [ -t 0 ] && [ -t 1 ]; then setup; else in_a_window; fi ;;
+    if [ -t 0 ] && [ -t 1 ]; then setup; else in_a_window --setup; fi ;;
+  update) update ;;
   *)
     [ -x "$DIR/bin/admin" ] || { echo "Browsie is not set up yet. Type: browsie" >&2; exit 1; }
     exec "$DIR/bin/admin" "$@" ;;

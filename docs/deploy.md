@@ -36,10 +36,12 @@
 
 `Browsie-Setup.exe`, `browsie.deb` (Ubuntu, Debian, Mint) and `browsie.rpm` (Fedora) add an icon. Its first click runs the same script as
 the command, in a window that shows where it is; the next ones open the app, signed in (`admin open`). They hold no copy of
-Browsie, which updates itself in `~/browsie`: a new package is needed only when `packaging/` or an install script changes.
+Browsie: a new package is needed only when `packaging/` or an install script changes. They are not in a release yet: each run of the
+workflow below keeps the files it built.
 
 - **Built and clicked** by [a workflow](../.github/workflows/packages.yml): Ubuntu 24.04 from the icon to the open app, Fedora for the
   install alone. `Browsie-Setup.exe` was tried by hand on a new Windows 11, restart included.
+- **Updating** is yours to ask: « Update Browsie » in the Start menu, in the icon's right-click menu on Linux, or `browsie update`.
 - **Linux**: the package brings git and podman, and a `browsie` command (`browsie doctor` is `~/browsie/bin/admin doctor`).
 - **Windows**: for your account only, no administrator needed except to turn WSL on. The file is not signed yet, so Windows warns about an unknown
   publisher: More info, then Run anyway.

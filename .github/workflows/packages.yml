@@ -1,5 +1,5 @@
 # What a user double-clicks: Browsie-Setup.exe, browsie.deb and browsie.rpm (packaging/). Each one is installed and opened here. They
-# only hold the icon and the install scripts: Browsie updates itself, so a release is needed only when these files change.
+# only hold the icons and the install scripts, which download Browsie: a release is needed only when these files change.
 name: packages
 
 on:
@@ -41,10 +41,14 @@ jobs:
           curl -s -o /dev/null -w '%{http_code}\n' "$(cat /tmp/opened)" | grep 303   # signed in
           pkill -f 'browsie --setup'
           click 15    # the next ones: no window
-          ! pgrep -af 'browsie --setup'
+          no_window() { if pgrep -af 'browsie --(setup|update)'; then echo 'a window opened'; exit 1; fi; }
+          no_window
+          podman stop -a -t 2 >/dev/null; click 60    # after a stop: started again, no window
+          no_window
+          git -C ~/browsie reset -q --hard HEAD~1; browsie update; [ "$(git -C ~/browsie rev-parse HEAD)" = "$(git -C ~/browsie rev-parse @{u})" ]
           browsie doctor | tail -1
       - name: The .rpm on Fedora
-        run: podman run --rm -v "$PWD/dist:/d:ro" registry.fedoraproject.org/fedora:43 sh -c 'dnf install -y -q /d/browsie.rpm && command -v podman git curl && rpm -ql browsie && browsie doctor; [ $? = 1 ]'
+        run: podman run --rm -v "$PWD/dist:/d:ro" registry.fedoraproject.org/fedora:43 sh -ec 'dnf install -y -q /d/browsie.rpm; command -v podman; command -v git; command -v curl; rpm -ql browsie; browsie doctor 2>&1 | grep "not set up yet"'
 
   windows:
     runs-on: windows-2025
@@ -61,7 +65,7 @@ jobs:
         run: |
           Start-Process -Wait dist\Browsie-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
           $app = "$env:LOCALAPPDATA\Programs\Browsie"; $icon = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Browsie.lnk"
-          foreach ($f in "$app\install.ps1", "$app\open.ps1", $icon) { if (-not (Test-Path $f)) { throw "missing: $f" } }
+          foreach ($f in "$app\install.ps1", "$app\open.ps1", $icon, (New-Object -ComObject WScript.Shell).CreateShortcut($icon).TargetPath) { if (-not (Test-Path $f)) { throw "missing: $f" } }
           foreach ($f in Get-ChildItem $app\*.ps1) { $e = $null; $null = [Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e) { throw "$f $e" } }
           Start-Process -Wait "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
           if (Test-Path $icon) { throw 'the icon is still there' }

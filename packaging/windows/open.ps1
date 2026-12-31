@@ -1,18 +1,19 @@
 # The Browsie icon on Windows (Browsie-Setup.exe puts it next to install.ps1). The first time, it sets Browsie up in a window that
 # shows where it is. Then it opens the app, already signed in, starting WSL if needed. ASCII only, as install.ps1.
+param([switch]$Update)   # the Update Browsie icon: the same window, install.ps1 updates what is there
 $ErrorActionPreference = 'Continue'
 $env:WSL_UTF8 = '1'
 $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 function Start-Setup {
     $env:BROWSIE_ICON = '1'
-    $script = (Join-Path $PSScriptRoot 'install.ps1') -replace "'", "''"
+    $script = (Join-Path $PSScriptRoot 'install.ps1') -replace "['\u2018-\u201B]", '$0$0'   # PowerShell reads curly quotes as quotes
     Start-Process $powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"`$Host.UI.RawUI.WindowTitle = 'Browsie'; & '$script'; Read-Host 'Press Enter to close this window'`""
 }
 
 $file = "$env:LOCALAPPDATA\Browsie\where.txt"
 $where = @(if (Test-Path $file) { Get-Content $file -Encoding UTF8 })
-if ($where.Count -lt 3) { Start-Setup; return }
+if ($Update -or $where.Count -lt 3) { Start-Setup; return }
 $distro, $user, $dir = $where
 
 $p = Start-Process wsl.exe -ArgumentList "-d $distro -u $user --cd ~ --exec sh -c `"$dir/bin/admin open`"" -WindowStyle Hidden -PassThru
