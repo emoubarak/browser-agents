@@ -825,6 +825,18 @@ def reconnect_profile(con, name: str, site: str, source: str = "the back-office"
     return {"id": tid, "site": site, "existing": False}
 
 
+def leave_sign_in(con, task_id: int) -> bool:
+    """« Sign in to SITE » is done on the agent's own browser; the real request often comes next, in the same conversation (two
+    beginners out of four, 31/12/2026). From there it is a task like any other: its own copy of the browser, signed in too, where
+    files and downloads are kept, and the login watch no longer ends it."""
+    if not con.execute("select 1 from tasks t join events e on e.task_id=t.id and e.kind='watch' where t.id=? and t.shared=1", (task_id,)).fetchone():
+        return False
+    con.execute("update tasks set shared=0, worker='', egress='auto', egress_used='', site_sides='{}' where id=?", (task_id,))
+    con.execute("update events set kind='note', message='Sign-in: ' || message where task_id=? and kind='watch'", (task_id,))
+    con.commit()
+    return True
+
+
 def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | None = None, engine: str = "",
                  sites: list[str] | None = None, shared: bool = False, quiet: bool = False, egress: str = "",
                  decision: str = "", depth: str = "") -> int:

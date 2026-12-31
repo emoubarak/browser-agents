@@ -206,14 +206,20 @@ def finish(con, tid: int, source: str) -> str:
     if t["status"] == "a_valider":
         click = final_click(t)
         why = f"click “{click}” done by hand" if click else "last click done by hand"
-        result = f"Done by hand by you ({t['detail'] or why})."
+        result = f"Done by hand by you ({t['detail'] or why})." if not t["result"] else after_the_click(t["result"], click) if click else ""
     else:
         why, result = "result approved by you", ""
-    con.execute("update tasks set wish='termine', detail=?, result=iif(result='', ?, result), updated_at=? where id=?",
-                (why, result, time.time(), tid))
+    con.execute("update tasks set wish='termine', detail=?, result=iif(?='', result, ?), updated_at=? where id=?",
+                (why, result, result, time.time(), tid))
     db.add_event(con, tid, "note", f"{why[0].upper()}{why[1:]} (from {source_label(source)})")
     con.commit()
     return f"{why[0].upper()}{why[1:]}: the task is ending."
+
+
+def after_the_click(result: str, click: str) -> str:
+    """What Browsie wrote before the last click (« nothing is published yet ») stayed as the answer of a task whose post was online
+    (two beginners checked again and again, 31/12/2026): the click comes first, the rest is told as older."""
+    return f"**You pressed “{click}”.** What Browsie wrote just before:\n\n{result}"
 
 
 NO_PAGE = "nothing prepared in the browser"   # the head of an a_valider detail set with --no-page (cli.py)

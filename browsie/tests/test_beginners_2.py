@@ -138,3 +138,42 @@ def test_a_task_knows_the_repeat_planned_from_the_same_request(task):
     orchestrator.tell_planned(con, [{"kind": "task", "id": tid}, {"kind": "schedule", "id": sid}])
     last = con.execute("select message from events where task_id=? order by id desc limit 1", (tid,)).fetchone()[0]
     assert last == f"Already planned from the same request: on day 5 of every month at 09:00 (schedule #{sid})"
+
+
+def test_the_fourth_look_at_an_unchanged_page_is_refused(task):
+    con, tid = task
+    page = {"url": URL, "print": "abc", "needs": None}
+    for n in range(3):
+        assert not cli._enough(con, tid, [URL])
+        reads(con, tid, page)
+    assert "three times" in cli._enough(con, tid, [URL])
+    assert not cli._enough(con, tid, [URL + "other"]) and not cli._enough(con, tid, [URL, URL + "other"])
+    con.execute("update events set ts=ts-600")
+    assert not cli._enough(con, tid, [URL])   # later: it may have changed
+    con.execute("update events set ts=ts+600")
+    reads(con, tid, {**page, "print": "new"})
+    assert not cli._enough(con, tid, [URL])
+
+
+def test_what_is_asked_after_a_sign_in_runs_on_its_own_copy(task):
+    con, _ = task
+    tid = service.reconnect_profile(con, "work", "northbay.test")["id"]
+    assert service.leave_sign_in(con, tid)
+    t = con.execute("select shared, egress from tasks where id=?", (tid,)).fetchone()
+    assert (t["shared"], t["egress"]) == (0, "auto")
+    assert not con.execute("select 1 from events where task_id=? and kind='watch'", (tid,)).fetchone()
+    assert not service.leave_sign_in(con, tid)
+    other = service.add_task(con, "work", "on my own browser", shared=True)
+    assert not service.leave_sign_in(con, other)   # the person chose it: kept
+
+
+@pytest.mark.parametrize("click, before, after", [
+    ("Post", "Nothing is published yet.", "**You pressed “Post”.** What Browsie wrote just before:\n\nNothing is published yet."),
+    ("", "Nothing is published yet.", "Nothing is published yet."), ("Post", "", "Done by hand by you (ready).")])
+def test_the_answer_says_the_last_click_was_made(task, click, before, after):
+    from browsie import human
+    con, tid = task
+    con.execute("update tasks set status='a_valider', detail='ready', final_click=?, result=? where id=?", (click, before, tid))
+    con.commit()
+    human.finish(con, tid, "the back-office")
+    assert con.execute("select result from tasks where id=?", (tid,)).fetchone()[0] == after

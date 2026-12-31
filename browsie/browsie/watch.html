@@ -316,6 +316,12 @@ function words(now) {
   $("#what").classList.toggle("need", need);
 }
 
+// Browsie waits for a hand and the person presses the page itself: what they see is a picture, they are taken to the real one
+stage.addEventListener("click", () => {
+  if (!state?.waiting || over) return;
+  if (app) parent.postMessage({ browsie: "take" }, app); else location.href = take.href;
+});
+
 // ---- the stream ----
 const on = {
   state(m) {

@@ -1098,6 +1098,25 @@ def same_again(con, tid: int, pages: list[dict]) -> str:
     return ""
 
 
+SAME_AGAIN_S = 180   # a page read again later may have changed
+
+
+def _enough(con, tid: int, urls: list[str]) -> str:
+    """Refuse the fourth look in a row at a page that gave the same text three times within SAME_AGAIN_S: told so in the summary, a
+    small model read it eight more times."""
+    if len(urls) != 1:
+        return ""
+    got = []
+    for ts, m in con.execute("select ts, message from events where task_id=? and kind='read' order by id desc limit 3", (tid,)):
+        pages = json.loads(m).get("pages") or []
+        if len(pages) != 1 or not pages[0].get("print") or pages[0].get("needs") or time.time() - ts > SAME_AGAIN_S:
+            return ""
+        got.append((pages[0]["url"].rstrip("/"), pages[0]["print"]))
+    return "" if len(got) < 3 or len(set(got)) > 1 or got[0][0] != urls[0].rstrip("/") else (
+        f"not read again: {urls[0]} gave the same text three times. It has nothing more: write the result with what it says "
+        "(`bin/admin task result`), this page's address for items that have no link, and what is missing if anything is")
+
+
 def _merged(urls: list[str], kept: list[dict], more: list[dict], echo: bool) -> list[dict]:
     """Pages read before a retry and by it, in the order asked, numbered as asked (the retry numbers from 1); the
     retried ones are echoed here with that number (the retry ran silent)."""
@@ -1897,6 +1916,8 @@ def _read(a) -> int:
         else:
             urls.append(u)
     keep = getattr(a, "keep", False)
+    if agent_mode() and not (keep or a.click or a.scroll or getattr(a, "save", False)) and (enough := _enough(con, a.id, urls)):
+        sys.exit(enough)
     if keep and len(urls) != 1:   # #43: the page left open for click and type is one page in one tab
         sys.exit("--keep opens one page for `admin click` and `admin type`: give a single URL (not paused, not ignored)")
     # in a launched run, the lines go first to the task's own copy on this machine (DATA/outs/<id>/, appended as they

@@ -614,6 +614,10 @@ def run(tid: int) -> str:
             return f"task {tid}: pressed, not confirmed ({wrong}), {ms} ms"
         _close(con, tid, "done", url)
         site = urlparse(seen["url"]).hostname or "the site"
+        from .human import after_the_click
+        written = con.execute("select result from tasks where id=?", (tid,)).fetchone()[0]
+        if written:
+            con.execute("update tasks set result=? where id=?", (after_the_click(written, seen["button"]), tid))
         con.execute("update tasks set signing='', seal='', result=iif(result='', ?, result) where id=?",
                     (f"“{seen['button']}” pressed on {site}, signed by you.", tid))
         con.commit()

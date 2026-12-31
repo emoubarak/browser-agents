@@ -1847,6 +1847,7 @@ function liveClosed() {
 function liveMessage(e) {   // what the take-over page says to the panel that shows it
   if (!live.frame || e.source !== live.frame.contentWindow || !e.data || !e.data.browsie) return;
   if (e.data.browsie === "ready") { live.ready = true; $("#live-wait").hidden = true; return; }
+  if (e.data.browsie === "take") { if (!$("#live-take").hidden) $("#live-take").click(); return; }   // the page itself was pressed, not the button
   if (e.data.browsie === "leave") { $("#live [data-close-dialog]").focus(); return; }
   const id = live.task;
   if (e.data.browsie === "over" || e.data.browsie === "close") {

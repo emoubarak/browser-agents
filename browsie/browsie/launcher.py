@@ -1659,6 +1659,9 @@ def run(tid: int) -> int:
     con.commit()
     if followup and t["status"] in db.DONE:   # an ended task taken up again: it runs again, on a new browser copy
         from .cli import set_status
+        from .service import leave_sign_in
+        if leave_sign_in(con, tid):
+            t = con.execute("select * from tasks where id=?", (tid,)).fetchone()
         set_status(con, tid, "en_cours", "resumed: new instruction")
     con.close()   # never hold the DB while the harness drives bin/admin
     # tick started this run (a scheduled one); `admin claude N` typed by hand has no marker and stays a refusal (#119)
