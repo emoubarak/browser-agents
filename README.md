@@ -82,7 +82,7 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 1. You ask, in one sentence.
 2. The AI works in a copy of your agent's browser, already signed in.
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
-4. You tap **I'm signed in**, or **Done**. It carries on, and ends with a receipt and the files it downloaded.
+4. You tap **I'm signed in**, or **Done**. It carries on, and ends with a receipt and the files it downloaded. On a task that only asks you to sign in, **Skip** ends that task.
 
 By default, each task runs in a throwaway copy of the agent's browser, in its own container. Only sign-ins go back to the agent: the ones you did by hand, and the ones a site renewed along the way.
 
