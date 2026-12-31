@@ -574,7 +574,7 @@ const bareSite = (x) => String(x || "").replace(/^www\./, "");
 // the account a task works with: the only one of its browser, or the one of the site it is about
 function taskAccount(t) {
   const mine = state.accounts.filter((a) => a.identity === t.identity && a.handle);
-  const said = `${t.goal || ""} ${t.detail || ""} ${t.human?.url || ""}`.toLowerCase();
+  const said = `${t.goal || ""} ${t.detail || ""} ${t.human?.url || ""} ${t.sites || ""}`.toLowerCase();
   return (mine.find((a) => said.includes(a.site)) || mine.find((a) => a.site.split(".")[0].length > 2 && said.includes(a.site.split(".")[0])))?.handle || "";
 }
 const accountOn = (identity, site) => state.accounts.find((a) => a.identity === identity && a.handle && (bareSite(site) === a.site || bareSite(site).endsWith(`.${a.site}`)))?.handle || "";

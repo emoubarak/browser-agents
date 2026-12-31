@@ -272,3 +272,8 @@ def test_sign_out_removes_one_site_and_leaves_the_others(con, chrome):
     c.close()
     r = con.execute("select forget, sites from identities where name='browsie'").fetchone()
     assert left == {".other.test"} and tuple(r) == ("[]", '["other.test"]')
+
+
+def test_reddit_names_keep_their_own_shape(con):
+    assert logins.clean("u/lea_restores") == logins.clean("@u/lea_restores") == logins.clean("/u/lea_restores") == "u/lea_restores"
+    assert logins.same("@lea_restores", "u/Lea_Restores") and not logins.same("u/lea", "u/leo")

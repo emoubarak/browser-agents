@@ -16,14 +16,21 @@ NICK = {"x.com": ("twitter",), "facebook.com": ("fb",), "instagram.com": ("insta
 SOURCES = ("page", "said", "human")
 
 
+def bare(handle: str) -> str:
+    """Without what sites put before a name: `@lea` and `u/lea` are the same person."""
+    return re.sub(r"^@?(?:/?u/)?", "", handle, flags=re.I)
+
+
 def clean(handle: str) -> str:
-    """As shown: `@lea_cooks`; an email address, or a name with spaces (a page, a shop), as it is."""
+    """As shown: `@lea_cooks`; `u/lea` as Reddit writes it; an email address, or a name with spaces (a page, a shop), as it is."""
     h = re.sub(r"\s+", " ", handle or "").strip()[:80]
+    if re.match(r"@?/?u/[\w-]+$", h, re.I):
+        return "u/" + bare(h)
     return "" if not h.strip("@ ") else h if "@" in h[1:] or " " in h else "@" + h.lstrip("@")
 
 
 def same(a: str, b: str) -> bool:
-    return clean(a).lower() == clean(b).lower()
+    return bare(clean(a)).lower() == bare(clean(b)).lower()
 
 
 def note(con, identity: str, site: str, handle: str, source: str = "page") -> bool:
@@ -85,7 +92,7 @@ def choose(con, text: str) -> dict:
     known = accounts(con)
     handles = [m.group(1) for m in HANDLE_RX.finditer(text)]
     here = [a for a in known if names_site(text, a["site"])]
-    named = [a for a in known if a["handle"] and (any(same(h, a["handle"]) for h in handles) or _said(a["handle"].lstrip("@"), text)
+    named = [a for a in known if a["handle"] and (any(same(h, a["handle"]) for h in handles) or _said(bare(a["handle"]), text)
                                                   or a["handle"] in text)]
     both = [a for a in named if a in here] or ([] if here else named)
     clients = {a["client"] for a in known if a["client"] and _said(a["client"], text)}
@@ -95,7 +102,7 @@ def choose(con, text: str) -> dict:
         return {**empty, "identity": spaces.pop(), "why": "named"}
     if len(spaces) > 1:
         return {**empty, "choices": both}
-    asked = re.search(r"\b(?:as|with|from|to|on|comme|avec|depuis|sur|en tant que|account|compte)\s+@([\w.-]*\w)", text, re.I)
+    asked = re.search(r"\b(?:as|with|from|to|on|comme|avec|depuis|sur|en tant que|account|compte)\s+(@[\w.-]*\w|u/[\w-]+)", text, re.I)
     if here and asked and len({a["site"] for a in here}) == 1:   # « as @lea_laughs », when the site only knows @lea_cooks
         unnamed = [a for a in here if not a["handle"]]
         if not unnamed:
