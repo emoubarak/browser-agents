@@ -120,7 +120,7 @@ def test_docs_match_the_labels_the_code_draws():
     assert "Done" in hm and "Skip" in hm
     assert "Hand back to the AI" in hm and "Hand back to the AI" in remote
     assert "Skip this step" in remote and "Take over" in ui
-    assert "Log back in" in ui and "Full result" in tg and "Lift pause" in tg
+    assert "Log back in" in ui and "Full result" in tg and "Lift pause" in ui
     assert "Let Browsie choose" in ui
     assert "Full browser" in remote and "Task details" in remote and "Show original" in remote
     assert "#tasks" in ui and "#profiles" in ui and "#settings" in ui

@@ -52,7 +52,7 @@ def _already_notified(title: str, message: str, url: str) -> bool:
 def notify(title: str, message: str, url: str = "", ignore: int | None = None, task: int | None = None, status: str = "",
            sign: str = "") -> None:
     """Push to the phone: Telegram (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID) and/or ntfy (NTFY_URL), whichever is set.
-    `ignore`: a task in a human step; Telegram then also offers « Ignorer » (telegram.py).
+    `ignore`: a task in a human step; Telegram then also offers « Skip » (telegram.py).
     `sign`: the button a tap would press; Telegram then offers « Read and sign » (nothing is signed from the notification itself).
     `task` + `status`: the notification is deleted from the chat once the task leaves that status (telegram.sweep)."""
     title, message = _for_phone(title), _for_phone(message)
@@ -81,19 +81,21 @@ def _telegram(title: str, message: str, url: str, ignore: int | None = None, tas
     import html
     from . import telegram
     body = {"chat_id": os.environ["TELEGRAM_CHAT_ID"], "parse_mode": "HTML", "disable_web_page_preview": True,
-            "text": f"<b>{html.escape(title)}</b>\n{html.escape(message)}"}
+            "text": f"<b>{telegram.no_link(html.escape(title))}</b>\n{html.escape(message)}"}
     row = []
+    if sign and task:
+        row.append(telegram._btn("✍️ Read and sign", "tG", task, style="success"))
+    if task and "/#tasks/" in url:   # its card, right there in the chat
+        row.append(telegram._btn("👀 See it", "t", task))
     # a URL Telegram refuses on a button (loopback, host without a dot: telegram.link_ok) goes in the text
-    if telegram.link_ok(url):
-        row.append({"text": ("View task" if "/#tasks" in url or "/#taches" in url else "Open") if ignore is None else "Open to log in", "url": url})
+    elif telegram.link_ok(url):
+        row.append({"text": telegram.TAKE.get(status, "📱 Take over") if task else "Open", "url": url})
     elif url:
         body["text"] += f"\n{html.escape(url)}"
     if ignore is not None:
-        row.append(telegram.ignore_button(ignore))
-    if sign and task:
-        row.insert(0, telegram._btn("Read and sign", "tG", task))
+        row.append(telegram._btn("Skip", "ti", ignore))
     if row:
-        body["reply_markup"] = {"inline_keyboard": [row]}
+        body["reply_markup"] = {"inline_keyboard": [[b] for b in row] if sign else [row]}   # stacked: Telegram cuts a long label on a narrow message
     if task:   # the task's earlier notifications are outdated: the new one replaces them
         try:
             telegram.retire(task)
@@ -113,11 +115,9 @@ def _telegram(title: str, message: str, url: str, ignore: int | None = None, tas
         return False
 
 
-# What the phone says for each status worth a notification: a human step (with the worker's link), a result to check or
-# a failure. A task that ended well (`termine`) says nothing (the user, 2026-12-10): it goes in Hermes' morning brief.
-NOTIFY_EN = {"login": "login needed", "captcha": "captcha to solve", "2fa": "2FA code needed",
-             "a_valider": "final click to approve", "bloque": "site blocked, take a look", "a_verifier": "result to check",
-             "echec": "failed"}
+# The statuses worth a notification: a human step (with the worker's link), a result to check or a failure. A task that
+# ended well (`termine`) says nothing (the user, 2026-12-10): it goes in Hermes' morning brief.
+NOTIFY = ("login", "captcha", "2fa", "a_valider", "bloque", "a_verifier", "echec")
 
 
 def _domains(text: str) -> str:
@@ -155,26 +155,21 @@ def _notify_status(con, tid: int, status: str, detail: str) -> None:
     t = get_task(con, tid)
     if t["quiet"]:   # a test task (--quiet): the user's own notifications must not drown in them
         return
-    # short on the phone (user's ask, 2026-10-16): the goal on one line, then what ended or what is asked, in ~2 lines;
-    # « Voir la tâche » opens the whole result
-    lines = [brief(_domains(t["goal"]), 90)]
-    if status == "a_verifier" and t["result"]:
-        lines.append("→ " + brief(_domains(t["result"]), 160))
-    elif detail:
-        lines.append(brief(_domains(detail), 160))
-    from . import signing
+    # short on the phone (user's ask, 2026-10-16 and 2026-12-31): who needs what, then the words themselves, or the task and
+    # what it says; the card behind the button has the rest
+    from . import signing, telegram
     seal = signing.shown(t)
-    if seal:   # the words themselves: often enough to know what is asked
-        lines += ["“" + brief(x["text"], 200) + "”" for x in seal["texts"] if x["long"]][:1]
+    words = next((x["text"] for x in seal["texts"] if x["long"]), "") if seal else ""
+    note = t["result"] if status == "a_verifier" and t["result"] else telegram.said({**dict(t), "detail": detail}) or (t["result"] if status == "echec" else "")
+    lines = [f"“{brief(words, 160)}”" if words else brief(_domains(t["goal"]), 70), brief(_domains(note), 140) if note else ""]
     if status in db.NEEDS_HUMAN:   # the take-over page (remote.py): the phone's touch page, or Neko on a PC
         from . import remote
         url = remote.link(tid)
     else:   # an ended task: the task itself in the back-office
         url = f"{service.backoffice_base()}/#tasks/{tid}"
     from .human import HUMAN_STEPS
-    args = (tid,) if status in HUMAN_STEPS else ()   # « Ignorer » on Telegram: the task can go on without that site
-    notify(f"Task #{tid} ({t['identity']}): {NOTIFY_EN[status]}", _domains("\n".join(lines)), url, args[0] if args else None, tid, status,
-           seal["button"] if seal else "")
+    skip = tid if status in HUMAN_STEPS else None   # « Skip » on Telegram: the task can go on without that site
+    notify(telegram.headline(t, rich=False), "\n".join(x for x in lines if x), url, skip, tid, status, seal["button"] if seal else "")
 
 
 # --- profiles: the CLI only sets the desired state, then lets the reconciler converge -------
@@ -347,7 +342,7 @@ def set_status(con, tid: int, status: str, detail: str = "") -> None:
     con.execute("update tasks set status=?, detail=?, updated_at=? where id=?", (status, detail, time.time(), tid))
     db.add_event(con, tid, "status", f"{status} {detail}".strip())
     con.commit()
-    if status in NOTIFY_EN:   # before the worker is released: a human step links to it
+    if status in NOTIFY:   # before the worker is released: a human step links to it
         _notify_status(con, tid, status, detail)
     elif status == "termine":   # no message of its own, and the earlier ones (captcha, result to check) are outdated now
         try:

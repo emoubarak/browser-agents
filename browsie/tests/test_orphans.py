@@ -78,7 +78,7 @@ def test_a_task_driven_before_a_crash_ends_in_echec_and_its_copy_goes(tmpdb, pro
     assert done["abandoned"] == [tid]
     t = row(tmpdb, tid)
     assert t["status"] == "echec" and "the machine restarted" in t["detail"] and t["desired"] == "deleted"
-    assert phone == [f"Task #{tid} (pro): failed"]   # the usual echec message, once
+    assert phone == ["💥 pro did not make it"]   # the usual echec message, once
 
 
 def test_a_task_from_before_the_boot_waits_for_a_resumed_session(tmpdb, profile, phone):
@@ -116,7 +116,7 @@ def test_an_idle_copy_is_stopped_and_the_next_command_starts_it_again(tmpdb, pro
     tid = task_with_copy(tmpdb, age=orphans.IDLE_STOP + 60)
     done = orphans.reap(tmpdb, now=now, boot=now - 3 * orphans.IDLE_STOP, held=set())
     assert done["stopped"] == [tid] and row(tmpdb, tid)["desired"] == "stopped" and row(tmpdb, tid)["status"] == "en_cours"
-    assert phone == [f"Task #{tid} (pro): copy stopped"]
+    assert phone == [f"⚠️ pro, task #{tid}: copy stopped"]
     assert not orphans.reap(tmpdb, now=now + 60, boot=now - 3 * orphans.IDLE_STOP, held=set())["stopped"]   # once
     ident = service.ensure_worker(tmpdb, cli.get_task(tmpdb, tid))
     assert ident["desired"] == "running" and ident["name"] == f"pro-t{tid}"   # the same copy, logins kept
@@ -140,7 +140,7 @@ def test_a_task_waiting_for_a_human_is_told_once_and_left_as_it_is(tmpdb, profil
     before = dict(row(tmpdb, tid))
     for _ in range(2):
         orphans.reap(tmpdb, now=now, boot=now - 2 * HOUR, held=set())
-    assert phone == [f"Task #{tid} (pro): waiting for 24 h"]
+    assert phone == [f"⚠️ pro, task #{tid}: waiting for 24 h"]
     assert dict(row(tmpdb, tid)) == before   # not even an event: its date stays the date of the human step
 
 
@@ -158,7 +158,7 @@ def test_a_running_task_nobody_drives_ends_after_a_day(tmpdb, profile, phone):
     t = row(tmpdb, tid)
     assert t["status"] == "echec" and t["desired"] == "deleted"
     assert "Abandoned: no activity for 24 h" in t["detail"] and f"admin task set {tid} en_cours" in t["detail"] and "reopen" in t["detail"]
-    assert phone == [f"Task #{tid} (pro): copy stopped", f"Task #{tid} (pro): failed"]   # the two alerts of its life, once each
+    assert phone == [f"⚠️ pro, task #{tid}: copy stopped", "💥 pro did not make it"]   # the two alerts of its life, once each
     assert not any(orphans.reap(tmpdb, now=now + 2 * orphans.STALE_END, boot=boot, held=set()).values())   # nothing left to do
 
 
@@ -191,7 +191,7 @@ def test_a_login_done_by_hand_in_a_stopped_copy_is_never_thrown_away(tmpdb, prof
     for _ in range(2):
         done = orphans.reap(tmpdb, now=now, boot=boot, held=set())
     assert done["alerted"] == [] and row(tmpdb, tid)["status"] == "en_cours" and row(tmpdb, tid)["desired"] == "stopped"
-    assert phone == [f"Task #{tid} (pro): no pilot for 24 h"]   # once
+    assert phone == [f"⚠️ pro, task #{tid}: no pilot for 24 h"]   # once
 
 
 def test_a_shared_task_driven_by_a_command_is_never_ended(tmpdb, profile, tmp_path, phone):
@@ -231,7 +231,7 @@ def test_a_test_nobody_started_expires_and_another_is_told_once(tmpdb, profile, 
         done = orphans.reap(tmpdb, now=now, boot=boot, held=set())
     assert row(tmpdb, quiet)["status"] == "annulee" and "Expired: still waiting after 7 d" in row(tmpdb, quiet)["detail"]
     assert row(tmpdb, wanted)["status"] == "en_attente" and row(tmpdb, young)["status"] == "en_attente"
-    assert phone == [f"Task #{wanted} (pro): waiting for 7 d, never started"]   # the quiet one is never told, the other once
+    assert phone == [f"⚠️ pro, task #{wanted}: waiting for 7 d, never started"]   # the quiet one is never told, the other once
 
 
 def test_the_copy_of_an_ended_task_is_released(tmpdb, profile, phone):
@@ -292,7 +292,7 @@ def test_one_bad_task_does_not_stop_the_pass(tmpdb, profile, phone, monkeypatch)
         return real(t, *a)
     monkeypatch.setattr(orphans, "_alert", alert)
     done = orphans.reap(tmpdb, now=now, boot=now - 2 * HOUR, held=set())
-    assert done["alerted"] == [good] and phone == [f"Task #{good} (pro): waiting for 24 h"]
+    assert done["alerted"] == [good] and phone == [f"⚠️ pro, task #{good}: waiting for 24 h"]
 
 
 def test_a_quiet_task_never_notifies(tmpdb, profile, phone):

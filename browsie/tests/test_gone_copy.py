@@ -48,7 +48,7 @@ def test_a_task_whose_copy_stopped_ends_in_echec(tmpdb, profile, phone):
     assert done["gone"] == [tid]
     t = tmpdb.execute("select status, detail from tasks where id=?", (tid,)).fetchone()
     assert t["status"] == "echec" and "stopped or gone" in t["detail"] and f"admin task set {tid} en_cours" in t["detail"]
-    assert phone == [f"Task #{tid} (pro): failed"]   # the usual echec message, once
+    assert phone == ["💥 pro did not make it"]   # the usual echec message, once
 
 
 def test_a_task_whose_container_is_absent_ends_in_echec(tmpdb, profile, phone):

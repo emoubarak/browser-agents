@@ -1,6 +1,5 @@
-"""Telegram mirrors the back-office in what it lets you do (not in everything it shows): every action route of the
-page has its button in the bot, or a written reason why the phone does without. A new route fails here until it is
-given one or the other."""
+"""The bot keeps what needs a quick answer; the app has the rest. Every action route of the page has its button in the bot, or
+a written reason why the phone does without. A new route fails here until it is given one or the other."""
 from pathlib import Path
 
 from browsie import app, telegram
@@ -8,35 +7,37 @@ from browsie import app, telegram
 # route -> the bot's callback codes that do the same thing (telegram.on_tap)
 MIRROR = {
     "POST /api/tasks": ["dok"],
-    "POST /api/tasks/{task_id}/launch": ["tL", "ee", "eo", "kk"],
+    "POST /api/tasks/{task_id}/launch": ["tL"],
     "POST /api/tasks/{task_id}/followup": ["tc"],
     "POST /api/tasks/{task_id}/sendback": ["tc"],
     "POST /api/tasks/{task_id}/ignore": ["ti", "tix"],
     "POST /api/tasks/{task_id}/done": ["tf"],
     "POST /api/tasks/{task_id}/finish": ["tV", "tVx"],
     "POST /api/tasks/{task_id}/stop": ["tS", "tSx"],
-    "DELETE /api/tasks/{task_id}": ["tD", "tDx"],
-    "DELETE /api/cooldowns/{site}": ["cdc", "cdx"],
-    "POST /api/schedules": ["dW", "dw"],
-    "PATCH /api/schedules/{sid}": ["sP"],
-    "POST /api/schedules/{sid}/run": ["sN"],
-    "DELETE /api/schedules/{sid}": ["sD", "sDx"],
-    "POST /api/profiles": ["np"],
-    "PUT /api/profiles/{name}/accounts": ["pax", "paa", "pX"],
-    "PUT /api/profiles/{name}/watch": ["pw"],
-    "PUT /api/profiles/{name}/undercover": ["pu"],
-    "POST /api/profiles/{name}/reconnect": ["pR"],
-    "POST /api/profiles/{name}/start": ["ps"],
-    "POST /api/profiles/{name}/stop": ["pp"],
-    "POST /api/profiles/{name}/rename": ["pr"],
-    "DELETE /api/profiles/{name}": ["pd", "pdk", "pdx"],
     "POST /api/tasks/{task_id}/sign": ["tG", "tGx"],
     "POST /api/tasks/{task_id}/refuse": ["tc", "ti"],   # with the reason as a text, or without one
     "POST /api/asks": ["aC", "aR"],   # and any text typed outside a question (on_text)
     "POST /api/asks/{aid}/create": ["ac"],
     "POST /api/asks/{aid}/cancel": ["aX"],
 }
+SETUP = "setting an agent up, done in the app (its page works on a phone): the bot only answers what cannot wait"
+TIDY = "tidying up or planning, done in the app: nothing waits for it"
 WITHOUT = {   # what the phone does without, and why
+    "DELETE /api/tasks/{task_id}": TIDY,
+    "POST /api/schedules": "said in the sentence (« every Monday at 8:30 »): the bot plans it from there",
+    "PATCH /api/schedules/{sid}": TIDY,
+    "POST /api/schedules/{sid}/run": TIDY,
+    "DELETE /api/schedules/{sid}": TIDY,
+    "DELETE /api/cooldowns/{site}": "« Done » on the blocked task lifts its site's pause; the list of paused sites is in the app",
+    "POST /api/profiles": SETUP,
+    "PUT /api/profiles/{name}/accounts": SETUP,
+    "PUT /api/profiles/{name}/watch": SETUP,
+    "PUT /api/profiles/{name}/undercover": SETUP,
+    "POST /api/profiles/{name}/reconnect": SETUP,
+    "POST /api/profiles/{name}/start": "a task starts its agent's browser by itself",
+    "POST /api/profiles/{name}/stop": "an unused browser goes to sleep by itself",
+    "POST /api/profiles/{name}/rename": SETUP,
+    "DELETE /api/profiles/{name}": "it erases logins: never from a chat",
     "POST /api/tasks/{task_id}/edit": "correcting a prepared text needs a field already filled with it, which a chat has not: the page does it on the phone too",
     "PUT /api/profiles/{name}/skills": "a list of checkboxes over dozens of skills: a PC setting",
     "POST /api/profiles/{name}/export": "a zip of the profile's logins to download: a PC file",

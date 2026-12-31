@@ -1837,8 +1837,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     # test: the user's own tasks must not drown in them); a stop: the human asked
     if status in ("en_attente", "en_cours") and not t["quiet"] and not stopped:
         from .cli import brief
-        notify(f"Task #{tid} ({t['identity']}): {name} {why}", brief(text or t["goal"], 160),
-               f"{svc.backoffice_base()}/#tasks/{tid}")
+        notify(f"💥 {t['identity']} stopped: {name} {why}", brief(text or t["goal"], 160), f"{svc.backoffice_base()}/#tasks/{tid}",
+               task=tid, status=status)
     return 0 if ok else 1
 
 

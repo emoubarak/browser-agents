@@ -75,23 +75,20 @@ Requirements: `uv`, and `podman` **or** Docker with the compose plugin (`podman-
 Secrets live in `.env` at the instance's root (gitignored, chmod 600; see `.env.example`):
 optional `VNC_PASSWORD` (your own password for the browser screens, below), `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL` (phone notifications: a
 human step with the worker's link, a result to check, a failed task; a task that ended well says nothing). `TYPESAFE_API_KEY` is read from your environment (jev's model).
-On Telegram a login, captcha, 2FA or blocked site comes with two buttons: « Open to log in » and
-« Skip » (asked « Yes, skip this step / No » first): the task goes on without that site (its pages are skipped, the autopilot leaves
-it out) and Claude takes it up again; the notification keeps a line « Skipped from the phone at HH:MM » and a link to the task. A failed task's
-« View task » leads to the task itself (`#tasks/N`). The same message for the same task goes once a minute, and the
-terminal's `claude --resume` line never reaches the phone. Test tasks (`--quiet`) send nothing.
-The bot is also the back-office on the phone: `/menu` (or `/tache`, `/taches`, `/profils`) shows one pinned message that changes
-in place (typed text is read, then deleted) and follows the DB by itself every 3 s; `/clear` deletes every other message
-of the chat (notifications included; Telegram allows it for 48 h). The menu has the profiles (create, start, stop, rename, accounts site by site and their bells, delete, « New task »),
-the tasks (status, duration, result with « Full result » sent as separate messages, one « Run / Verify / Resume (remembered model) »
-plus « Other model… », take over, « Done », « Skip », « Hand back to the AI » (on a waiting task) or « Instruction », « Stop »,
-« Delete »: anything that stops, deletes, skips or ends asks « Yes / No » first), the paused sites (« Lift pause »),
-and the page's new-task form (profile or Ephemeral, goal, engine or « Don't run », sites, profile's browser, proxy, no
-notification; engine and profile remembered). Any other text starts a new task with that text as its goal. Every screen ends
-with « updated HH:MM » and the PC's health (the reconciler's heartbeat); a tap or text older than 10 min, left in Telegram while
-nobody read the bot, runs nothing destructive (« That tap is too old (the PC was not reading the phone): do it again »); a refused text comes back in the error, to copy,
-with the question still open; « Cancel » returns to the screen it came from; `/menu` typed brings the menu back to the
-bottom of the chat.
+On Telegram a notification says who needs what in one line (« 🔑 pro needs you to log in to ebay.de »), then the words to sign, or the task
+and what it says. Its buttons answer it: « Log in » / « Solve it » / « Enter the code » / « Take a look » (the take-over page) and « Skip »
+(asked first: the task goes on without that site), « Read and sign » and « Take over », or « See it » (the task's card, in the chat). The same
+message for the same task goes once a minute, and the terminal's `claude --resume` line never reaches the phone. Test tasks (`--quiet`) send nothing.
+**The bot** (`browsie/telegram.py`) keeps what needs a quick answer; the app has the rest (2026-12-31: agents, accounts, schedules, paused
+sites, models, deletions left it; `tests/test_parity.py` holds the reason of each). One living message: `/menu` says who needs you, who is at
+work and what got done today; a notification you tap becomes that message, in place; an answer comes at the bottom of the chat. It follows the
+DB by itself every 3 s, never a text to sign, a question or a confirmation. A task's card has « Read and sign », « Take over », « Done », « Skip »,
+« Looks good », « Watch », « Start », « Reply » (hands it back to the AI with your words), « Stop », « Full result », « Open app »: what stops,
+skips or ends asks first. Any other text is a new task said in plain words, « Go » starts it (with no reader set up, the bot asks which agent);
+a text sent as Telegram's reply to a task's message goes to that task. What you type is read, then deleted; `/task`, `/tasks`, and `/clear`
+(deletes every other message, Telegram allows it for 48 h). A task you signed comes back with confetti once the site took it. A silent PC says
+so; a tap or text older than 10 min, left in Telegram while nobody read the bot, runs nothing (« That tap is too old »); a refused text comes back
+to copy, with the question still open; « Cancel » returns to the screen it came from.
 **One more instruction on any task** (opened task row, « Add an instruction to this task », whatever its status; or `admin task
 followup N "..."`): only `tasks.followup` is written; the launcher resumes the task's session with it (Claude Code:
 `claude -p --resume`; opencode and pi start fresh with the goal), or starts a new one with the goal when that session is not on this machine. An ended task is
@@ -105,18 +102,21 @@ without that site, blocked pages included; on a task to validate, the click is n
 too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
 « Done » again on a result to check, « Hand back to the AI » (« Can't do it » on the take-over page) with a text on any waiting task (`human.send_back`: an
 instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page), « Lift pause » on
-a paused site. Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the
+a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the
 task, whether it was launched from the back-office or driven from a terminal: Claude is asked again with the task's
 engine (else the instance's default), or, when a run is still finishing its turn, told to go on at its end (a follow-up).
 **Sign** (`browsie/signing.py`): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
 and its fingerprint (`tasks.seal`): button, address, every field, list and box, attached pictures, the words around the button without
-relative times. « Sign » writes `tasks.signing = sign` and a row in `signatures`; the reconciler starts `python -m browsie.signing N`,
+relative times, and the account the site is logged in as when the page says it itself (X's account switcher, GitHub's tag, a button whose
+label opens with « Google Account: » or « Signed in as »; two different ones, or none: nothing is claimed). Of these words the card leaves out only the
+buttons that say no more than « Cancel » or « Open menu », and folds the long descriptions (one tap opens them) unless they hold a figure, an address or
+words of payment or renewal; nothing is cut, and the fingerprint covers it all. « Sign » writes `tasks.signing = sign` and a row in `signatures`; the reconciler starts `python -m browsie.signing N`,
 one at a time, which takes the browser's lock, waits the site's pace, reads the page again and presses once if the fingerprint is the same.
 The click went through when the site says so (« Your post was sent »), or, on a site that says nothing, when after 12 s the text has left
 the composer or the button is gone (greyed is not gone), with no refusal, new question, log-in or « Posting... »: the task ends `termine`. Else `signing = unsure`: Browsie presses nothing more by itself,
 and if the task is made ready again the card says it was already pressed once. No label, two buttons of that name or no page: no Sign button,
 « Take over » as before. « Edit » needs the text to be the one `admin type` left. « Sign all » and one-tap signing leave out
-buttons that pay or erase (`signing.CAREFUL`, or an amount next to the button).
+buttons that pay or erase (`signing.CAREFUL`, or an amount next to the button): the back-office asks to confirm these, Telegram warns above « Sign ».
 « Done » on a final click or a result only writes `wish = termine`: the host ends the task the normal way (cookies kept, browser
 copy released, phone told), with a result saying what you did when the task had none. A step run again on a task left in
 `login`/`captcha`/`2fa`/`bloque` (you signed in through Neko without pressing « Done ») puts it back to `en_cours`
@@ -325,7 +325,7 @@ lundi à 8 h 30 sur pro, avec Sonnet, relève les 10 derniers posts de r/selfhos
 then checks every field with the form's rules (profile, engine or a model named in words found in the OpenRouter catalog,
 date or cron, sites only when the sentence limits the task, way out, decision model, « My Claude » never taken from
 words) and shows what it understood with its warnings: « Create and run » (or « Create without running », « Schedule », « Create the N tasks »), « Correct » (read again with your correction),
-« Adjust in the form », « Close » (« Cancel » on Telegram). Nothing exists before that first button. When the sentence
+« Adjust in the form », « Close »; on Telegram « Go » (« Plan it », « Add it »), « Change », « Cancel », and « Choose the agent » when the sentence named none. Nothing exists before that first button. When the sentence
 leaves out the agent, the card asks « Which agent should do this? » with the agents and « New agent », and « Create task »
 stays off until one is picked. One sentence may give several tasks (« et aussi… », one per profile).
 `admin ask "…" [--create]` does the same in the terminal (`-` reads stdin). Measured

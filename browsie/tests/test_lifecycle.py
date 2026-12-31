@@ -366,7 +366,7 @@ def test_pending_wishes_counts_old_wishes_and_launches(tmpdb, profile):
 def test_the_run_s_end_tells_the_phone_only_when_no_status_did(prof_launch, tmp_path, monkeypatch):
     prof, fake = prof_launch
     sent = []
-    monkeypatch.setattr("browsie.cli.notify", lambda *a: sent.append(a))
+    monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: sent.append(a))
     tid = service.add_task(prof, "p", "g", ["a.fr"])
     prof.execute("update tasks set launch_engine='sonnet' where id=?", (tid,))
     prof.commit()

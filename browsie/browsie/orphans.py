@@ -109,7 +109,7 @@ def _alert(t, title: str, message: str) -> None:
         return
     from . import service
     from .cli import notify
-    notify(f"Task #{t['id']} ({t['identity']}): {title}", message, f"{service.backoffice_base()}/#tasks/{t['id']}")
+    notify(f"⚠️ {t['identity']}, task #{t['id']}: {title}", message, f"{service.backoffice_base()}/#tasks/{t['id']}", task=t["id"], status=t["status"])
 
 
 def reap(con, now: float | None = None, boot: float | None = None, held: set[int] | None = None,

@@ -115,13 +115,6 @@ def test_the_back_office_gets_the_name_the_host_published(prof, config):
     assert app.decisions()["default"] == "my-model ([engine])"
 
 
-def test_telegram_names_the_default(config):
-    from browsie import telegram
-    config(ENGINE)
-    assert telegram._decision_label("") == "Default: my-model ([engine])"
-    assert telegram._decision_label("jev") == "Jev (TypeSafe)"
-
-
 def test_doctor_names_the_openrouter_click_that_beats_the_environment(monkeypatch):
     from browsie import engines
     monkeypatch.setenv("DECISION_PROVIDER", "openrouter")

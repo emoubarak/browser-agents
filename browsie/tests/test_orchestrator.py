@@ -281,7 +281,7 @@ def test_telegram_typed_words_become_a_plan_then_a_task(profiles, monkeypatch, t
     last = lambda: next(b for m, b in reversed(sent) if m in ("sendMessage", "editMessageText"))
     telegram.handle({"update_id": 1, "message": {"message_id": 1, "chat": {"id": 42}, "date": time.time(),
                                                  "text": "demain 9h sur pro avec haiku : relève mes messages, en test"}})
-    assert "Reading your request" in last()["text"]
+    assert "Reading you" in last()["text"]
     aid = profiles.execute("select id from asks").fetchone()[0]
     assert orchestrator.get(profiles, aid)["source"] == "Telegram"
     profiles.execute("update asks set status='en_cours' where id=?", (aid,))
@@ -291,13 +291,13 @@ def test_telegram_typed_words_become_a_plan_then_a_task(profiles, monkeypatch, t
                                                 "when": {"kind": "at", "at": at}, "quiet": True}))
     telegram.refresh()   # the menu follows by itself
     body = last()
-    assert "I understood this task" in body["text"] and "relève mes messages" in body["text"]
-    btn = next(b for row in body["reply_markup"]["inline_keyboard"] for b in row if b["text"] == "🗓 Schedule")
+    assert "Got it" in body["text"] and "relève mes messages" in body["text"]
+    btn = next(b for row in body["reply_markup"]["inline_keyboard"] for b in row if b["text"] == "🗓 Plan it")
     telegram.handle({"update_id": 2, "callback_query": {"id": "c", "data": btn["callback_data"],
                                                         "message": {"message_id": 500, "chat": {"id": 42}}}})
     s = profiles.execute("select * from schedules").fetchone()
     assert s["identity"] == "pro" and s["engine"] == "haiku" and s["run_at"] and s["quiet"] == 1
-    assert "Schedule #" in last()["text"]
+    assert "Planned" in last()["text"] and "relève mes messages" in last()["text"]
 
 
 def test_the_goal_keeps_its_layout_and_sites_need_a_limit(profiles):

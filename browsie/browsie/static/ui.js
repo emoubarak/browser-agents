@@ -596,8 +596,10 @@ function renderSignBox(t) {
   };
   return `
     <div class="sign-box" aria-label="What will be sent">
+      ${s.who ? `<div class="sign-name">As <b>${esc(s.who)}</b> on ${esc(s.site.replace(/^www\./, ""))}</div>` : ""}
       ${s.texts.map(part).join("")}
       ${s.around ? `<div class="sign-part"><div class="sign-name">On the page</div><div class="sign-text dim">${esc(s.around)}</div></div>` : ""}
+      ${s.prose ? `<details class="sign-part" data-det-key="sign-${t.id}-prose"><summary class="sign-name">Descriptions on the page</summary><div class="sign-text dim">${esc(s.prose)}</div></details>` : ""}
       ${s.boxes.length ? `<div class="sign-part">${s.boxes.map(([n, on]) => `<div class="sign-text dim">${on ? "☑" : "☐"} ${esc(n)}</div>`).join("")}</div>` : ""}
       ${extra.length ? `<div class="sign-name">With ${esc(extra.join(" and "))}</div>` : ""}
       ${s.cut ? `<div class="sign-warn">There is more on the page than shown here. Take over to read it all.</div>` : ""}
@@ -610,7 +612,7 @@ function renderSignBox(t) {
 function renderSignActs(t, liveLink, inThread = false) {
   const s = t.human.sign;
   return `
-    <button type="button" class="btn pri sm" data-sign="${t.id}" data-seen="${esc(s.seen)}">${icon("check", "sm")} Sign “${esc(s.button.slice(0, 32))}”</button>
+    <button type="button" class="btn pri sm" data-sign="${t.id}" data-seen="${esc(s.seen)}">${icon("check", "sm")} Sign${s.button.length > 32 ? "" : ` “${esc(s.button)}”`}</button>
     ${s.edit ? `<button type="button" class="btn subtle sm" data-sign-edit="${t.id}">Edit</button>` : ""}
     <a class="btn subtle sm" ${liveLink}>${icon("panel", "sm")} Take over</a>
     <button type="button" class="btn ghost sm" data-sign-refuse="${t.id}">Refuse</button>

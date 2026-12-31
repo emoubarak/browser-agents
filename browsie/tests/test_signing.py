@@ -455,3 +455,84 @@ def test_a_tab_behind_another_is_signed_without_waiting(world, page):
     con.commit()
     sign(con, tid)
     assert js("window.sent") == ["Hello world"] and row(con, tid)["status"] == "termine" and time.monotonic() - at < 8
+
+
+# ---- the account, and only what counts around the button --------------------------------------------------------------------
+
+ORDER = """<title>Swag Labs</title><style>.h{visibility:hidden}</style>
+<div id=menu><button>Open Menu</button><a href=/cart class=cart><span>1</span></a></div><div class=logo>Swag Labs</div>
+<main><h2>Checkout: Overview</h2><div>QTY</div><div>1</div><div><a href=/i/4>Sauce Labs Backpack</a></div>
+<p>carry.allTheThings() with the sleek, streamlined Sly Pack that melds uncompromising style with unequaled laptop and tablet protection, a pocket and more.</p>
+<div>$29.99</div><div>Payment:</div><div>Card #31</div><div>Total: $32.39</div><p>By placing this order you accept the general terms of sale of this shop, its delivery partners and its insurer, who take a fee of 12 dollars.</p>
+<div>Reply to <a href=/marc>Marc Dupont</a></div><button>Everyone can reply</button>
+<button>Cancel</button> <button>Finish</button><span class=h>secret words</span></main>"""
+
+
+def shop(js, html):
+    js(f"document.documentElement.innerHTML = {json.dumps(html)}")
+
+
+def test_the_card_keeps_what_counts_and_the_fingerprint_keeps_all(page, world):
+    con, _ = world
+    tid, js = page(label="Finish")
+    shop(js, ORDER)
+    signing.prepare(con, tid)
+    con.commit()
+    s = signing.shown(row(con, tid))
+    lines = s["around"].splitlines()
+    i = lines.index("Checkout: Overview")
+    assert "Open Menu" not in lines and "Cancel" not in lines and "secret words" not in s["around"] and "1 · Checkout: Overview" not in lines
+    assert lines[i:i + 6] == ["Checkout: Overview", "QTY", "1 · Sauce Labs Backpack", "$29.99", "Payment: Card #31", "Total: $32.39"]
+    assert lines[i + 6].endswith("12 dollars.") and lines[i + 7:] == ["Reply to Marc Dupont", "Everyone can reply"]   # a figure, an audience: in sight
+    assert s["prose"].startswith("carry.allTheThings()") and s["prose"].endswith("a pocket and more.") and not s["cut"]   # folded, whole
+    js("document.querySelector('p').append(' And a hidden change')")
+    sign(con, tid)
+    assert con.execute("select outcome from signatures").fetchone()[0] == "changed"
+
+
+@pytest.mark.parametrize("marked,title,around,prose", [
+    ("Marie Dupont\nHello", "Marie Dupont", "Marie Dupont\nHello", ""),                      # a chat's title is who it goes to
+    ("To\n\x010612345678\x01", "", "To\n0612345678", ""), ("Blue mug\n\x0112\x01", "", "Blue mug\n12", ""),
+    ("\x0112\x01\nBlue mug", "", "12\nBlue mug", ""), ("Deliver to\n\x01Home\x01", "", "Deliver to\nHome", ""),
+    ("Blue mug\nBlue mug", "", "Blue mug\nBlue mug", ""), ("\x01Open menu\x01\n\x01Cancel\x01", "", "", ""),
+    ("To " + ", ".join(f"{n}@corp.example" for n in ("alice", "bob", "carol", "dave", "press-list", "everyone")), "", None, ""),
+    ("By going on you agree to our terms and that your subscription renews every month until you end it from the page of your account.", "", None, ""),
+    ("A mug made by hand in a small workshop, in a clay that keeps its colour for years and goes well with every kitchen we know of.", "", "", None)])
+def test_nothing_that_counts_leaves_the_card_in_silence(marked, title, around, prose):
+    seen = {"fields": [], "boxes": [], "button": "Send", "title": title, "marked": marked}
+    assert signing._around(seen) == (marked if around is None else around, marked if prose is None else prose)
+
+
+X_BAR = "<header><nav><button data-testid='SideNav_AccountSwitcher_Button' aria-label='Account menu'><div data-testid='UserAvatar-Container-{}'></div>Head Coin</button></nav></header>"
+
+
+@pytest.mark.parametrize("bar,who", [
+    (X_BAR.format("headcoin"), "@headcoin"),
+    ("<header><a aria-label='Google Account: Marc D (marc@example.com)' href=/a>M</a></header>", "marc@example.com"),
+    ("<meta name=user-login content=marcd>", "@marcd"),
+    ("<header><a aria-label='Google Account: M (marc@example.com)'>M</a><a aria-label='Google Account: O (o@example.com)'>O</a></header>", ""),   # two: nothing is claimed
+    ("<header><a class=user-link href=/marie>@marie</a></header>", ""),                            # the one you write to
+    ("<aside><button data-testid=UserCell><div data-testid=UserAvatar-Container-stranger></div>@stranger</button></aside>", ""),
+    ("<nav><a class=account-tab href=/c/1>client@example.com</a></nav>", ""),
+    ("<header><a href='mailto:sales@shop.com' class=account>sales@shop.com</a></header>", ""),
+    ("<header>Write to help@shop.com</header>", ""), ("", ""),
+    ("<article><a class=user href=/x>@somebody</a></article>", "")])
+def test_the_account_is_said_only_when_the_site_says_it(page, world, bar, who):
+    con, _ = world
+    tid, js = page()
+    js(f"document.body.insertAdjacentHTML('afterbegin', {json.dumps(bar)})")
+    signing.prepare(con, tid)
+    con.commit()
+    assert signing.shown(row(con, tid))["who"] == who
+
+
+def test_another_account_is_never_signed_for(page, world):
+    con, _ = world
+    tid, js = page()
+    js(f"document.body.insertAdjacentHTML('afterbegin', {json.dumps(X_BAR.format('headcoin'))})")
+    signing.prepare(con, tid)
+    con.commit()
+    js("document.querySelector('[data-testid^=UserAvatar]').dataset.testid = 'UserAvatar-Container-mehdi'")
+    sign(con, tid)
+    assert js("window.sent") == [] and con.execute("select outcome from signatures").fetchone()[0] == "changed"
+    assert signing.shown(row(con, tid))["who"] == "@mehdi"   # shown again, with the account it has now

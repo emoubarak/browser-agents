@@ -1,6 +1,8 @@
 """Phone notifications: which statuses send one, and what the Telegram message carries."""
 import json
 
+import pytest
+
 from browsie import cli, service
 
 
@@ -22,7 +24,7 @@ def test_human_step_links_to_the_takeover_page_and_an_end_to_the_task(tmpdb, mon
     cli.set_status(tmpdb, tid, "en_cours")
     assert out == []
     cli.set_status(tmpdb, tid, "captcha", "on https://example.com/login")
-    assert out[0][0].endswith(f"#{tid} (pro): captcha to solve") and "captcha à résoudre" not in out[0][0] and f":{remote.REMOTE_PORT}/h/{tid}/" in out[0][2] and out[0][3] == tid
+    assert out[0][0] == "🧩 pro is stuck on a captcha on example.com" and out[0][1] == "read my messages" and f":{remote.REMOTE_PORT}/h/{tid}/" in out[0][2] and out[0][3] == tid
     assert out[0][2].endswith((tmp_path / "handoff" / f"{tid}.token").read_text())   # « Ignorer » offered, page by token
     cli.set_status(tmpdb, tid, "bloque", "site blocked on https://example.com/x")
     assert out[1][3] == tid                                                          # a blocked site is skippable too
@@ -30,10 +32,10 @@ def test_human_step_links_to_the_takeover_page_and_an_end_to_the_task(tmpdb, mon
     cli.set_status(tmpdb, tid, "termine")
     assert len(out) == 2                                                             # a task that ended well says nothing
     cli.set_status(tmpdb, tid, "a_verifier")
-    assert out[2][0].endswith("): result to check") and "3 messages" in out[2][1] and out[2][1].endswith("…")   # cut result: « … »
+    assert out[2][0] == "👀 pro wants you to check this" and "3 messages" in out[2][1] and out[2][1].endswith("…")   # cut result: « … »
     assert out[2][2].endswith(f"/#tasks/{tid}") and out[2][3] is None               # « Ouvrir » leads to the task itself
     cli.set_status(tmpdb, tid, "echec", "boom")
-    assert out[3][0].endswith("): failed")
+    assert out[3][0] == "💥 pro did not make it" and "boom" not in out[3][1]   # it had a result: that is what it says
 
 
 def test_a_done_task_retires_its_stale_notifications(tmpdb, monkeypatch):
@@ -50,22 +52,45 @@ def test_a_done_task_retires_its_stale_notifications(tmpdb, monkeypatch):
     assert out == [] and retired == [tid]
 
 
-def test_telegram_button_only_for_a_reachable_link(monkeypatch):
+@pytest.fixture
+def phone(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
     bodies = []
     monkeypatch.setattr(cli.urllib.request, "urlopen", lambda req, timeout: bodies.append(json.loads(req.data)))
-    cli.notify("Task #1", "a <b>", "http://host.ts.net:6302/?usr=jev&pwd=jev")
-    cli.notify("Task #2", "x", "http://127.0.0.1:6302/")
-    cli.notify("Task #3", "x", "http://box:8090/#tasks/3")   # a bare name: Telegram's 400 « Wrong HTTP URL »
-    assert bodies[0]["reply_markup"]["inline_keyboard"][0][0]["url"].startswith("http://host.ts.net")
-    assert bodies[0]["reply_markup"]["inline_keyboard"][0][0]["text"] == "Open"   # not a task link
-    assert "&lt;b&gt;" in bodies[0]["text"]
-    cli.notify("Task #4", "x", "http://host.ts.net:8090/#tasks/4")
-    cli.notify("Tâche #5", "x", "http://host.ts.net:8090/#taches/5")   # a link written before the English UI
-    assert [b["reply_markup"]["inline_keyboard"][0][0]["text"] for b in bodies[3:]] == ["View task", "View task"]
-    assert "reply_markup" not in bodies[1] and "127.0.0.1:6302" in bodies[1]["text"]
-    assert "reply_markup" not in bodies[2] and "box:8090" in bodies[2]["text"]
+    return bodies
+
+
+def buttons(body):
+    return [(b["text"], b.get("url") or b["callback_data"].split("|", 2)[2]) for row in body["reply_markup"]["inline_keyboard"] for b in row]
+
+
+def test_the_buttons_of_a_notification(phone):
+    take, office = "http://host.ts.net:6302/h/7/x", "http://host.ts.net:8090/#tasks/7"
+    cli.notify("a <b>", "x", "http://host.ts.net:6302/")
+    cli.notify("login", "x", take, 7, 7, "login")
+    cli.notify("sign", "x", take, None, 7, "a_valider", "Post")
+    cli.notify("check", "x", office, None, 7, "a_verifier")
+    cli.notify("no link", "x", "http://127.0.0.1:6302/h/7/x", 7, 7, "captcha")
+    cli.notify("bare name", "x", "http://box:8090/")   # Telegram's 400 « Wrong HTTP URL »
+    assert buttons(phone[0]) == [("Open", "http://host.ts.net:6302/")] and "&lt;b&gt;" in phone[0]["text"]
+    assert buttons(phone[1]) == [("📱 Log in", take), ("Skip", "ti|7")]
+    assert buttons(phone[2]) == [("✍️ Read and sign", "tG|7"), ("📱 Take over", take)]
+    assert len(phone[2]["reply_markup"]["inline_keyboard"]) == 2   # one under the other: Telegram cuts long labels side by side
+    assert buttons(phone[3]) == [("👀 See it", "t|7")]   # its card, in the chat
+    assert buttons(phone[4]) == [("Skip", "ti|7")] and "127.0.0.1:6302" in phone[4]["text"]   # « Skip » still works
+    assert "reply_markup" not in phone[5] and "box:8090" in phone[5]["text"]
+
+
+def test_a_text_to_sign_is_told_with_its_own_words(tmpdb, monkeypatch):
+    service._insert(tmpdb, "pro")
+    tid = service.add_task(tmpdb, "pro", "post on x")
+    seal = {"digest": "ab" * 32, "button": "Post", "site": "x.com", "texts": [{"name": "", "text": "See you Monday", "long": True}]}
+    tmpdb.execute("update tasks set status='a_valider', seal=? where id=?", (json.dumps(seal), tid))
+    tmpdb.commit()
+    out = sent(monkeypatch)
+    cli._notify_status(tmpdb, tid, "a_valider", "on https://x.com/compose")
+    assert out[0][:2] == ("✍️ pro needs your signature on x.com", "“See you Monday”")
 
 
 def test_link_ok_is_what_telegram_takes_on_a_button():
@@ -73,18 +98,6 @@ def test_link_ok_is_what_telegram_takes_on_a_button():
     assert telegram.link_ok("http://box.tailnet.ts.net:8090/") and telegram.link_ok("http://100.1.2.3:6302/")
     assert not any(telegram.link_ok(u) for u in ("http://box:8090/", "http://127.0.0.1:8090/", "http://localhost:1/", "", "x"))
     assert telegram._url("Back-office", "http://box:8090/") is None
-
-
-def test_a_human_step_offers_open_and_ignore(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
-    bodies = []
-    monkeypatch.setattr(cli.urllib.request, "urlopen", lambda req, timeout: bodies.append(json.loads(req.data)))
-    cli.notify("Task #7", "login needed", "http://host.ts.net:6302/", 7)
-    cli.notify("Task #8", "login needed", "http://127.0.0.1:6302/", 8)   # no public link: « Skip » still works
-    row = bodies[0]["reply_markup"]["inline_keyboard"][0]
-    assert row[0]["url"].startswith("http://host.ts.net") and row[0]["text"] == "Open to log in" and row[1]["text"] == "Skip" and row[1]["callback_data"].endswith("|7")
-    assert [b["text"] for b in bodies[1]["reply_markup"]["inline_keyboard"][0]] == ["Skip"]
 
 
 def test_the_same_message_goes_once_a_minute_and_the_terminal_line_never(monkeypatch):
@@ -106,7 +119,7 @@ def test_the_same_message_goes_once_a_minute_and_the_terminal_line_never(monkeyp
     assert cli._for_phone("Sonnet : fini en 4 s · reprendre au terminal : cd /x && claude --resume abc\nok") == "Sonnet : fini en 4 s\nok"
 
 
-def test_ignore_click_asks_then_goes_on_without_the_site(tmpdb, monkeypatch, tmp_path):
+def test_skip_on_a_notification_asks_then_goes_on_without_the_site(tmpdb, monkeypatch, tmp_path):
     from browsie import telegram
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
@@ -117,30 +130,23 @@ def test_ignore_click_asks_then_goes_on_without_the_site(tmpdb, monkeypatch, tmp
     tid = service.add_task(tmpdb, "pro", "prices on ebay", ["ebay.de"])
     tmpdb.execute("update tasks set status='login', detail='on https://signin.ebay.de/ws/x', launch='finie' where id=?", (tid,))
     tmpdb.commit()
-    calls = []
-    notif = {"message_id": 99, "chat": {"id": 42}, "text": "Task: login needed"}
+    calls, notif = [], {"message_id": 99, "chat": {"id": 42}}
+    tap = lambda n, code, message: {"update_id": n, "callback_query": {"id": f"c{n}", "data": telegram._cb(code, tid), "message": message}}
 
     def api(method, body, timeout=10):
         calls.append((method, body))
-        if method == "getUpdates":
-            return {"result": [
-                {"update_id": 5, "callback_query": {"id": "c1", "data": f"ign|{telegram.INSTANCE}|{tid}", "message": notif}},
-                {"update_id": 6, "callback_query": {"id": "c2", "data": f"igy|{telegram.INSTANCE}|{tid}", "message": notif}},
-                {"update_id": 7, "callback_query": {"id": "c3", "data": f"igy|{telegram.INSTANCE}|{tid}",
-                                                    "message": {"message_id": 98, "chat": {"id": 666}}}}]}   # a stranger
-        return {"ok": True}
+        return {"result": [tap(5, "tix", {"message_id": 98, "chat": {"id": 666}}), tap(6, "ti", notif)]} if method == "getUpdates" else {"ok": True}   # a stranger first
     monkeypatch.setattr(telegram, "_api", api)
-    assert telegram.read_once(0) == 3
-    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
-    assert t["status"] == "en_cours" and "ebay.de" in t["detail"]
-    assert t["launch"] == "demandee"                                     # launched from the back-office: Claude goes on
-    assert telegram.ignored_sites(tid) == {"ebay.de"}
-    assert [m for m, _ in calls].count("editMessageReplyMarkup") == 1    # the question; the stranger's click did nothing
-    assert [m for m, _ in calls].count("editMessageText") == 1           # « Skipped » written on the notification
+    assert telegram.read_once(0) == 2
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "login"   # asked, not done
     assert any(m == "answerCallbackQuery" and b["text"] == "Refused" for m, b in calls)
+    telegram.handle(tap(7, "tix", notif))
+    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    assert t["status"] == "en_cours" and "ebay.de" in t["detail"] and t["launch"] == "demandee"   # the AI goes on
+    assert telegram.ignored_sites(tid) == {"ebay.de"}
+    assert {b["message_id"] for m, b in calls if m == "editMessageText"} == {99}   # all on the notification itself
     telegram.read_once(0)
-    offsets = [b["offset"] for m, b in calls if m == "getUpdates"]
-    assert offsets == [0, 8]                                             # a click is never read twice
+    assert [b["offset"] for m, b in calls if m == "getUpdates"] == [0, 8 - 1]      # a click is never read twice
 
 
 def test_links_in_a_phone_message_are_their_domain_only():
