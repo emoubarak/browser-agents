@@ -421,7 +421,8 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
   of the next tasks (`write-back = always` on `content-management` since 26/11 15:20, reconciler restarted 15:28). Closed (#146):
   a task that is `login` and is driven again says `resumed after login (on <url>)` without anyone logging in, and
   `had_handoff` takes that for a hand-off that went on; the copy-back then asks whether the login was really done
-  (`service.handoff_login_done`, #146): the step confirmed “Done” (`done by hand` in the event), or a login cookie in the copy
+  (`service.handoff_login_done`, #146): the step confirmed “Done” (`done by hand` in the event), the very page that asked to log in
+  read afterwards without asking (`read_past_the_wall`: the AI signed in with the credentials of the request), or a login cookie in the copy
   (#1223: 4 cookies copied back from a logged-out copy before the fix); the renewals above do not depend on it.
 - **Renewed sessions go back at the end of every task, with no setting (#16).** TikTok renewed its session while a
   profile edit was confirmed in the copy (no login hand-off): the copy died with the new session, the profile kept the
@@ -676,7 +677,8 @@ undercover one is blank, `<profile>-t<N>-u`, made at the first page that needs i
   those load again in the same context only). A skeleton counts as blank too: on 2 of the 50 pages of the check Maps had
   drawn only its side bar (« Enregistré · Récents · Obtenir l'appli », 48 and 75 characters, icons included), so an HTML
   page whose text, icons and spaces left out, is under `MIN_TEXT_CHARS` (120, 0 = off) gets `THIN_WAIT_S` (8 s) to fill in,
-  then is loaded again; an error page (HTTP 400 and up) is the site's answer and is never one. What stays blank carries
+  then is loaded again. A short page that is all there is read at once: no script to draw more, or a field to write in (a login, a
+  post box; a search field does not count): 1.7 s instead of 10 to 46 s; an error page (HTTP 400 and up) is the site's answer and is never one. What stays blank carries
   `empty: true` (its `error` stays) and `retries` (what each earlier try gave); it is not kept for `--cached`, and the
   summary counts `"read"` without it and adds `"empty": N`. A PDF, an image and a page with a human step (`needs`) are left alone. **The lanes follow the load**: a page
   that needed a second try, or less than 1.2 GB of free memory, takes a quarter of the lanes away (at most every 10 s, never

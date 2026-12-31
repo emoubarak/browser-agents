@@ -587,6 +587,17 @@ def _hold(names) -> list:
     return held
 
 
+WAITS = ("login", "captcha", "2fa", "bloque")   # the person has a step to do on a page
+
+
+def _went_on(con, tid: int) -> None:
+    """A page answered on a task that waited for the person: the step is done, or the run goes on elsewhere."""
+    from .human import STEP_FR
+    t = get_task(con, tid)
+    if t["status"] in WAITS:
+        set_status(con, tid, "en_cours", f"resumed after {STEP_FR[t['status']]} ({t['detail'] or 'done by hand'})")
+
+
 def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", chosen: tuple[str, str] | None = None):
     """The guard rails shared by `admin jev` and `admin read`: a live task, the side its pages are read on (egress.py; `chosen`:
     already decided, with its reason), its browser there up and reachable, that browser's lock. Returns (task, worker row,
@@ -636,7 +647,7 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit(f"profile {ident['name']!r} is already driven by another `admin jev` / `admin read` / `admin run`: wait for it to finish")
-    if ident["parent"] and not ident["proxy"] and service.write_back_mode(con, ident["parent"]) == "always":
+    if ident["parent"] and not ident["proxy"]:
         service.take_cookie_base(con, tid, ident["cdp_port"])   # what the copy started with: its renewals go back at the end (#145)
     if ident["parent"] and service.had_handoff(con, tid):
         # after a hand-off the human may have signed in on the profile rather than in this copy: bring that login over
@@ -650,9 +661,10 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
         con.commit()
     if t["status"] == "en_attente":
         set_status(con, tid, "en_cours")
-    elif t["status"] in ("login", "captcha", "2fa", "bloque"):   # done by hand without « C'est fait »: a pilot is back on it
-        from .human import STEP_FR
-        set_status(con, tid, "en_cours", f"resumed after {STEP_FR[t['status']]} ({t['detail'] or 'done by hand'})")
+    elif t["status"] in WAITS and not agent_mode():   # done by hand without « C'est fait »: a pilot is back on it
+        # a launched run opening the page again proves nothing: the wall was still there, and « Sign in » came and went (trial,
+        # 31/12/2026). It resumes once a page answers without asking (execute_read, execute_step)
+        _went_on(con, tid)
     note_terminal_session(con, tid)
     return t, ident, lock
 
@@ -763,7 +775,9 @@ def _handoff(con, tid: int, ident, needs: str, url: str, start: str = "") -> Non
             and not egress.profile_proxy(con, ident["parent"]):
         db.add_event(con, tid, "note", "This task is always undercover, so it does not use your accounts. To read this page with yours, set "
                      f"Undercover to Auto: bin/admin task undercover {tid} auto")
-    set_status(con, tid, "bloque" if needs == "blocked" else needs, f"on {url}")
+    status, now = "bloque" if needs == "blocked" else needs, get_task(con, tid)
+    if (now["status"], now["detail"]) != (status, f"on {url}"):   # still on the wall the person was told of: not told twice
+        set_status(con, tid, status, f"on {url}")
 
 
 def _links_arg(a) -> None:
@@ -875,6 +889,8 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
             out["switched"] = "home"   # the proxy itself failed: the same step on a copy of the profile
         elif ident["proxy"]:
             out["error"] = _proxy_error_fr(tid, out["error"])
+    elif out.get("status") != "error":
+        _went_on(con, tid)
     return out
 
 
@@ -963,6 +979,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
                    **({"empty": True} if p.get("empty") else {}),
                    **({"wait_for_missed": True} if p.get("wait_for_missed") else {}),
                    **({"refused": p["refused"]} if p.get("refused") else {}), **({"retries": p["retries"]} if p.get("retries") else {}),
+                   **({"print": _print(p["text"])} if p.get("text") else {}),
                    **({"pdf": p["pdf"]} if p.get("pdf") else {}),
                    **({"lane": p.get("lane"), "ip": p.get("ip")} if many else {})}
                   for p in pages],
@@ -994,6 +1011,8 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
                                   echo=False, link_cards=link_cards, images=images, click=click, page_data=page_data,
                                   rotations=rotations, wait_for=wait_for, keep=keep, account=account, _attempt=_attempt + 1)
         return _merged(order, [p for p in pages if p["url"] in done], more, echo), end2
+    if done and not needs:
+        _went_on(con, tid)
     refused = [p["url"] for p in pages if p.get("refused")]
     fine = {service.site_of(u) for u in done}   # sites this side read something on: one refused page there is that page's problem
     walls = [u for u in refused if service.site_of(u) not in fine]   # the site itself refuses this side
@@ -1055,6 +1074,28 @@ def _scouted(con, tid: int, url: str, pages: list[dict], end: dict) -> bool:
                  "read in parallel, one residential IP per page")
     con.commit()
     return True
+
+
+def _print(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def same_again(con, tid: int, pages: list[dict]) -> str:
+    """What to tell a run that reads the same page a third time and gets the same text: small models went round for two minutes over
+    a list they had read at the first look, and the person stopped them without an answer (trial of 31/12/2026)."""
+    seen = {}
+    for (m,) in con.execute("select message from events where task_id=? and kind='read' order by id", (tid,)):
+        for p in json.loads(m).get("pages") or []:
+            if p.get("print") and not p.get("needs"):
+                seen[(p["url"], p["print"])] = seen.get((p["url"], p["print"]), 0) + 1
+    for p in pages:
+        n = seen.get((p.get("final_url") or p.get("url"), _print(p.get("text") or "")), 0)
+        if n >= 3:
+            return (f"read {n} times with the same text: this page has nothing more to give. Write the result with what it says "
+                    "(say what is missing, if anything), or go to another page"
+                    + ("" if p.get("links") else ". Its items have no link of their own: give this page's address for them"))
+    return ""
 
 
 def _merged(urls: list[str], kept: list[dict], more: list[dict], echo: bool) -> list[dict]:
@@ -1932,6 +1973,7 @@ def _read(a) -> int:
     saved = shown_kept(con, a.id, folder) + downloaded(con, a.id, 20 if urls and any(IS_FILE in (p.get("error") or "") for p in pages) else 0)
     print(json.dumps({"read": len(pages) - empty - refused + len(cached), "asked": len(a.urls), "empty": empty, "needs": end.get("needs"),
                       **({"refused": refused} if refused else {}), **({"downloaded": saved} if saved else {}),
+                      **({"same": again} if agent_mode() and not a.click and (again := same_again(con, a.id, pages)) else {}),
                       "ms": round((time.monotonic() - started) * 1000), "error": end.get("error"),
                       **({"cached": len(cached)} if cached else {}), **({"out": where} if where else {}),
                       **({"lanes": end["lanes"]} if end.get("lanes") else {}),

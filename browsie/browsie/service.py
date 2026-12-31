@@ -1249,7 +1249,29 @@ def handoff_login_done(con, task_id: int) -> bool:
     if any(DONE_BY_HAND_RX.search(m) for (m,) in
            con.execute("select message from events where task_id=? and kind='status'", (task_id,))):
         return True
-    return copy_holds_login(con, task_id)
+    return read_past_the_wall(con, task_id) or copy_holds_login(con, task_id)
+
+
+WALL_RX = re.compile(r"^login (?:login needed )?on (https?://\S+)")
+
+
+def read_past_the_wall(con, task_id: int) -> bool:
+    """The very page that asked to log in was read afterwards without asking: someone signed in, the person without « I'm signed
+    in » or the AI with the credentials of the request (trial of 31/12/2026: asked again at each run, the sign-in was never kept)."""
+    page, walls = lambda u: u.split("#")[0].split("?")[0].split("://")[-1].rstrip("/"), set()
+    for kind, msg in con.execute("select kind, message from events where task_id=? and kind in ('status','read') order by id", (task_id,)):
+        if kind == "status":
+            m = WALL_RX.match(msg)
+            if m:
+                walls.add(page(m[1]))
+            continue
+        try:
+            pages = json.loads(msg).get("pages") or []
+        except (ValueError, AttributeError):
+            continue
+        if any(page(p.get("url") or "") in walls and not (p.get("needs") or p.get("error") or p.get("refused")) for p in pages):
+            return True
+    return False
 
 
 def fresh_cookies(src: list[dict], dst: list[dict], sessions: bool) -> list[dict]:
@@ -1418,7 +1440,7 @@ def set_write_back(con, name: str, mode: str) -> str:
 
 
 def take_cookie_base(con, task_id: int, port: int) -> None:
-    """At the first command on a task's copy of a profile set to `always`: its persistent cookies' state, hashed (never a
+    """At the first command on a task's copy of a profile: its persistent cookies' state, hashed (never a
     value). Once per task; a browser that does not answer leaves it for the next command."""
     if con.execute("select 1 from cookie_bases where task_id=?", (task_id,)).fetchone():
         return
@@ -1488,11 +1510,22 @@ def sync_renewed_sessions(con, task_id: int) -> str | None:
     copy, profile = pair
     if not copy or copy["observed"] != "running":
         return "the task's copy no longer exists: no renewed session to copy back"
+    now, learned = time.time(), learned_login_cookies()
     try:
-        mine, theirs = _site_cookies(copy["cdp_port"]), _site_cookies(profile["cdp_port"])
+        mine = _site_cookies(copy["cdp_port"])
+        if _asleep(profile):   # its browser is off (it sleeps between two tasks): woken only for a session the copy renewed
+            row = con.execute("select data from cookie_bases where task_id=?", (task_id,)).fetchone()
+            base = json.loads(row["data"]) if row else {}
+            held = {cookie_site(c) for c in mine if not _is_session(c) and is_login_cookie(cookie_site(c), c["name"], learned)}
+            if not any(cookie_site(c) in held and base.get(cookie_key(c)) != cookie_print(c) and not NOT_LOGIN.match(c["name"])
+                       and not SCREEN_COOKIES.match(c["name"]) for c in mine if not _is_session(c)):
+                return None
+            profile = awake(con, profile["name"], WAKE_SYNC_S)
+        if not profile or profile["observed"] != "running":
+            return "profile stopped: the renewed sessions were not copied back (log in on the profile itself)"
+        theirs = _site_cookies(profile["cdp_port"])
     except OSError as exc:
         return f"renewed sessions not copied back: {exc}"
-    now, learned = time.time(), learned_login_cookies()
 
     def login_sites(jar):
         return {cookie_site(c) for c in jar if not _is_session(c) and c.get("expires", 0) > now
@@ -1512,10 +1545,6 @@ def sync_renewed_sessions(con, task_id: int) -> str | None:
         said.setdefault(cookie_site(c), []).append(f"{c['name']} renewed")
     if not out:
         return None
-    if _asleep(profile):   # asleep or waking, not stopped by the user: the renewed session is not lost
-        profile = awake(con, profile["name"], WAKE_SYNC_S)
-    if not profile or profile["observed"] != "running":
-        return "profile stopped: the renewed sessions were not copied back (log in on the profile itself)"
     try:
         _set_cookies(profile["cdp_port"], out)
     except OSError as exc:

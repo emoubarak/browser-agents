@@ -1890,12 +1890,17 @@ LOADING = r"aan het laden|een moment geduld|chargement en cours|veuillez patient
 # What the tab shows right now (#117), cheap enough to ask from every context twice a second: [content type, readyState,
 # length of the body's text, whether it is a short text that only says it is loading, the document's timeOrigin]. Not
 # PAGE_READ: with --link-cards that walks every link of the page.
+WHOLE = 100000   # the length given for a short page that is all there: no script to draw more, or a field to write in (a login, a post box).
+# A 56-character page « Signed in as @lea · New post » was taken for a skeleton: 46 s for each read (trial of 31/12/2026)
 TEXT_PROBE = f"""(() => {{
   const t = document.body ? document.body.innerText : '';
   const nav = (performance.getEntriesByType('navigation')[0] || {{}});
+  const bare = t.replace(/[\\s\\ue000-\\uf8ff]/g, '').length;
+  const field = (e) => e.offsetWidth > 60 && e.offsetHeight > 12 && !/search|combobox/i.test([e.type, e.name, e.role, e.getAttribute('role'), e.placeholder, e.getAttribute('aria-label')].join(' '));
+  const whole = !document.scripts.length || [...document.querySelectorAll('input[type=password], textarea')].some(field);
   return [document.contentType, document.readyState, t.trim().length,
     !!document.body && t.length < 600 && new RegExp({json.dumps(LOADING)}, 'im').test(t),
-    performance.timeOrigin, t.replace(/[\\s\\ue000-\\uf8ff]/g, '').length, nav.responseStatus || 0, location.hostname];
+    performance.timeOrigin, bare && whole ? Math.max(bare, {WHOLE}) : bare, nav.responseStatus || 0, location.hostname];
 }})()"""
 THIN_RX = re.compile(r"[\s\ue000-\uf8ff]")   # what TEXT_PROBE leaves out too: spaces and the private-use glyphs icon fonts draw
 

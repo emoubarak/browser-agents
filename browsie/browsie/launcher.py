@@ -858,6 +858,8 @@ RULES = """Follow the browsie skill (in your system prompt). You were launched f
   exit code shows up by itself). A refused command: run it again alone, as it is;
 - what the browser cannot do (API call, download, calculation) is done in the task's isolated terminal,
   `bin/admin exec {tid} -- 'command'`; there, `|` and `;` are allowed INSIDE the single quotes;
+- a repeat (« every month », « each Monday ») is not yours to set up, nor to report as missing: when it is planned, `bin/admin task show {tid}`
+  says « Already planned ». If it is not there, end your answer with: To repeat it, start a new task and say when, for example « every month on the 5th ».
 - a file the user wants (an invoice, an export): `bin/admin read {tid} URL --save`, or a click on its download button. The last
   line's `downloaded` names it: it is then kept with the task and shown to the user under your result, nothing to attach;
 - preparing a post or a message: `admin jev ... --keep`, `admin type`, `admin select`, `admin drag`, `admin image`, `admin upload` (rule 4 of the
@@ -877,6 +879,8 @@ FULL_RULES = """Follow the browsie skill (in your system prompt). You were launc
 - the back-office and Telegram are in English and show your task result and your final summary as they are: write
   them in English even if a CLAUDE.md or a setting of yours says otherwise (a post, a message or a reply meant for
   another audience keeps that audience's language);
+- a repeat (« every month », « each Monday ») is not yours to set up, nor to report as missing: when it is planned, `bin/admin task show {tid}`
+  says « Already planned ». If it is not there, end your answer with: To repeat it, start a new task and say when, for example « every month on the 5th ».
 - a file the user wants (an invoice, an export): `bin/admin read {tid} URL --save`, or a click on its download button. The last
   line's `downloaded` names it: it is then kept with the task and shown to the user under your result, nothing to attach;
 - preparing a post or a message: `admin jev ... --keep`, `admin type`, `admin select`, `admin drag`, `admin image`, `admin upload` (rule 4 of the
@@ -947,15 +951,44 @@ def _pid_of(tid: int) -> int | None:
     return pid if argv[-3:-1] == [b"claude", str(tid).encode()] and argv[-4].endswith(b"admin") else None
 
 
+def _ended_with_next(tid: int) -> bool:
+    """The task has ended and an instruction waits: the run was stopped by end_talk, not by a person (a « Stop » drops them)."""
+    con = db.connect()
+    try:
+        r = con.execute("select status, followup, wish from tasks where id=?", (tid,)).fetchone()
+        return bool(r and r["followup"] and not r["wish"] and r["status"] in db.DONE)
+    finally:
+        con.close()
+
+
 def _alive(tid: int) -> bool:
     return _pid_of(tid) is not None
 
 
+TALK_S = 5   # how long a run may still talk once its task has ended, when an instruction waits (end_talk)
 TASK_COMMANDS = (b"claude", b"read", b"jev", b"run")   # the `admin` commands that drive a task
 
 
+def _is_ours(proc: Path, argv: list[bytes], i: int) -> bool:
+    """This `admin` command (its word is `argv[i]`) belongs to this instance: task numbers start at 1 in each one, so « task 1 »
+    of another Browsie on the same computer is another task. Its BROWSIE_HOME says so (every command the app starts has it);
+    typed in a terminal, the folder of the `admin` it runs, else the folder it was typed in."""
+    ours = os.path.realpath(HOME)
+    env = dict(x.split(b"=", 1) for x in (proc / "environ").read_bytes().split(b"\0") if b"=" in x)
+    cwd = os.readlink(proc / "cwd")
+    if env.get(b"BROWSIE_HOME"):
+        return os.path.realpath(os.path.join(cwd, os.fsdecode(env[b"BROWSIE_HOME"]))) == ours
+    if b"--project" in argv[:i]:   # uv run --project CODE/browsie admin ...
+        code = os.path.dirname(os.path.realpath(os.path.join(cwd, os.fsdecode(argv[argv.index(b"--project") + 1]))))
+        return code == ours
+    if argv[i].endswith(b"/.venv/bin/admin"):   # CODE/browsie/.venv/bin/admin
+        return os.path.realpath(os.path.join(cwd, os.fsdecode(argv[i]), "../../../..")) == ours
+    return os.path.realpath(cwd) == ours or os.path.realpath(cwd).startswith(ours + os.sep)
+
+
 def task_processes(tid: int) -> list[int]:
-    """The live `admin claude|read|jev|run N` of this task (each one stops its children cleanly on SIGTERM)."""
+    """The live `admin claude|read|jev|run N` of this task, in this instance (each one stops its children cleanly on SIGTERM).
+    « Stop » on task 1 used to end the task 1 of every other Browsie of the computer (trial of 31/12/2026)."""
     pids, me, key = [], os.getpid(), str(tid).encode()
     for d in Path("/proc").iterdir():
         if not d.name.isdigit() or int(d.name) == me:
@@ -966,9 +999,30 @@ def task_processes(tid: int) -> list[int]:
             continue
         for i, a in enumerate(argv[:-2]):
             if a.endswith(b"admin") and argv[i + 1] in TASK_COMMANDS and argv[i + 2] == key:
-                pids.append(int(d.name))
+                try:
+                    if _is_ours(d, argv, i):
+                        pids.append(int(d.name))
+                except OSError:
+                    pass   # gone meanwhile, or another user's
                 break
     return pids
+
+
+def end_talk(con) -> list[int]:
+    """A task that has ended with an instruction waiting: its run only writes its last words, and the person watches
+    « Starting... » (45 s in the trial of 31/12/2026). TALK_S after the end, the run is stopped: the next one takes the instruction."""
+    out = []
+    for r in con.execute(f"select id, launch_engine from tasks where followup != '' and wish = '' and launch='en_cours' and updated_at < ? "
+                         f"and status in ({','.join('?' * len(db.DONE))})", (time.time() - TALK_S, *db.DONE)).fetchall():
+        # Claude and Antigravity give their session at their very end, and the next run resumes it: never cut
+        pid = None if harness(r["launch_engine"]) in ("claude", "agy") else _pid_of(r["id"])
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+                out.append(r["id"])
+            except ProcessLookupError:
+                pass
+    return out
 
 
 def _task_files(tid: int) -> list[Path]:
@@ -1103,6 +1157,7 @@ def tick(con) -> list[int]:
     for tid, p in list(_children.items()):
         if p.poll() is not None:
             del _children[tid]
+    end_talk(con)
     now = time.time()
     running = con.execute("select id, sites, goal, identity, launch_at, egress, egress_used, launch_engine from tasks "
                           "where launch='en_cours'").fetchall()
@@ -1795,7 +1850,9 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     lim = usage_limit((out or "") + ("\n" + err_clean if err_clean else ""), proc.returncode) if h in ("claude", "agy") and not (stopped or timed_out) else None
     if lim:   # the subscription's limit is not an error of the run: the task waits for the reset (_wait_for_limit)
         ok = True
-    if stopped:
+    if stopped and _ended_with_next(tid):
+        ok, why = True, "finished, your next instruction starts"
+    elif stopped:
         why = "stopped on request"
     elif lim:
         who = "Antigravity" if h == "agy" else "Claude"

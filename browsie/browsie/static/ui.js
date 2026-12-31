@@ -5277,6 +5277,10 @@ function init() {
 
   $$("[data-close-dialog]").forEach((b) => b.addEventListener("click", () => b.closest("dialog")?.close()));
   document.addEventListener("click", followLive);
+  document.addEventListener("click", (e) => {   // a browser saves the file in silence: a beginner clicked it eight times (31/12/2026)
+    const f = e.target.closest?.("a.out-file[download]");
+    if (f) toast(`${f.querySelector(".out-file-name").textContent} is saved to your computer's downloads`);
+  });
   document.addEventListener("visibilitychange", parkLive);
   window.addEventListener("message", liveMessage);
   $("#live").addEventListener("close", liveClosed);

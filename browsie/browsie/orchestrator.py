@@ -503,6 +503,22 @@ def create_item(con, item: dict, source: str) -> dict:
     return out
 
 
+def tell_planned(con, created: list[dict]) -> None:
+    """A request that asks for something now and again later makes a task and a schedule: the task's timeline names the schedule, or
+    its run answers « the repeat is not done » to the person who just planned it (trial of 31/12/2026)."""
+    from . import schedule
+    plans = []
+    for c in created:
+        r = con.execute("select cron from schedules where id=?", (c["id"],)).fetchone() if c["kind"] == "schedule" else None
+        if r:
+            plans.append(f"{schedule.describe(r['cron']) if r['cron'] else 'once, later'} (schedule #{c['id']})")
+    if plans:
+        for c in created:
+            if c["kind"] == "task":
+                db.add_event(con, c["id"], "note", f"Already planned from the same request: {', '.join(plans)}")
+        con.commit()
+
+
 def created_fr(created: list[dict]) -> str:
     parts = [f"{'task' if c['kind'] == 'task' else 'schedule'} #{c['id']}" + (f" ({c['warning']})" if c.get("warning") else "")
              for c in created]
@@ -566,6 +582,7 @@ def create(con, aid: int, source: str) -> list[dict]:
                      f"{created_fr(created)}. Stopped: {why}" if created else why, time.time(), aid))
         con.commit()
         raise
+    tell_planned(con, created)
     con.execute("update asks set created=?, message=?, updated_at=? where id=?",
                 (json.dumps(created), created_fr(created), time.time(), aid))
     con.commit()
