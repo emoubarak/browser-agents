@@ -284,7 +284,7 @@ page; 2026-10-10 on a PC on an X composer; the 2026-11-21 page on a test task (T
 A capture asked while the page changes may never be answered by Chrome (measured 2026-12-30: 1 of 51 sign-ins, the phone frozen for 20 s and
 more). It is given 3 s (`SHOT_S`), then the connection is replaced and the picture taken again, that one with the full 20 s (a page really
 that slow is not cut off); the next frame gets 3 s again, even after a loss.
-**Watch live** (`browsie/watch.py`, link `<take-over link>/watch`, also from Telegram; look only, it never presses anything) shows the tab the
+**Watch live** (`browsie/watch.py`, link `<take-over link>/watch`, also from Telegram; look only, it never presses anything: pressing the picture while the task waits for you opens the take-over page) shows the tab the
 agent is in, wherever that tab is: a read opens its page in the background and closes it, which is why the browser's own screen often showed
 an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for the agent, in its colour: it glides to the button and
 gives a little on the click, follows the typing, drifts down a page being read, and waits beside the field or button that needs you, moving on with you. The gestures
