@@ -11,7 +11,6 @@ import time
 
 from . import db
 
-HANDLE_RX = re.compile(r"(?<![\w.@/])@([A-Za-z0-9_](?:[\w.-]{0,38}\w)?)")
 NICK = {"x.com": ("twitter",), "facebook.com": ("fb",), "instagram.com": ("insta",), "google.com": ("gmail",), "linkedin.com": ("linked in",)}
 SOURCES = ("page", "said", "human")
 
@@ -86,37 +85,80 @@ def names_site(text: str, site: str) -> bool:
     return any(_said(n, text) for n in (word, *NICK.get(site, ())))
 
 
+# « as @lea », « post with lea », « my account @lea »: the words act AS this account. Anywhere else an @ is whoever they talk about or to.
+_ROLE = r"(?:\b(?:as|using|en tant que|with|avec|depuis)|\b(?:my|mon|the|le)\s+(?:account|compte))\s+(?:(?:my|the|mon|le)\s+)?(?:(?:account|compte)\s+)?"
+_NEW_ROLE = r"(?:\b(?:as|using|en tant que)|\b(?:my|mon)\s+(?:account|compte))\s+"   # an @ nobody knows: only what cannot be read another way
+_NOT_AS = re.compile(r"\b(?:same|such|just|exactly|soon|well|good|much|many)\b[^.!?\n]*$", re.I)   # « the same as @nasa »
+_NOT_WITH = re.compile(r"\b(?:shar\w*|chat\w*|talk\w*|speak\w*|compar\w*|collab\w*|meet\w*|partag\w*|discut\w*|parl\w*|messages?|conversations?)\b[^.!?\n]*$", re.I)
+_ENDS = r"(?=\s*(?:[,:;.!?\n]|$)|\s+(?:account|compte|agent|profile|profil|client)\b)"
+
+
+def _role(pattern: str, text: str) -> bool:
+    for m in re.finditer(pattern, text, re.I | re.M):
+        before = text[:m.start()]
+        if not (_NOT_AS.search(before) if m.group(0).lower().startswith("as") else
+                _NOT_WITH.search(before) if m.group(0).lower().startswith(("with", "avec")) else None):
+            return True
+    return False
+
+
+def _acts_as(handle: str, text: str) -> bool:
+    """The words use this account, they do not only mention it. A handle that is a plain word (`pro`) needs its @ or the end of the phrase."""
+    n = re.escape(bare(handle))
+    tail = r"(?![\w-]|\.\w)"
+    return (_role(rf"{_ROLE}(?:@|u/){n}{tail}", text) or _role(rf"{_ROLE}{n}{_ENDS if bare(handle).isalpha() else tail}", text)
+            or bool(re.search(rf"\b(?:my|mon)\s+(?:@|u/)?{n}\s+(?:account|compte)\b", text, re.I)))
+
+
+def _for_client(client: str, text: str, known_site: bool) -> bool:
+    """The words are for this client. A label of one word may be a common one (« find work in Paris », « MacBook Pro »): it must be pointed at."""
+    n = re.escape(client)
+    if re.search(rf"^\s*{n}\s*[,:]|\b(?:agent|profile|profil|client)\s+{n}(?![\w-])|(?<![\w-]){n}\s+(?:agent|profile|account)\b", text, re.I | re.M):
+        return True
+    if " " in client:
+        return _said(client, text)
+    return (_role(rf"\b(?:as|using|on|with|sur|avec)\s+{n}{_ENDS}", text)
+            or known_site and bool(re.search(rf"\b(?:for|pour)\s+{n}(?![\w-]|\.\w)", text, re.I)))
+
+
 def choose(con, text: str) -> dict:
-    """Which account the words mean: {identity, why, choices, new}. `identity` '' = none needed or known, or the person must say which
-    (`choices`). `new` = {site, handle}: they name an account of this site that is not there yet. Never a guess between two accounts."""
-    known = accounts(con)
-    handles = [m.group(1) for m in HANDLE_RX.finditer(text)]
+    """Which account the words mean: {identity, why, choices, new, said}. `identity` '' = none needed or known, or the person must say which
+    (`choices`). `new` = {site, handle}: they use an account of this site that is not there yet. `said` = their own words settle it, no
+    reader may say otherwise. Never a guess between two accounts, and an @ they only talk about or to never is the account to use."""
+    known = [a for a in accounts(con) if a["state"] != "leaving"]
     here = [a for a in known if names_site(text, a["site"])]
-    named = [a for a in known if a["handle"] and (any(same(h, a["handle"]) for h in handles) or _said(bare(a["handle"]), text)
-                                                  or a["handle"] in text)]
-    both = [a for a in named if a in here] or ([] if here else named)
-    clients = {a["client"] for a in known if a["client"] and _said(a["client"], text)}
-    empty = {"identity": "", "why": "", "choices": [], "new": None}
-    spaces = {a["identity"] for a in both}
-    if len(spaces) == 1:
-        return {**empty, "identity": spaces.pop(), "why": "named"}
-    if len(spaces) > 1:
-        return {**empty, "choices": both}
-    asked = re.search(r"\b(?:as|with|from|to|on|comme|avec|depuis|sur|en tant que|account|compte)\s+(@[\w.-]*\w|u/[\w-]+)", text, re.I)
-    if here and asked and len({a["site"] for a in here}) == 1:   # « as @lea_laughs », when the site only knows @lea_cooks
-        unnamed = [a for a in here if not a["handle"]]
-        if not unnamed:
-            return {**empty, "new": {"site": here[0]["site"], "handle": clean(asked.group(1))}}
-        return {**empty, "choices": here}
+    mention = [a for a in known if a["handle"] and (_said(bare(a["handle"]), text) or a["handle"] in text)]
+    used = [a for a in mention if _acts_as(a["handle"], text)]
+    clients = {a["client"] for a in known if a["client"] and _for_client(a["client"], text, any(h["client"] == a["client"] for h in here))}
+    empty = {"identity": "", "why": "", "choices": [], "new": None, "said": False}
+
+    def once(rows: list) -> list:   # a browser that holds two of the sites is one answer
+        return list({a["identity"]: a for a in reversed(rows)}.values())[::-1]
+
+    def one(rows: list, why: str, said: bool = True) -> dict:
+        spaces = {a["identity"] for a in rows}
+        return {**empty, "identity": spaces.pop(), "why": why, "said": said} if len(spaces) == 1 else {**empty, "choices": once(rows), "said": said}
+
+    both = [a for a in used if a in here] if here else used
+    if both:
+        if clients and not any(a["client"] in clients for a in both):   # « for Paul, as @nora »: the words disagree
+            return {**empty, "choices": once([*both, *(a for a in here or known if a["client"] in clients)]), "said": True}
+        return one([a for a in both if a["client"] in clients] or both, "named")
+    asked = re.search(rf"{_NEW_ROLE}((?:@|u/)[\w.-]*\w)|\b(?:my|mon)\s+((?:@|u/)[\w.-]*\w)\s+(?:account|compte)\b", text, re.I)
+    if asked and not (asked.group(0).lower().startswith("as") and _NOT_AS.search(text[:asked.start()])) and len({a["site"] for a in here}) == 1:
+        fit = [a for a in here if a["client"] in clients] if clients else here   # « as @lea_laughs », when the site only knows @lea_cooks
+        if any(not a["handle"] for a in fit):
+            return {**empty, "choices": once(fit), "said": True}
+        new = {"site": here[0]["site"], "handle": clean(asked.group(1) or asked.group(2))}
+        return {**empty, "new": {**new, "client": sorted(clients)[0]} if clients else new, "said": True}
     if clients:
         fit = [a for a in (here or known) if a["client"] in clients]
-        spaces = {a["identity"] for a in fit}
-        if len(spaces) == 1:
-            return {**empty, "identity": spaces.pop(), "why": "client"}
-        if spaces:
-            return {**empty, "choices": fit}
-        if here:   # this client has no account on the site they name: never another client's
-            return {**empty, "new": {"site": here[0]["site"], "handle": "", "client": sorted(clients)[0]}}
+        if fit:
+            return one(fit, "client")
+        # this client has no account on the site they name: never another client's
+        return {**empty, "new": {"site": here[0]["site"], "handle": "", "client": sorted(clients)[0]}, "said": True}
+    if not here:   # an @ of theirs and no site: one of the accounts of that site
+        here = [a for a in known if a["site"] in {m["site"] for m in mention}]
     by_site: dict[str, list] = {}
     for a in here:
         by_site.setdefault(a["site"], []).append(a)
@@ -125,11 +167,8 @@ def choose(con, text: str) -> dict:
         fit = set.intersection(*({a["identity"] for a in rows} for rows in by_site.values()))
         if len(fit) == 1 and len(by_site) > 1:
             return {**empty, "identity": fit.pop(), "why": "only one"}
-        return {**empty, "choices": several}
-    spaces = {a["identity"] for a in here}
-    if len(spaces) == 1:
-        return {**empty, "identity": spaces.pop(), "why": "only one"}
-    return {**empty, "choices": here} if spaces else empty
+        return {**empty, "choices": once(several)}
+    return one(here, "only one", False) if here else empty
 
 
 def _slug(text: str) -> str:

@@ -45,7 +45,7 @@ def test_two_accounts_and_no_name_is_a_question_never_a_guess(two):
 
 
 def test_a_request_with_no_site_we_know_needs_no_account(two):
-    assert logins.choose(two, "find a used bike under 300 euros in Paris") == {"identity": "", "why": "", "choices": [], "new": None}
+    assert logins.choose(two, "find a used bike under 300 euros in Paris") == {"identity": "", "why": "", "choices": [], "new": None, "said": False}
 
 
 def test_an_unknown_name_on_a_known_site_is_a_new_account(two):
@@ -223,7 +223,8 @@ def test_removing_an_account_signs_out_or_drops_the_browser_opened_for_it(con):
     assert r["forget"] == '["clipfeed.test"]' and r["desired"] == "running" and "clipfeed.test" not in r["accounts"]
     app.remove_account(second, "clipfeed.test")
     assert con.execute("select desired from identities where name=?", (second,)).fetchone()[0] == "deleted"
-    assert [(a["site"], a["handle"]) for a in logins.accounts(con)] == [("other.test", "@lea")]
+    assert [(a["site"], a["handle"]) for a in logins.accounts(con) if a["state"] != "leaving"] == [("other.test", "@lea")]
+    assert [a["state"] for a in logins.accounts(con) if a["site"] == "clipfeed.test"] == ["leaving"]   # said until it is true
 
 
 def test_the_prompt_names_the_accounts_of_the_browser_even_with_braces(con):
@@ -277,3 +278,89 @@ def test_sign_out_removes_one_site_and_leaves_the_others(con, chrome):
 def test_reddit_names_keep_their_own_shape(con):
     assert logins.clean("u/lea_restores") == logins.clean("@u/lea_restores") == logins.clean("/u/lea_restores") == "u/lea_restores"
     assert logins.same("@lea_restores", "u/Lea_Restores") and not logins.same("u/lea", "u/leo")
+
+
+# ---- the traps of 31/12/2026: who the words talk about is not who they act as -------------------------------------------
+
+@pytest.fixture
+def clients(con):
+    account(con, "browsie", "clipfeed.test", "@lea_cooks", client="")
+    account(con, "paul-bakery", "clipfeed.test", "@paulbakery", client="Paul Bakery")
+    account(con, "nora-yoga", "clipfeed.test", "@nora.yoga", client="Nora Yoga")
+    return con
+
+
+@pytest.mark.parametrize("text, identity", [
+    ("For Paul Bakery, reply to the comment of @nora.yoga on clipfeed", "paul-bakery"),
+    ("As Paul Bakery, send a message to @nora.yoga on clipfeed", "paul-bakery"),
+    ("reply to @bob on clipfeed for Paul Bakery", "paul-bakery"), ("reply to @bob on clipfeed as @nora.yoga", "nora-yoga"),
+    ("from my @lea_cooks account, follow @nora.yoga on clipfeed", "browsie"),
+    ("for Paul Bakery post on clipfeed as @nora.yoga", ""), ("like the last post of @lea_cooks on clipfeed", ""),
+    ("share the photo with @paulbakery on clipfeed", ""), ("write the same as @nora.yoga on clipfeed", ""), ("follow @bob on clipfeed", "")])
+def test_the_one_they_write_to_is_not_the_account_to_use(clients, text, identity):
+    got = logins.choose(clients, text)
+    assert got["identity"] == identity and bool(got["choices"]) == (not identity) and not got["new"], got
+
+
+@pytest.mark.parametrize("text", ["reply to @bob on clipfeed", "send a message to @bob on clipfeed", "read the last posts from @nasa on clipfeed",
+                                  "chat with @bob on clipfeed", "make a video like @nasa on clipfeed", "post the same photo as @nasa on clipfeed"])
+def test_a_stranger_is_never_taken_for_a_new_account(con, text):
+    account(con, "browsie", "clipfeed.test", "@lea_cooks", client="")
+    got = logins.choose(con, text)
+    assert got["identity"] == "browsie" and not got["new"]
+
+
+@pytest.mark.parametrize("text, identity", [
+    ("find work in Paris", ""), ("compare the MacBook Pro prices", ""), ("find a laptop for work", ""), ("find the price of headcoin", ""),
+    ("on pro, post hello on X", "pro"), ("post hello on X for headcoin", "headcoin"), ("post hello on X with headcoin", "headcoin")])
+def test_an_older_agent_called_like_a_common_word_is_not_picked_by_it(con, text, identity):
+    for n in ("pro", "work", "headcoin"):
+        account(con, n, "x.com")
+    got = logins.choose(con, text)
+    assert got["identity"] == identity and not (got["choices"] and not identity)
+
+
+def test_a_browser_that_holds_both_sites_is_offered_once(con):
+    for n in ("pro", "work"):
+        account(con, n, "clipfeed.test")
+        account(con, n, "tiktok.com")
+    assert [a["identity"] for a in logins.choose(con, "post on clipfeed and tiktok")["choices"]] == ["pro", "work"]
+
+
+def test_no_reader_overrules_the_account_the_words_name(two):
+    a = ask(two, "post hello on clipfeed as @lea_laughs", profile="ephemere")
+    assert identity_of(two, a) == "browsie-2"
+    assert identity_of(two, ask(two, "read the best posts on clipfeed", profile="ephemere")) == "ephemere"
+
+
+def test_removing_never_deletes_an_agent_the_person_made_nor_one_with_planned_tasks(con):
+    account(con, "headcoin", "x.com")
+    account(con, "paul-bakery", "clipfeed.test", client="Paul Bakery")
+    con.execute("update identities set desired='stopped' where name='headcoin'")
+    service.add_schedule(con, "paul-bakery", "read the comments", "0 9 * * *")
+    for n, site in (("headcoin", "x.com"), ("paul-bakery", "clipfeed.test")):
+        service.forget_account(con, n, site)
+        assert con.execute("select desired from identities where name=?", (n,)).fetchone()[0] == "running"
+    assert json.loads(con.execute("select forget from identities where name='headcoin'").fetchone()[0]) == ["#stopped", "x.com"]
+
+
+def test_a_run_does_not_click_on_a_page_signed_in_as_someone_else(con, chrome, monkeypatch):
+    from browsie import cli
+    from browsie.cdp import CDP
+    port, _ = chrome
+    account(con, "browsie", "clipfeed.test")
+    tid = service.add_task(con, "browsie", "post hello")
+    c = CDP(port)
+    tab = c.call("Target.createTarget", url="about:blank")["targetId"]
+    c.close()
+    monkeypatch.setenv("BROWSIE_AGENT", "1")
+    monkeypatch.setattr(service, "site_of", lambda u: "clipfeed.test")
+    page = CDP(port, target=tab)
+    page.call("Runtime.evaluate", expression="document.body.innerHTML = '<header>Signed in as @other</header>'")
+    page.close()
+    t = cli.get_task(con, tid)
+    cli.right_account(con, t, {"cdp_port": port}, tab)   # nobody said whose browser it is
+    con.execute("delete from logins")
+    logins.note(con, "browsie", "clipfeed.test", "@lea", "human")
+    with pytest.raises(SystemExit, match="signed in as @other, and this task is for @lea"):
+        cli.right_account(con, t, {"cdp_port": port}, tab)

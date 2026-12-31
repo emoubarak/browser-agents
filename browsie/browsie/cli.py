@@ -1540,6 +1540,7 @@ def _kept_page(con, tid: int):
         sys.exit(f"no page of task {tid} is open: prepare it first with `admin jev {tid} URL \"goal\" --keep`")
     os.environ["BROWSIE_IDENTITY"] = t["identity"]      # the pace of actions (bin/humanize.py) counts by profile, not by copy
     os.environ["BROWSIE_EGRESS"] = (t["egress_used"] or "")
+    right_account(con, t, ident, target)
     note_gestures(tid, t["egress_used"] == "proxy")
     return t, ident, target
 
@@ -2540,6 +2541,27 @@ def keep_off(t, ident) -> None:
     from . import hands
     if agent_mode() and hands.held(t, dict(ident).get("novnc_port")):
         sys.exit(f"task {t['id']}: {hands.SAID}")
+
+
+def right_account(con, t, ident, target: str) -> None:
+    """A launched run never clicks nor types on a page signed in as another account than the one this task is for. Only where the site
+    says whose page it is (who.py); a page that does not answer stops nothing."""
+    if not agent_mode() or not con.execute("select 1 from logins where identity=? and source!='page'", (t["identity"],)).fetchone():
+        return
+    from .cdp import CDP
+    from .who import WHO_JS
+    try:
+        c = CDP(ident["cdp_port"], target=target)
+        try:
+            seen = c.call("Runtime.evaluate", expression=f"[location.href, {WHO_JS}(null)]", returnByValue=True)["result"].get("value") or ["", ""]
+        finally:
+            c.close()
+    except (OSError, ValueError, KeyError):
+        return
+    said = note_accounts(con, t["id"], [{"url": seen[0], "signed_in_as": seen[1]}])
+    con.commit()
+    if said:
+        sys.exit(said)
 
 
 def agent_mode() -> bool:

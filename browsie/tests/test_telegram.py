@@ -282,7 +282,7 @@ def test_words_become_a_task_on_the_default_agent_or_the_one_picked(bot, tmpdb, 
     tmpdb.commit()
     text, _ = bot.text("Get the prices of Golf 6")
     assert text.startswith("📝 <b>Browsie</b> · now") and "Golf 6" in text   # nobody named: no question
-    text, _ = bot.tap("👤 Agent")
+    text, _ = bot.tap("👤 Account")
     assert "Who should do it?" in text and "Golf 6" in text and "pro" in bot.labels() and "old" not in bot.labels()
     text, _ = bot.tap("pro")
     assert text.startswith("📝 <b>pro</b> · now") and "Golf 6" in text and len(text.splitlines()) == 2
@@ -291,7 +291,7 @@ def test_words_become_a_task_on_the_default_agent_or_the_one_picked(bot, tmpdb, 
     assert (t["identity"], t["goal"], t["launch"], t["quiet"], t["created_by"]) == ("pro", "Get the prices of Golf 6", "demandee", 0, "telegram")
     assert "pro</b> is starting" in bot.last()[0]
     assert bot.text("Read my messages")[0].startswith("📝 <b>pro</b>")   # the agent is remembered
-    bot.tap("👤 Agent")
+    bot.tap("👤 Account")
     assert "A fresh browser" in bot.tap("A fresh browser")[0]
     bot.tap("Cancel")
     assert tmpdb.execute("select count(*) from tasks").fetchone()[0] == 1 and "draft" not in telegram._chat("42")
@@ -312,7 +312,7 @@ def test_the_agent_of_a_plan_can_be_changed_and_the_rest_is_kept(bot, tmpdb):
     telegram._save("42", st)
     telegram.refresh()
     assert "Got it" in bot.last()[0] and "<b>Browsie</b> · now" in bot.last()[0] and "▶️ Go" in bot.labels()
-    bot.tap("👤 Agent")
+    bot.tap("👤 Account")
     text, _ = bot.tap("pro")
     assert "Haiku 5.5" in text and "x.com · undercover: never · quick · test, no notification" in text
     bot.tap("▶️ Go")
@@ -417,7 +417,7 @@ def test_callback_data_never_exceeds_telegram_limit(bot, tmpdb, no_reader):
     service._insert(tmpdb, name)
     tmpdb.commit()
     bot.text("go")
-    bot.tap("👤 Agent")
+    bot.tap("👤 Account")
     assert f"<b>{name}</b>" in bot.tap(name)[0]
 
 

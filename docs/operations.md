@@ -326,9 +326,9 @@ then checks every field with the form's rules (profile, engine or a model named 
 date or cron, sites only when the sentence limits the task, way out, decision model, « My Claude » never taken from
 words). **A plain request starts by itself** from the page (`plan.go`: `orchestrator.plain`): one task, now, nothing missing, no
 warning, on Browsie, a fresh browser, or the account the words mean. **Which account** is the code's call, never the model's (`logins.choose`: an @, a client,
-a site); when two could fit, the card asks « Which account? », one button each, here and on Telegram. Anything else (a schedule, several tasks, a doubt, an
+a site; an @ the words write to or talk about is never the account to use); when two could fit, the card asks « Which account? », one button each, here and on Telegram. Anything else (a schedule, several tasks, a doubt, an
 agent the model guessed) is a card, « Is this right? », with « Start » (« Plan it », « Start the N tasks ») and « Edit it »; closing it cancels the
-request. On Telegram the card always shows: « Go » (« Plan it », « Add it »), « Change », « 👤 Agent », « Cancel ». The sentence names no
+request. On Telegram the card always shows: « Go » (« Plan it », « Add it »), « Change », « 👤 Account », « Cancel ». The sentence names no
 agent: the task goes to **Browsie** (`service.DEFAULT`), the agent every instance has, never deleted nor renamed (an agent you had called `browsie` before stays yours: `service.is_builtin`). Nobody can read the sentence (no reader set,
 a failure): the card offers its words as the task, started now, and says that a date in them is not planned; « Start it as I wrote it » (`POST /api/asks/{id}/as-written`) does it by hand. One sentence may give several tasks (« et aussi… », one per profile).
 `admin ask "…" [--create]` does the same in the terminal (`-` reads stdin). Measured

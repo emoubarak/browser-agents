@@ -523,7 +523,7 @@ def draft(con, st: dict) -> tuple[str, list]:
     extra = _extras(d)
     go = "🗓 Plan it" if d["cron"] or d["run_at"] else "▶️ Go" if engine else "➕ Add it"
     extra = "\n".join(x for x in (extra, "" if engine else "No AI is set up yet: it waits until you start it in the app.") if x)
-    return text + (f"\n<i>{_esc(extra)}</i>" if extra else ""), _rows([_btn(go, "dok", style="success"), _btn("👤 Agent", "dP")], [_btn("Cancel", "dc")])
+    return text + (f"\n<i>{_esc(extra)}</i>" if extra else ""), _rows([_btn(go, "dok", style="success"), _btn("👤 Account", "dP")], [_btn("Cancel", "dc")])
 
 
 def _when(d: dict) -> str:
@@ -618,7 +618,7 @@ def ask_view(con, aid: int) -> tuple[str, list]:
         return "\n".join(lines) + _pc(con), _rows(*[[_btn(_cap(c["handle"] or c["client"] or _pname(c["identity"])) + f" · {c['site']}", "aP", aid, i, n)]
                                                     for n, c in enumerate(it["choices"][:8])], [_btn("✏️ Change", "aC", aid), drop])
     first = _btn(go, "ac", aid, style="success") if complete else None
-    who = _btn("👤 Agent", "af", aid) if complete and len(items) == 1 else None
+    who = _btn("👤 Account", "af", aid) if complete and len(items) == 1 else None
     return "\n".join(lines) + _pc(con), _rows([first, who, _btn("✏️ Change", "aC", aid)], [drop])
 
 

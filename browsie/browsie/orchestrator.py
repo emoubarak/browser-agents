@@ -326,7 +326,9 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
             ident, told = defaults["identity"], True
             notes.append(f"profile not given: {ident}, as in the form")
         # the account the words mean, read by the code: the model's idea of it only breaks no tie (logins.choose)
-        pick = {} if told else logins.choose(con, goal if len(tasks) > 1 else text or goal)
+        pick = logins.choose(con, goal if len(tasks) > 1 else text or goal)
+        if told and not pick["said"]:   # a blank browser, the form's choice, an agent they point at: only their own words beat it
+            pick = {}
         if pick.get("identity"):
             ident = pick["identity"]
         elif pick.get("new") or pick.get("choices") or not ident:   # nobody named one: the one that is always there, never a question
@@ -421,7 +423,7 @@ def names_agent(text: str, name: str) -> bool:
     """The words point at this agent, they do not only hold its name: « on pro, read... », « ... with work », « agent pro », « @pro ». An
     agent called `work` or `pro` is a common word too (« find work in Paris »), and it holds someone's accounts."""
     n = re.escape(name)
-    return bool(re.search(rf"(?:\b(?:agent|profile|profil)\s+|@){n}(?![\w-])|(?<![\w-]){n}\s+(?:agent|profile)\b|^\s*{n}\s*[,:]"
+    return bool(re.search(rf"(?:\b(?:agent|profile|profil)\s+|^\s*@|\b(?:as|using)\s+@){n}(?![\w-])|(?<![\w-]){n}\s+(?:agent|profile)\b|^\s*{n}\s*[,:]"
                           rf"|\b(?:on|as|with|using|use|sur|avec)\s+{n}\s*(?:[,:;.!?]|$)", text, re.I | re.M))
 
 

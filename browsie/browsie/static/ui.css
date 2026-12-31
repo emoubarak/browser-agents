@@ -345,7 +345,6 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .live-dot.bad { background: var(--bad); }
 .live-dot.run { background: var(--accent); }
 .live-dot.mut { background: var(--fg-dim); }
-.need-count { font-family: var(--font-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn-text); }
 
 .mob-bar { display: none; }
 
@@ -610,7 +609,6 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
   border-bottom: 1px solid var(--border);
   font-size: 13.5px;
 }
-.calm-strip-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .calm-strip strong { font-weight: 500; color: var(--fg); }
 .calm-strip span { color: var(--fg-muted); }
 
@@ -997,11 +995,6 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .ask-item { padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
 
 /* History / Runs Rows (Open Canvas) */
-.run-row { background: transparent; --badge-ring: var(--bg-canvas); border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 12px 4px; display: flex; flex-direction: column; gap: 8px; }
-.run-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.run-info { flex: 1; min-width: 160px; }
-.run-goal { font-size: 13.5px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.run-sub { font-size: 12.5px; color: var(--fg-muted); }
 
 .hist-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .hist-item { border-bottom: 1px solid var(--border); }
@@ -1176,10 +1169,6 @@ dialog::backdrop { background: var(--bg-overlay); }
 .field label { font-size: 13px; font-weight: 500; color: var(--fg-2); }
 .field input:not([type="checkbox"]):not([type="file"]) { width: 100%; height: 36px; padding: 0 12px; border-radius: var(--r-control); border: 1px solid var(--border-strong); background: var(--bg-inset); color: var(--fg); font-size: 13.5px; }
 .field input:focus { outline: none; border-color: var(--fg-muted); }
-
-.nc-appear-details { border-top: 1px solid var(--border); padding-top: 10px; }
-.nc-appear-details summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--fg-muted); list-style: none; display: flex; align-items: center; gap: 6px; }
-.nc-appear-details summary:hover { color: var(--fg); }
 .nc-appear-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
 
 .orb-picker-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
@@ -1382,12 +1371,11 @@ body.in-hub #btn-theme-set { display: none; }
   .picker-menu,
   .picker-menu.down { left: 0; right: auto; min-width: 0; width: min(320px, calc(100vw - 28px)); }
   .calm-strip { padding: 10px 14px; gap: 8px; flex-wrap: nowrap; }
-  .calm-strip-left { flex-wrap: wrap; gap: 4px 8px; }
   .calm-strip .btn { flex: none; padding: 0 8px; }
 }
 
 @media (pointer: coarse) {
-  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .sb-group-head, .comp-row, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .opt-adv summary, .look-details summary, .set-input, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
+  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .opt-adv summary, .look-details summary, .set-input, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
     min-height: 44px;
   }
   .hc-open-body { justify-content: center; }

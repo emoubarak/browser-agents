@@ -235,8 +235,8 @@ def list_profiles(con) -> list[dict]:
         p["builtin"] = is_builtin(con, r["name"])
         p["client"] = client_of(r)
         p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
-        gone = _list(p.pop("forget", None))   # being signed out of: no longer an account
-        p["account_status"] = [a for a in p["account_status"] if a["site"] not in gone]
+        gone = [s for s in _list(p.pop("forget", None)) if s != WAS_STOPPED]   # listed until its browser is really signed out
+        p["account_status"] = [a for a in p["account_status"] if a["site"] not in gone] + [{"site": s, "state": "leaving"} for s in gone]
         signed = p.pop("signed", None)
         for a in p["account_status"]:
             a["watch"] = a["site"] in p["watch"]
@@ -468,20 +468,25 @@ def add_account(con, name: str, site: str) -> None:
         con.execute("update identities set accounts=? where name=?", (json.dumps([*known, site]), name))   # the caller commits
 
 
+WAS_STOPPED = "#stopped"   # in `forget`: the person had stopped this browser, it stops again once signed out
+
+
 def forget_account(con, name: str, site: str) -> None:
-    """« Remove » on an account. The only one of a browser opened for it: that browser goes, its sign-in with it. Else its browser signs
-    out of this site alone (sign_out, by the reconciler: the browser must be up)."""
+    """« Remove » on an account: its browser signs out of this site alone (sign_out, by the reconciler: the browser must be up). The only
+    account of a browser Browsie opened for it by itself: that browser goes, the sign-in with it. An agent the person made, or one with
+    planned tasks, is never deleted by this."""
     r = _get(con, name)
     others = {a["site"] for p in list_profiles(con) if p["name"] == name for a in p["account_status"]} - {site}
-    if not others and not is_builtin(con, name):
-        delete_profile(con, name)
-        return
     active = con.execute(f"select count(*) from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})", (name, *ACTIVE)).fetchone()[0]
     if active:   # its copies would bring the sign-in back when they end
-        raise Refused(_busy_profile(active))
+        raise Refused("a task is using this account: stop it or let it end, then remove the account")
+    planned = con.execute("select 1 from schedules where identity=?", (name,)).fetchone()
+    if not others and r["client"] is not None and not planned and not is_builtin(con, name):
+        delete_profile(con, name)
+        return
     drop = lambda col: json.dumps([s for s in json.loads(r[col] or "[]") if s != site])
     con.execute("update identities set accounts=?, watch=?, forget=?, desired='running', used_at=? where name=?",
-                (drop("accounts"), drop("watch"), json.dumps(sorted({*json.loads(r["forget"]), site})), time.time(), name))
+                (drop("accounts"), drop("watch"), json.dumps(sorted({*json.loads(r["forget"]), site, *([WAS_STOPPED] if r["desired"] == "stopped" else [])})), time.time(), name))
     con.execute("delete from logins where identity=? and site=?", (name, site))
     con.commit()
 
@@ -489,7 +494,8 @@ def forget_account(con, name: str, site: str) -> None:
 def sign_out(con, name: str, port: int) -> None:
     """The removed sites leave the browser: cookies, then what their pages stored."""
     r = _get(con, name)
-    gone = set(json.loads(r["forget"]))
+    wish = set(json.loads(r["forget"]))
+    gone = wish - {WAS_STOPPED}
     if not gone:
         return
     from .cdp import CDP
@@ -514,6 +520,8 @@ def sign_out(con, name: str, port: int) -> None:
     keep = lambda col: json.dumps([s for s in json.loads(r[col] or "[]") if s not in gone])
     con.execute("update identities set forget='[]', sites=?, signed=case when signed is null then null else ? end where name=?",
                 (keep("sites"), keep("signed"), name))
+    if WAS_STOPPED in wish and not con.execute(f"select 1 from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})", (name, *ACTIVE)).fetchone():
+        con.execute("update identities set desired='stopped' where name=?", (name,))
 
 
 TAG_RX = re.compile(r"^[^\x00-\x1f<>\"]{1,24}$")

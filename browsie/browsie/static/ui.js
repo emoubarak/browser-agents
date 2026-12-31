@@ -1907,7 +1907,7 @@ function renderInboxCard(t) {
       <div class="hc-top">
         <div class="hc-who">
           ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`, undercover(t))}
-          <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(taskAgent(t))}</button>
+          <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
         <div class="hc-meta">
@@ -2256,7 +2256,6 @@ function renderThreadReplyComposer(t) {
   `;
 }
 
-// ---------- SCREEN 1: INBOX (PURE TRIAGE, ZERO HYBRID COMPOSER) ----------
 // ---------- SCREEN 2: THE REQUEST (WHAT THE APP OPENS ON) ----------
 const EXAMPLES = [
   ["Find a second-hand road bike under 300 euros near Paris", "No account needed"],
@@ -2795,9 +2794,8 @@ function renderThreadScreen() {
   `;
 }
 
-// ---------- SCREEN 4: RUNS (SERVER-FILTERED ARCHIVE) ----------
-// ---------- SCREEN 5: ALL AGENTS ----------
-const ACCOUNT_STATES = { ok: ["Signed in", "ok"], extra: ["Signed in", "ok"], lost: ["Signed out", "warn"], new: ["Not signed in", "mut"], unchecked: ["Not checked", "mut"] };
+// ---------- SCREEN: ACCOUNTS ----------
+const ACCOUNT_STATES = { ok: ["Signed in", "ok"], extra: ["Signed in", "ok"], lost: ["Signed out", "warn"], new: ["Not signed in", "mut"], unchecked: ["Not checked", "mut"], leaving: ["Signing out", "mut"] };
 
 function renderRoomScreen() {
   const groups = new Map(clientNames().map((n) => [n.toLowerCase(), { name: n, rows: [] }]));
@@ -2829,11 +2827,11 @@ function renderRoomScreen() {
             <div class="flat-row">
               <div class="flat-row-info">
                 <div class="set-row-lbl">${esc(a.handle || a.site || pname(a.identity))}</div>
-                <div class="hc-detail">${a.site ? (a.handle ? esc(a.site) : `<button type="button" class="link-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}">Say which account this is</button>`) : "No account yet"}</div>
+                <div class="hc-detail">${a.site ? (a.state === "leaving" ? "Done once its browser is up" : a.handle ? esc(a.site) : `<button type="button" class="link-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}">Say which account this is</button>`) : "No account yet"}</div>
               </div>
               <div class="acct-acts">
                 ${label ? `<span class="state-chip ${tone}">${label}</span>` : ""}
-                ${a.site && a.state !== "ok" && a.state !== "extra" ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
+                ${a.site && !["ok", "extra", "leaving"].includes(a.state) ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
                 ${a.handle ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="Change the name or the client" aria-label="Change the name or the client of ${esc(a.handle)}">${icon("edit", "sm")}</button>` : ""}
                 <button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its browser" aria-label="The browser of ${esc(a.handle || a.site || a.identity)}">${icon("tune", "sm")}</button>
               </div>
@@ -2879,7 +2877,7 @@ async function saveAccount(e) {
   btn.disabled = true;
   try {
     if (a) {
-      if (handle && handle !== a.handle) await apiCall("PUT", `/api/accounts/${encodeURIComponent(a.identity)}/${encodeURIComponent(a.site)}`, { handle });
+      if (handle !== a.handle) await apiCall("PUT", `/api/accounts/${encodeURIComponent(a.identity)}/${encodeURIComponent(a.site)}`, { handle });
       if (client !== a.client) await apiCall("PUT", `/api/profiles/${encodeURIComponent(a.identity)}/client`, { client });
       $("#modal-account").close();
       await refreshProfiles();
@@ -2925,7 +2923,7 @@ function renderPlansScreen() {
     </div></div>`;
 }
 
-// ---------- SCREEN 6: SINGLE AGENT WORKSPACE ----------
+// ---------- SCREEN: ONE BROWSER ----------
 function renderAgentScreen(profile) {
   const pl = PROF_LABELS[profile.observed] || PROF_LABELS.stopped;
   const cfg = getProfileOrb(profile.name);
@@ -2992,7 +2990,7 @@ function renderAgentScreen(profile) {
           ` : ""}
 
           <div class="section-bar">
-            <span class="section-title">History (${Math.max(0, (profile.tasks || 0) - (state.agentShowQuiet ? 0 : (profile.tasks_quiet || 0)) - activeList.filter((t) => state.agentShowQuiet || !t.quiet).length)})</span>
+            <span class="section-title">Past tasks (${Math.max(0, (profile.tasks || 0) - (state.agentShowQuiet ? 0 : (profile.tasks_quiet || 0)) - activeList.filter((t) => state.agentShowQuiet || !t.quiet).length)})</span>
             <button type="button" class="skill-chip${state.agentShowQuiet ? " active" : ""}" id="btn-ag-quiet">Include quiet tests</button>
           </div>
 
@@ -3636,7 +3634,7 @@ function renderSettingsScreen() {
                   ? (state.revealIp ? `<span>${esc(h.public_ip)}</span><button type="button" class="btn ghost sm" id="btn-toggle-ip">Hide</button>` : `<span>Hidden</span><button type="button" class="btn subtle sm" id="btn-toggle-ip">Reveal IP</button>`)
                   : "Not reported"}
               </div>
-              <div class="out-k">Total history</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} tasks${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
+              <div class="out-k">All tasks</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} tasks${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
               <div class="out-k">Pending updates</div><div class="out-v">${h?.pending?.count || 0}</div>
             </div>
           </section>

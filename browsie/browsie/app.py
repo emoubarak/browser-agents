@@ -809,13 +809,15 @@ class AccountName(BaseModel):
 
 @app.put("/api/accounts/{identity}/{site}")
 def name_account(identity: str, site: str, body: AccountName):
-    """The @ of an account, written by the person: no page changes it afterwards."""
+    """The @ of an account, written by the person: no page changes it afterwards. Empty: forgotten, a page may say it again."""
     from . import logins
     c = con()
     try:
         if not any(a["identity"] == identity and a["site"] == site for a in logins.accounts(c)):
             raise HTTPException(404, "unknown account")
-        if not logins.note(c, identity, site, body.handle, "human"):
+        if not body.handle.strip():
+            c.execute("delete from logins where identity=? and site=?", (identity, site))
+        elif not logins.note(c, identity, site, body.handle, "human"):
             raise HTTPException(400, "write the name of the account, for example @lea")
         c.commit()
         return {"identity": identity, "site": site, "handle": logins.clean(body.handle)}

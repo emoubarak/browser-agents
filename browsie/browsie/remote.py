@@ -1330,14 +1330,16 @@ class Handler(BaseHTTPRequestHandler):
             from . import watch
             return watch.page(self, t) if action == "watch" else watch.stream(self, t)
         if action == "":
-            from .service import novnc_url
+            from .service import novnc_url, shown_name
             con = db.connect()
             try:
                 w = con.execute("select novnc_port from identities where name=?", (worker_of(t),)).fetchone()
+                at = con.execute("select handle from logins where identity=? and site=?", (t["identity"], step_site(t))).fetchone()
+                whose = ", ".join(x for x in (shown_name(con, t["identity"]), at and at["handle"]) if x)
             finally:
                 con.close()
             act = actions(t)
-            page = (page_html().replace("{{TID}}", str(tid)).replace("{{IDENT}}", _esc(t["identity"]))
+            page = (page_html().replace("{{TID}}", str(tid)).replace("{{IDENT}}", _esc(whose))
                     .replace("{{GOAL}}", _esc(t["goal"][:600])).replace("{{SITE_TITLE}}", _esc(step_site(t) or "Task page")).replace("{{NEKO}}", _esc(novnc_url(w["novnc_port"]) if w else ""))
                     .replace("{{STATUS}}", _esc(t["status"])).replace("{{STATUS_FR}}", _esc(STATUS_FR.get(t["status"], t["status"])))
                     .replace("{{STATUS_LABELS}}", json.dumps(STATUS_FR).replace("<", "\\u003c"))
