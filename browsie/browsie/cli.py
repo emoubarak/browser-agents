@@ -598,12 +598,23 @@ def _went_on(con, tid: int) -> None:
         set_status(con, tid, "en_cours", f"resumed after {STEP_FR[t['status']]} ({t['detail'] or 'done by hand'})")
 
 
+def _leave_to_the_person(con, tid: int) -> None:
+    """Refused while a person has the page this task waits on (remote.person_has_page): a read would reload it and empty
+    what they type. The rule « stop at any needs » is only words to the model: this is what holds it."""
+    from . import remote
+    if remote.person_has_page(con, get_task(con, tid)):
+        sys.exit(f"refused: the user has the page of task #{tid} open (take-over page or full browser) and may be typing in it. "
+                 "Nothing was done. Leave the task's status as it is and end your run here: it is their step. "
+                 "(Working by hand: close that page, then run this again.)")
+
+
 def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", chosen: tuple[str, str] | None = None):
     """The guard rails shared by `admin jev` and `admin read`: a live task, the side its pages are read on (egress.py; `chosen`:
     already decided, with its reason), its browser there up and reachable, that browser's lock. Returns (task, worker row,
     lock); the lock is held until the process exits. One command at a time drives a task, whichever of its two browsers."""
     t = get_task(con, tid)
     _refuse_ended(t)
+    _leave_to_the_person(con, tid)   # before anything: a command from a terminal would also take the task out of its wait
     import fcntl
     try:   # one command at a time decides the way out and makes the worker (#55): two first commands copied the profile at once
         with service.preparing(tid):
@@ -822,6 +833,7 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
     """One jev step on a worker already prepared (`_prepare`: worker up, lock held): run it, record the `jev` event,
     hand off on login/captcha/2fa/blocked. Shared by `admin jev` and `admin run`. `account`: the page needs the profile's
     account (--account), it is never read undercover."""
+    _leave_to_the_person(con, tid)   # they may have opened it since `_prepare` (the autopilot keeps its lock)
     load_env()   # .env reaches browser-attach: TEXT_MODEL_* (jev types text with that model), PROXY_*...
     a = SimpleNamespace(text_chars=text_chars, links=links)
     cmd = _attach_cmd(con, ident, tid, a) + ["--budget", str(budget), "--pause", pause] + (["--keep-open"] if keep else []) + \
@@ -922,6 +934,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
     it (egress.plan): they are numbered there. `end["switched"]`: the side the task moved to (home | proxy). `rotations`: the IP swaps a refused page gets on the
     proxy (`admin read --rotations N`); None = a test task none, any other the environment's IP_ROTATIONS (#70)."""
     import tempfile
+    _leave_to_the_person(con, tid)   # they may have opened it since `_prepare` (a long read, the autopilot)
     rotations = _read_rotations(con, tid, rotations)
     opts = dict(links=links, scroll=scroll, text_chars=text_chars, pause=pause, link_cards=link_cards, images=images,
                 click=click, page_data=page_data, rotations=rotations, wait_for=wait_for, account=account)
@@ -1495,6 +1508,7 @@ def _kept_page(con, tid: int):
     profile's own browser: click, type and page only drive that tab, no /files needed (#135: they were refused for it)."""
     from . import media
     t = get_task(con, tid)
+    _leave_to_the_person(con, tid)   # a browser already up does not go through _prepare
     if t["shared"]:
         _refuse_ended(t)
         ident = con.execute("select * from identities where name=? and desired!='deleted'", (t["identity"],)).fetchone()

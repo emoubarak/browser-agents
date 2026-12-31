@@ -46,9 +46,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import controls, db, phone, translate
+from . import controls, db, egress, orphans, phone, translate
 from .cdp import CDP
-from .runtime import BACKOFFICE_PORT, DATA, INSTANCE, REMOTE_PORT, stealth_enabled
+from .runtime import BACKOFFICE_PORT, DATA, INSTANCE, REMOTE_PORT, media_port, stealth_enabled
 
 HUMAN = db.NEEDS_HUMAN                  # every status with a human step: the link works while the task is in one
 SKIPPABLE = ("login", "captcha", "2fa", "bloque")   # « Ignorer » makes sense: the task can go on without that site
@@ -890,14 +890,18 @@ _SLOCK = threading.Lock()
 def hold(tid: int, client: str, take: bool = False) -> bool:
     """Whether this device drives the task's page: it held it already, nobody did within HOLD_S, or it takes it
     (« Prendre la main ici »). A device without an id (an old page) always drives: nothing changes for it."""
-    if not client:
-        return True
-    with _SLOCK:
-        h, now = HOLDERS.get(tid), time.time()
-        if h and h[0] != client and now - h[1] < HOLD_S and not take:
-            return False
-        HOLDERS[tid] = (client, now)
-        return True
+    if client:
+        with _SLOCK:
+            h, now = HOLDERS.get(tid), time.time()
+            if h and h[0] != client and now - h[1] < HOLD_S and not take:
+                return False
+            HOLDERS[tid] = (client, now)
+    try:   # on disk too: `admin` is another process (person_has_page)
+        TOKENS.mkdir(parents=True, exist_ok=True)
+        (TOKENS / f"{tid}.held").touch()
+    except OSError:
+        pass
+    return True
 
 
 def leave(tid: int, client: str) -> bool:
@@ -906,8 +910,34 @@ def leave(tid: int, client: str) -> bool:
         h = HOLDERS.get(tid)
         if client and h and h[0] == client:
             HOLDERS.pop(tid, None)
+            let_go(tid)
             return True
     return False
+
+
+def let_go(tid: int) -> None:
+    """Nobody has the page on the take-over page any more: the AI may drive it."""
+    (TOKENS / f"{tid}.held").unlink(missing_ok=True)
+
+
+def person_has_page(con, t) -> bool:
+    """Whether the step this task waits on is in a person's hands, so the AI leaves its page alone: the take-over page asked
+    for it within IDLE_S (longer than HOLD_S: someone gone to fetch a password or a code stops asking), or its full browser
+    is open (that one goes through neither: a connection to its screen, as for a profile's sleep). Only a person looking
+    counts, not the status alone: with nobody there, the AI signs in with the credentials its request gave."""
+    if t["status"] not in HUMAN:
+        return False
+    try:
+        if time.time() - (TOKENS / f"{t['id']}.held").stat().st_mtime < IDLE_S:
+            return True
+    except OSError:
+        pass
+    ports = set()
+    for name in egress.browsers_of(con, t) or [t["identity"]]:
+        r = con.execute("select novnc_port from identities where name=?", (name,)).fetchone()
+        if r and r["novnc_port"]:
+            ports |= {r["novnc_port"], media_port(r["novnc_port"])}
+    return bool(ports & orphans.viewer_ports())
 
 
 def session(tid: int, view: str = "phone") -> Session:
@@ -1036,6 +1066,7 @@ def forget(tid: int) -> None:
     with _SLOCK:
         HOLDERS.pop(tid, None)
         TR_MODE.pop(tid, None)
+    let_go(tid)
     tok = TOKENS / f"{tid}.token"
     if tok.exists():   # kept as « ended »: its own link then says what became of the task, a guessed one says nothing
         tok.replace(TOKENS / f"{tid}.ended")
@@ -1463,6 +1494,7 @@ class Handler(BaseHTTPRequestHandler):
             if s and isinstance(body.get("device"), dict):   # what the phone measured, in the journal line written as the session closes
                 s.device.update({k: v for k, v in device_facts(body["device"]).items() if v is not None})
             drop(tid)
+            let_go(tid)
             con = db.connect()
             try:
                 msg = (resume(con, tid) if action == "done" else skip(con, tid) if action == "ignore"

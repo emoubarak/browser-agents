@@ -139,6 +139,11 @@ than the window is laid out at its own width and scaled down, as on a phone belo
 the mouse clicks there (a double click counts 2), drags, hovers, the wheel scrolls where the pointer is, the physical keyboard types
 (Ctrl+V pastes the PC's clipboard as text, Ctrl+C copies the page's selection out, Ctrl+A/Z/Y/X are Chrome's editing commands). Neko
 (the worker's whole desktop) stays one menu row away, for what the capture does not cover (a file chooser, a JavaScript dialog).
+**The page is yours while you have it** (`remote.person_has_page`): while the task waits for you and you have the take-over page
+open (or had it in the last 2 minutes without closing it: gone to fetch a code), or its full browser open however you reached it,
+`admin read`, `jev`, `type`, `click` and the other commands on that task's page are refused, so nothing reloads it under your
+typing. With nobody there, the AI still signs in with the credentials your request gave. The full browser is seen by its open
+connection (`/proc/net/tcp`, so on a Linux host only); a command already running when you open the page is not cut.
 On a **phone** (touch screen or narrow window): only the task's tab, given the phone's screen, and the phone's **browser** when the
 page in the tab is built for a phone (`browsie/phone.py`, issue #80): an Android Chrome of the worker's own major version,
 User-Agent (`Linux; Android 10; K`, the reduced form a real Android Chrome sends), the matching Client Hints (`Sec-CH-UA-Mobile: ?1`,
