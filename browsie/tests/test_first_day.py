@@ -193,6 +193,7 @@ def test_the_sample_waits_for_a_browser_slow_to_start(tmpdb, monkeypatch):
     monkeypatch.setattr(cli, "_prepare", lambda con, t, urls, mode: ({}, {"name": "x", "cdp_port": 9301}, Lock()))
     monkeypatch.setattr(service, "wait_ready", lambda port, timeout=90: waited.append((port, timeout)) or True)
     monkeypatch.setattr(sample, "CDP", browser)
+    monkeypatch.setattr(cli, "set_status", lambda *a: None)
     assert "stop here" in sample.run(tid) and sample.START_S > 90
 
 
