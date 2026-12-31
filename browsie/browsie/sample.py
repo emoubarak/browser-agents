@@ -20,7 +20,8 @@ SITE = "saucedemo.com"
 URL = f"https://www.{SITE}/"
 FINAL = "Finish"
 GOAL = "Sample: order a backpack on a demo shop, and leave the last click to me"
-LOAD_S = 30
+LOAD_S = 90   # a slow computer needs it; without internet the browser shows its own error page, which ends the wait after 20 s
+START_S = 300   # the first start of a browser on a new computer is the slowest it will ever have
 # (what the timeline says, what is typed, what is pressed, what the next page shows)
 STEPS = [
     ("Sign in with the login shown on the page", {"#user-name": "standard_user", "#password": "secret_sauce"},
@@ -70,11 +71,17 @@ def _find(c, css: str) -> str | None:
     return (c.call("Runtime.evaluate", expression=f"document.querySelector({json.dumps(css)})").get("result") or {}).get("objectId")
 
 
+def _on_error_page(c) -> bool:
+    return str((c.call("Runtime.evaluate", expression="location.href").get("result") or {}).get("value")).startswith("chrome-error:")
+
+
 def _wait(c, css: str, seconds: float = LOAD_S) -> str:
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
+    start = time.monotonic()
+    while (waited := time.monotonic() - start) < seconds:
         try:
             oid = _find(c, css)
+            if not oid and waited > 20 and _on_error_page(c):
+                break
         except OSError:   # the page is changing under us
             oid = None
         if oid:
@@ -122,11 +129,12 @@ def _total(c) -> str:
 
 def run(tid: int) -> str:
     """The whole sample; returns the summary the timeline shows."""
-    from . import cli
+    from . import cli, service
     from .reconciler import _own_tab
     con = db.connect()
     t, ident, lock = cli._prepare(con, tid, [URL], "act")
     try:
+        service.wait_ready(ident["cdp_port"], START_S)
         browser = CDP(ident["cdp_port"])
         try:
             target = browser.call("Target.createTarget", url=URL)["targetId"]
@@ -137,7 +145,7 @@ def run(tid: int) -> str:
         from . import cdp
         if cdp.FEED:
             cdp.FEED.say("go", target, site=SITE)
-        c = CDP(ident["cdp_port"], timeout=20, target=target)
+        c = CDP(ident["cdp_port"], timeout=60, target=target)
         try:
             c.call("Page.bringToFront")
             for step in STEPS:

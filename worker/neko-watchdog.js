@@ -15,15 +15,17 @@
 (() => {
   "use strict";
   if (window.__nekoWatchdog) return;
+  const HREF = location.href;   // the link as it was opened: Neko then takes its credentials off the address, and forgets the session when it gives up
   const W = window.__nekoWatchdog = {
     GRACE: 2000,        // ms the media may stay down before acting (ICE « disconnected » often heals by itself in a second or two)
     TICK: 500,          // ms between two checks
     PROBE: 1500,        // ms between two « does the host answer ? » probes while it does not
     PROBE_TIMEOUT: 2500,
-    RETRY_WAIT: 6000,   // ms a page opened by a recovery reload gets to show a live stream before the next reload
-    MAX_TRIES: 20,      // reloads in a row that did not bring a connected stream back (about two minutes)
+    RETRY_WAIT: 6000,   // ms a page opened by a recovery reload gets to show a live stream before the next reload: once, then twice, up to
+                        // four times as long, because a slow computer needs more than 6 s to connect and would be cut off every time
+    MAX_TRIES: 20,      // reloads in a row that did not bring a connected stream back
     STABLE: 10000,      // ms connected before the retry counter goes back to zero
-    reload: () => location.reload(),
+    reload: () => { if (HREF === location.href) location.reload(); else location.replace(HREF); },
     state: "starting",  // starting | live | lost | stopped
     log: [],
   };
@@ -127,10 +129,12 @@
     liveSince = 0;
     if (!seenLive) {
       // A page we reloaded ourselves that still has no stream (media down while the host answers): keep trying, otherwise it stays black.
-      // A page nobody reloaded that never connects is Neko's own business (wrong password, host stopped): no reload would know better.
-      if (tries() && !kicked) {
-        banner("Video connection lost. Reconnecting…", true);
-        if (now - pageStart > W.RETRY_WAIT) { W.state = "lost"; recover(); }
+      // So does a first connection that did not work out (a computer too busy to answer in time): Neko's client gives up after 15 s,
+      // closes its socket and goes back to its sign-in form, black, for good. A refusal (wrong password) says so first: `kicked`.
+      const p = current(), failed = !!wsClosedAt || (!!p && ["failed", "closed"].includes(p.connectionState));
+      if ((tries() || failed) && !kicked) {
+        banner(tries() ? "Video connection lost. Reconnecting…" : "The video did not connect. Trying again…", true);
+        if (failed || now - pageStart > W.RETRY_WAIT * Math.min(tries(), 4)) { W.state = "lost"; recover(); }
       }
       return;
     }

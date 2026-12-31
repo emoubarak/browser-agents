@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [mac-cli]
-    paths: [install.sh, .github/workflows/apple-silicon.yml]
+    paths: [install.sh, "worker/**", tools/try-install, browsie/browsie/sample.py, .github/workflows/apple-silicon.yml]
 
 permissions:
   contents: read

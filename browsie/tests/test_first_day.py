@@ -178,6 +178,38 @@ def test_a_step_of_the_sample_shows_its_page(tmpdb, monkeypatch):
     assert webapp.SHOT.match(kept["shot"]) and (db.db_path().parent / "shots" / str(tid) / kept["shot"]).read_bytes() == b"hi"
 
 
+def test_the_sample_waits_for_a_browser_slow_to_start(tmpdb, monkeypatch):
+    """An emulated Mac: Chrome took longer than the usual 90 s, and the sample went on without it."""
+    waited = []
+
+    class Lock:
+        def close(self):
+            pass
+
+    def browser(port, **kw):
+        assert waited == [(9301, sample.START_S)]
+        raise OSError("stop here")
+    tid = sample.ask(tmpdb)["id"]
+    monkeypatch.setattr(cli, "_prepare", lambda con, t, urls, mode: ({}, {"name": "x", "cdp_port": 9301}, Lock()))
+    monkeypatch.setattr(service, "wait_ready", lambda port, timeout=90: waited.append((port, timeout)) or True)
+    monkeypatch.setattr(sample, "CDP", browser)
+    assert "stop here" in sample.run(tid) and sample.START_S > 90
+
+
+@pytest.mark.parametrize("url, gives_up_after", [("chrome-error://chromewebdata/", 20), ("https://www.saucedemo.com/", sample.LOAD_S)])
+def test_without_internet_the_sample_does_not_wait_as_long_as_for_a_slow_page(monkeypatch, url, gives_up_after):
+    clock = [0.0]
+    monkeypatch.setattr(sample.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(sample.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    class Page:
+        def call(self, method, expression="", **kw):
+            return {"result": {"value": url} if "href" in expression else {}}
+    with pytest.raises(sample.Unreachable):
+        sample._wait(Page(), "#user-name")
+    assert abs(clock[0] - gives_up_after) < 1
+
+
 def _waiting_sample(con):
     tid = sample.ask(con)["id"]
     con.execute("update tasks set status='a_valider', launch='finie', final_click='Finish', result='One backpack' where id=?", (tid,))

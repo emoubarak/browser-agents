@@ -482,9 +482,10 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
   `tailscaled` restarted, a Wi-Fi change), Neko's own client keeps the last frame and never reconnects. `worker/neko-watchdog.js`,
   added to Neko's `index.html` by the Containerfile, watches the page's WebRTC connection and signalling socket: after 2 s without
   media it shows « Video connection lost. Reconnecting… » with a « Reload » button, and reloads the page as soon as the host
-  answers (the reload logs back in and starts a new media session; a page that still has no stream retries every 6 s, 20 times,
-  then leaves the button). It runs wherever the screen is opened (back-office link, Telegram, the take-over page's iframe) and
-  respects Neko's own « kicked ». Measured 2026-12-03 on a throw-away worker behind a cut-able media proxy: media back, screen
+  answers (the reload logs back in and starts a new media session; a page that still has no stream retries after 6 s, then 12, 18
+  and every 24 s, 20 times in all, then leaves the button). It runs wherever the screen is opened (back-office link, Telegram, the take-over page's iframe) and
+  respects Neko's own « kicked ». A first connection that fails is retried the same way (a computer too busy to answer within the
+  15 s Neko's client allows, 2026-12-31: the screen stayed black for good), from the link as it was opened. Measured 2026-12-03 on a throw-away worker behind a cut-able media proxy: media back, screen
   live again 3 to 6 s later (before: never). Only workers created from an image built after this change have it.
 
 ## Residential proxy (pages without a login)
