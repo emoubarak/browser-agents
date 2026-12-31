@@ -32,6 +32,20 @@
 - `admin doctor` audits the instance (secret permissions, services, workers, ports, network, disk, leaks) and prints
   what to fix.
 
+## The packages (an icon instead of a command)
+
+`Browsie-Setup.exe`, `browsie.deb` (Ubuntu, Debian, Mint) and `browsie.rpm` (Fedora) add an icon. Its first click runs the same script as
+the command, in a window that shows where it is; the next ones open the app, signed in (`admin open`). They hold no copy of
+Browsie, which updates itself in `~/browsie`: a new package is needed only when `packaging/` or an install script changes.
+
+- **Built and clicked** by [a workflow](../.github/workflows/packages.yml): Ubuntu 24.04 from the icon to the open app, Fedora for the
+  install alone. `Browsie-Setup.exe` was tried by hand on a new Windows 11, restart included.
+- **Linux**: the package brings git and podman, and a `browsie` command (`browsie doctor` is `~/browsie/bin/admin doctor`).
+- **Windows**: for your account only, no administrator needed except to turn WSL on. The file is not signed yet, so Windows warns about an unknown
+  publisher: More info, then Run anyway.
+- **Removing it** stops nothing on Linux (`~/browsie/bin/admin uninstall` does); on Windows it stops Browsie and its start with Windows.
+  Your agents and their logins stay in `~/browsie`, in WSL on Windows: delete that folder to remove them.
+
 ## Windows (WSL 2)
 
 `install.ps1` (README, Install) runs Browsie in WSL 2, the Linux that comes with Windows; there is no native Windows version. It uses

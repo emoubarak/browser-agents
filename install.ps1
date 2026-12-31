@@ -51,10 +51,10 @@ function Install-Browsie {
     # --- WSL 2 ---
     # looked up, not asked: where WSL is missing, Windows' own wsl.exe waits a minute for a key before it answers anything
     $wsl = Join-Path $env:ProgramFiles 'WSL\wsl.exe'
-    $agreed = $false
+    $agreed = $icon   # the installer has just said what it sets up
     if (-not (Test-Path $wsl)) {
         Write-Host 'Browsie runs in WSL, the Linux that comes with Windows. It needs to be set up on this computer, with Ubuntu.'
-        if (-not (Confirm-Step 'Set it up now? Windows asks for your permission, and may need a restart.')) { Write-Host 'Nothing was changed.'; return }
+        if (-not $agreed -and -not (Confirm-Step 'Set it up now? Windows asks for your permission, and may need a restart.')) { Write-Host 'Nothing was changed.'; return }
         $agreed = $true
         try { Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait }
         catch { Write-Host 'Windows did not get your permission. Nothing was changed.'; return }

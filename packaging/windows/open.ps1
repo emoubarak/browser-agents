@@ -15,17 +15,17 @@ $where = @(if (Test-Path $file) { Get-Content $file -Encoding UTF8 })
 if ($where.Count -lt 3) { Start-Setup; return }
 $distro, $user, $dir = $where
 
+$p = Start-Process wsl.exe -ArgumentList "-d $distro -u $user --cd ~ --exec sh -c `"$dir/bin/admin open`"" -WindowStyle Hidden -PassThru
+$null = $p.Handle   # without it Windows PowerShell forgets the exit code
+
 # WSL stops a distribution once nothing of Windows' holds it: the same line as in install.ps1, which starts it with Windows
 $keep = "-d $distro --exec /bin/sleep infinity"
 if (-not (Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | Where-Object { $_.CommandLine -like "*$keep*" })) {
     Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList "--headless wsl.exe $keep" -WindowStyle Hidden
 }
 
-$p = Start-Process wsl.exe -ArgumentList "-d $distro -u $user --cd ~ --exec sh -c `"$dir/bin/admin open`"" -WindowStyle Hidden -PassThru
-$null = $p.Handle   # without it Windows PowerShell forgets the exit code
-
 # after a restart of Windows it takes a while: say so rather than leave a click without an answer
-if (-not $p.WaitForExit(1500)) {
+if (-not $p.WaitForExit(2500)) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $form = New-Object System.Windows.Forms.Form -Property @{ Text = 'Browsie'; ClientSize = '300,84'; StartPosition = 'CenterScreen'
         FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; MinimizeBox = $false; BackColor = 'White'; Font = 'Segoe UI,10' }
