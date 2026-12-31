@@ -8,7 +8,7 @@
 AppId={{6C0B4C0E-6B0B-4E59-9F0C-2B1B3D7A8E51}
 AppName=Browsie
 AppVersion={#Version}
-AppPublisher=mahdidaemon
+AppPublisher=EMM SAS
 AppPublisherURL=https://github.com/mahdidaemon/browsie
 DefaultDirName={localappdata}\Programs\Browsie
 PrivilegesRequired=lowest
