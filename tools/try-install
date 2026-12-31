@@ -6,7 +6,7 @@
 """After an install on another kind of computer (.github/workflows/platforms.yml): the app answers, the sample task reaches the
 last click, and its live screen plays in the take-over page. Also what a site can tell of this browser, to compare computers.
 
-  tools/try-install PASSWORD [--shot sample.png] [--patience MINUTES]"""
+  tools/try-install [--shot sample.png] [--patience MINUTES] -- PASSWORD"""
 import argparse
 import base64
 import json

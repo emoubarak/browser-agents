@@ -34,7 +34,7 @@ jobs:
         run: |
           read_env() { if [ -x ~/.browsie/linux ]; then ~/.browsie/linux sh -c 'cat ~/browsie/.env'; else cat ~/browsie/.env; fi; }
           uvx playwright install --with-deps chromium
-          tools/try-install "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png --patience 20
+          tools/try-install --shot sample.png --patience 20 -- "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')"   # a password may start with a dash
       - name: Run it again (update)
         if: "!cancelled()"
         run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
