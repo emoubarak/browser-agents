@@ -719,6 +719,7 @@ class NewAsk(BaseModel):
     launch: str = ""
     quiet: bool = False
     depth: str = ""        # the form's level when it is not the default: used when the words say nothing
+    go: bool = False       # start it by itself when it is a plain request (orchestrator.plain)
     parent: int | None = None   # a correction of that ask
 
 
@@ -726,7 +727,7 @@ class NewAsk(BaseModel):
 def create_ask(body: NewAsk):
     from . import orchestrator
     defaults = None if body.parent and not (body.identity or body.launch) else \
-        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth}
+        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "go": body.go}
     return {"id": refused(orchestrator.add, body.text, "the back-office", defaults, body.parent)}
 
 
@@ -736,15 +737,19 @@ def get_ask(aid: int):
     return refused(orchestrator.get, aid)
 
 
-class AskCreate(BaseModel):
-    identities: list[str] | None = None   # what the card's agent picker chose, one per item
-
-
 @app.post("/api/asks/{aid}/create", status_code=201)
-def create_from_ask(aid: int, body: AskCreate | None = None):
+def create_from_ask(aid: int):
     """« Créer » on what was understood: the tasks (launched when they name an engine) and schedules."""
     from . import orchestrator
-    created = refused(orchestrator.create, aid, "the back-office", body.identities if body else None)
+    created = refused(orchestrator.create, aid, "the back-office")
+    return {"created": created, "message": orchestrator.created_fr(created)}
+
+
+@app.post("/api/asks/{aid}/as-written", status_code=201)
+def start_ask_as_written(aid: int):
+    """A request nobody could read: its own words become the task (orchestrator.start_as_written)."""
+    from . import orchestrator
+    created = refused(orchestrator.start_as_written, aid, "the back-office")
     return {"created": created, "message": orchestrator.created_fr(created)}
 
 

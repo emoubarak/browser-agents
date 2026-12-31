@@ -87,7 +87,7 @@ STATUS_FR = {"login": "Login needed", "captcha": "Captcha", "2fa": "2FA code", "
              "annulee": "Cancelled", "en_cours": "Running", "en_attente": "Waiting"}
 STATE_WORD = {"login": "Login", "captcha": "Captcha", "2fa": "Code", "a_valider": "Ready", "bloque": "Blocked",
               "a_verifier": "To check"}   # the take-over page's bar: the state in one word
-HINT = {"a_verifier": "Read the result, then tap Done", "login": "Log in, then tap Done", "captcha": "Solve the captcha, then tap Done",
+HINT = {"a_verifier": "Read the result, then tap Done", "login": "Sign in, then tap I'm signed in", "captcha": "Solve the captcha, then tap Done",
         "2fa": "Enter the code you received, then tap Done", "bloque": "Get through the check, then tap Done",
         "a_valider": "Check it, make the last click, then tap Done"}   # the line that stays above the page (the full sentence is in "Task details")
 TAKE_OVER = "the take-over page"   # the `source` given to human.*: it ends up in the journal ("… (from the take-over page)")
@@ -557,8 +557,11 @@ class Session:
         c, again = self.cdp, time.time() - LOST.get(self.tid, 0) < SLOW_S
         c.sock.settimeout(c._timeout if again else SHOT_S)
         try:
+            asked = time.monotonic()
             data = c.call("Page.captureScreenshot", format="jpeg", optimizeForSpeed=True, **how)["data"]
             c.sock.settimeout(c._timeout)
+            if again and time.monotonic() - asked < SHOT_S:   # quick again: that page was changing, not slow, and the next loss is told as fast (#24)
+                LOST.pop(self.tid, None)
             return data
         except TimeoutError as exc:
             LOST[self.tid] = time.time()

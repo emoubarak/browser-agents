@@ -106,8 +106,9 @@ def step_done(con, tid: int, source: str) -> str:
     why = f"{STEP_FR[t['status']]} done by hand{f' on {site}' if site else ''}"
     _give_back(tid)
     if t["status"] == "login" and site:
-        from .service import note_signed
+        from .service import add_account, note_signed
         note_signed(con, t["identity"], [site])
+        add_account(con, t["identity"], site)
     con.execute("update tasks set status='en_cours', detail=?, updated_at=? where id=?", (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
     said = resume_pilot(con, t, why, source)
@@ -138,6 +139,11 @@ def _end_sample(con, tid: int, source: str) -> str:
     return said
 
 
+def sign_in_only(con, t) -> bool:
+    """A task that is only « sign in to SITE » (service.reconnect_profile, the bell of a watched account), not given to an AI since."""
+    return not t["launch"] and bool(con.execute("select 1 from events where task_id=? and kind='watch'", (t["id"],)).fetchone())
+
+
 def ignore(con, tid: int, source: str) -> str:
     """« Ignorer »: the human will not do this step; the task goes on without that site (its pages are skipped). On
     a_valider: the final click will not be made (nothing is sent); the IA goes on with what is left of the goal (the
@@ -164,6 +170,13 @@ def ignore(con, tid: int, source: str) -> str:
     if t["status"] not in HUMAN_STEPS:
         raise Refused(f"task #{tid}: nothing to skip ({_fr(t['status'])})")
     site = step_site(t)
+    if sign_in_only(con, t):   # nothing but the sign-in was asked: without it nothing is left, and no AI is behind it
+        from .service import request_stop
+        _give_back(tid)
+        con.execute("update tasks set result=iif(result='', ?, result) where id=?",
+                    (f"You did not sign in{f' to {site}' if site else ''}.", tid))
+        request_stop(con, tid, source)
+        return f"Not signed in{f' to {site}' if site else ''}. The task is ending."
     if site:
         sh = _shared()
         try:
@@ -206,6 +219,7 @@ def finish(con, tid: int, source: str) -> str:
 NO_PAGE = "nothing prepared in the browser"   # the head of an a_valider detail set with --no-page (cli.py)
 NO_PAGE_FR = "rien de préparé dans le navigateur"   # the same head in a row written before the English wording
 SEND_BACK = "Hand back to the AI"
+SIGNED_IN = "I'm signed in"
 
 
 def final_click(t) -> str:
@@ -241,12 +255,12 @@ def actions(t, site: str = "") -> dict:
     out["reasons"] = REASONS.get(status, [])
     out["click"] = final_click(t) if status == "a_valider" else ""
     if status in HUMAN_STEPS:
-        out["todo"] = {"login": f"Log in {on}, then tap “Done”.",
+        out["todo"] = {"login": f"Sign in {f'to {site}' if site else 'on the site'}, then tap “{SIGNED_IN}”.",
                        "captcha": f"Solve the captcha {on}, then tap “Done”.",
                        "2fa": f"Enter the code you received (SMS or app) {on}, then tap “Done”.",
                        "bloque": f"{(site or 'The site')[0].upper() + (site or 'The site')[1:]} has blocked the task's browser: "
                                  "pass the check yourself, then tap “Done”; or “Skip” to continue without this site."}[status]
-        out.update(done="Done", confirm=f"Step “{STEP_FR[status]}” done by hand? The AI resumes the task.")
+        out.update(done=SIGNED_IN if status == "login" else "Done", confirm=f"Step “{STEP_FR[status]}” done by hand? The AI resumes the task.")
     elif status == "a_valider":
         click = final_click(t)
         if (t["detail"] or "").startswith((NO_PAGE, NO_PAGE_FR)):

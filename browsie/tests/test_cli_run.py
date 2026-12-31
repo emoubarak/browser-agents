@@ -152,6 +152,23 @@ def test_a_valider_without_a_prepared_page_goes_back_to_claude(tmpdb, wired, cap
     assert code == 2 and cli.get_task(tmpdb, tid)["status"] != "a_valider" and "prepared page" in lines[-1]["reason"]
 
 
+def test_a_run_never_takes_back_the_step_it_asked_the_user_for(tmpdb, monkeypatch):
+    """Trial, 31/12/2026: « login » then, 2 s later, `task set N en_cours --detail "waiting for login"`: no button left to sign in."""
+    service.create_profile(tmpdb, "p")
+    tid = service.add_task(tmpdb, "p", "g", quiet=True)
+    put = lambda status: cli.cmd_task(SimpleNamespace(action="set", id=tid, status=status, detail="x", no_page=False, click=None))
+    tmpdb.execute("update tasks set status='login' where id=?", (tid,))
+    tmpdb.commit()
+    monkeypatch.setenv("BROWSIE_AGENT", "1")
+    for status in ("en_cours", "annulee"):
+        with pytest.raises(SystemExit, match="waits for the user"):
+            put(status)
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "login"
+    monkeypatch.delenv("BROWSIE_AGENT")   # a person at the terminal signed in on the screen: they may
+    put("en_cours")
+    assert tmpdb.execute("select status from tasks where id=?", (tid,)).fetchone()[0] == "en_cours"
+
+
 def test_a_task_waiting_for_a_login_is_not_turned_into_a_last_click(tmpdb, monkeypatch):
     # 2026-12-30: the pilot replaced « login » by « a_valider »: the page asked for a last click over a login form
     monkeypatch.setattr(cli, "kept_page_open", lambda con, tid: True)

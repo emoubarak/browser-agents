@@ -690,7 +690,7 @@ def test_live_panel_links_and_what_it_can_show():
     pkg = Path(app.__file__).parent
     ui = (pkg / "static" / "ui.js").read_text()
     cut = lambda name: re.search(rf"export (function {name}\(.*?\n}}\n)", ui, re.S).group(1)
-    js = cut("taskLive") + cut("canFrame") + """
+    js = next(x for x in ui.splitlines() if x.startswith("const notUpYet")) + cut("taskLive") + cut("canFrame") + """
     const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(m + ': ' + JSON.stringify(a)); };
     const t = { id: 4, identity: 'shop', vnc_url: 'http://h:1/', takeover_url: 'http://h:2/h/4/x', human: {} };
     eq(taskLive(t).url, 'http://h:2/h/4/x', 'waiting'); eq(taskLive(t).takeover, true, 'waiting kind');
@@ -698,6 +698,9 @@ def test_live_panel_links_and_what_it_can_show():
     eq(taskLive({ ...t, takeover_url: null }).url, 'http://h:1/', 'running');
     eq(taskLive({ ...t, vnc_url: null }).url, 'http://h:2/h/4/x', 'waiting, its browser asleep');
     eq(taskLive({ ...t, takeover_url: null, vnc_url: null }).url, '/wake/shop', 'asleep');
+    eq(notUpYet({ ...t, takeover_url: null, vnc_url: null }), true, 'its own browser is not up: never the empty one of its agent');
+    eq(notUpYet({ ...t, takeover_url: null, vnc_url: null, shared: 1 }), false, 'on its agent own browser');
+    eq(notUpYet({ ...t, takeover_url: null }), false, 'up');
     const ok = (u, p, want) => eq(canFrame(u, p), want, u + ' in ' + p);
     ok('http://127.0.0.1:8095/h/1/x', 'http://127.0.0.1:8090/', true);
     ok('/h/1/x', 'https://app.tail.ts.net/', true);

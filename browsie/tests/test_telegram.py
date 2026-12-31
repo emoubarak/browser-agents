@@ -275,12 +275,14 @@ def no_reader(monkeypatch):
     monkeypatch.setattr(orchestrator, "config", config)
 
 
-def test_words_become_a_task_with_one_question(bot, tmpdb, no_reader):
+def test_words_become_a_task_on_the_default_agent_or_the_one_picked(bot, tmpdb, no_reader):
     service._insert(tmpdb, "pro")
     service._insert(tmpdb, "old")
     service.delete_profile(tmpdb, "old")
     tmpdb.commit()
     text, _ = bot.text("Get the prices of Golf 6")
+    assert text.startswith("📝 <b>Browsie</b> · now") and "Golf 6" in text   # nobody named: no question
+    text, _ = bot.tap("👤 Agent")
     assert "Who should do it?" in text and "Golf 6" in text and "pro" in bot.labels() and "old" not in bot.labels()
     text, _ = bot.tap("pro")
     assert text.startswith("📝 <b>pro</b> · now") and "Golf 6" in text and len(text.splitlines()) == 2
@@ -295,11 +297,11 @@ def test_words_become_a_task_with_one_question(bot, tmpdb, no_reader):
     assert tmpdb.execute("select count(*) from tasks").fetchone()[0] == 1 and "draft" not in telegram._chat("42")
 
 
-def test_a_plan_without_its_agent_asks_for_it_and_keeps_the_rest(bot, tmpdb):
+def test_the_agent_of_a_plan_can_be_changed_and_the_rest_is_kept(bot, tmpdb):
     from browsie import orchestrator
     service._insert(tmpdb, "pro")
-    item = {"identity": "", "goal": "Read my messages", "sites": ["x.com"], "launch": "haiku", "launch_label": "Claude Haiku 5.5", "decision": "",
-            "egress": "home", "depth": "rapide", "shared": False, "quiet": True, "cron": "", "run_at": None, "when": "now", "notes": [], "missing": ["profile"]}
+    item = {"identity": service.DEFAULT, "goal": "Read my messages", "sites": ["x.com"], "launch": "haiku", "launch_label": "Claude Haiku 5.5", "decision": "",
+            "egress": "home", "depth": "rapide", "shared": False, "quiet": True, "cron": "", "run_at": None, "when": "now", "notes": [], "missing": []}
     tmpdb.execute("insert into asks (text, status, source, plan, created_at, updated_at) values ('x', 'prete', 'Telegram', ?, 1, 1)", (json.dumps({"items": [item]}),))
     tmpdb.commit()
     aid = tmpdb.execute("select max(id) from asks").fetchone()[0]
@@ -309,8 +311,8 @@ def test_a_plan_without_its_agent_asks_for_it_and_keeps_the_rest(bot, tmpdb):
     st["screen"] = ["ask", [aid]]
     telegram._save("42", st)
     telegram.refresh()
-    assert "Got it" in bot.last()[0] and "Which agent?" in bot.last()[0] and "▶️ Go" not in bot.labels()
-    bot.tap("Choose the agent")
+    assert "Got it" in bot.last()[0] and "<b>Browsie</b> · now" in bot.last()[0] and "▶️ Go" in bot.labels()
+    bot.tap("👤 Agent")
     text, _ = bot.tap("pro")
     assert "Haiku 5.5" in text and "x.com · undercover: never · quick · test, no notification" in text
     bot.tap("▶️ Go")
@@ -415,6 +417,7 @@ def test_callback_data_never_exceeds_telegram_limit(bot, tmpdb, no_reader):
     service._insert(tmpdb, name)
     tmpdb.commit()
     bot.text("go")
+    bot.tap("👤 Agent")
     assert f"<b>{name}</b>" in bot.tap(name)[0]
 
 

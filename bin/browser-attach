@@ -35,7 +35,7 @@ stops, cleanly, the browser-harness daemons of workers not in --keep (the reconc
 import argparse, json, os, random, re, signal, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 _HUMAN_CDP = None
 
@@ -1877,6 +1877,8 @@ def load(session, url, timeout=15.0):
     except Exception:
         origin = None
     nav = cdp("Page.navigate", session_id=session, url=url, _response_timeout=timeout)
+    if nav.get("isDownload") or nav.get("errorText") == "net::ERR_ABORTED":   # cli.py IS_FILE waits for it
+        raise RuntimeError("this address is a file, not a page: the browser downloads it (`downloaded` in the last line names it)")
     if nav.get("errorText"):
         raise RuntimeError(nav["errorText"])
     settle(session, timeout, origin)
@@ -2008,6 +2010,10 @@ def read_pdf(session, text_chars):
         info["error"] = why
         return {"text": "", "pdf": info}
     info["bytes"] = len(data)
+    if os.environ.get("BROWSIE_SAVE_DIR"):   # `admin read --save`: a PDF the browser shows instead of downloading it
+        name = re.sub(r"[^\w.-]+", "-", unquote(urlparse(evaluate(session, "location.href") or "").path.rpartition("/")[2]))
+        with open(os.path.join(os.environ["BROWSIE_SAVE_DIR"], (name.removesuffix(".pdf").strip("-.")[:70] or "document") + ".pdf"), "wb") as f:
+            f.write(data)
     text, pages, why = pdf_text(data)
     if text is None:
         info["error"] = why

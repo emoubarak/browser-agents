@@ -843,8 +843,12 @@ TAIL = """- check before `termine`, as the skill says;
   command. Write it with the Write tool in a NEW file of {inbox}/ (e.g. {inbox}/result-1.md), then
   `bin/admin task result {tid} @{inbox}/result-1.md` (same for `--data @...json`, `task log`, `type`);
   admin reads the file then deletes it.
+- a site the user skipped on this task (the task's detail or a refused read says so): do what can be done without it. Nothing
+  can be: write the result (what is missing, because they skipped it), then `bin/admin task set {tid} annulee`. Never end your run
+  with the task `en_cours` and nothing left to do in it;
 - your task result and your final summary are written in English for the user, except text meant for another audience
-  (a post, a message, a reply), which keeps that audience's language.
+  (a post, a message, a reply), which keeps that audience's language. They know nothing of the tools: say what was found or
+  done, never how (no autopilot, engine, worker, `admin`, exit IP).
 Finish with a summary of at most three lines, in English, for the user: task status, what was done, the result (with
 the proof URL) or the reason for stopping."""
 RULES = """Follow the browsie skill (in your system prompt). You were launched from the back-office, nobody is at the terminal:
@@ -854,9 +858,11 @@ RULES = """Follow the browsie skill (in your system prompt). You were launched f
   exit code shows up by itself). A refused command: run it again alone, as it is;
 - what the browser cannot do (API call, download, calculation) is done in the task's isolated terminal,
   `bin/admin exec {tid} -- 'command'`; there, `|` and `;` are allowed INSIDE the single quotes;
+- a file the user wants (an invoice, an export): `bin/admin read {tid} URL --save`, or a click on its download button. The last
+  line's `downloaded` names it: it is then kept with the task and shown to the user under your result, nothing to attach;
 - preparing a post or a message: `admin jev ... --keep`, `admin type`, `admin select`, `admin drag`, `admin image`, `admin upload` (rule 4 of the
   skill), then `a_valider`: the user publishes it themselves;
-- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified;
+- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified, leave the status as it is;
 - a command that exits with code 75 and an `INTERNET OUTAGE` message: the machine's connection is down.
   Stop your run right away, without changing the task's status or concluding anything about the site: it is
   started again by itself when the connection returns;
@@ -871,9 +877,11 @@ FULL_RULES = """Follow the browsie skill (in your system prompt). You were launc
 - the back-office and Telegram are in English and show your task result and your final summary as they are: write
   them in English even if a CLAUDE.md or a setting of yours says otherwise (a post, a message or a reply meant for
   another audience keeps that audience's language);
+- a file the user wants (an invoice, an export): `bin/admin read {tid} URL --save`, or a click on its download button. The last
+  line's `downloaded` names it: it is then kept with the task and shown to the user under your result, nothing to attach;
 - preparing a post or a message: `admin jev ... --keep`, `admin type`, `admin select`, `admin drag`, `admin image`, `admin upload` (rule 4 of the
   skill), then `a_valider`: the user publishes it themselves;
-- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified;
+- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified, leave the status as it is;
 - a command that exits with code 75 and an `INTERNET OUTAGE` message: the machine's connection is down.
   Stop your run right away, without changing the task's status or concluding anything about the site: it is
   started again by itself when the connection returns;
@@ -894,7 +902,7 @@ PROMPT, FOLLOWUP, FOLLOWUP_FRESH = GOAL + RULES, FOLLOW + RULES, FOLLOW_FRESH + 
 # « Bypass all approvals » (runtime.bypass_enabled): the two rules that hand the final click over, replaced
 _PREPARE = """- preparing a post or a message: `admin jev ... --keep`, `admin type`, `admin select`, `admin drag`, `admin image`, `admin upload` (rule 4 of the
   skill), then `a_valider`: the user publishes it themselves;
-- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified;
+- stop at any `needs` (login, captcha, 2FA, blocked site) or `a_valider`: the user is already notified, leave the status as it is;
 """
 _BYPASSED = """- APPROVALS ARE OFF: the user chose « Bypass all approvals ». It replaces every rule of the skill that leaves the final click
   to them. When the task asks to publish, send, buy or delete, prepare it (`admin jev ... --keep`, `admin type`, `admin select`,
@@ -902,7 +910,7 @@ _BYPASSED = """- APPROVALS ARE OFF: the user chose « Bypass all approvals ». I
   `admin click {tid} "<label>"`, check that it went through with `admin page {tid}` (the page the
   click led to; `admin read` would open a fresh one), then `termine` with the proof. No `a_valider`.
   Do only what the task asks, and never press the final button twice;
-- stop at any `needs` (login, captcha, 2FA, blocked site): you cannot pass it alone, the user is already notified;
+- stop at any `needs` (login, captcha, 2FA, blocked site): you cannot pass it alone, the user is already notified, leave the status as it is;
 """
 
 

@@ -248,7 +248,7 @@ def test_the_buttons_and_sentences_of_a_human_step_are_english(tmpdb, profile):
     from browsie import human
     t = task(tmpdb, ["a.fr"], status="login", detail="login needed on https://a.fr/login")
     a = human.actions(t, "a.fr")
-    assert a["done"] == "Done" and a["todo"] == "Log in on a.fr, then tap “Done”." and a["skip"] and a["back"]
+    assert a["done"] == "I'm signed in" and a["todo"] == "Sign in to a.fr, then tap “I'm signed in”." and a["skip"] and a["back"]
     t = task(tmpdb, ["a.fr"], status="a_valider", detail="ready", final_click="Submit")
     a = human.actions(t)
     assert a["done"] == "Done" and "click “Submit” yourself, then tap “Done”" in a["todo"] and not a.get("nopage")

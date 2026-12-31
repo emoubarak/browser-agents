@@ -844,6 +844,15 @@ def _reload() -> None:
         sys.exit(0)
 
 
+def downloads(con) -> None:
+    """A file a person saves on the take-over page shows in the conversation while they are still there. The AI's own runs look
+    for theirs themselves (cli.downloaded), and are told the names."""
+    from .cli import downloaded
+    for r in con.execute(f"select id from tasks where status in ({','.join('?' * len(db.NEEDS_HUMAN))}) and shared=0 and worker!=''",
+                         db.NEEDS_HUMAN).fetchall():
+        downloaded(con, r["id"])
+
+
 def run_forever(interval: float = 3.0) -> None:
     print(f"reconciler running (every {interval:g}s)", flush=True)
     try:   # the phone take-over page of blocked tasks (remote.py): host side, it reaches the workers' CDP
@@ -851,6 +860,15 @@ def run_forever(interval: float = 3.0) -> None:
         print(f"take-over page on 127.0.0.1:{remote.serve()}", flush=True)
     except OSError as exc:
         print(f"take-over page not started: {exc}", flush=True)
+    try:   # the agent a task runs on when nobody named one: there before the first request
+        from . import service
+        con = db.connect()
+        try:
+            service.ensure_default(con)
+        finally:
+            con.close()
+    except Exception as exc:
+        print(f"default agent not made: {exc}", flush=True)
     from . import telegram   # the phone menu and « Ignorer » (telegram.py): its own thread, a tap is answered at once
     telegram.start()
     last_sites = last_slow = last_sweep = last_reap = 0.0
@@ -891,6 +909,7 @@ def run_forever(interval: float = 3.0) -> None:
                 net.online()
                 db.set_meta(con, "net_down_since", net.state()["down_since"] or 0)
                 workspaces(con)
+                downloads(con)
             finally:
                 con.close()
         except Exception as exc:

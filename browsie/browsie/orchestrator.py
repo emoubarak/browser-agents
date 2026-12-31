@@ -3,7 +3,8 @@
 The back-office or Telegram records the words (`asks`, a wish like the others); the host reads them here with the
 harness and model set in « Réglages » (ORCHESTRATOR_HARNESS, ORCHESTRATOR_MODEL): one answer, no tool, a JSON plan.
 The model only proposes; the code checks every field with the same rules as the form (profile, engine, decision model,
-sites, way out, date or cron) and says what it changed. Nothing is created until the human taps « Créer »: a
+sites, way out, date or cron) and says what it changed. From the page's first screen a plain request starts by itself (`plain`:
+one task, now, nothing changed, an agent the user named or the default one); everything else waits for the human's tap: a
 misread profile or frequency costs runs, a confirmation costs one tap.
 
 Harnesses: `api` (one OpenRouter call, the fastest: about 1 to 3 s), `claude` (Claude Code, `claude -p` with no tool,
@@ -51,8 +52,8 @@ a list, "et aussi"), or the same thing on several profiles (one per profile). 10
 notification, proxy). Keep every useful detail: URLs, criteria, numbers, text to publish word for word. Do not \
 translate, do not summarize, add nothing. Keep its exact layout: line breaks, dashes, lists.
 - profile: the exact name of a profile of the list; "ephemere" if the user wants a blank, accountless, ephemeral \
-browser ("ephemeral", "no account", "navigateur vierge", "éphémère"); else "" (not said). Guess a profile only if the \
-request names or designates it without any doubt.
+browser ("ephemeral", "no account", "navigateur vierge", "éphémère"); else "" (not said: the default one is used). Guess a \
+profile only if the request names or designates it without any doubt.
 - engine: who does the task. The exact key of an engine of the list when the user names a model or a harness ("with \
 sonnet", "avec sonnet", "locally", "en local", "deepseek"); a model absent from the list: "?" followed by the name as \
 written (e.g. "?gemini 3 flash"); "don't run it", "I'll run it myself", "ne la lance pas", "je la lancerai moi-même": \
@@ -298,7 +299,7 @@ def _when(w, notes: list[str]) -> tuple[str, float | None]:
 
 def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> dict:
     """The model's answer checked field by field with the form's rules. Each item says what the code changed (`notes`)
-    and what is still missing (`missing`: profile, goal); nothing is invented to fill a hole."""
+    and what is still missing (`missing`: goal, a proxy); nothing is invented to fill a hole."""
     from . import decision as dec
     from . import egress as eg
     from .autopilot import normalize_sites
@@ -314,7 +315,7 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         if text:
             goal = verbatim(goal, text)
         ident = str(t.get("profile") or "").strip().lower()
-        if ident and ident != service.EPHEMERAL:
+        if ident and ident not in (service.EPHEMERAL, service.DEFAULT):
             row = con.execute("select 1 from identities where name=? and parent is null and desired != 'deleted'",
                               (ident,)).fetchone()
             if not row:
@@ -323,6 +324,8 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         if not ident and defaults.get("identity"):
             ident = defaults["identity"]
             notes.append(f"profile not given: {ident}, as in the form")
+        if not ident:   # nobody named one: the agent that is always there, never a question
+            ident = service.DEFAULT
         eng = str(t.get("engine") or "").strip()
         if eng.lower() == "none":
             launch = ""
@@ -384,6 +387,43 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
                       "depth": level, "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
                       "cron": cron, "run_at": run_at, "when": when_fr(cron, run_at), "notes": notes, "missing": missing})
     return {"items": items, "note": str(raw.get("note") or "").strip()[:400]}
+
+
+def plain(plan: dict, text: str) -> bool:
+    """A request that can start without a tap: one task, now, nothing missing and nothing to say about it, on the default agent, a
+    blank browser or an agent the words name (one the model guessed waits for the human: it may hold someone's accounts)."""
+    items = plan.get("items") or []
+    if len(items) != 1 or plan.get("note"):
+        return False
+    it = items[0]
+    named = it["identity"] in (service.DEFAULT, service.EPHEMERAL) or re.search(rf"(?<![\w-]){re.escape(it['identity'])}(?![\w-])", text, re.I)
+    return bool(named) and not (it["missing"] or it["notes"] or it["cron"] or it["run_at"] or it["shared"])
+
+
+# words that ask for a later or repeated task: without a reader they would be lost, and the task run now, once
+_LATER = re.compile(r"\b(every|each|daily|weekly|monthly|hourly|tomorrow|tonight|chaque|tous les|toutes les|demain|ce soir)\b", re.I)
+
+
+def as_written(con, text: str, defaults: dict | None = None) -> dict:
+    """The words themselves as the task, with no model: what is left when no reader answers."""
+    plan = normalize(con, {"tasks": [{"goal": text}]}, defaults)
+    plan.update(engine="", ms=0, cost=None)
+    return plan
+
+
+_LIMIT = re.compile(r"usage ?limit|rate.?limit|too many requests|quota|insufficient credit|\b(?:402|429)\b", re.I)
+_SIGNED_OUT = re.compile(r"not logged in|please (?:run )?/?log ?in|unauthori[sz]ed|authentication|invalid api key|\b401\b", re.I)
+
+
+def said_plainly(why: str) -> str:
+    """A reader's failure for the person who typed the request: what to do about it, never the AI's raw answer."""
+    if _LIMIT.search(why):
+        return "The AI that reads your requests has reached its limit for now. Try again later, or choose another AI."
+    if _SIGNED_OUT.search(why):
+        return "The AI that reads your requests is not signed in on this computer. Sign in to it there, or choose another AI."
+    if re.search(r"[{}]|\\|Traceback|https?://", why):
+        return "The AI that reads your requests did not answer properly."
+    return why
 
 
 def service_fr(exc) -> str:
@@ -472,7 +512,7 @@ def add(con, text: str, source: str, defaults: dict | None = None, parent: int |
         raise Refused(f"request too long ({len(text)} characters, {TEXT_MAX} at most)")
     if parent is not None and defaults is None:   # a correction keeps what the first ask's form had chosen
         defaults = get(con, parent)["defaults"]
-    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth") and v not in (None, "")}
+    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go") and v not in (None, "") and (k != "go" or v)}
     now = time.time()
     cur = con.execute("insert into asks (text, source, status, defaults, parent, created_at, updated_at) values (?,?,?,?,?,?,?)",
                       (text, source, status, json.dumps(d), parent, now, now))
@@ -496,45 +536,14 @@ def get(con, aid: int) -> dict:
     return d
 
 
-def _asked_identity(con, value) -> str:
-    """A profile chosen in the page's ask card, checked like the form's profile list ("" = nothing chosen)."""
-    ident = str(value or "").strip().lower()
-    if not ident:
-        return ""
-    if ident != service.EPHEMERAL and not con.execute(
-            "select 1 from identities where name=? and parent is null and desired != 'deleted'", (ident,)).fetchone():
-        raise Refused(f"unknown profile: {ident!r}")
-    return ident
-
-
-def _with_identities(con, items: list[dict], identities: list[str]) -> list[dict]:
-    """The human's agent choices on a plan: one per item, validated before anything is marked created."""
-    if len(identities) != len(items):
-        raise Refused(f"expected {len(items)} agent choice(s), got {len(identities)}")
-    out = []
-    for item, wanted in zip(items, identities):
-        ident = _asked_identity(con, wanted)
-        if not ident:
-            out.append(item)
-            continue
-        fresh = dict(item)
-        fresh["identity"] = ident
-        fresh["missing"] = [m for m in (item.get("missing") or []) if m != "profile"]
-        out.append(fresh)
-    return out
-
-
-def create(con, aid: int, source: str, identities: list[str] | None = None) -> list[dict]:
-    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept).
-    identities: the agents picked in the card for items whose words named none (one value per item, '' = keep)."""
+def create(con, aid: int, source: str) -> list[dict]:
+    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept)."""
     a = get(con, aid)
     if a["status"] == "creee":
         raise Refused(f"already done: {a['message']}")
     if a["status"] != "prete" or not a["plan"]:
         raise Refused(f"request {a['status_fr']}: nothing to create")
     items = a["plan"]["items"]
-    if identities is not None:
-        items = _with_identities(con, items, identities)
     if not con.execute("update asks set status='creee', updated_at=? where id=? and status='prete'", (time.time(), aid)).rowcount:
         raise Refused("already being created")   # a double tap: the first one creates
     con.commit()
@@ -556,6 +565,20 @@ def create(con, aid: int, source: str, identities: list[str] | None = None) -> l
     return created
 
 
+def start_as_written(con, aid: int, source: str) -> list[dict]:
+    """« Start it as I wrote it » on a request the reader could not read: one task with the user's own words."""
+    a = get(con, aid)
+    if a["status"] != "erreur":
+        raise Refused(f"request {a['status_fr']}: nothing to start")
+    text = get(con, a["parent"])["text"] + "\n" + a["text"] if a["parent"] else a["text"]
+    plan = as_written(con, text, a["defaults"])
+    if not con.execute("update asks set status='prete', plan=?, message='', updated_at=? where id=? and status='erreur'",
+                       (json.dumps(plan, ensure_ascii=False), time.time(), aid)).rowcount:
+        raise Refused("already being created")
+    con.commit()
+    return create(con, aid, source)
+
+
 def cancel(con, aid: int) -> None:
     a = get(con, aid)
     if a["status"] in ("creee", "annulee"):
@@ -571,18 +594,36 @@ def process(aid: int, completer=None) -> None:
         a = get(con, aid)
         try:
             prev = get(con, a["parent"]) if a["parent"] else None   # gone (purged): an error, never « en lecture »
+            go, said = bool(a["defaults"].get("go")), f"{prev['text']}\n{a['text']}" if prev else a["text"]
             if prev and prev.get("plan"):
                 plan = read(con, prev["text"], a["defaults"], prev["plan"], a["text"], completer=completer)
             else:
-                plan = read(con, a["text"], a["defaults"], completer=completer)
+                try:
+                    plan = read(con, a["text"], a["defaults"], completer=completer)
+                except Refused:   # no reader on this instance: the AI that does the task reads the words itself
+                    if not go:
+                        raise
+                    if _LATER.search(a["text"]):
+                        raise Refused("Browsie could not read when to do this: the AI chosen in Settings does the tasks but does not read "
+                                      "requests. Pick one that does, or start it now as you wrote it.") from None
+                    plan = as_written(con, a["text"], a["defaults"])
+            plan["go"] = go and plain(plan, said)   # the page keeps waiting for the task instead of showing the plan
             con.execute("update asks set status='prete', plan=?, engine=?, ms=?, cost=?, message='', updated_at=? "
                         "where id=? and status='en_cours'",
                         (json.dumps(plan, ensure_ascii=False), plan["engine"], plan["ms"], plan["cost"], time.time(), aid))
         except Exception as exc:   # never left « en lecture »: the human gets the reason and the plain form
+            why = service_fr(exc) if isinstance(exc, (Refused, RuntimeError)) else f"{type(exc).__name__}: {exc}"
+            print(f"request {aid} not read: {why[:400]}", flush=True)
             con.execute("update asks set status='erreur', message=?, updated_at=? where id=? and status='en_cours'",
-                        (service_fr(exc)[:400] if isinstance(exc, (Refused, RuntimeError)) else f"{type(exc).__name__}: {exc}"[:400],
+                        (said_plainly(why)[:400],
                          time.time(), aid))
+            plan = {}
         con.commit()
+        if plan.get("go"):
+            try:
+                create(con, aid, a["source"])
+            except Exception as exc:   # the reason is on the request, with the plan: the human's tap tries again
+                print(f"request {aid} not started: {type(exc).__name__}: {exc}", flush=True)
     finally:
         con.close()
 

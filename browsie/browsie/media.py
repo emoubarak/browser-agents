@@ -196,6 +196,81 @@ def share_files(worker: str, browsers: list[str]) -> None:
                 write_new(dst / p.name, read_nofollow(p))
 
 
+DOWNLOADS = "Downloads"   # /files/Downloads: where the browser of a task's copy saves a file (worker/entrypoint.sh)
+MAX_DOWNLOAD = 200_000_000
+
+
+def take_downloads(worker: str, task_files: Path, wait: float = 0) -> list[str]:
+    """What the browser saved since the last look, moved out of /files/Downloads: kept with the task (`task_files`, what the
+    conversation shows) and put in /files, where the task's terminal reads it. Returns the names. `wait`: seconds left to a
+    download that has not started or is not over. The terminal can write there: the folder and each file are opened without
+    following a link, as everywhere in /files, and a file it renames in the meantime is simply not there."""
+    deadline, names = time.monotonic() + wait, []
+    while True:
+        try:
+            top = os.open(files_dir(worker), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            return names   # no /files: a profile's own browser, or a copy already gone
+        try:
+            try:
+                d = os.open(DOWNLOADS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=top)
+            except OSError:
+                found, d = [], None   # nothing was ever downloaded there, or a link put in its place
+            else:
+                found = sorted(os.listdir(d))
+            partial = [n for n in found if n.endswith(".crdownload")]
+            for n in found if d is not None else []:
+                if n in partial or n.startswith(".") or n + ".crdownload" in partial:
+                    continue
+                name = _take(d, n, worker, task_files, bool(partial))
+                if name and name not in names:
+                    names.append(name)
+        finally:
+            if d is not None:
+                os.close(d)
+            os.close(top)
+        if time.monotonic() >= deadline or names and not partial:
+            return names
+        time.sleep(0.3)
+
+
+def _take(d: int, n: str, worker: str, task_files: Path, partial: bool) -> str | None:
+    try:
+        fd = os.open(n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > MAX_DOWNLOAD or partial and not st.st_size:
+            return None   # empty while another one is under way: the place Chrome keeps for it
+        data = f.read()
+    name = keep_file(n, data, worker, task_files)
+    if name:
+        try:
+            os.unlink(n, dir_fd=d)
+        except OSError:
+            pass
+    return name
+
+
+def keep_file(n: str, data: bytes, worker: str, task_files: Path) -> str | None:
+    """A file kept with the task and put in the worker's /files, under a plain name no other file has."""
+    from . import outputs
+    stem, dot, ext = re.sub(r"[^\w.-]+", "-", n).strip("-.").rpartition(".")
+    stem, ext = (stem or ext or "file")[:70], ext if dot and re.fullmatch(r"[A-Za-z0-9]{1,8}", ext) else "bin"
+    name, k = f"{stem}.{ext}", 1
+    while (task_files / name).exists() and (task_files / name).read_bytes() != data:   # another file of the same name
+        k += 1
+        name = f"{stem}-{k}.{ext}"
+    if not outputs.FILE.match(name):
+        return None
+    if not (task_files / name).exists():
+        task_files.mkdir(parents=True, exist_ok=True)
+        (task_files / name).write_bytes(data)
+    write_new(files_dir(worker) / name, data)
+    return name
+
+
 def place(worker: str, name: str, task_files: Path) -> Path:
     """The file `name` in the worker's /files (a real file, never a link), copied there from the task's attachments
     if it is only there."""

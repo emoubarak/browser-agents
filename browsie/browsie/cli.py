@@ -376,6 +376,7 @@ def set_status(con, tid: int, status: str, detail: str = "") -> None:
             con.commit()
         con.execute("delete from cookie_bases where task_id=?", (tid,))
         con.commit()
+        downloaded(con, tid)   # a file saved after the last look: it would go away with the browser
         service.close_task_tabs(con, tid)   # --shared: its pages left on the profile's browser (hand-off, killed run)
         service.release_worker(con, tid)   # the task's own browser copy goes away with it
         from . import remote
@@ -417,6 +418,11 @@ def cmd_task(a) -> None:
         if a.status == "termine" and not t["result"] and not t["quiet"]:   # « terminé » = vérifié : with what was found
             sys.exit(f"termine refusé : la tâche #{a.id} n'a pas de résultat. D'abord `admin task result {a.id} \"<réponse + URL de "
                      "preuve>\"`, puis termine. Un essai sans résultat : `--quiet` à la création, ou `annulee`")
+        if agent_mode() and t["status"] in ("login", "captcha", "2fa", "bloque") and a.status in ("en_cours", "en_attente", "annulee", "echec"):
+            # a run wrote « waiting for login » as en_cours 2 s after the wall: the « Sign in » button was gone (trial, 31/12/2026)
+            sys.exit(f"{a.status} refused: task #{a.id} waits for the user ({db.status_label(t['status'])}), who has its button and was told. "
+                     "Leave that status and end your run here: you are started again after their step. To go on without this site, "
+                     "read or open the other page: the status follows by itself")
         if a.status == "a_valider" and t["status"] in ("login", "captcha", "2fa", "bloque") \
                 and not (getattr(a, "click", None) or getattr(a, "no_page", False)):
             # « make the last click » over a login page, and « Done » ended the task instead of resuming it (2026-12-30)
@@ -519,6 +525,42 @@ def cmd_task(a) -> None:
         print(json.dumps(dict(t), ensure_ascii=False, indent=2))
         for e in con.execute("select * from events where task_id=? order by id", (a.id,)):
             print(time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["kind"], e["message"][:160])
+
+
+def downloaded(con, tid: int, wait: float = 0) -> list[str]:
+    """The files the task's browser downloaded since the last look, now kept with the task (media.take_downloads): by the AI, or by
+    a person on the take-over page. A --shared task has none: its browser is the profile's."""
+    from . import media
+    names = []
+    for worker in egress.browsers_of(con, get_task(con, tid)):
+        try:
+            names += media.take_downloads(worker, outputs.files_dir(db.db_path().parent, tid), wait)
+        except (media.MediaError, OSError) as exc:
+            print(f"task {tid}: downloads not kept: {exc}", file=sys.stderr)
+        wait = 0
+    if names:
+        db.add_event(con, tid, "note", "Downloaded: " + ", ".join(names))
+        con.commit()
+    return names
+
+
+def shown_kept(con, tid: int, folder) -> list[str]:
+    """`admin read --save`: the PDFs the browser showed in the tab, kept with the task as a download is."""
+    from . import media
+    t, names = get_task(con, tid), []
+    for p in sorted(Path(folder.name).iterdir()) if folder else []:
+        worker = next(iter(egress.browsers_of(con, t)), "")
+        name = worker and media.keep_file(p.name, p.read_bytes(), worker, outputs.files_dir(db.db_path().parent, tid))
+        names += [name] if name else []
+    if folder:
+        folder.cleanup()
+    if names:
+        db.add_event(con, tid, "note", "Kept: " + ", ".join(names))
+        con.commit()
+    return names
+
+
+IS_FILE = "is a file, not a page"   # bin/browser-attach, load(): the address started a download
 
 
 def _refuse_ended(t) -> None:
@@ -1734,7 +1776,8 @@ def cmd_jev(a) -> None:
                            text_chars=a.text_chars, pause=a.pause, keep=a.keep)
         except service.Refused as exc:
             sys.exit(str(exc))
-    print(json.dumps(out, ensure_ascii=False))
+    saved = downloaded(con, a.id, 20 if IS_FILE in (out.get("error") or "") else 0)
+    print(json.dumps({**out, **({"downloaded": saved} if saved else {})}, ensure_ascii=False))
     if out.get("offline"):   # the agent stops its run on this exit (browsie skill), the launcher relaunches it
         print(out["error"], file=sys.stderr)
         sys.exit(net.EXIT_OFFLINE)
@@ -1854,6 +1897,11 @@ def _read(a) -> int:
     if not urls and not cached:
         sys.exit("every page is on a paused or ignored site: nothing read")
     pages, end, skipped = [], {}, []
+    folder = None
+    if urls and getattr(a, "save", False):   # bin/browser-attach, pdf_page(): a PDF shown in the tab is written there
+        import tempfile
+        folder = tempfile.TemporaryDirectory(prefix="browsie-save-")
+        os.environ["BROWSIE_SAVE_DIR"] = folder.name
     if urls:
         def skip(u, why):
             skipped.append(u)
@@ -1879,8 +1927,11 @@ def _read(a) -> int:
         where = _to_files(con, a.id, in_files) if in_files else out.name
     empty = sum(1 for p in pages if p.get("empty"))   # still blank after the tries (#117): asked, never read
     refused = sum(1 for p in pages if p.get("refused"))   # refused on the proxy after its IP swaps: said in their line (#124)
+    if folder:
+        os.environ.pop("BROWSIE_SAVE_DIR", None)
+    saved = shown_kept(con, a.id, folder) + downloaded(con, a.id, 20 if urls and any(IS_FILE in (p.get("error") or "") for p in pages) else 0)
     print(json.dumps({"read": len(pages) - empty - refused + len(cached), "asked": len(a.urls), "empty": empty, "needs": end.get("needs"),
-                      **({"refused": refused} if refused else {}),
+                      **({"refused": refused} if refused else {}), **({"downloaded": saved} if saved else {}),
                       "ms": round((time.monotonic() - started) * 1000), "error": end.get("error"),
                       **({"cached": len(cached)} if cached else {}), **({"out": where} if where else {}),
                       **({"lanes": end["lanes"]} if end.get("lanes") else {}),
@@ -2709,6 +2760,8 @@ def main() -> None:
     pr.add_argument("--keep", action="store_true",
                     help="leave the page open for `admin click`, `admin type`, `admin page` and `admin upload`, without a "
                          "model (like `admin jev --keep`, #43); a single URL only")
+    pr.add_argument("--save", action="store_true", help="keep the PDFs these addresses show, with the task (an invoice, a statement); a file "
+                    "the browser downloads is always kept. `downloaded` names them; not on --shared")
     pr.add_argument("--pause", default="6-11", metavar="MIN-MAX", help="seconds between two pages of one site (never under 3)")
     pr.add_argument("--cached", type=float, default=0, metavar="MIN",
                     help="a page this task read less than MIN minutes ago is given from its kept text, not loaded again "

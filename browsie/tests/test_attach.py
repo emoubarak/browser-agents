@@ -1189,6 +1189,19 @@ def test_a_pdf_is_read_through_pdftotext_and_says_so(attach, monkeypatch):
     assert cut["text"] == "Conditions" and cut["pdf"]["truncated"] is True and cut["pdf"]["chars"] == 29
 
 
+def test_a_pdf_that_is_only_shown_is_saved_when_asked(attach, monkeypatch, tmp_path):
+    tmp_path = tmp_path / "save"
+    tmp_path.mkdir()
+    monkeypatch.setattr(attach, "pdf_bytes", lambda s: (b"%PDF-1", None))
+    monkeypatch.setattr(attach, "pdf_text", lambda d: ("Total 12", 1, None))
+    monkeypatch.setattr(attach, "evaluate", lambda s, js, **k: "https://a.test/x/Invoice%202026-12.pdf?t=1")
+    attach.read_pdf("s", 100)
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setenv("BROWSIE_SAVE_DIR", str(tmp_path))
+    attach.read_pdf("s", 100)
+    assert [p.name for p in tmp_path.iterdir()] == ["Invoice-2026-12.pdf"]
+
+
 def test_a_pdf_that_cannot_be_read_never_looks_like_an_empty_page(attach, monkeypatch):
     """#57: `chars: 0, needs: null` said nothing. Whatever stops the reading is written in `pdf.error`."""
     monkeypatch.setattr(attach, "pdf_bytes", lambda session: (b"%PDF-1.4 whatever", None))

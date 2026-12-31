@@ -52,6 +52,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #state{flex:none;border-radius:99px;padding:3px 9px 3px 8px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;
   background:var(--warnb);color:var(--warn);letter-spacing:0}
 #state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+@media (max-width:480px){body:not(.thumb) #state{display:none}}   /* the two buttons are in the bar there: the site's name keeps the place */
 #state.ok{background:var(--okb);color:var(--ok)}
 #kbd.on{color:var(--acc);background:var(--accsoft)}
 #kbd.nudge{animation:nudge .9s var(--ease) 2}
@@ -67,7 +68,7 @@ body.embed #donetop,body.embed #canttop{min-height:34px;font-size:14px;border-ra
 #shot{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:top center;pointer-events:none;transform-origin:0 0}
 #shot:not(.ready){visibility:hidden}
 body.keep #shot{object-position:center}
-#loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mut);font-size:14px;pointer-events:none}
+#loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:0 24px;text-align:center;color:var(--mut);font-size:14px;pointer-events:none}
 #loading::before{content:"";width:26px;height:26px;border-radius:50%;border:3px solid var(--zone2);border-top-color:var(--acc);animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #shot.ready~#loading,body.neko #loading,body.held #loading,body.over #loading,body.nopage #loading{display:none}
@@ -617,7 +618,7 @@ $("backsend").addEventListener("click", async () => {
   if (j.ended) stop(j.message, j.office, "Ended"); else stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, "Handed back to the AI");
 });
 
-// the main button ("Done", or the site's own label) and "Skip" ask a second tap within 4 s, then go grey for good
+// the last click's "Done" and "Skip" ask a second tap within 4 s, then go grey for good
 function confirmable(btns, label, armed, run) {
   let timer = null;
   const set = (t, on) => btns.forEach(b => { b.textContent = t; b.classList.toggle("arm", on); });
@@ -629,11 +630,14 @@ function confirmable(btns, label, armed, run) {
     clearTimeout(timer); disarm(); await run();
   }));
 }
-confirmable([$("done"), $("donetop")], DONE_LABEL, "Sure? Tap again", async () => {
+// a sign-in, a code or a captcha: one tap, a wrong one only makes the AI ask again. The last click ends the task: it asks a second tap
+async function sayDone() {
   await drained();
   const j = await post("done"); if (!j.ok) return;
   stop(KEEP ? "Thank you, that was the last step. The task closes in a few seconds." : (j.message ? j.message + (j.message.endsWith(".") ? "" : ".") : "Noted.") + " You will be told if it needs you again.", j.office);
-});
+}
+if (KEEP) confirmable([$("done"), $("donetop")], DONE_LABEL, "Tap again to finish", sayDone);
+else [$("done"), $("donetop")].forEach(b => { let going = false; b.addEventListener("click", async () => { if (going) return; going = true; try { await sayDone(); } finally { going = false; } }); });
 // "Skip" (the menu's row, the details' button): the same second tap, said where it was touched
 async function skipStep() { await drained(); const j = await post("ignore"); if (!j.ok) return; closeAll(); if (j.ended) stop(j.message, j.office, "Ended"); else stop((j.message || "Skipped.") + " You will be told if it needs you again.", j.office); }
 function armed(btn, label, set, again) {
