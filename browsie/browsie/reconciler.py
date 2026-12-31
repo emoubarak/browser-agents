@@ -974,11 +974,11 @@ def run_forever(interval: float = 3.0) -> None:
                 from . import schedule
                 for tid in schedule.tick(con):   # due schedules become tasks (and launch wishes) before the launcher looks
                     print(f"scheduled task {tid} created", flush=True)
-                for tid in launcher.tick(con):
-                    print(f"claude started on task {tid}", flush=True)
                 from . import orchestrator   # a task said in plain words: read in a thread, created by the human's tap
                 for aid in orchestrator.tick(con):
                     print(f"reading ask {aid}", flush=True)
+                for tid in launcher.tick(con):
+                    print(f"claude started on task {tid}", flush=True)
             finally:
                 con.close()
         except Exception as exc:

@@ -678,3 +678,26 @@ def test_a_long_refused_text_comes_back_in_valid_html(bot, typed):
     assert len(re.sub(r"<[^>]*>", "", text).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")) <= 4096
     long = telegram._fit("<b>x</b><blockquote>" + "&amp;" * 5000 + "</blockquote>")
     assert long.endswith("…</blockquote>") and not re.search(r"&(?!amp;)", long)
+
+
+def test_a_written_yes_approves_the_text_just_read_only(bot, tmpdb):
+    tid = _to_sign(tmpdb)
+    bot.text("/menu")
+    bot.tap("✍️ pro")   # the text is on the screen
+    bot.tap("Change it")
+    bot.text("yes, post it")
+    assert get(tmpdb, tid)["signing"] == "sign"
+
+
+@pytest.mark.parametrize("kw,said", [({"careful": True}, "yes, post it"), ({}, "perfect"), ({}, "yes, post it")])
+def test_a_written_yes_shows_the_text_first_when_in_doubt(bot, tmpdb, monkeypatch, kw, said):
+    monkeypatch.setattr(human, "send_back", lambda *a: pytest.fail("not an instruction"))
+    tid = _to_sign(tmpdb, **kw)
+    bot.text("/menu")
+    bot.tap("✍️ pro")
+    bot.tap("Change it")
+    if not kw and said != "perfect":   # another text took its place since
+        tmpdb.execute("update tasks set seal=replace(seal, 'abab', 'cdcd') where id=?", (tid,))
+        tmpdb.commit()
+    bot.text(said)
+    assert get(tmpdb, tid)["signing"] == "" and "See you" in bot.last()[0]

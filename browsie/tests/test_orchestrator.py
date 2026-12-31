@@ -393,3 +393,44 @@ def test_a_reader_that_fails_is_said_in_plain_words():
     assert "not signed in" in orchestrator.said_plainly("Not logged in · Please run /login")
     assert "{" not in orchestrator.said_plainly('claude: {"a": 1}')
     assert orchestrator.said_plainly("no task found in the request") == "no task found in the request"
+
+
+@pytest.mark.parametrize("text", ["Find the cheapest travel book on https://books.toscrape.com and tell me its price", "Read my unread messages on LinkedIn", "Ouvre mon panier Vinted",
+                                  "What is the title of https://example.com", "Get my last invoice from OVH"])
+def test_an_obvious_request_is_read_by_no_model(profiles, text, monkeypatch):
+    monkeypatch.setattr(orchestrator, "complete", lambda *a, **k: pytest.fail("a model was asked"), raising=False)
+    assert orchestrator.obvious(profiles, text)
+    it = orchestrator.as_written(profiles, text, {})["items"][0]
+    assert it["goal"] == text and not it["cron"] and not it["run_at"]
+
+
+@pytest.mark.parametrize("text", ["Every Monday at 9:00, list the new flats in Lyon", "Post it tomorrow on X", "poste sur X ce soir", "Publica en X mañana", "post on X the 5th",
+                                  "publie sur X à dix-huit heures", "le 5 du mois télécharge la facture", "Find the price with sonnet", "only on example.com find the price",
+                                  "Find the price and also post it on X", "Open the site. Then read it", "find the price\npost it", "Finde den Preis auf amazon.de morgen",
+                                  "read the messages of pro", "run a test on the site", "post on X on mon", "open the site in a bit", "x" * 301,
+                                  "Post hello on my X", "Post hello on my X tmrw", "Read my X 2027-01-05", "lis mon X dans la soirée", "Post hello on my X, my LinkedIn, my Facebook",
+                                  "surveille mes messages Vinted", "Keep checking the price of the PS5", "Open my X but show me first", "find the price fortnightly", "ouvre X le quinze",
+                                  "trouve le prix et envoie un message", "read the price and buy it",
+                                  "Read my mail and archive it", "get me a taxi", "ouvre Vinted et mets en vente mon vélo"])
+def test_a_doubt_goes_to_the_reader(profiles, text):
+    assert not orchestrator.obvious(profiles, text)
+
+
+def test_the_time_picked_in_the_menu_is_never_lost(profiles):
+    aid = orchestrator.add(profiles, "Find the cheapest travel book on https://books.toscrape.com", "the back-office", {"go": True, "cron": "30 7 * * *"})
+    profiles.execute("update asks set status='en_cours' where id=?", (aid,))
+    profiles.commit()
+    orchestrator.process(aid, completer=lambda *a: pytest.fail("a model was asked"))
+    a = orchestrator.get(profiles, aid)
+    assert a["plan"]["items"][0]["cron"] == "30 7 * * *" and "07:30" in a["plan"]["items"][0]["when"] and not a["created"]   # one tap creates it
+    aid = orchestrator.add(profiles, "Post the bread of the day on my X", "the back-office", {"go": True, "cron": "30 7 * * *"})
+    profiles.execute("update asks set status='en_cours' where id=?", (aid,))
+    profiles.commit()
+
+    def down(*a):
+        raise Refused("no reader")
+    orchestrator.process(aid, completer=down)
+    a = orchestrator.get(profiles, aid)
+    assert not a["created"] and all(i["cron"] == "30 7 * * *" for i in (a["plan"] or {}).get("items", []))
+    with pytest.raises(Refused):
+        orchestrator.add(profiles, "x", "the back-office", {"cron": "99 7 * * *"})

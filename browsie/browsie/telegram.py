@@ -514,6 +514,15 @@ def task_sign_confirm(con, tid: int) -> tuple[str, list]:
     return text, _rows([_btn(f"✅ {seal['approve']}", "tGx", tid, seal["seen"], style="success")], more, last)
 
 
+def read_to_sign(con, st: dict, tid: int) -> tuple[str, list]:
+    """The same screen, and which text it showed: a « yes » typed after it approves that text and no other."""
+    from . import signing
+    out = task_sign_confirm(con, tid)
+    whole = any(str(b.get("callback_data", "")).split("|")[2:3] == ["tGx"] for row in out[1] for b in row if b)
+    st["read"] = [tid, signing.shown(_task_row(con, tid))["seen"]] if whole else None
+    return out
+
+
 def draft(con, st: dict) -> tuple[str, list]:
     """A task about to start: who does what. What the sentence said of its sites, level or connection is kept, and told."""
     d = st["draft"]
@@ -765,7 +774,7 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
             note = human.step_done(con, tid, "Telegram")
             return (*task(con, tid), _cap(note)[:190])
         if action == "tG":
-            return (*task_sign_confirm(con, tid), "")
+            return (*read_to_sign(con, st, tid), "")
         if action == "tGx":
             note = signing.request(con, tid, args[1], "Telegram", "phone")
             st["cheer"] = tid
@@ -824,10 +833,16 @@ def on_text(con, st: dict, text: str) -> tuple[str, list]:
 
 
 def _answer(con, st: dict, what: str | None, arg: str, text: str) -> tuple[str, list]:
-    from . import human, orchestrator
+    from . import human, orchestrator, signing
     if what == "followup":
         service.request_followup(con, int(arg), text, source="Telegram")
         return task(con, int(arg))
+    if what == "sendback" and (yes := signing.said_yes(text)) and (seal := signing.shown(_task_row(con, int(arg)))):
+        if st.get("read") == [int(arg), seal["seen"]] and yes == "yes" and signing.plain(seal):   # « yes, post it », under the text itself
+            signing.request(con, int(arg), seal["seen"], "Telegram", "phone")
+            st["cheer"] = int(arg)
+            return task(con, int(arg))
+        return read_to_sign(con, st, int(arg))   # not read yet, or worth a second look: the text, and its button
     if what == "sendback":   # a waiting task: running again, the AI takes it with the text (human.send_back)
         human.send_back(con, int(arg), text, "Telegram")
         return task(con, int(arg))

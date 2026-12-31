@@ -367,6 +367,31 @@ def shown(t) -> dict | None:
             "seen": p["digest"][:16], "approve": approve_label(p["button"]), "edit": bool(p.get("edit")), "text": t["typed"] if p.get("edit") else "", "shot": p.get("shot", "")}
 
 
+_YES = re.compile(r"""(?:(?:yes|yep|yeah|yup|ok|okay|oui|ouais|perfect|parfait|great|super|nickel|looks?\s+good|that'?s\s+good|c'?est\s+bon|all\s+good|lgtm|go(?:\s+ahead)?|vas[\s-]y|allez|c'?est\s+parti
+ |approved?|approuve[rz]?|i\s+approve|j'?approuve|(?:you\s+can\s+)?(?:please\s+)?(?:post|send|publish|submit|share)(?:\s+(?:it|this|that))?(?:\s+now)?
+ |(?:tu\s+peux\s+)?(?:publie[rz]?|poste[rz]?|envoie|envoyer|envoyez|partage[rz]?)(?:[\s-]+(?:le|la|les|[çc]a))?|do\s+it|please|thanks?(?:\s+you)?|merci|stp|svp)[\s,.!:;-]*)+""", re.I | re.X)
+
+
+# what makes it an order and no mere politeness: « c'est bon merci » is often a no, « yeah great » can be irony
+_ORDER = re.compile(r"\b(?:post|send|publish|submit|share)\s+(?:it|this|that|now)\b|\b(?:publie|poste|envoie|partage)[rz]?\b|\benvoye[rz]\b|\bapprov\w+|\bapprouve\w*|\bgo\s+ahead\b|\bvas[\s-]y\b|\bdo\s+it\b|\bc'?est\s+parti\b", re.I)
+_BARE = re.compile(r"(?:(?:yes|yep|yeah|yup|ok|okay|oui|ouais|go|lgtm)[\s,.!]*){1,2}(?:(?:please|post|send|publish|submit)[\s.!]*)?|(?:please[\s,]+)?(?:post|send|publish|submit)[\s.!]*", re.I)
+_POLITE = re.compile(r"(?:(?:please|thanks?(?:\s+you)?|merci|stp|svp)[\s,.!:;-]*)+", re.I)
+
+
+def said_yes(text: str) -> str:
+    """« yes » for a plain « yes, post it » with nothing else in it, « maybe » for a praise or a thank you (« perfect », « ok thanks »): asked once more.
+    "" for the rest, an instruction: « yes but shorter », « post it tomorrow », a question."""
+    text = re.sub(r"[’‘]", "'", (text or "").strip())
+    if not text or len(text) > 60 or not _YES.fullmatch(text) or _POLITE.fullmatch(text):
+        return ""
+    return "yes" if _ORDER.search(text) or _BARE.fullmatch(text) else "maybe"
+
+
+def plain(p: dict) -> bool:
+    """Read whole, no money, nothing erased, never pressed yet: a « yes » is enough. Otherwise it is asked once more."""
+    return not (p.get("careful") or p.get("cut") or p.get("again"))
+
+
 def clear(con, tid: int) -> None:
     """The task left `a_valider` another way (stopped, taken back by its agent): a signature still waiting is void."""
     if con.execute("select 1 from tasks where id=? and signing='pressing'", (tid,)).fetchone():
@@ -627,6 +652,8 @@ def run(tid: int) -> str:
             return f"task {tid}: pressed, not confirmed ({wrong}), {ms} ms"
         _close(con, tid, "done", url)
         site = urlparse(seen["url"]).hostname or "the site"
+        from . import memory
+        memory.sent(con, t, seen["button"], site, seen.get("who") or "", next((f["value"] for f in seen["fields"] if f["long"] and f["value"].strip()), ""))
         from .human import after_the_click
         written = con.execute("select result from tasks where id=?", (tid,)).fetchone()[0]
         if written:

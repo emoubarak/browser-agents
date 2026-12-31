@@ -2,6 +2,7 @@
 (`claude -p`, launcher.py), for a task the back-office asked it for. `admin jev` runs one jev step on an
 identity's worker and records it."""
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -601,10 +602,50 @@ def _went_on(con, tid: int) -> None:
         set_status(con, tid, "en_cours", f"resumed after {STEP_FR[t['status']]} ({t['detail'] or 'done by hand'})")
 
 
-def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", chosen: tuple[str, str] | None = None):
+@contextlib.contextmanager
+def _warming(tid: int, own: bool = False, timeout: float = 60):
+    """`admin warm N` holds this while it starts the task's browser; the run's first command waits for it instead of being refused."""
+    import fcntl
+    (DATA / "locks").mkdir(parents=True, exist_ok=True)
+    with open(DATA / "locks" / f"warm-{tid}.lock", "w") as f:
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(f, (fcntl.LOCK_EX if own else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if own or time.monotonic() > end:   # own: a command is there already. Stuck: the command does it itself, and says what is wrong
+                    yield False
+                    return
+                time.sleep(0.05)
+        yield True
+
+
+def cmd_warm(a) -> None:
+    """Start the browser a task will need, while its AI starts (launcher.warm). Only on a side already known from the request: a page of
+    a site nobody named is decided at its first read. It reads nothing, changes no status, and says nothing when it cannot."""
+    con = db.connect()
+    with _warming(a.id, own=True) as mine:
+        if not mine:
+            return
+        t = get_task(con, a.id)
+        urls = re.findall(r"https?://[^\s\"'<>)]+", t["goal"])
+        try:
+            side, why = egress.decide(con, t, urls or None)
+        except service.Refused:
+            return   # the run's own command says why
+        if side == egress.PENDING or (side == "home" and any(service.cooldown_left(con, f"https://{s}")[0] for s in egress.task_sites(t, urls))):
+            return
+        _prepare(con, a.id, urls, "read", (side, why), warm=True)[2].close()
+
+
+def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", chosen: tuple[str, str] | None = None, warm: bool = False):
     """The guard rails shared by `admin jev` and `admin read`: a live task, the side its pages are read on (egress.py; `chosen`:
     already decided, with its reason), its browser there up and reachable, that browser's lock. Returns (task, worker row,
     lock); the lock is held until the process exits. One command at a time drives a task, whichever of its two browsers."""
+    if not warm:
+        with _warming(tid):
+            pass
     t = get_task(con, tid)
     _refuse_ended(t)
     import fcntl
@@ -665,6 +706,8 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
     if msg:
         db.add_event(con, tid, "sync", msg)
         con.commit()
+    if warm:
+        return t, ident, lock
     if t["status"] == "en_attente":
         set_status(con, tid, "en_cours")
     elif t["status"] in WAITS and not agent_mode():   # done by hand without « C'est fait »: a pilot is back on it
@@ -2961,6 +3004,8 @@ def main() -> None:
     pk.add_argument("--create", action="store_true"); pk.add_argument("--json", action="store_true")
     pl = sub.add_parser("claude", help="run the task's harness (Claude Code, opencode or pi) on a task, as « Lancer avec » in the back-office does")
     pl.add_argument("id", type=int)
+    pw = sub.add_parser("warm", help="start the browser a task will need (a launched run does it by itself while its AI starts)")
+    pw.add_argument("id", type=int)
     pacc = sub.add_parser("account", help="the accounts an identity has, and the ones it is about to create (accounts.py): "
                           "an alias, a generated password, the guard rails that keep a fleet from looking like a farm")
     ac = pacc.add_subparsers(dest="action", required=True)
@@ -3029,7 +3074,7 @@ def main() -> None:
     {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "open": cmd_open, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
-     "egress": cmd_egress, "claude": cmd_claude, "schedule": cmd_schedule, "ask": cmd_ask,
+     "egress": cmd_egress, "claude": cmd_claude, "warm": cmd_warm, "schedule": cmd_schedule, "ask": cmd_ask,
      "account": cmd_account, "mail": cmd_mail, "phone": cmd_phone, "install": cmd_install, "uninstall": cmd_uninstall,
      "config": cmd_config, "status": cmd_status}[a.cmd](a)
 

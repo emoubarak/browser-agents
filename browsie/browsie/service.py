@@ -216,8 +216,11 @@ def shown_name(con, name: str) -> str:
 
 def set_client(con, name: str, client: str) -> str:
     client = re.sub(r"\s+", " ", client or "").strip()[:40]
+    before = con.execute("select name, client from identities where name=?", (name,)).fetchone()
     if not con.execute("update identities set client=? where name=? and parent is null", (client, name)).rowcount:
         raise Refused(f"unknown profile: {name!r}")
+    from . import memory
+    memory.renamed(con, client_of(before), client)
     con.commit()
     return client
 

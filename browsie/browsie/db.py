@@ -161,6 +161,9 @@ create table if not exists signatures (      -- each « Approve » the human tap
   source text not null, device text not null default '', asked_at real not null, done_at real,
   outcome text not null default '',            -- '' = asked | done | unsure | changed | gone | covered | refused | busy | error | dropped
   url text not null default '');               -- the page after the click
+create table if not exists memory (          -- what is kept from one task to the next (memory.py): the person's notes, and what was sent
+  id integer primary key autoincrement, kind text not null,   -- note | sent
+  client text not null default '', identity text not null default '', text text not null, task_id integer, at real not null);
 create table if not exists events (
   id integer primary key autoincrement, task_id integer not null references tasks(id),
   ts real not null, kind text not null, message text not null);

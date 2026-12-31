@@ -587,6 +587,7 @@ def launch_task(task_id: int, body: Launch | None = None):
 class Followup(BaseModel):
     text: str
     engine: str = ""   # '' = the engine of the task's last run
+    seen: str = ""     # the fingerprint of the text to approve that is on the screen: « yes, post it » means that one
 
 
 @app.post("/api/tasks/{task_id}/followup", status_code=202)
@@ -600,8 +601,12 @@ def followup_task(task_id: int, body: Followup):
 @app.post("/api/tasks/{task_id}/sendback")
 def send_back_task(task_id: int, body: Followup):
     """« Renvoyer à l'IA » on a waiting task: the text goes to the IA as a consigne, the task is « en cours » again
-    (human.send_back)."""
-    from . import human
+    (human.send_back). A plain « yes, post it » to the text on the screen is no instruction: nothing is done here, the page
+    goes on as if its button was pressed (`sure` false: it asks once more)."""
+    from . import human, signing
+    yes = body.seen and signing.said_yes(body.text)
+    if yes:
+        return {"id": task_id, "approve": body.seen, "sure": yes == "yes"}
     return {"id": task_id, "message": refused(human.send_back, task_id, body.text, "the back-office", body.engine)}
 
 
@@ -740,13 +745,15 @@ class NewAsk(BaseModel):
     depth: str = ""        # the form's level when it is not the default: used when the words say nothing
     go: bool = False       # start it by itself when it is a plain request (orchestrator.plain)
     parent: int | None = None   # a correction of that ask
+    cron: str = ""         # the time picked in the menu, for what the words ask
+    run_at: float | None = None
 
 
 @app.post("/api/asks", status_code=201)
 def create_ask(body: NewAsk):
     from . import orchestrator
     defaults = None if body.parent and not (body.identity or body.launch) else \
-        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "go": body.go}
+        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "go": body.go, "cron": body.cron, "run_at": body.run_at}
     return {"id": refused(orchestrator.add, body.text, "the back-office", defaults, body.parent)}
 
 
@@ -774,6 +781,43 @@ def pick_ask_account(aid: int, body: PickAccount):
     """The person's answer to « which account? »: a request that could start by itself starts on this tap."""
     from . import orchestrator
     return refused(orchestrator.choose_account, aid, body.item, body.identity)
+
+
+@app.get("/api/memory")
+def get_memory():
+    from . import memory
+    return refused(memory.everything)
+
+
+class Note(BaseModel):
+    text: str
+    client: str = ""   # "" = every task
+
+
+@app.post("/api/memory", status_code=201)
+def add_note(body: Note):
+    from . import memory
+    return {"id": refused(memory.add, body.text, body.client)}
+
+
+@app.put("/api/memory/{mid}")
+def change_note(mid: int, body: Note):
+    from . import memory
+    refused(memory.change, mid, body.text)
+    return {"id": mid}
+
+
+@app.delete("/api/memory/{mid}")
+def erase_note(mid: int):
+    from . import memory
+    return {"erased": refused(memory.erase, mid)}
+
+
+@app.delete("/api/memory")
+def erase_memory():
+    """The person's « Erase everything »: every note and everything kept of what was sent. The conversations stay."""
+    from . import memory
+    return {"erased": refused(memory.erase)}
 
 
 @app.get("/api/accounts")

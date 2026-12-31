@@ -61,6 +61,13 @@ def online_machine(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_browser_warmed(monkeypatch):
+    """A run starts its browser in a process of its own (launcher.warm): never a real one in a test."""
+    from browsie import launcher
+    monkeypatch.setattr(launcher, "warm", lambda t: None)
+
+
+@pytest.fixture(autouse=True)
 def no_translation_by_default(monkeypatch):
     """The take-over page's translator (translate.py) never starts in a test unless the test asks for it: no CDP connection,
     no OpenRouter key read, no model call."""

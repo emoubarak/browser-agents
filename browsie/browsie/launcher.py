@@ -22,7 +22,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import db, logins, net, passwords
+from . import db, logins, memory, net, passwords
 from . import sample
 from .bash_guard import AGENT_DENIED
 from .runtime import CODE, DATA, HOME
@@ -831,6 +831,11 @@ QUICK = """- QUICK level: do what is asked and stop as soon as it is done. A sea
 # The last line is what the back-office DISPLAYS as the run's summary: English, for the user (the user, 2026-11-21), except a
 # text written for another audience (post, message, reply), which keeps that audience's language.
 TAIL = """- check before `termine`, as the skill says;
+- several pages whose addresses you know: ONE `bin/admin read {tid} URL1 URL2...`, never one command per page;
+- the typed data of a result (`--data @FILE.json`, no need for `--help`): {{"kind": "value", "value": 12.5, "unit": "€", "label": "...", "url": "..."}},
+  {{"kind": "list", "items": [{{"title": "...", "price": 12, "url": "..."}}]}}, {{"kind": "record", "fields": {{"title": "..."}}, "url": "..."}},
+  {{"kind": "action", "done": "...", "url": "..."}} or {{"kind": "verdict", "answer": "...", "reasons": ["..."]}}; each also takes "sources" and "missing";
+- once `bin/admin task set` has answered, the task is over: do not read it back, write your summary;
 - note the important decisions with `bin/admin task log {tid} "..."`.
 - every product, listing, offer or place named in the result carries its own link, as Markdown on its name
   (`[Uisebrt folding bathtub L](https://…)`, in a table too): its page, else the page where it appears, and say which
@@ -920,6 +925,31 @@ _BYPASSED = """- APPROVALS ARE OFF: the user chose « Bypass all approvals ». I
 """
 
 
+SKILL_ABOVE = "Follow the browsie skill (above, already loaded: do not load or read it again)."
+
+
+def standing(con, t) -> str:
+    """What `task show` would say of a task nobody has worked on yet: the run starts on the site instead of asking (2 s and one
+    model turn, measured on 31/12/2026). "" once something was done: the run then looks at it itself."""
+    if t["status"] != "en_attente" or con.execute("select 1 from events where task_id=? and kind in ('read','jev','result','consigne')", (t["id"],)).fetchone():
+        return ""
+    notes = [r[0] for r in con.execute("select message from events where task_id=? and kind='note' order by id", (t["id"],))]
+    return (f"Nothing was done on it yet, `bin/admin task show {t['id']}` would say no more: go straight to the site."
+            + "".join(f"\n- {n}" for n in notes) + "\n").replace("{", "{{").replace("}", "}}")
+
+
+def warm(t) -> "subprocess.Popen | None":
+    """The task's browser starts while the AI does, not after its first command (`admin warm N`: 3 s, measured on 31/12/2026)."""
+    env = {**os.environ, "BROWSIE_HOME": str(HOME), "BROWSIE_LAUNCHED": str(t["id"])}
+    for k in ("BROWSIE_AGENT", "BROWSIE_GUARD_REQUIRED", "BROWSIE_TICK"):
+        env.pop(k, None)
+    try:
+        return subprocess.Popen([str(CODE / "bin" / "admin"), "warm", str(t["id"])], cwd=HOME, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return None   # the first command starts it, as before
+
+
 def rules_for(engine: str, level: str) -> str:
     """The run's rules for one engine and one level of depth (depth.py): « fond » carries DEPTH, « rapide » QUICK, « normal »
     neither. With approvals bypassed, the run makes the final click itself."""
@@ -968,7 +998,7 @@ def _alive(tid: int) -> bool:
 
 
 TALK_S = 5   # how long a run may still talk once its task has ended, when an instruction waits (end_talk)
-TASK_COMMANDS = (b"claude", b"read", b"jev", b"run")   # the `admin` commands that drive a task
+TASK_COMMANDS = (b"claude", b"warm", b"read", b"jev", b"run")   # the `admin` commands that drive a task
 
 
 def _is_ours(proc: Path, argv: list[bytes], i: int) -> bool:
@@ -1739,12 +1769,14 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     minutes = max_minutes(level)
     if followup:
         detail = f", {t['detail']}" if t["detail"] else ""
-        prompt = ((FOLLOW if sid else FOLLOW_FRESH) + rules).format(tid=tid, identity=t["identity"], goal=t["goal"],
+        with contextlib.closing(db.connect()) as c:
+            kept = ("\n" + memory.told(c, t["identity"], sent=False)).rstrip("\n") + "\n"   # « make it shorter » is a rewrite: the notes hold there too
+        prompt = ((FOLLOW if sid else FOLLOW_FRESH) + kept + rules).format(tid=tid, identity=t["identity"], goal=t["goal"],
                                                                     home=HOME, status=t["status"], detail=detail,
                                                                     text=followup, inbox=inbox(tid))
     else:
         with contextlib.closing(db.connect()) as c:
-            whose = logins.told(c, t["identity"])
+            whose = logins.told(c, t["identity"]) + memory.told(c, t["identity"], again=str(t["created_by"] or "").startswith("schedule:")) + standing(c, t)
         prompt = (GOAL + whose + rules).format(tid=tid, identity=t["identity"], goal=t["goal"], home=HOME, inbox=inbox(tid))
     if passwords.HIDDEN in t["goal"]:
         prompt = NO_PASSWORD + prompt
@@ -1769,6 +1801,9 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         else:
             env[k] = v
     h = harness(engine)
+    if h in ("opencode", "pi") and SKILL.is_file():   # they would spend their first turn loading it
+        # without its header: a message that starts with « --- » is read as an option of the command
+        prompt = re.sub(r"\A---\n.*?\n---\n\s*", "", SKILL.read_text(encoding="utf-8"), flags=re.S) + "\n\n---\n\n" + prompt.replace("Follow the browsie skill (in your system prompt).", SKILL_ABOVE)
     if h in ("opencode", "pi", "agy"):   # their own shell and file tools on this machine: guarded like Claude Code's (#3)
         for k, v in guard_env(tid, t["identity"]).items():
             if v is None:
@@ -1776,6 +1811,7 @@ def _run(t, followup: str = "", sid: str = "") -> int:
             else:
                 env[k] = v
     if h == "opencode":
+        env["OPENCODE_BRIDGE"] = "0"   # the user's own hooks and MCP servers: a run may use none, and they cost 2 s at each start
         env.update(opencode_skills_env(t["identity"]))
         env.update(opencode_guard_env(tid, env, t["identity"]))
     elif h == "pi":
@@ -1784,6 +1820,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
             raise RuntimeError("node not found, `pi` cannot start: set PI_NODE_BIN in .env "
                                "(node's folder) or install a node on the service's PATH")
     t0 = time.monotonic()
+    if h != sample.ENGINE and not t["worker"]:
+        warm(t)
     base = command(tid, engine, t["identity"])
     if h == "claude" and sid:
         base = base + ["--resume", sid]

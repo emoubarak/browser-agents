@@ -233,6 +233,9 @@ def finish(con, tid: int, source: str) -> str:
         click = final_click(t)
         why = f"click “{click}” done by hand" if click else "last click done by hand"
         result = f"Done by hand by you ({t['detail'] or why})." if not t["result"] else after_the_click(t["result"], click) if click else ""
+        if click:
+            from . import memory
+            memory.sent(con, t, click)
     else:
         why, result = "result approved by you", ""
     con.execute("update tasks set wish='termine', detail=?, result=iif(?='', result, ?), updated_at=? where id=?",

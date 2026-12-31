@@ -683,6 +683,20 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .picker-search:focus { outline: none; border-color: var(--fg-muted); }
 .opt-block { display: flex; flex-direction: column; gap: 6px; }
 .opt-lbl { font-size: 12px; font-weight: 500; color: var(--fg-muted); }
+.when { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.when-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.when-days .skill-chip { padding: 5px 8px; }
+.when-at { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: var(--fg-muted); }
+.when-at label { display: inline-flex; align-items: center; gap: 8px; }
+.when-at .set-input { width: auto; font-variant-numeric: tabular-nums; }
+.when-at [data-when-dom] { width: 68px; }
+.mem-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.mem-add #mem-text { flex: 1 1 240px; width: auto; }
+.mem-add .picker-btn { height: 32px; }
+.mem-text { font-size: 14px; color: var(--fg); overflow-wrap: anywhere; }
+.mem-sent > summary { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-muted); cursor: pointer; list-style: none; }
+.mem-sent > summary::-webkit-details-marker { display: none; }
+.mem-sent[open] > summary .ic { transform: rotate(90deg); }
 .seg-fit { align-self: flex-start; }
 .seg-btn:disabled { opacity: .45; cursor: not-allowed; }
 .opt-note { font-size: 12px; color: var(--fg-dim); line-height: 1.4; }
@@ -1305,6 +1319,7 @@ body.in-hub #btn-theme-set { display: none; }
   .shell.mob-show-sidebar .sidebar { display: flex; }
   .shell.mob-show-sidebar .stage { display: none; }
   .sb-footer, .sb-primary .nav-row { display: none; }
+  .sb-primary #nav-memory { display: flex; }   /* the one that is not in the bar below */
   .sb-search { height: 44px; margin: 0; }
   .sb-search input { font-size: 16px; }
   .client-chip { height: 44px; padding: 0 16px; font-size: 14px; }
@@ -1382,6 +1397,9 @@ body.in-hub #btn-theme-set { display: none; }
   .out-kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .picker-menu,
   .picker-menu.down { left: 0; right: auto; min-width: 0; width: min(320px, calc(100vw - 28px)); }
+  .composer-inline .composer { position: relative; }
+  .composer-inline .picker { position: static; }   /* its menu opens under the box, never past the edge of the phone */
+  .composer-inline .picker-menu.down { left: 0; right: 0; width: auto; max-width: none; }
   .calm-strip { padding: 10px 14px; gap: 8px; flex-wrap: nowrap; }
   .calm-strip .btn { flex: none; padding: 0 8px; }
 }

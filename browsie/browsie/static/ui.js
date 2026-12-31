@@ -148,6 +148,8 @@ const state = {
   loaded: false,
   listed: false,                // the list on the left has its first answer
   online: true,
+  memory: { notes: [], sent: [], clients: [] },
+  memoryDraft: { text: "", client: "" },
   screen: "new",                // "new" | "thread" | "plans" | "room" (accounts) | "agent" (one browser) | "settings"
   prevScreen: { screen: "new", agent: null },
   selectedAgent: null,
@@ -237,7 +239,7 @@ const state = {
   composer: {
     engine: "",
     full: false,
-    repeat: "once",
+    when: { kind: "now", at: "09:00", days: [], dom: 1, date: "" },
     egress: "",   // "" = the agent's choice, else the one of Settings (undercoverDefault)
     sites: "",
     quiet: false,
@@ -555,12 +557,15 @@ function ownDetail(t, label = "") {
   return rest ? rest[0].toUpperCase() + rest.slice(1) : "";
 }
 
+// a run with nothing to tell yet: its browser starts with it, then the first page loads
+const startingLine = (t) => (t.status === "en_attente" ? "Opening its browser..." : t.status === "en_cours" ? "Loading the page..." : "Working...");
+
 // The one sentence of a card: what you have to do, else what is going on
 export function cardLine(t, eff) {
   if (eff.stopping) return eff.label;
   if (eff.failed) return t.launch_error || ownDetail(t, eff.label) || "It stopped with an error.";
   if (eff.key === "paused_limit") return `Usage limit reached. It resumes at ${t.launch_waiting_until}.`;
-  if (eff.running) return t.last_step?.text || "Working...";
+  if (eff.running) return t.last_step?.text || startingLine(t);
   if (eff.key === "starting") return "Starting...";
   if (eff.key === "waiting_cli") return "Not started yet.";
   if (eff.paused) return "Paused: no AI is working on it.";
@@ -692,6 +697,27 @@ function openSignText({ title, note, value, reasons = [], ok, tone = "pri", empt
   showModalClean(dlg);
 }
 
+// « Approve », pressed or written in the conversation. `sure`: false when the words were only praise.
+function signTask(id, seen, sure, reload, busy = () => {}) {
+  const folded = $$(`details.sign-more[data-det-key^="sign-${id}-"]:not([open])`);
+  if (folded.length) {   // nobody approves the half of a text
+    folded.forEach((d) => { d.open = true; });
+    folded[0].scrollIntoView({ block: "start" });
+    toast("There is more to read. Read it to the end, then approve.");
+    return;
+  }
+  const s = findTaskById(id)?.human?.sign;
+  const send = async () => {
+    busy();
+    try { const r = await apiCall("POST", `/api/tasks/${id}/sign`, { seen }); toast(r?.message || "Done"); } catch (err) { toast(err.message); }
+    await reload();
+  };
+  const mind = s && [s.careful && "This may spend money or erase something.", s.cut && "There is more on the page than shown here.",
+    s.again && "It was already pressed once and the site did not confirm it: this sends it again."].filter(Boolean).join(" ");
+  if (s && (mind || !sure)) confirmAction(`${s.approve}?`, `Browsie presses it on ${s.site}. ${mind}`.trim(), send, "Approve", "pri");
+  else send();
+}
+
 let signEyes = null;
 function bindSign(root, reload) {
   signEyes?.disconnect();
@@ -703,12 +729,7 @@ function bindSign(root, reload) {
   };
   root.querySelectorAll("[data-sign]").forEach((b) => b.addEventListener("click", () => {
     if (signJustMoved()) return;
-    const id = Number(b.dataset.sign), s = findTaskById(id)?.human?.sign;
-    const send = async () => { b.disabled = true; await post(`/api/tasks/${id}/sign`, { seen: b.dataset.seen }); await reload(); };
-    const mind = s && [s.careful && "This may spend money or erase something.", s.cut && "There is more on the page than shown here.",
-      s.again && "It was already pressed once and the site did not confirm it: this sends it again."].filter(Boolean).join(" ");
-    if (mind) confirmAction(`${s.approve}?`, `Browsie presses it on ${s.site}. ${mind}`, send, "Approve", "pri");
-    else send();
+    signTask(Number(b.dataset.sign), b.dataset.seen, true, reload, () => { b.disabled = true; });
   }));
   root.querySelectorAll("[data-sign-all]").forEach((b) => b.addEventListener("click", () => {
     if (signJustMoved()) return;
@@ -1306,6 +1327,7 @@ function syncHash(push = false) {
   if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}${state.composer.account ? `/${encodeURIComponent(state.composer.account)}` : ""}` : "#new";
   else if (state.screen === "thread" && state.selectedTaskId) target = `#tasks/${state.selectedTaskId}`;
   else if (state.screen === "plans") target = "#scheduled";
+  else if (state.screen === "memory") target = "#memory";
   else if (state.screen === "room") target = "#accounts";
   else if (state.screen === "settings") target = "#settings";
   else if (state.screen === "agent" && state.selectedAgent) target = `#agent/${encodeURIComponent(state.selectedAgent)}`;
@@ -1358,6 +1380,10 @@ async function applyInitialHash(fromInitial = false) {
   } else if (h === "#scheduled") {
     state.screen = "plans";
     state.mobShowSidebar = false;
+  } else if (h === "#memory") {
+    state.screen = "memory";
+    state.mobShowSidebar = false;
+    await refreshMemory().catch(() => {});
   } else if (h === "#accounts" || h === "#profiles") {
     state.screen = "room";
     state.mobShowSidebar = false;
@@ -1377,6 +1403,7 @@ async function navigateTo(screen) {
   state.mobShowSidebar = false;
   syncHash(push);
   render();
+  if (screen === "memory") { await refreshMemory().catch(() => {}); render(); }
   if (screen === "settings") {
     await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
     render();
@@ -1484,6 +1511,7 @@ function updateSidebarChrome() {
   $("#mob-list-dot").classList.toggle("hidden", !needsTasks().length && !lostSessions().length);
   $("#nav-room").classList.toggle("active", state.screen === "room" || state.screen === "agent");
   $("#nav-plans").classList.toggle("active", state.screen === "plans");
+  $("#nav-memory").classList.toggle("active", state.screen === "memory");
   $("#nav-settings").classList.toggle("active", state.screen === "settings");
   updateHostLed();
 
@@ -2140,7 +2168,7 @@ function renderNewTaskComposer(targetProfileName) {
   const activeChips = [];
   if (state.composer.full && hasMyClaudeVariant(state.composer.engine)) activeChips.push({ key: "full", label: "My Claude" });
   if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
-  if (!isAuto && state.composer.repeat !== "once") activeChips.push({ key: "repeat", label: state.composer.repeat === "daily" ? "Daily" : "Weekdays" });
+  if (state.composer.when.kind !== "now") activeChips.push({ key: "when", label: whenSay(state.composer.when) });
   if (!isAuto && state.composer.egress) activeChips.push({ key: "egress", label: `Undercover: ${undercoverLabel(state.composer.egress)}` });
   if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
   if (state.composer.quiet) activeChips.push({ key: "quiet", label: "No phone alert" });
@@ -2182,17 +2210,13 @@ function renderNewTaskComposer(targetProfileName) {
                 ${icon("tune", "sm")}<span>Options</span>
               </button>
               <div class="picker-menu opts-panel down" data-keep-open>
+                <div class="opt-block">
+                  <span class="opt-lbl">When</span>
+                  ${renderWhen(state.composer.when)}
+                </div>
                 ${isAuto ? `
-                  <p class="opt-note">Say it in your request: “every Monday at 9:00”, “only on example.com”, “quickly”.</p>
+                  <p class="opt-note">You can also say it in your request: “every Monday at 9:00”, “only on example.com”, “quickly”.</p>
                 ` : `
-                  <div class="opt-block">
-                    <span class="opt-lbl">Schedule</span>
-                    <div class="seg-group" role="radiogroup" aria-label="Schedule">
-                      ${[["once", "Once"], ["daily", "Daily 09:00"], ["weekdays", "Weekdays"]].map(([id, lbl]) => `
-                        <button type="button" class="seg-btn${state.composer.repeat === id ? " active" : ""}" data-pick-repeat="${id}">${lbl}</button>
-                      `).join("")}
-                    </div>
-                  </div>
                   <div class="opt-block">
                     <span class="opt-lbl">Allowed sites (optional)</span>
                     <input class="set-input" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
@@ -2259,7 +2283,7 @@ function renderThreadReplyComposer(t) {
   const running = t.launch === "en_cours" && eff.running;
   const effectiveEngine = running ? (t.launch_engine || composerEngine()) : composerEngine();
   const placeholder = waiting
-    ? "Hand back to the AI with an instruction..."
+    ? (t.human?.sign ? "Say “yes, post it”, or what to change..." : "Hand back to the AI with an instruction...")
     : running
       ? "Queue a follow-up instruction for after this turn..."
       : eff.failed
@@ -2612,7 +2636,7 @@ function renderThreadScreen() {
   const lastSaid = lastTurnStepRows.filter((r) => !/^Internet exit/.test(r.msg)).pop();   // which way it goes out is a detail: it stays in the steps
   const liveStepLine = lastSaid
     ? lastSaid.msg
-    : (lastTurn && !lastTurn.isInitial ? "Your instruction is waiting for the AI..." : (t.last_step?.text || ""));
+    : (lastTurn && !lastTurn.isInitial ? "Your instruction is waiting for the AI..." : (t.last_step?.text || (eff.running ? startingLine(t) : "")));
   const workingTitle = eff.queued
     ? (t.launch_waiting_until ? `Paused until ${t.launch_waiting_until}` : "Starting...")
     : "Working...";
@@ -2942,16 +2966,185 @@ async function saveAccount(e) {
   } catch (err) { toast(err.message); } finally { btn.disabled = false; }
 }
 
+// ---------- WHEN: ONE CHOICE OF TIME, IN THE REQUEST AND ON A SCHEDULED TASK ----------
+const WEEK = [["1", "Mon"], ["2", "Tue"], ["3", "Wed"], ["4", "Thu"], ["5", "Fri"], ["6", "Sat"], ["0", "Sun"]];
+const DAY_NAMES = { 0: "Sunday", 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday" };
+const pad2 = (n) => String(n).padStart(2, "0");
+const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const whenNew = () => ({ kind: "now", at: "09:00", days: [], dom: 1, date: "" });
+
+function whenOf(r) {
+  const w = whenNew();
+  if (!r.cron) { const d = new Date(r.run_at * 1000); return { ...w, kind: "once", at: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`, date: isoDay(d) }; }
+  const [mi, h, dom, mo, dow] = r.cron.split(/\s+/);
+  if (!/^\d+$/.test(mi) || !/^\d+$/.test(h || "") || mo !== "*") return { ...w, kind: "other" };
+  w.at = `${pad2(h)}:${pad2(mi)}`;
+  if (dom === "*" && dow === "*") return { ...w, kind: "daily" };
+  if (dow === "*" && /^\d+$/.test(dom)) return { ...w, kind: "monthly", dom: Number(dom) };
+  const days = dow.split(",").flatMap((x) => { const m = x.match(/^(\d)(?:-(\d))?$/); return m ? Array.from({ length: Number(m[2] ?? m[1]) - Number(m[1]) + 1 }, (_, i) => String((Number(m[1]) + i) % 7)) : ["?"]; });
+  return dom === "*" && !days.includes("?") ? { ...w, kind: "weekly", days: [...new Set(days)] } : { ...w, kind: "other" };
+}
+
+const whenDays = (w) => WEEK.filter(([d]) => w.days.includes(d)).map(([d]) => d);
+function whenSay(w) {
+  if (w.kind === "daily") return `Every day at ${w.at}`;
+  if (w.kind === "weekly") { const d = whenDays(w); return `${d.length === 7 ? "Every day" : d.join() === "1,2,3,4,5" ? "Monday to Friday" : d.map((x) => DAY_NAMES[x].slice(0, 3)).join(", ")} at ${w.at}`; }
+  if (w.kind === "monthly") return `Day ${w.dom} of every month at ${w.at}`;
+  if (w.kind === "once") return `${new Date(`${w.date}T12:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} at ${w.at}`;
+  return "Now";
+}
+function whenBody(w) {
+  const [h, m] = w.at.split(":").map(Number);
+  if (w.kind === "once") return { cron: "", run_at: new Date(`${w.date}T${w.at}`).getTime() / 1000 };
+  return { cron: `${m} ${h} ${w.kind === "monthly" ? w.dom : "*"} * ${w.kind === "weekly" ? whenDays(w).join(",") : "*"}` };
+}
+function whenWrong(w) {
+  if (w.kind === "other") return "Pick when first.";
+  if (!/^\d\d:\d\d$/.test(w.at)) return "Pick a time.";
+  if (w.kind === "weekly" && !w.days.length) return "Pick at least one day.";
+  if (w.kind === "once" && !(new Date(`${w.date}T${w.at}`).getTime() > Date.now())) return "This time has passed. Pick a later one.";
+  return "";
+}
+
+function renderWhen(w, now = true) {
+  const kinds = [...(now ? [["now", "Now"]] : []), ["once", "Once"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]];
+  return `
+    <div class="when" data-when>
+      <div class="seg-group" role="radiogroup" aria-label="When">
+        ${kinds.map(([id, lbl]) => `<button type="button" class="seg-btn${w.kind === id ? " active" : ""}" role="radio" aria-checked="${w.kind === id}" data-when-kind="${id}">${lbl}</button>`).join("")}
+      </div>
+      ${w.kind === "weekly" ? `<div class="when-days" role="group" aria-label="Days">${WEEK.map(([d, lbl]) => `<button type="button" class="skill-chip${w.days.includes(d) ? " active" : ""}" aria-pressed="${w.days.includes(d)}" data-when-day="${d}">${lbl}</button>`).join("")}</div>` : ""}
+      ${["now", "other"].includes(w.kind) ? "" : `
+        <div class="when-at">
+          ${w.kind === "once" ? `<label>On <input type="date" class="set-input" data-when-date value="${esc(w.date)}" min="${isoDay(new Date())}"></label>` : ""}
+          ${w.kind === "monthly" ? `<label>On day <input type="number" class="set-input" data-when-dom value="${w.dom}" min="1" max="31" inputmode="numeric"></label>` : ""}
+          <label>At <input type="time" class="set-input" data-when-at value="${esc(w.at)}"></label>
+        </div>
+        ${w.kind === "monthly" && w.dom > 28 ? `<p class="opt-note">Months without a day ${w.dom} are skipped.</p>` : ""}`}
+    </div>`;
+}
+
+function bindWhen(root, w, redraw, typed = () => {}) {
+  const box = $("[data-when]", root);
+  if (!box) return;
+  box.querySelectorAll("[data-when-kind]").forEach((b) => b.addEventListener("click", () => {
+    w.kind = b.dataset.whenKind;
+    if (w.kind === "once" && !w.date) {   // the next time that hour comes
+      const today = isoDay(new Date());
+      w.date = new Date(`${today}T${w.at}`).getTime() > Date.now() ? today : isoDay(new Date(Date.now() + 864e5));
+    }
+    if (w.kind === "weekly" && !w.days.length) w.days = [String(new Date().getDay())];
+    redraw();
+  }));
+  box.querySelectorAll("[data-when-day]").forEach((b) => b.addEventListener("click", () => {
+    const d = b.dataset.whenDay;
+    w.days = w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d];
+    redraw();
+  }));
+  const on = (sel, put) => $(sel, box)?.addEventListener("input", (e) => { put(e.target.value); typed(); });   // no redraw: the field keeps its cursor
+  on("[data-when-at]", (v) => { w.at = v; });
+  on("[data-when-date]", (v) => { w.date = v; });
+  on("[data-when-dom]", (v) => { w.dom = Math.min(31, Math.max(1, Math.round(Number(v)) || 1)); });
+}
+
+function openWhen(r) {
+  const dlg = $("#modal-when"), body = $("#wh-body"), ok = $("#wh-ok"), w = whenOf(r);
+  $("#wh-goal").textContent = taskTitle(r.goal);
+  $("#wh-note").textContent = w.kind === "other" ? `Today: ${r.when}.` : "";
+  const draw = () => { body.innerHTML = renderWhen(w, false); bindWhen(body, w, draw); };
+  draw();
+  ok.onclick = async () => {
+    const wrong = whenWrong(w);
+    if (wrong) { toast(wrong); return; }
+    ok.disabled = true;
+    try {
+      await apiCall("PATCH", `/api/schedules/${r.id}`, whenBody(w));
+      dlg.close();
+      await refreshSchedules();
+      render();
+      toast(`${whenSay(w)}${r.enabled ? "" : ", still paused"}`);
+    } catch (err) { toast(err.message); } finally { ok.disabled = false; }
+  };
+  showModalClean(dlg);
+}
+
+// ---------- SCREEN: WHAT BROWSIE REMEMBERS ----------
+async function refreshMemory() { state.memory = await getJson("/api/memory"); }
+
+function renderMemoryScreen() {
+  const m = state.memory, q = state.memoryDraft;
+  const names = [...new Set([...m.clients, ...m.notes.map((n) => n.client), ...m.sent.map((s) => s.client)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const has = m.notes.length || m.sent.length;
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const erase = (r) => `<button type="button" class="icon-btn" data-mem-erase="${r.id}" title="Erase" aria-label="Erase “${esc(r.text.slice(0, 60))}”">${icon("trash", "sm")}</button>`;
+  const group = (name) => {
+    const notes = m.notes.filter((n) => n.client === name), sent = m.sent.filter((s) => s.client === name);
+    if (!notes.length && !sent.length) return "";
+    return `
+      <section class="set-card">
+        ${names.length ? `<div class="set-card-head"><h2>${esc(name || "Every task")}</h2></div>` : ""}
+        ${notes.length ? `<div class="flat-list">${notes.map((n) => `
+          <div class="flat-row"><div class="flat-row-info"><div class="mem-text">${esc(n.text)}</div></div>
+            <div class="acct-acts"><button type="button" class="btn subtle sm" data-mem-edit="${n.id}">Edit</button>${erase(n)}</div></div>`).join("")}</div>` : ""}
+        ${sent.length ? `<details class="mem-sent" data-det-key="mem-${esc(name)}"${notes.length ? "" : " open"}><summary>${icon("chevron-right", "sm")}<span>Already sent (${sent.length})</span></summary>
+          <div class="flat-list">${sent.slice(0, 100).map((s) => `
+          <div class="flat-row"><div class="flat-row-info"><div class="mem-text">${esc(s.text)}</div><div class="hc-detail">${day(s.at)}</div></div>
+            <div class="acct-acts"><button type="button" class="btn ghost sm" data-open-thread="${s.task_id}">Open</button>${erase(s)}</div></div>`).join("")}</div></details>` : ""}
+      </section>`;
+  };
+  return `
+    <header class="view-head flat"><div class="vh-row"><div class="vh-left"><div>
+      <h1 class="vh-title">Memory</h1>
+      <div class="vh-sub">What Browsie keeps in mind for every new task.</div>
+    </div></div>${has ? `<div class="vh-right"><button type="button" class="btn ghost danger sm" id="btn-mem-all">Erase everything</button></div>` : ""}</div></header>
+    <div class="feed-scroll"><div class="feed-inner">
+      <form class="mem-add" id="form-memory">
+        <input class="set-input" id="mem-text" maxlength="400" value="${esc(q.text)}" placeholder="Never use an emoji in a post" aria-label="Something to remember" autocomplete="off">
+        ${names.length ? `<div class="picker" id="picker-mem">
+          <button type="button" class="picker-btn" data-picker-toggle="picker-mem" aria-haspopup="listbox" aria-expanded="false"><span>${q.client ? `For ${esc(q.client)}` : "For every task"}</span>${icon("chevron-down", "sm")}</button>
+          <div class="picker-menu down" role="listbox" aria-label="For which client">${["", ...names].map((n) => `
+            <button type="button" class="picker-opt ${n === q.client ? "active" : ""}" role="option" aria-selected="${n === q.client}" data-mem-client="${esc(n)}"><span>${n ? `For ${esc(n)}` : "For every task"}</span></button>`).join("")}</div>
+        </div>` : ""}
+        <button type="submit" class="btn pri">Remember</button>
+      </form>
+      ${has ? ["", ...names].map(group).join("")
+        : `<div class="calm-empty"><h3>Nothing yet</h3><p>Write a habit above. What you approve and send is added here by itself, so that nothing goes out twice.</p></div>`}
+    </div></div>`;
+}
+
+function bindMemory(stage) {
+  const act = async (fn, said) => { try { await fn(); await refreshMemory(); render(); toast(said); return true; } catch (err) { toast(err.message); return false; } };
+  $("#mem-text", stage)?.addEventListener("input", (e) => { state.memoryDraft.text = e.target.value; });
+  stage.querySelectorAll("[data-mem-client]").forEach((b) => b.addEventListener("click", () => { state.memoryDraft.client = b.dataset.memClient; closeAllPickers(); render(); $("#mem-text", $("#stage"))?.focus(); }));
+  $("#form-memory", stage)?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = state.memoryDraft.text.trim(), client = state.memoryDraft.client;
+    if (!text) { $("#mem-text", stage).focus(); return; }
+    state.memoryDraft.text = "";
+    if (!await act(() => apiCall("POST", "/api/memory", { text, client }), "Remembered")) { state.memoryDraft.text = text; render(); }
+  });
+  stage.querySelectorAll("[data-mem-edit]").forEach((b) => b.addEventListener("click", () => {
+    const n = state.memory.notes.find((x) => x.id === Number(b.dataset.memEdit));
+    if (n) openSignText({ title: "Edit the note", note: n.client ? `For ${n.client}` : "For every task", value: n.text, ok: "Save", onSend: (text) => act(() => apiCall("PUT", `/api/memory/${n.id}`, { text }), "Saved") });
+  }));
+  stage.querySelectorAll("[data-mem-erase]").forEach((b) => b.addEventListener("click", () => act(() => apiCall("DELETE", `/api/memory/${b.dataset.memErase}`), "Erased")));
+  $("#btn-mem-all", stage)?.addEventListener("click", () => {
+    const n = state.memory.notes.length, s = state.memory.sent.length;
+    confirmAction("Erase everything?", `${n} ${n === 1 ? "note" : "notes"} and ${s} ${s === 1 ? "line" : "lines"} of what was sent. Your tasks and accounts stay.`, () => act(() => apiCall("DELETE", "/api/memory"), "Memory erased"), "Erase everything");
+  });
+}
+
 // ---------- SCREEN: WHAT COMES BACK BY ITSELF ----------
 function renderPlanRow(r) {
   return `
     <div class="flat-row">
       <div class="flat-row-info">
         <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
-        <div class="hc-detail">${esc(r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${r.enabled ? "" : ", paused"}</div>
+        <div class="hc-detail">${esc(r.cron ? r.when : r.run_at ? whenSay(whenOf(r)) : r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${r.enabled ? "" : ", paused"}</div>
       </div>
       <div class="acct-acts">
         ${r.last_task ? `<button type="button" class="btn ghost sm" data-open-thread="${r.last_task}">Last one</button>` : ""}
+        <button type="button" class="btn subtle sm" data-time-sched="${r.id}">Change time</button>
         <button type="button" class="btn subtle sm" data-run-sched="${r.id}">Run now</button>
         <button type="button" class="btn subtle sm" data-toggle-sched="${r.id}" data-sched-en="${r.enabled ? "1" : "0"}">${r.enabled ? "Pause" : "Resume"}</button>
         <button type="button" class="icon-btn" data-del-sched="${r.id}" title="Delete" aria-label="Delete “${esc(taskTitle(r.goal))}”">${icon("trash", "sm")}</button>
@@ -4174,7 +4367,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     render();
     reopenPickerById("picker-options");
   }));
-  root.querySelectorAll("[data-pick-repeat]").forEach((b) => b.addEventListener("click", () => { state.composer.repeat = b.dataset.pickRepeat; render(); reopenPickerById("picker-options"); }));
+  bindWhen(root, state.composer.when, () => { render(); reopenPickerById("picker-options"); }, () => { const c = $('[data-clear-opt="when"] span', root); if (c) c.textContent = whenSay(state.composer.when); });
   root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pickEgress; state.composer.egress = id === undercoverDefault(targetProfileName || state.composer.target) ? "" : id; render(); reopenPickerById("picker-options"); }));
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
   $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; render(); reopenPickerById("picker-options"); });
@@ -4184,7 +4377,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     b.addEventListener("click", () => {
       const k = b.dataset.clearOpt;
       if (k === "full") state.composer.full = false;
-      if (k === "repeat") state.composer.repeat = "once";
+      if (k === "when") state.composer.when = whenNew();
       if (k === "egress") state.composer.egress = "";
       if (k === "decision") state.composer.decision = "";
       if (k === "sites") state.composer.sites = "";
@@ -4248,6 +4441,8 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     e.preventDefault();
     const goal = state.composer.text.trim();
     if (!goal || state.sending) return;   // a double Enter: one request, one task
+    const planned = state.composer.when.kind === "now" ? null : state.composer.when;
+    if (planned && whenWrong(planned)) { toast(whenWrong(planned)); return; }
     const isAuto = !targetProfileName && state.composer.target === "auto";
     if (!state.loaded) {
       state.sending = true;
@@ -4261,12 +4456,14 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       if (isAuto) {
         const res = await apiCall("POST", "/api/asks", {
           text: goal,
+          ...(planned ? whenBody(planned) : {}),
           identity: "",
           launch: effectiveComposerEngine(),
           quiet: state.composer.quiet,
           go: true,
         });
         state.composer.text = "";
+        state.composer.when = whenNew();
         state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null };
         render();
         pollAsk(res.id);
@@ -4286,11 +4483,11 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         egress: state.composer.egress,
         decision: state.composer.decision,
       };
-      if (state.composer.repeat !== "once") {
-        body.cron = state.composer.repeat === "daily" ? "0 9 * * *" : "0 9 * * 1-5";
+      if (planned) {
+        Object.assign(body, whenBody(planned));
         const r = await apiCall("POST", "/api/schedules", body);
         state.composer.text = "";
-        state.composer.repeat = "once";
+        state.composer.when = whenNew();
         await refreshSchedules();
         await navigateTo("plans");
         toast("Planned");
@@ -4331,6 +4528,7 @@ function bindThreadReplyEvents(root, t) {
     if (!text) return;
     const waiting = isTaskWaiting(t);
     const endpoint = waiting ? "sendback" : "followup";
+    const seen = root.querySelector(`[data-sign="${t.id}"]`)?.dataset.seen || $(`[data-sign="${t.id}"]`)?.dataset.seen || "";
     const engine = t.launch === "en_cours" ? (t.launch_engine || "") : effectiveComposerEngine();
     const prevConsignes = state.threadEvents.filter((ev) => ev.kind === "consigne").length;
     state.threadReplyText = "";
@@ -4338,7 +4536,15 @@ function bindThreadReplyEvents(root, t) {
     state.threadScrollPin = true;
     render();
     try {
-      const res = await apiCall("POST", `/api/tasks/${t.id}/${endpoint}`, { text, engine });
+      const res = await apiCall("POST", `/api/tasks/${t.id}/${endpoint}`, { text, engine, seen: waiting ? seen : "" });
+      if (res?.approve) {   // « yes, post it »: the same thing as the button, for the text that is on the screen
+        state.optimisticFollowup = null;
+        const now = findTaskById(t.id)?.human?.sign;
+        if (now?.seen !== res.approve) { state.threadReplyText = text; render(); toast("The text just changed. Read it, then approve."); return; }
+        render();
+        signTask(t.id, res.approve, res.sure, () => Promise.all([refreshInboxData(), refreshThread(t.id, true)]).then(() => render()));
+        return;
+      }
       await Promise.all([refreshInboxData(), refreshThread(t.id, true)]);
       state.threadScrollPin = true;
       render();
@@ -4496,6 +4702,11 @@ function bindStageEvents() {
       catch (err) { toast(err.message); }
     });
   });
+  bindMemory(stage);
+  stage.querySelectorAll("[data-time-sched]").forEach((b) => b.addEventListener("click", () => {
+    const r = state.schedules.find((x) => x.id === Number(b.dataset.timeSched));
+    if (r) openWhen(r);
+  }));
   stage.querySelectorAll("[data-toggle-sched]").forEach((b) => {
     b.addEventListener("click", async () => {
       const nextEn = b.dataset.schedEn !== "1";
@@ -5055,6 +5266,7 @@ function render(force = true) {
   if (state.screen === "new") nextHtml = renderNewThreadScreen();
   else if (state.screen === "thread") nextHtml = renderThreadScreen();
   else if (state.screen === "plans") nextHtml = renderPlansScreen();
+  else if (state.screen === "memory") nextHtml = renderMemoryScreen();
   else if (state.screen === "room") nextHtml = renderRoomScreen();
   else if (state.screen === "agent") {
     const p = state.profiles.find((x) => x.name === state.selectedAgent) || state.profiles[0];
@@ -5208,7 +5420,8 @@ function init() {
     if (e.key === "1") openNewTask();
     if (e.key === "2") navigateTo("room");
     if (e.key === "3") navigateTo("plans");
-    if (e.key === "4") navigateTo("settings");
+    if (e.key === "4") navigateTo("memory");
+    if (e.key === "5") navigateTo("settings");
     if (e.key === "n" || e.key === "N") { e.preventDefault(); openNewTask(state.screen === "agent" ? state.selectedAgent : null); }
     if (e.key === "/") { e.preventDefault(); $("#sb-search-input")?.focus(); }
   });

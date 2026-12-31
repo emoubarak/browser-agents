@@ -440,6 +440,55 @@ def plain(plan: dict, text: str) -> bool:
     return named and not (it["missing"] or it["notes"] or it["cron"] or it["run_at"] or it["shared"])
 
 
+# Words that could mean more than « do this, now »: a date, a repeat, several tasks, a setting, a model. Wide on purpose: one of them
+# costs the 6 s of the reader, a missed one would start now what was asked for Monday.
+_MAYBE = re.compile(r"""\d\s*(?:h|am|pm|a\.m|p\.m|:|/|min|sec|hour|day|week|month|year|time|x\b|st\b|nd\b|rd\b|th\b|jour|heure|semaine|mois|an\b|ans\b|fois|er\b|e\b)
+ |\b(?:monday|tues?|tuesday|wed|wednesday|thu|thurs?|thursday|fri|friday|sat|saturday|sun|sunday)s?\b|\b(?:on|this|by|from|until)\s+mon\b|\b(?:the|le)\s+\d
+ |\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)s?\b
+ |\b(?:jan|feb|apr|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|may|june|july|august|september|october|november|december
+   |janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)\b
+ |\b(?:tmrw?|tmw|2moro|tonite|asap|fortnight\w*|biweekly|bimonthly|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|summer|winter|spring|autumn|soir[ée]e|matin[ée]e|journ[ée]e|aprem|apr[eè]m|[ée]t[ée]|hiver|printemps|automne|quinze|quinzaine|vingt|trente)\b
+ |\b(?:today|tonight|tomorrow|yesterday|morning|noon|midday|afternoon|evening|night|midnight|now|later|soon|next|date|o'?clock|at|by|before|after|until|till|once
+   |when|whenever|while|if|unless|wait|remind|reminder|schedule[ds]?|plan|planned|start|starting|from\s+now|weekends?|weekdays?|bit|moment|instant|eve|years?|christmas|xmas|easter|no[eë]l|p[âa]ques|fin
+   |every|everyday|each|daily|weekly|monthly|yearly|hourly|nightly|always|again|repeat|regularly|often|twice|times?|hours?|days?|weeks?|months?|minutes?
+   |demain|hier|aujourd'?hui|matin|midi|apr[eè]s|soir|nuit|minuit|maintenant|tard|bient[oô]t|prochaine?s?|avant|jusqu\w*|quand|lorsque?|d[eè]s|si|sinon|attends?|rappelle\w*
+   |programme\w*|planifie\w*|chaque|quotidien\w*|hebdo\w*|mensuel\w*|toujours|encore|r[ée]p[èeé]t\w*|souvent|r[ée]guli\w*|fois|heures?|jours?|semaines?|mois|ann[ée]es?|minutes?)\b
+ |\b(?:also|then|plus|both|too|and\s+(?:also|then)|aussi|puis|ensuite|ainsi|[ée]galement|les\s+deux)\b
+ |\b(?:only|just|solely|exclusively|except|nothing\s+else|quick\w*|fast|glance|thorough\w*|exhaustive\w*|deep\w*|precis\w*|all|compare\w*|measure\w*|investigat\w*
+   |uniquement|seulement|juste|rien|vite|rapide\w*|aper[cç]u|fond|tous|toutes?|tout|compar\w*|mesur\w*|enqu[êe]t\w*|pr[ée]cis\w*|sauf)\b
+ |\b(?:undercover|prox\w*|vpn|masked|masqu\w*|hidden|anonym\w*|ip|connection|connexion|private\w*|incognito|blank|throwaway|ephemeral|[ée]ph[ée]m[èe]re|vierge
+   |accounts?|comptes?|without|sans|profiles?|profils?|agents?|browser|navigateur)\b
+ |\b(?:tests?|trial|essai\w*|quiet\w*|silent\w*|notif\w*|alert\w*|don'?t|do\s+not|myself|moi-?m[êe]me|ne|pas)\b
+ |\b(?:claude|sonnet|opus|haiku|fable|gpt\S*|chatgpt|openai|codex|gemini|gemma|deepseek|qwen\S*|llama\S*|mi[sx]tral|grok|glm\S*|kimi|muse|jev|locally|local|model\w*|mod[eè]le\w*|opencode|openrouter|antigravity)\b
+ """, re.I | re.X)
+_KNOWN = re.compile(r"\b(?:the|my|and|of|with|find|open|what|is|for|to|tell|read|check|get|give|post|le|les|une|du|sur|avec|est|trouve|ouvre|dans|pour|mes|ma)\b", re.I)
+
+
+# The only requests taken without a reader: ones that open with « find », « read », « open »... A date missed there reads a page too early,
+# and that is all. What sends, buys, erases or keeps watching always goes to the reader: a list of dates never holds them all.
+_LOOKS = re.compile(r"(?:(?:please|can you|could you|peux-tu|tu peux|s'il te pla[iî]t|stp)\s*,?\s+)?(?:find|get(?!\s+(?:me|rid)\b)|read|open|show|look\s+up|search|tell\s+me|give\s+me|download|what(?:'s|\s+is|\s+are)|how\s+much|which|who|where"
+                    r"|trouve|cherche|ouvre|lis|montre|donne|dis-moi|t[ée]l[ée]charge|quel(?:le)?s?|combien)\b", re.I)
+_ACTS = re.compile(r"\b(?:post|publish|send|share|tweet|repl(?:y|ies)|answer|comment|message|write|buy|order|(?:and|to|then|please)\s+book|reserve|pay|sell|bid|delete|remove|erase|cancel|follow|unfollow|like|subscribe|unsubscribe|apply|submit|sign|upload"
+                   r"|add|change|edit|update|fill|accept|confirm|keep|watch|monitor|track|warn|but|or|instead"
+                   r"|publi\w+|poste[rz]?|envo\w+|partag\w+|r[ée]pon\w+|commente\w*|[ée]cri[srt]\w*|ach[eè]t\w+|command\w+|r[ée]serv\w+|pa(?:ye|ie)\w*|vend\w*|supprim\w+|efface\w*|annul\w+|suis|suivre|aime|abonn\w+|postul\w+|sign\w+"
+                   r"|ajout\w+|chang\w+|modifi\w+|rempli\w*|accept\w+|confirm\w+|surveill\w+|guett\w+|garde\w*|pr[ée]vien\w*|mais|ou)\b", re.I)
+
+
+_AND = re.compile(r"\b(?:and|et)\s+(?!(?:tell|read|give|show|list|find|the|its|their|my|his|her|how|what|dis|donne|lis|liste|montre|trouve|le|la|les|son|sa|ses|leur|mon|ma|mes)\b)", re.I)   # « read it and archive it »
+
+
+def obvious(con, text: str) -> bool:
+    """One thing to look at, now, with nothing else in the words: no model needs to read it, and it starts 6 s earlier. In English or
+    French only, short, on one line."""
+    said = re.sub(r"https?://\S+", " ", text)
+    if len(text) > 300 or "\n" in text.strip() or not _KNOWN.search(said) or re.search(r"[^\x00-\x7fÀÂÇÉÈÊËÎÏÔÙÛàâçéèêëîïôùûœŒ’‘“”«»€£…–—]", said):
+        return False
+    said = re.sub(r"[’‘]", "'", said)
+    if not _LOOKS.match(said.strip()) or _ACTS.search(said) or _AND.search(said) or _MAYBE.search(said) or said.count(",") > 1 or re.search(r"\d[-/.]\d+[-/.]\d|\d{4}-\d", said) or len(re.findall(r"[.!?;](?:\s|$)", said.strip().rstrip(".!?"))) > 0:
+        return False
+    return not any(re.search(rf"(?<![\w@.-]){re.escape(p['name'])}(?![\w-]|\.\w)", said, re.I) for p in service.list_profiles(con) if p["name"] != service.DEFAULT)
+
+
 UNREAD = "Your words go to the AI as they are, and it starts now: a day or a time in them is not planned."
 
 
@@ -576,7 +625,13 @@ def add(con, text: str, source: str, defaults: dict | None = None, parent: int |
         raise Refused(f"request too long ({len(text)} characters, {TEXT_MAX} at most)")
     if parent is not None and defaults is None:   # a correction keeps what the first ask's form had chosen
         defaults = get(con, parent)["defaults"]
-    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go") and v not in (None, "") and (k != "go" or v)}
+    if (defaults or {}).get("cron") or (defaults or {}).get("run_at"):   # picked in the menu: data, never words a model could miss
+        from . import schedule
+        try:
+            schedule.check(defaults.get("cron") or "", defaults.get("run_at") or None)
+        except schedule.BadCron as exc:
+            raise Refused(str(exc))
+    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go", "cron", "run_at") and v not in (None, "") and (k != "go" or v)}
     now = time.time()
     cur = con.execute("insert into asks (text, source, status, defaults, parent, created_at, updated_at) values (?,?,?,?,?,?,?)",
                       (text, source, status, json.dumps(d), parent, now, now))
@@ -637,6 +692,14 @@ def create(con, aid: int, source: str, now: bool = False) -> list[dict]:
     return created
 
 
+def at_picked_time(plan: dict, defaults: dict) -> None:
+    """The time picked in the menu, over whatever a reader made of the words."""
+    cron, run_at = defaults.get("cron") or "", defaults.get("run_at") or None
+    if cron or run_at:
+        for it in plan["items"]:
+            it.update(cron=cron, run_at=run_at, when=when_fr(cron, run_at))
+
+
 def start_as_written(con, aid: int, source: str) -> list[dict]:
     """« Start it as I wrote it » on a request the reader could not read: one task with the user's own words."""
     a = get(con, aid)
@@ -644,6 +707,7 @@ def start_as_written(con, aid: int, source: str) -> list[dict]:
         raise Refused(f"request {a['status_fr']}: nothing to start")
     text = get(con, a["parent"])["text"] + "\n" + a["text"] if a["parent"] else a["text"]
     plan = as_written(con, text, a["defaults"])
+    at_picked_time(plan, a["defaults"])
     if not con.execute("update asks set status='prete', plan=?, message='', updated_at=? where id=? and status='erreur'",
                        (json.dumps(plan, ensure_ascii=False), time.time(), aid)).rowcount:
         raise Refused("already being created")
@@ -667,7 +731,10 @@ def process(aid: int, completer=None) -> None:
         try:
             prev = get(con, a["parent"]) if a["parent"] else None   # gone (purged): an error, never « en lecture »
             go, said = bool(a["defaults"].get("go")), f"{prev['text']}\n{a['text']}" if prev else a["text"]
-            if prev and prev.get("plan"):
+            clear = as_written(con, a["text"], a["defaults"]) if go and not prev and obvious(con, a["text"]) else None
+            if clear and plain(clear, said):   # else (two accounts of that site, for one) the reader says which
+                plan = clear
+            elif prev and prev.get("plan"):
                 plan = read(con, prev["text"], a["defaults"], prev["plan"], a["text"], completer=completer)
             else:
                 try:
@@ -677,6 +744,8 @@ def process(aid: int, completer=None) -> None:
                         raise
                     plan = as_written(con, a["text"], a["defaults"])
                     plan["note"] = UNREAD   # nobody looked for a date in it: one tap, never a start by itself
+            if not prev:   # a correction may be about the time: the plan it corrects has it
+                at_picked_time(plan, a["defaults"])
             plan["go"] = go and plain(plan, said)   # the page keeps waiting for the task instead of showing the plan
             con.execute("update asks set status='prete', plan=?, engine=?, ms=?, cost=?, message='', updated_at=? "
                         "where id=? and status='en_cours'",
@@ -720,5 +789,6 @@ def tick(con) -> list[int]:
         th = threading.Thread(target=process, args=(aid,), daemon=True)
         _threads[aid] = th
         th.start()
+        th.join(0.4)   # an obvious request is a task by then: the launcher, next in this pass, starts it now and not in 3 s
         started.append(aid)
     return started

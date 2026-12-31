@@ -5,6 +5,7 @@ creates the task (service.add_task) and asks for its launch (service.request_lau
 the host's local time (the reconciler computes `next_run`: the back-office may sit in a container with another zone).
 """
 import json
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -118,6 +119,11 @@ def describe(expr: str) -> str:
             return f"on day {int(d)} of every month at {at}"
         if d == "*" and w.isdigit() and int(w) <= 7:
             return f"every {DAYS[int(w)]} at {at}"
+        if d == "*" and re.fullmatch(r"[0-7](,[0-7])+", w) and w not in ("0,6", "6,0", "6,7"):
+            days = sorted({int(x) or 7 for x in w.split(",")})
+            if days == [1, 2, 3, 4, 5]:
+                return f"Monday to Friday at {at}"
+            return f"every day at {at}" if len(days) == 7 else f"every {', '.join(DAYS[x] for x in days[:-1])} and {DAYS[days[-1]]} at {at}"
         if d == "*" and w in ("0,6", "6,0", "6-7", "6,7"):
             return f"weekends at {at}"
     return expr

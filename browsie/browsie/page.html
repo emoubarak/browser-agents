@@ -66,6 +66,10 @@
           <span class="nav-row-txt">Scheduled</span>
           <span class="sb-count" id="nav-plans-count"></span>
         </button>
+        <button type="button" class="nav-row" data-nav="memory" id="nav-memory" title="Memory">
+          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-row-txt">Memory</span>
+        </button>
       </nav>
 
       <div class="sb-clients" id="sb-clients" role="group" aria-label="Show one client" hidden></div>
@@ -131,6 +135,25 @@
       </button>
     </nav>
   </div>
+
+  <!-- MODAL: WHEN A SCHEDULED TASK STARTS -->
+  <dialog class="modal modal-sm" id="modal-when" aria-labelledby="wh-title">
+    <div class="modal-head">
+      <h2 id="wh-title">Change the time</h2>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="opt-note" id="wh-goal"></p>
+      <div id="wh-body"></div>
+      <p class="opt-note" id="wh-note"></p>
+    </div>
+    <div class="modal-foot-bar">
+      <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
+      <button type="button" class="btn pri" id="wh-ok">Save</button>
+    </div>
+  </dialog>
 
   <!-- MODAL: AN ACCOUNT -->
   <dialog class="modal modal-sm" id="modal-account" aria-labelledby="ac-title">

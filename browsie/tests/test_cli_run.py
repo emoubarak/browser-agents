@@ -239,3 +239,28 @@ def test_a_hand_off_detail_names_its_site_for_the_human_step_code(tmpdb):
         t = cli.get_task(tmpdb, tid)
         assert t["status"] == status and t["detail"] == "on https://www.example.fr/login?x=1"
         assert human.step_site(t) == "example.fr"
+
+
+def test_warming_changes_no_status_and_the_first_command_waits_for_it(tmpdb, monkeypatch):
+    import threading
+    seen = []
+    monkeypatch.setattr(cli, "_prepare", lambda con, tid, urls=None, mode="read", chosen=None, warm=False: seen.append(warm) or (None, None, SimpleNamespace(close=lambda: None)))
+    tid = add_task(tmpdb, status="en_attente")
+    cli.cmd_warm(SimpleNamespace(id=tid))
+    assert seen == [True] and cli.get_task(tmpdb, tid)["status"] == "en_attente"
+    done = []
+    with cli._warming(tid, own=True):
+        th = threading.Thread(target=lambda: [done.append(w.__enter__()) for w in [cli._warming(tid)]])
+        th.start()
+        th.join(0.3)
+        assert not done
+    th.join(2)
+    assert done
+
+
+def test_warming_leaves_a_paused_site_alone(tmpdb, monkeypatch):
+    monkeypatch.setattr(cli, "_prepare", lambda *a, **k: pytest.fail("a browser started for nothing"))
+    monkeypatch.setattr(cli.egress, "decide", lambda con, t, urls=None: ("home", "test"))
+    tid = add_task(tmpdb, status="en_attente", goal="read https://www.leboncoin.fr/x")
+    service.start_cooldown(tmpdb, "https://www.leboncoin.fr/", "test", 10)
+    cli.cmd_warm(SimpleNamespace(id=tid))
