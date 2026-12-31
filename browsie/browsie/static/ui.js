@@ -1483,7 +1483,7 @@ function updateSidebarChrome() {
 }
 
 const clientOf = (name) => state.profiles.find((p) => p.name === name)?.client || "";
-const clientNames = () => [...new Map(state.profiles.map((p) => p.client).filter(Boolean).map((c) => [c.toLowerCase(), c])).values()].sort((a, b) => a.localeCompare(b));
+const clientNames = () => [...new Map(state.profiles.filter((p) => p.desired !== "deleted").map((p) => p.client).filter(Boolean).map((c) => [c.toLowerCase(), c])).values()].sort((a, b) => a.localeCompare(b));
 
 // one word for what the person has to do, at the end of the row
 function rowHint(t, eff) {
@@ -2801,6 +2801,7 @@ function renderRoomScreen() {
   const groups = new Map(clientNames().map((n) => [n.toLowerCase(), { name: n, rows: [] }]));
   const mine = { name: "", rows: [] };
   for (const p of state.profiles) {
+    if (p.desired === "deleted") continue;
     const g = p.client ? groups.get(p.client.toLowerCase()) : mine;
     const accs = state.accounts.filter((a) => a.identity === p.name);
     g.rows.push(...(accs.length ? accs : p.builtin ? [] : [{ identity: p.name, site: "", handle: "", state: "" }]));
