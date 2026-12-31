@@ -66,6 +66,12 @@ class AskStarts(unittest.TestCase):
     def tasks(self):
         return [tuple(r) for r in self.con.execute("select identity, goal, launch, created_by from tasks order by id")]
 
+    def test_every_logo_the_page_asks_for_is_in_the_file(self):
+        import re
+        asked = re.search(r'const LOGOS = new Set\("([^"]+)"', UI.read_text())[1].split()
+        drawn = re.findall(r'<symbol id="logo-([^"]+)"', (UI.parent / "logos.svg").read_text())
+        self.assertEqual(sorted(asked), sorted(drawn))
+
     def test_a_plain_request_starts_on_the_agent_that_is_always_there(self):
         a = self.send("find a bike", {"goal": "find a bike"})
         self.assertEqual((a["status"], [c["kind"] for c in a["created"]]), ("creee", ["task"]))
@@ -154,7 +160,7 @@ const src = fs.readFileSync(process.argv[1], 'utf8')
   .replace(/^export /gm, '')
   .replace(/\ninit\(\);\s*$/, '\n');
 const fn = new Function('window', 'document', 'localStorage', 'location', 'history', 'navigator',
-  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen };');
+  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen, sayAccount, siteLogo, LOGOS };');
 const noop = () => ({});
 const el = () => ({ dataset: {}, classList: { contains: () => false, toggle: noop }, addEventListener: noop,
   setAttribute: noop, getAttribute: () => null, querySelectorAll: () => [] });
@@ -174,9 +180,17 @@ must(h.renderNewThreadScreen(), ['picker-target', 'data-pick-target="pro"'], ['d
 h.state.profiles.push({ name: 'browsie-2', client: '' });
 h.state.accounts = [{ identity: 'browsie', site: 'clip.test', handle: '@lea', client: '' }, { identity: 'browsie', site: 'mail.test', handle: '', client: '' },
   { identity: 'browsie-2', site: 'clip.test', handle: '@lea_two', client: '' }];
-must(h.renderNewThreadScreen(), ['<span>@lea</span><span class="picker-hint">clip.test</span>', '<span>@lea_two</span><span class="picker-hint">clip.test</span>', 'data-pick-account="mail.test"'], ['+1', '@lea, mail.test']);
+must(h.renderNewThreadScreen(), ['@lea</span><span class="picker-hint">clip.test</span>', '@lea_two</span><span class="picker-hint">clip.test</span>', 'data-pick-account="mail.test"'], ['+1', '@lea, mail.test']);
 must(h.renderRoomScreen(), ['@lea_two', 'title="This account"'], ['Its browser']);
 { const html = h.renderRoomScreen(); if (html.indexOf('@lea_two') > html.indexOf('mail.test')) throw new Error('the accounts of one site are not together'); }
+for (const [site, want] of [['x.com', '#logo-x.com'], ['www.tiktok.com', '#logo-tiktok.com'], ['twitter.com', '#logo-x.com'], ['studio.youtube.com', '#logo-youtube.com'], ['amazon.fr', '#logo-amazon.com'], ['leboncoin.fr', '>L<'], ['netflix.test', '#logo-netflix.com'], ['box.com', '>B<']])
+  if (!h.siteLogo(site).includes(want)) throw new Error('logo of ' + site + ': ' + h.siteLogo(site));
+// the account picked is said in the request: its browser may hold others
+if (h.sayAccount('post hello', h.state.accounts[2]) !== 'As @lea_two on clip.test: post hello') throw new Error('the account picked is not said');
+if (h.sayAccount('read', h.state.accounts[1]) !== 'With my mail.test account: read') throw new Error('an account with no name is not said');
+h.state.composer.target = 'browsie-2'; h.state.composer.account = 'clip.test';
+must(h.renderNewThreadScreen(), ['What should Browsie do?', '<span>@lea_two</span>'], ['Ask Browsie']);
+h.state.composer.target = 'auto'; h.state.composer.account = '';
 h.state.profiles.pop(); h.state.accounts = [];
 
 const item = { identity: 'browsie', goal: 'read the prices', missing: [], notes: [], cron: '0 9 * * 1', when: 'every Monday at 09:00' };

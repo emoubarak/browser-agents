@@ -1267,7 +1267,8 @@ def export_file(token: str):
 HERE = Path(__file__).parent
 STATIC = (HERE / "static").resolve()
 TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png",
-         ".jpg": "image/jpeg", ".webp": "image/webp", ".json": "application/json", ".woff2": "font/woff2"}
+         ".jpg": "image/jpeg", ".webp": "image/webp", ".json": "application/json", ".woff2": "font/woff2",
+         ".svg": "image/svg+xml"}
 
 
 def _version() -> str:

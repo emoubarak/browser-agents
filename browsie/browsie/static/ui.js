@@ -577,6 +577,24 @@ const signAsk = (t) => {
 const signPlain = (s) => !s.careful && !s.cut && !s.again && !s.texts.some((x) => x.text.length > 1200);
 const signRead = new Set();   // "id:seen" of the previews whose end was on the screen: « Sign all » wants them all
 
+// the sites whose logo is in static/logos.svg; another one shows its first letter
+const LOGOS = new Set("google.com tiktok.com x.com instagram.com facebook.com linkedin.com youtube.com reddit.com pinterest.com threads.net bsky.app mastodon.social discord.com telegram.org whatsapp.com snapchat.com twitch.tv github.com gitlab.com cloudflare.com stripe.com supabase.com resend.com ovhcloud.com proton.me ycombinator.com fiverr.com upwork.com malt.fr vinted.fr amazon.com ebay.com etsy.com airbnb.com shopify.com notion.so figma.com canva.com medium.com substack.com producthunt.com indeed.com glassdoor.com trello.com slack.com spotify.com netflix.com paypal.com openai.com claude.ai perplexity.ai gumroad.com wordpress.com vercel.com dropbox.com quora.com tumblr.com vk.com trustpilot.com tripadvisor.com booking.com uber.com apple.com hubspot.com mailchimp.com semrush.com crunchbase.com g2.com wellfound.com kickstarter.com patreon.com".split(" "));
+const LOGO_OF = { "twitter.com": "x.com", "threads.com": "threads.net", "ovh.com": "ovhcloud.com", "chatgpt.com": "openai.com", "protonmail.com": "proton.me", "t.me": "telegram.org", "bsky.social": "bsky.app", "notion.com": "notion.so" };
+const siteLogo = (site) => {
+  const s = bareSite(site), base = s.split(".").slice(-2).join(".");
+  const name = s.split(".").slice(-2)[0], kin = [s, base].map((x) => LOGO_OF[x] || x).find((x) => LOGOS.has(x)) || [...LOGOS].find((x) => name.length > 3 && x.split(".")[0] === name);
+  return `<span class="site-logo" aria-hidden="true">${kin ? `<svg><use href="#logo-${kin}"/></svg>` : esc((name || s || "?").charAt(0).toUpperCase())}</span>`;
+};
+// drawn from the page itself, so a list that renders again never blinks
+async function loadLogos() {
+  const v = document.querySelector('script[src*="ui.js"]')?.src.split("?")[1];
+  const r = await fetch(`/static/logos.svg${v ? `?${v}` : ""}`);
+  if (!r.ok) return;
+  const box = document.createElement("div");
+  box.hidden = true;
+  box.innerHTML = await r.text();
+  document.body.append(box);
+}
 const bareSite = (x) => String(x || "").replace(/^www\./, "");
 // the account a task works with: the only one of its browser, or the one of the site it is about
 function taskAccount(t) {
@@ -1285,7 +1303,7 @@ let lastHistHash = location.hash;
 // ---------- NAVIGATION & HASH SYNC ----------
 function syncHash(push = false) {
   let target = "#new";
-  if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}` : "#new";
+  if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}${state.composer.account ? `/${encodeURIComponent(state.composer.account)}` : ""}` : "#new";
   else if (state.screen === "thread" && state.selectedTaskId) target = `#tasks/${state.selectedTaskId}`;
   else if (state.screen === "plans") target = "#scheduled";
   else if (state.screen === "room") target = "#accounts";
@@ -1312,7 +1330,7 @@ async function applyInitialHash(fromInitial = false) {
     .replace(/^#reglages$/, "#settings");
   const taskMatch = h.match(/^#tasks\/(\d+)/);
   const agentMatch = h.match(/^#agents?\/([^/]+)/);
-  const newMatch = h.match(/^#new(?:\/([^/]+))?$/);
+  const newMatch = h.match(/^#new(?:\/([^/]+)(?:\/([^/]+))?)?$/);
   if (taskMatch) {
     const tid = Number(taskMatch[1]);
     state.screen = "thread";
@@ -1325,7 +1343,7 @@ async function applyInitialHash(fromInitial = false) {
     state.mobShowSidebar = false;
     if (newMatch[1]) {
       const name = decodeURIComponent(newMatch[1]);
-      if (name === "ephemere" || state.profiles.some((p) => p.name === name)) state.composer.target = name;
+      if (name === "ephemere" || state.profiles.some((p) => p.name === name)) { state.composer.target = name; state.composer.account = newMatch[2] ? decodeURIComponent(newMatch[2]) : ""; }
     }
   } else if (agentMatch) {
     const name = decodeURIComponent(agentMatch[1]);
@@ -1368,6 +1386,7 @@ async function navigateTo(screen) {
 function openNewTask(targetAgent = null) {
   if (targetAgent && (targetAgent === "ephemere" || state.profiles.some((p) => p.name === targetAgent))) {
     state.composer.target = targetAgent;
+    state.composer.account = "";
   } else if (!targetAgent) {
     state.composer.target = "auto";
   }
@@ -2036,7 +2055,7 @@ function renderAskCard() {
             ${(it.choices || []).length ? `
               ${items.length > 1 ? `<strong class="ask-which">Which account?</strong>` : ""}
               <div class="ask-choices">${it.choices.map((c) => `
-                <button type="button" class="ask-choice" data-ask-account="${esc(c.identity)}" data-item="${i}"><span>${esc(c.handle || pname(c.identity))}</span><small>${esc(c.site)}${c.handle && c.client ? `, ${esc(c.client)}` : ""}</small></button>`).join("")}
+                <button type="button" class="ask-choice" data-ask-account="${esc(c.identity)}" data-item="${i}">${siteLogo(c.site)}<span>${esc(c.handle || pname(c.identity))}</span><small>${esc(c.site)}${c.handle && c.client ? `, ${esc(c.client)}` : ""}</small></button>`).join("")}
               </div>` : ""}
             ${stillMissing(it).length ? `<span class="hc-detail">Still missing: ${esc(stillMissing(it).join(", "))}</span>` : ""}
           </div>
@@ -2096,6 +2115,7 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
   `;
 }
 
+const sayAccount = (goal, a) => `${a.handle ? `As ${a.handle} on ${a.site}` : `With my ${a.site} account`}: ${goal}`;
 const bySite = (a, b) => a.site.localeCompare(b.site) || (a.handle || "~").localeCompare(b.handle || "~");
 
 function renderNewTaskComposer(targetProfileName) {
@@ -2148,7 +2168,7 @@ function renderNewTaskComposer(targetProfileName) {
                   <div class="picker-sep"></div>
                   ${picks.map((a) => `
                     <button type="button" class="picker-opt${a === chosen ? " active" : ""}" role="option" data-pick-target="${esc(a.identity)}" data-pick-account="${esc(a.site)}">
-                      <span>${esc(a.handle || a.site || a.client)}</span><span class="picker-hint">${esc([a.handle && a.site, (a.handle || a.site) && a.client].filter(Boolean).join(", "))}</span>
+                      ${siteLogo(a.site || a.client)}<span class="picker-name">${esc(a.handle || a.site || a.client)}</span><span class="picker-hint">${esc([a.handle && a.site, (a.handle || a.site) && a.client].filter(Boolean).join(", "))}</span>
                     </button>
                   `).join("")}
                 </div>
@@ -2335,7 +2355,7 @@ function renderNewThreadScreen() {
     <div class="new-wrap">
       <div class="new-hero">
         ${renderOrb(orb, 64, mood, target ? `new-${target.name}` : isEph ? "new-eph" : "new-auto")}
-        <h1>${target && target.name !== DEFAULT_AGENT ? `Ask ${esc(pname(target.name))}` : isEph ? "Use a throwaway browser" : "What should Browsie do?"}</h1>
+        <h1>${target?.client ? `Ask ${esc(pname(target.name))}` : isEph ? "Use a throwaway browser" : "What should Browsie do?"}</h1>
         <p>${target && target.notes ? esc(target.notes) : isEph ? "It starts with no saved login and is deleted once the task is done." : "It uses websites for you, in its own browser. You can watch it, and you make the last click."}</p>
         ${renderNewTaskComposer(null)}
         ${examples ? `
@@ -2836,7 +2856,8 @@ function renderRoomScreen() {
           <div class="flat-list">${g.rows.map((a) => {
             const [label, tone] = ACCOUNT_STATES[a.state] || ["", ""];
             return `
-            <div class="flat-row">
+            <div class="flat-row acct-row">
+              ${siteLogo(a.site || pname(a.identity))}
               <div class="flat-row-info">
                 <div class="set-row-lbl">${esc(a.handle || a.site || pname(a.identity))}</div>
                 <div class="hc-detail">${a.site ? (a.state === "leaving" ? "Done once its browser is up" : a.handle ? esc(a.site) : `<button type="button" class="link-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}">Say which account this is</button>`) : "No account yet"}</div>
@@ -4238,10 +4259,12 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         return;
       }
       const identity = targetProfileName || state.composer.target;
+      // a browser may hold several accounts: the one picked is said in the request itself, where the AI and the person both read it
+      const picked = targetProfileName ? null : state.accounts.find((a) => a.identity === identity && a.site === state.composer.account);
       const body = {
         created_by:"backoffice",
         identity,
-        goal,
+        goal: picked ? sayAccount(goal, picked) : goal,
         sites: state.composer.sites.split(/[,\s]+/).filter(Boolean),
         shared: state.composer.shared,
         launch: effectiveComposerEngine(),
@@ -5182,6 +5205,7 @@ function init() {
   window.addEventListener("hashchange", syncFromHistory);
 
   render();
+  loadLogos().catch(() => {});
   ready = loadInitial();
   connectStream();
 }

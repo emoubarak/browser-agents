@@ -671,6 +671,10 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .picker.open .picker-menu { display: flex; }
 .picker-opt { width: 100%; border: 0; border-radius: var(--r-sm); background: transparent; padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font-size: 13px; color: var(--fg-2); }
 .picker-opt > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-opt > .picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-opt > .site-logo { width: 18px; height: 18px; border: 0; }
+.site-logo { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--fg); font-size: 13px; font-weight: 500; }
+.site-logo svg { width: 18px; height: 18px; display: block; }
 .picker-opt:hover { background: var(--bg-raised); color: var(--fg); }
 .picker-opt.active { background: var(--bg-active); color: var(--fg); font-weight: 500; }
 .picker-hint { font-size: 11.5px; color: var(--fg-dim); flex: none; }
@@ -975,6 +979,8 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .ask-which { font-weight: 500; }
 .ask-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-choice { display: flex; flex-direction: column; gap: 1px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: var(--r-control); background: transparent; color: var(--fg); text-align: left; font-size: 14px; }
+.ask-choice:has(.site-logo) { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; }
+.ask-choice > .site-logo { grid-row: 1 / span 2; width: 22px; height: 22px; border: 0; }
 .ask-choice small { font-size: 12px; color: var(--fg-muted); }
 .ask-choice:hover { background: var(--bg-raised); }
 
@@ -1074,6 +1080,9 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .flat-row:first-child { padding-top: 12px; }
 .flat-row:last-child { padding-bottom: 2px; }
 .flat-row-info { flex: 1; min-width: 180px; }
+.acct-row > .flat-row-info { min-width: 150px; overflow-wrap: anywhere; }
+.set-card > .flat-list:first-child > .flat-row:first-child { border-top: 0; padding-top: 0; }
+@media (max-width: 560px) { .acct-row { column-gap: 10px; } .acct-row > .acct-acts:has([data-sign-in]) > .state-chip { display: none; } .acct-row > .acct-acts { gap: 4px; } }
 
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding-top: 14px; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .set-row.dirty .set-row-lbl::after { content: " (edited)"; color: var(--accent); font-weight: 400; font-size: 12px; }
