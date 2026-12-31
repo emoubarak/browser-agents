@@ -5,6 +5,7 @@ only wishes: a profile's desired state, a new task, a request to launch Claude o
 """
 import datetime as dt
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -378,6 +379,49 @@ def connect(readonly: bool = False) -> sqlite3.Connection:
         _move_cooldowns(con)
     con.row_factory = sqlite3.Row
     return con
+
+
+# A password written in a request (« my password is … », « mot de passe : … »): once the sign-in it was for is
+# done, it has no business staying in clear in the task's history (#30: another run read it in a task's request
+# and signed in with it). The word stays, its value goes.
+_PASSWORD = re.compile(
+    r"(?i)(?<![\w-])(password|passwd|pwd|mot\s+de\s+passe|mdp)(?!\w)"
+    r"(\s*(?:is|est)\s+|\s*[:=]\s*|\s+)(\"[^\"]+\"|'[^']+'|\S+)")
+_PASSWORD_WORDS = {"is", "est", "required", "needed", "requis", "reset", "forgotten", "oublié", "changed",
+                   "field", "champ", "policy", "manager", "the", "a", "an", "for", "sur", "in", "on"}
+
+
+def redact_passwords(text: str) -> str:
+    """A text with every « password is X » value replaced by « ••• » (« change my password » untouched)."""
+
+    def repl(m: re.Match) -> str:
+        token = m.group(3)
+        tail = ""
+        if token[:1] not in "\"'":
+            while token and token[-1] in ".,;:!?)":
+                tail, token = token[-1] + tail, token[:-1]
+        if token.strip("\"'").lower() in _PASSWORD_WORDS:
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}•••{tail}"
+
+    return _PASSWORD.sub(repl, text or "")
+
+
+def scrub_passwords(con, task_id: int) -> None:
+    """Forget, in a task's request and history (goal, detail, result, events), the passwords written there.
+    The caller commits, like add_event. Pending instructions (followup) and the last text typed on a page
+    are not history: they are left alone."""
+    row = con.execute("select goal, detail, result from tasks where id=?", (task_id,)).fetchone()
+    if not row:
+        return
+    for col in ("goal", "detail", "result"):
+        new = redact_passwords(row[col] or "")
+        if new != row[col]:
+            con.execute(f"update tasks set {col}=? where id=?", (new, task_id))
+    for eid, message in con.execute("select id, message from events where task_id=?", (task_id,)).fetchall():
+        new = redact_passwords(message or "")
+        if new != message:
+            con.execute("update events set message=? where id=?", (new, eid))
 
 
 def add_event(con, task_id: int, kind: str, message: str, touch: bool = True) -> None:

@@ -428,6 +428,8 @@ def learn_login_cookies(con, task_id: int) -> str | None:
         con.execute("delete from login_snapshots where task_id=? and site=?", (task_id, snap["site"]))
         said.append(f"{snap['site']}: {', '.join(new)}")
         learned_n += len(new)
+    if said:
+        db.scrub_passwords(con, task_id)   # the sign-in is learned: the request's password leaves the history (#30)
     con.commit()
     return f"{'login cookie' if learned_n == 1 else 'login cookies'} learned: " + "; ".join(said) if said else None
 

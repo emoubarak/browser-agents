@@ -329,6 +329,7 @@ def get_task(con, tid: int):
 
 
 def set_status(con, tid: int, status: str, detail: str = "") -> None:
+    before = con.execute("select status from tasks where id=?", (tid,)).fetchone()
     if status in db.DONE:
         from .launcher import drop_limit_relaunch
         drop_limit_relaunch(con, tid)   # with the status update: no tick can relaunch the automatic note in between
@@ -342,6 +343,11 @@ def set_status(con, tid: int, status: str, detail: str = "") -> None:
     con.execute("update tasks set status=?, detail=?, updated_at=? where id=?", (status, detail, time.time(), tid))
     db.add_event(con, tid, "status", f"{status} {detail}".strip())
     con.commit()
+    if status in db.DONE or (status == "en_cours" and before and before["status"] in WAITS):
+        # the sign-in this task waited on is done by hand (or the task is over): the password written in its
+        # request leaves the history (#30)
+        db.scrub_passwords(con, tid)
+        con.commit()
     if status in NOTIFY:   # before the worker is released: a human step links to it
         _notify_status(con, tid, status, detail)
     elif status == "termine":   # no message of its own, and the earlier ones (captcha, result to check) are outdated now
@@ -397,12 +403,19 @@ def cmd_task(a) -> None:
             sys.exit(str(exc))
     elif a.action == "list":
         where, args = provenance.sql_filter(a.by) if getattr(a, "by", "") else ("1", [])
-        if agent_mode() and os.environ.get("BROWSIE_LAUNCHED", "").isdigit():
-            where, args = "id=?", [int(os.environ["BROWSIE_LAUNCHED"])]
+        if run_confined():
+            mine = launched_task()
+            if mine is None:
+                sys.exit("refused: this run does not say which task it works on, so it may list no task")
+            where, args = "id=?", [mine]
         for r in con.execute(f"select * from tasks where {where} order by id desc limit ?", (*args, a.limit)):
             lvl = f" [{r['depth']}]" if r["depth"] != "normal" else ""
             print(f"#{r['id']:<4} {r['status']:<11} {(r['worker'] or r['identity']):<16} {(r['created_by'] or '?'):<26} {r['goal'][:60]}{lvl}")
     elif a.action == "sources":   # who makes the tasks, and whose fail (#109): the question the audit of 22/11 could not answer
+        if run_confined():
+            mine = launched_task()
+            sys.exit(f"refused: this run works on task {mine} and sees no other one" if mine is not None
+                     else "refused: this run does not say which task it works on, so it may list no task")
         since = time.time() - getattr(a, "days", 7) * 86400
         rows = con.execute("select created_by, count(*) n, sum(status='echec') failed, sum(status='termine') done, "
                            "sum(status in ('en_cours','en_attente','login','captcha','2fa','a_valider','a_verifier','bloque')) open_ "
@@ -523,6 +536,12 @@ def cmd_task(a) -> None:
                      + (f"{len(names)} file(s) attached · " if names else "") + text)   # whole: a later result replaces tasks.result, this stays
         con.commit()
     elif a.action == "show":
+        if run_confined():
+            mine = launched_task()
+            if mine is None:
+                sys.exit("refused: this run does not say which task it works on, so it may show no task")
+            if a.id != mine:
+                sys.exit(f"refused: this run works on task {mine} and sees no other one")
         t = get_task(con, a.id)
         print(json.dumps(dict(t), ensure_ascii=False, indent=2))
         for e in con.execute("select * from events where task_id=? order by id", (a.id,)):
@@ -604,6 +623,7 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
     """The guard rails shared by `admin jev` and `admin read`: a live task, the side its pages are read on (egress.py; `chosen`:
     already decided, with its reason), its browser there up and reachable, that browser's lock. Returns (task, worker row,
     lock); the lock is held until the process exits. One command at a time drives a task, whichever of its two browsers."""
+    refuse_other_task(tid)
     t = get_task(con, tid)
     _refuse_ended(t)
     import fcntl
@@ -1064,6 +1084,7 @@ def note_accounts(con, tid: int, pages: list[dict]) -> str:
                     f"\"on https://{site}/: sign in as {due}\"` and end your run")
         elif identity != service.EPHEMERAL:
             logins.note(con, identity, site, who)
+            db.scrub_passwords(con, tid)   # signed in on this page: the password in the request is spent (#30)
     return said
 
 
@@ -1519,6 +1540,7 @@ def _kept_page(con, tid: int):
     """(task, worker row, the page the task's last `admin jev --keep` step left open). A --shared task's page is in its
     profile's own browser: click, type and page only drive that tab, no /files needed (#135: they were refused for it)."""
     from . import media
+    refuse_other_task(tid)
     t = get_task(con, tid)
     if t["shared"]:
         _refuse_ended(t)
@@ -2525,14 +2547,38 @@ def cmd_open(a) -> None:
     sys.exit(start.open_app(serve, reconciler_unit()))
 
 
+def launched_task() -> int | None:
+    """The task a launched run works on (launcher.py writes it in BROWSIE_LAUNCHED), or None when it does not say."""
+    mine = (os.environ.get("BROWSIE_LAUNCHED") or "").strip()
+    return int(mine) if mine.isdigit() else None
+
+
+def run_confined() -> bool:
+    """A command from a launched run: BROWSIE_AGENT=1 (agent_mode) or BROWSIE_LAUNCHED naming its task. Either
+    mark alone confines it (#30): a shell that blanks one of them — seen in a harness run — must not open
+    every other task of the instance again."""
+    return agent_mode() or launched_task() is not None
+
+
+def refuse_other_task(tid: int) -> None:
+    mine = launched_task()
+    if mine is not None and tid != mine:
+        sys.exit(f"refused: this run works on task {mine} and sees no other one")
+
+
 def own_task_only(a) -> None:
     """A launched run knows its own task only (#30): it opened another one, read the password written there and signed in with it (trial
-    of 31/12/2026). With several accounts, that is someone else's."""
-    mine = os.environ.get("BROWSIE_LAUNCHED", "")
-    if not agent_mode() or not mine.isdigit():
+    of 31/12/2026). With several accounts, that is someone else's. A run that does not say which task it works on
+    (BROWSIE_AGENT=1 alone) may touch no task at all: it cannot prove the one it names is its own."""
+    if not run_confined() or getattr(a, "cmd", None) == "schedule":
         return
-    tid = getattr(a, "id", None)
-    if isinstance(tid, int) and tid != int(mine):
+    mine = launched_task()
+    named = [v for v in (getattr(a, "id", None), getattr(a, "task", None)) if isinstance(v, int)]
+    if mine is None:
+        if named or (getattr(a, "cmd", None) == "task" and getattr(a, "action", None) in ("list", "sources")):
+            sys.exit("refused: this run does not say which task it works on, so it may touch no task")
+        return
+    if any(n != mine for n in named):
         sys.exit(f"refused: this run works on task {mine} and sees no other one")
 
 
