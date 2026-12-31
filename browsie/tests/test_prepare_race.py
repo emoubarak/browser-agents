@@ -31,6 +31,7 @@ def host(tmpdb, tmp_path, monkeypatch):
     monkeypatch.setattr(cli.reconciler, "reconcile_once", reconcile)
     monkeypatch.setattr(service, "wait_ready", lambda port, timeout=90: True)
     monkeypatch.setattr("socket.create_connection", lambda *a, **k: type("S", (), {"close": lambda self: None})())
+    monkeypatch.setattr(service, "sync_cookies_forward", lambda con, tid: None)
     monkeypatch.setattr(cli, "note_terminal_session", lambda con, tid: None)
     return tmp_path
 

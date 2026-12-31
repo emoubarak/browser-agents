@@ -39,6 +39,7 @@ import urllib.request
 
 from . import db, service
 from .human import HUMAN_STEPS, ignored_sites  # noqa: F401  (cli imports ignored_sites from here)
+from .passwords import hide
 from .runtime import INSTANCE, SHARED, load_env
 from .service import Refused
 
@@ -383,7 +384,7 @@ def home(con) -> tuple[str, list]:
 def _task_btn(t) -> dict:
     from . import signing
     seal = signing.shown(t)
-    return _btn(f"{'👆' if t['status'] == 'a_valider' and not seal else ICON.get(t['status'], '•')} {_pname(t['identity'])} · {' '.join(t['goal'].split())[:40]}",
+    return _btn(f"{'👆' if t['status'] == 'a_valider' and not seal else ICON.get(t['status'], '•')} {_pname(t['identity'])} · {' '.join(hide(t['goal']).split())[:40]}",
                 "tG" if seal else "t", t["id"])
 
 
@@ -519,7 +520,7 @@ def draft(con, st: dict) -> tuple[str, list]:
     d = st["draft"]
     who = _pname(d["identity"])
     engine = d["launch"]
-    text = f"📝 <b>{_esc(who)}</b> · {_esc(_when(d))}" + (f" · {_esc(_label(engine))}" if engine else "") + f"\n{_esc(d['goal'][:1500])}{'…' if len(d['goal']) > 1500 else ''}"
+    text = f"📝 <b>{_esc(who)}</b> · {_esc(_when(d))}" + (f" · {_esc(_label(engine))}" if engine else "") + f"\n{_esc(hide(d['goal'])[:1500])}{'…' if len(d['goal']) > 1500 else ''}"
     extra = _extras(d)
     go = "🗓 Plan it" if d["cron"] or d["run_at"] else "▶️ Go" if engine else "➕ Add it"
     extra = "\n".join(x for x in (extra, "" if engine else "No AI is set up yet: it waits until you start it in the app.") if x)
@@ -578,7 +579,7 @@ def new_ask(con, st: dict, text: str, parent: int | None = None) -> tuple[str, l
 def _item_lines(it: dict, n: int | None = None, cut: int = 500) -> list[str]:
     lines = [(f"{n}. " if n else "") + f"<b>{_esc(_pname(it['identity']))}</b>" + f" · {_esc(it['when'])}"
              + (f" · {_esc(it['launch_label'].removeprefix('Claude '))}" if it["launch"] else " · not started"),
-             _esc(it["goal"][:cut]) + ("…" if len(it["goal"]) > cut else "") or "<i>What should it do?</i>"]
+             _esc((goal := hide(it["goal"]))[:cut]) + ("…" if len(goal) > cut else "") or "<i>What should it do?</i>"]
     extra = _extras(it)
     return lines + ([f"<i>{_esc(extra)}</i>"] if extra else []) + [f"⚠️ {_esc(_cap(x))}" for x in it["notes"]]
 
@@ -619,7 +620,8 @@ def ask_view(con, aid: int) -> tuple[str, list]:
                                                     for n, c in enumerate(it["choices"][:8])], [_btn("✏️ Change", "aC", aid), drop])
     first = _btn(go, "ac", aid, style="success") if complete else None
     who = _btn("👤 Account", "af", aid) if complete and len(items) == 1 else None
-    return "\n".join(lines) + _pc(con), _rows([first, who, _btn("✏️ Change", "aC", aid)], [drop])
+    today = _btn("▶️ Plan it and do it now", "ac", aid, "now") if complete and all(it["cron"] for it in items) else None
+    return "\n".join(lines) + _pc(con), _rows([first, who, _btn("✏️ Change", "aC", aid)], [today], [drop])
 
 
 # ---- what a tap or a typed text does --------------------------------------------------------------------------
@@ -648,7 +650,7 @@ def _submit(con, st: dict) -> tuple[str, list, str]:
     st.pop("draft", None)
     if made["kind"] == "task":
         return (*task(con, made["id"]), _cap(made.get("warning") or ("🚀 On its way" if d["launch"] else "Added"))[:190])
-    return f"🗓 <b>Planned</b>: {_esc(_when(d))}\n<b>{_esc(d['identity'])}</b> · {_esc(d['goal'][:300])}", _rows([_app(), _btn("← Menu", "h")]), "Planned"
+    return f"🗓 <b>Planned</b>: {_esc(_when(d))}\n<b>{_esc(d['identity'])}</b> · {_esc(hide(d['goal'])[:300])}", _rows([_app(), _btn("← Menu", "h")]), "Planned"
 
 
 def _back(con, st: dict) -> tuple[str, list]:
@@ -706,10 +708,10 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
     if action[:1] == "a" and a0.isdigit():   # a task said in plain words
         aid = int(a0)
         if action == "ac":
-            created = orchestrator.create(con, aid, "Telegram")
+            created = orchestrator.create(con, aid, "Telegram", now=args[1:] == ["now"])
             a = orchestrator.get(con, aid)
             st.setdefault("prefs", {})["profile"] = a["plan"]["items"][0]["identity"]
-            one = len(created) == 1 and created[0]["kind"] == "task"
+            one = created[0]["kind"] == "task" and (len(created) == 1 or args[1:] == ["now"])
             return (*(task(con, created[0]["id"]) if one else ask_view(con, aid)), _cap(next((c["warning"] for c in created if c.get("warning")), "🚀 On its way"))[:190])
         if action == "aP":   # « Which account? »
             i, n = int(args[1]), int(args[2])

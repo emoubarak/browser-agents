@@ -2,7 +2,7 @@
 import json
 import time
 
-from browsie import db, service
+from browsie import db, human, service
 
 
 def ck(name, domain, *, http=True, days=390.0, session=False):
@@ -173,3 +173,20 @@ def test_a_site_learned_after_the_last_read_is_not_called_logged_out(tmpdb, monk
         tmpdb.execute("update identities set sites_at=? where name='p'", (read_at,))
         tmpdb.commit()
         assert state() == want, read_at
+
+
+def test_signed_in_by_their_word_until_a_page_asks_again(tmpdb, monkeypatch):
+    """Karim, 31/12/2026: signed in by hand, « I'm signed in » pressed, and the account said « Not checked »: he signed in twice."""
+    monkeypatch.setattr(service, "learned_login_cookies", dict)
+    service.create_profile(tmpdb, "p")
+    tid = service.add_task(tmpdb, "p", "Sign in to exemple.fr", ["exemple.fr"], quiet=True)
+    tmpdb.execute("update tasks set status='login', shared=1, detail='login needed on https://exemple.fr/' where id=?", (tid,))
+    tmpdb.commit()
+    monkeypatch.setattr(human, "_give_back", lambda tid: None)
+    state = lambda: [p for p in service.list_profiles(tmpdb) if p["name"] == "p"][0]["account_status"][0]["state"]
+    human.step_done(tmpdb, tid, "the back-office")
+    assert state() == "said"
+    service.note_signed(tmpdb, "p", ["autre.fr"])   # what the host sees later keeps it
+    assert state() == "said"
+    service.asks_again(tmpdb, "p", "exemple.fr")
+    assert state() == "unchecked"

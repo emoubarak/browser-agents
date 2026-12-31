@@ -572,6 +572,10 @@ def run(tid: int) -> str:
         wanted = con.execute("select digest from signatures where task_id=? and outcome='' order by id desc limit 1", (tid,)).fetchone() if sign else None
         shown = wanted["digest"] if wanted else (json.loads(t["seal"] or "{}").get("digest") or "")
         if digest(seen) != shown:
+            old = [x["text"] for x in json.loads(t["seal"] or "{}").get("texts", []) if x.get("long") and x["text"].strip()]
+            if old and not any(f["value"].strip() for f in seen["fields"] if f["long"]):   # sent by hand on the page itself, or lost: never an empty post
+                _back(con, tid, "emptied", "Nothing was sent: your text is no longer on the page, it may already be sent. Take over to look, then tap “Done” if it went through.")
+                return f"task {tid}: the text is gone, not signed"
             try:   # what it says now is there with the message, not after it
                 _seal(con, t, c)
                 again = True

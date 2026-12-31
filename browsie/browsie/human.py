@@ -13,6 +13,7 @@ from . import db
 from .runtime import INSTANCE
 from .service import Refused, site_of, source_label
 
+GO_ON = "Pick the task up where it left off."   # ends a note with nothing in it but « go on » (launcher.taken_up)
 HUMAN_STEPS = ("login", "captcha", "2fa", "bloque")   # « C'est fait » and « Ignorer » apply
 # the step's name in a sentence (cli.py says « resumed after <step> »; the task's detail says « <step> done by hand » or « <step> skipped »)
 STEP_FR = {"login": "login", "captcha": "captcha", "2fa": "2FA code", "bloque": "blocked site"}
@@ -73,7 +74,7 @@ def resume_pilot(con, t, why: str, source: str, note: str = "") -> str:
     if why_not:   # e.g. a Qwen and a local decision model on one GPU: say it, launch nothing
         db.add_event(con, t["id"], "launch", f"No automatic restart: {why_not}")
         return f"No automatic restart: {why_not}."
-    note = note or f"{why}. Pick the task up where it left off."
+    note = note or f"{why}. {GO_ON}"
     if t["launch"] in ("demandee", "en_cours"):   # its run is still going: it gets the note when its turn ends
         pending = f"{t['followup']}\n\n{note}" if t["followup"] else note
         con.execute("update tasks set followup=? where id=?", (pending, t["id"]))
@@ -107,11 +108,17 @@ def step_done(con, tid: int, source: str) -> str:
     why = f"{STEP_FR[t['status']]} done by hand{f' on {site}' if site else ''}"
     _give_back(tid)
     if t["status"] == "login" and site:
-        from .service import add_account, note_signed
-        note_signed(con, t["identity"], [site])
+        from .service import SAID, add_account, note_signed
+        note_signed(con, t["identity"], [site, SAID + site])
         add_account(con, t["identity"], site)
     con.execute("update tasks set status='en_cours', detail=?, updated_at=? where id=?", (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
+    if t["status"] == "login" and _sign_in_only_goal(t) and not t["followup"] and t["launch"] not in ("demandee", "en_cours"):
+        # nothing else was asked: no AI is started to look at a page the person just used (20 s of « Working... », trial of 31/12/2026)
+        con.execute("update tasks set result=?, wish='termine' where id=?",
+                    (f"You said you are signed in{f' to {site}' if site else ''}. Write below what to do there.", tid))
+        con.commit()
+        return f"{why[0].upper()}{why[1:]}."
     said = resume_pilot(con, t, why, source)
     con.commit()
     return f"{why[0].upper()}{why[1:]}. {said}".strip()
@@ -144,10 +151,13 @@ def _sign_in_only_goal(t) -> bool:
     """The goal is exactly « Sign in to SITE » / « Log back in to SITE »: without the site it has nothing left to do
     (a plain task can carry that goal without ever getting a « watch » event)."""
     try:
-        goal = (t["goal"] or "").strip()
+        return just_sign_in(t["goal"])
     except (IndexError, KeyError):
         return False
-    return bool(re.fullmatch(r"(?:Sign in|Log back in) to \S+", goal))
+
+
+def just_sign_in(goal: str) -> bool:
+    return bool(re.fullmatch(r"(?:Sign in|Log back in) to \S+", (goal or "").strip()))
 
 
 def sign_in_only(con, t) -> bool:
@@ -304,6 +314,8 @@ def actions(t, site: str = "") -> dict:
             out["sign"], unsure = shown(t), t["signing"] == "unsure"
         except (KeyError, IndexError):   # a row read before the column was there
             out["sign"], unsure = None, False
+        if out["sign"]:
+            out["todo"] = f"“Sign” in the conversation sends it. Or click “{click}” here yourself, then tap “Done”."
         if unsure:   # pressed once: only eyes can tell
             out["todo"] = f"“{click}” was pressed, but the site did not confirm it. Take over to look, then tap “Done” if it went through."
             out["confirm"] = "Did it go through on the site? The task ends. This button sends nothing."

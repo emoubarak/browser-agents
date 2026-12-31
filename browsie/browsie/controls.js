@@ -310,7 +310,7 @@
     formBox: label => formBox(label),
     v: V,
     // the text fields and native controls on screen, and the focused field (the relay of the phone's keyboard)
-    fields: () => Object.assign(fieldMap(), {pg: pageKey()}),
+    fields: () => Object.assign(fieldMap(), {pg: pageKey(), d: performance.timeOrigin}),
     // how much of the page the screen cuts, and whether the page follows the device's width
     layout: () => layout(),
     // the document in the tab (performance.timeOrigin): a drag is a touch only on a page loaded while the tab claimed to be a phone

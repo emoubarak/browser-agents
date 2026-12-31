@@ -22,6 +22,7 @@ import threading
 import time
 
 from . import db, depth, logins, provenance, service
+from .passwords import hide
 from .service import Refused
 
 HARNESSES = {"api": "Direct OpenRouter call (the fastest)", "claude": "Claude Code (your subscription)",
@@ -504,13 +505,19 @@ def read(con, text: str, defaults: dict | None = None, previous: dict | None = N
 
 # ---- creating what was understood ----------------------------------------------------------------------------------
 
+def placed(con, item: dict) -> dict:
+    """The browser of an account not seen before is made now, not when the words were read: a cancelled request leaves nothing."""
+    new = item.get("new_account")
+    if not new or item.get("missing"):
+        return item
+    return {**item, "identity": logins.space_for(con, new["site"], new.get("handle") or "", new.get("client") or ""), "new_account": None}
+
+
 def create_item(con, item: dict, source: str) -> dict:
     """One checked item -> a task (launched when it names an engine) or a schedule. Refused like the form."""
     if item.get("missing"):
         raise Refused(f"still missing: {', '.join(item['missing'])}")
-    if item.get("new_account"):   # its browser is made now, not when the words were read: a cancelled request leaves nothing
-        new = item["new_account"]
-        item = {**item, "identity": logins.space_for(con, new["site"], new.get("handle") or "", new.get("client") or ""), "new_account": None}
+    item = placed(con, item)
     if item.get("launch"):
         from .decision import conflict
         why = conflict(service.engine_lookup(con, item["launch"]), item.get("decision") or "")
@@ -589,11 +596,15 @@ def get(con, aid: int) -> dict:
         except ValueError:
             d[k] = empty
     d["status_fr"] = STATUS_FR.get(d["status"], d["status"])
+    d["shown"] = hide(d["text"])   # what a screen says of it; the words themselves stay for « Edit it » and for the task
+    for item in (d["plan"] or {}).get("items") or []:
+        item["shown"] = hide(item.get("goal") or "")
     return d
 
 
-def create(con, aid: int, source: str) -> list[dict]:
-    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept)."""
+def create(con, aid: int, source: str, now: bool = False) -> list[dict]:
+    """« Créer » on a plan read: every item, in order. One refused item stops before it (those before are kept).
+    now: what repeats is also done once today, as a task of its own the person can watch."""
     a = get(con, aid)
     if a["status"] == "creee":
         raise Refused(f"already done: {a['message']}")
@@ -606,6 +617,9 @@ def create(con, aid: int, source: str) -> list[dict]:
     created = []
     try:
         for item in items:
+            item = placed(con, item)
+            if now and item.get("cron"):   # first: the page opens on it
+                created.append(create_item(con, {**item, "cron": "", "run_at": None}, source))
             created.append(create_item(con, item, source))
     except Exception as exc:   # what exists is said; nothing created: « Créer » stays possible
         why = service_fr(exc) if isinstance(exc, Refused) else f"{type(exc).__name__}: {exc}"

@@ -15,7 +15,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import db
+from . import db, passwords
 from .cdp import CDP
 from .runtime import DATA, livefeed
 
@@ -48,7 +48,7 @@ def page(h, t) -> None:
         w = con.execute("select novnc_port from identities where name=?", (_worker(t),)).fetchone()
     finally:
         con.close()
-    html = (PAGE_FILE.read_text(encoding="utf-8").replace("{{GOAL}}", _esc(t["goal"][:300]))
+    html = (PAGE_FILE.read_text(encoding="utf-8").replace("{{GOAL}}", _esc(passwords.hide(t["goal"])[:300]))
             .replace("{{OFFICE}}", _esc(office_link(t["id"]))).replace("{{FULL}}", _esc(novnc_url(w["novnc_port"]) if w else "")))
     h._send(200, html.encode(), "text/html; charset=utf-8")
 
@@ -219,7 +219,7 @@ def stream(h, t) -> None:
                 if tabs != shown:
                     shown = tabs
                     say("tabs", {"tabs": front, "rest": tabs[TILES:]})
-                s = {"status": t["status"], "label": STATUS_FR.get(t["status"], t["status"]), "waiting": t["status"] in db.NEEDS_HUMAN,
+                s = {"status": t["status"], "label": STATUS_FR.get(t["status"], t["status"]), "waiting": t["status"] in db.NEEDS_HUMAN and t["launch"] != "en_cours",   # its AI is still on it (signing in with what was written)
                      "away": t["egress_used"] == "proxy"}
                 if s["waiting"] and front:   # looked at again each time: the person goes from a field to the next page
                     try:

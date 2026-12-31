@@ -338,8 +338,11 @@ function hasMyClaudeVariant(engineKey) {
   return Boolean(engineKey && state.engines.some((e) => e.full && e.key === `${engineKey}-moi`));
 }
 
+// nothing picked by the person: the AI of Settings, even when it was not known yet as the page opened
+const composerEngine = () => state.composer.engine || (localStorage.getItem("browsie_engine") === null ? defaultEngine() : "");
+
 function effectiveComposerEngine() {
-  const base = state.composer.engine;
+  const base = composerEngine();
   if (state.composer.full && hasMyClaudeVariant(base)) return `${base}-moi`;
   return base;
 }
@@ -519,6 +522,9 @@ export function effectiveTaskState(t) {
 }
 
 // The first sentence of the instruction, short enough for one line: the whole of it opens the task's page.
+// a conversation that began with « Sign in to SITE » takes the name of what was asked next (`title`, from the API)
+const titleOf = (t) => taskTitle(t.title || t.goal);
+
 export function taskTitle(goal, max = 72) {
   const raw = String(goal || "").trim();
   let t = raw.replace(/^(?:\[[^\]\n]{1,40}\]\s*)+/, "").split("\n")[0].trim() || raw.split("\n")[0];
@@ -1070,7 +1076,7 @@ async function refreshConfig(includeHarnesses = false) {
     state.engines = eng;
     const cur = state.composer.engine;
     const validDyn = cur && (cur.startsWith("openrouter/") || cur.startsWith("opencode/") || cur.startsWith("opencode-go/"));
-    if (cur && !validDyn && !state.engines.some((e) => e.key === cur)) {
+    if (cur && eng.length && !validDyn && !state.engines.some((e) => e.key === cur)) {
       state.composer.engine = defaultEngine();
       localStorage.setItem("browsie_engine", state.composer.engine);
     }
@@ -1543,7 +1549,7 @@ function renderConversations() {
         const who = !state.runsFilter.client && clientOf(t.identity);
         return `<button type="button" class="conv-row${open ? " active" : ""}" data-conv="${t.id}"${open ? ` aria-current="page"` : ""} title="${esc(`${String(t.goal || "").slice(0, 300)}${who ? ` (${who})` : ""}`)}">
           <span class="live-dot ${tone}"${tone ? "" : " hidden"}></span>
-          <span class="conv-name">${esc(taskTitle(t.goal))}</span>
+          <span class="conv-name">${esc(titleOf(t))}</span>
           ${hint ? `<span class="conv-hint ${tone}">${esc(hint)}</span>` : ""}
         </button>`;
       }).join("")}
@@ -1807,7 +1813,7 @@ function syncLive() {
   const t = live.task ? findTaskById(live.task) : null;
   const eff = t ? effectiveTaskState(t) : null;
   $("#live-orb").innerHTML = renderOrb(getProfileOrb(live.agent), 28, eff ? eff.mood : profileMood(live.agent), `live-${live.agent}`, undercover(t));
-  $("#live-title").textContent = t ? taskTitle(t.goal) : pname(live.agent);
+  $("#live-title").textContent = t ? titleOf(t) : pname(live.agent);
   $("#live-say").textContent = live.takeover ? t?.human?.todo || "The page this task is on"
     : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "Watch it work, or stop the task to act yourself." : eff.label) : "Its whole browser, with its tabs and address bar";
   setTimeout(watchedOff, 0, t, eff);   // after this drawing: it may close the panel or load another page
@@ -1859,7 +1865,7 @@ function watchedOff(t, eff) {
     }
     const id = t.id;
     closeLive();
-    toast(`${eff.label}: ${taskTitle(t.goal)}`);
+    toast(`${eff.label}: ${titleOf(t)}`);
     if (state.screen !== "thread" || state.selectedTaskId !== id) openThread(id);
     return;
   }
@@ -1916,7 +1922,7 @@ function renderInboxCard(t) {
       </div>
 
       <button type="button" class="hc-open-body" data-open-thread="${t.id}" title="Open this task">
-        <span class="hc-goal">${esc(taskTitle(t.goal))}</span>
+        <span class="hc-goal">${esc(titleOf(t))}</span>
         <span class="hc-detail${eff.failed ? " bad" : ""}">${esc(cardLine(t, eff))}</span>
         ${shotUrl && (eff.running || eff.waiting) ? `
           <span class="shot-frame"><img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="Page this task is on"></span>
@@ -1946,7 +1952,7 @@ function renderThreadRowList(list, showAgent = true) {
             <button type="button" class="hist-row" data-open-thread="${t.id}">
               ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`, undercover(t))}
               <div class="hist-main">
-                <div class="hist-goal" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</div>
+                <div class="hist-goal" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(titleOf(t))}</div>
                 <div class="hist-sub">
                   ${showAgent ? `<span class="hist-agent">${esc(taskAgent(t))}</span>` : ""}
                   <span class="hist-state"><span class="live-dot ${eff.tone}" title="${esc(eff.label)}"></span>${esc(eff.label)}</span>
@@ -2023,7 +2029,7 @@ function renderAskCard() {
         ${items.map((it, i) => `
           <div class="ask-item">
             ${(it.choices || []).length ? "" : `<strong>${esc([pname(it.identity), taskAccount(it)].filter(Boolean).join(", "))}</strong>`}
-            <span>${esc(it.goal || "")}</span>
+            <span>${esc(it.shown ?? it.goal ?? "")}</span>
             ${it.cron || it.run_at ? `<span class="section-meta">${esc(it.when)}</span>` : ""}
             ${(it.notes || []).map((n) => `<span class="hc-detail">${esc(n.charAt(0).toUpperCase() + n.slice(1))}</span>`).join("")}
             ${(it.choices || []).length ? `
@@ -2037,6 +2043,7 @@ function renderAskCard() {
         ${[a.plan?.note, a.message].filter(Boolean).map((x) => `<div class="hc-detail">${esc(x)}</div>`).join("")}
         <div class="hc-acts">
           ${asksWho ? "" : `<button type="button" class="btn pri sm" id="btn-ask-confirm" ${items.length && !missing.length ? "" : "disabled"}>${items.every((it) => it.cron || it.run_at) ? "Plan it" : items.length > 1 ? `Start ${items.length} tasks` : "Start"}</button>`}
+          ${!asksWho && items.length && !missing.length && items.every((it) => it.cron) ? `<button type="button" class="btn subtle sm" id="btn-ask-now">Plan it and do it now</button>` : ""}
           <button type="button" class="btn ghost sm" id="btn-ask-edit">Edit it</button>
         </div>
       ` : ""}
@@ -2045,7 +2052,7 @@ function renderAskCard() {
 }
 
 function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "", openDown = false) {
-  const engLabel = shortEngineLabel(currentEngine);
+  const engLabel = currentEngine || localStorage.getItem("browsie_engine") !== null ? shortEngineLabel(currentEngine) : state.loaded ? "Choose an AI" : "Connecting...";
   const engQ = state.engineCatalogSearch.trim();
   const matches = composerSearchMatches(engQ);
   const customFirst = state.engines.filter((e) => !e.full && e.custom);
@@ -2144,7 +2151,7 @@ function renderNewTaskComposer(targetProfileName) {
               </div>
             ` : ""}
 
-            ${renderEnginePicker(state.composer.engine, false, "", true)}
+            ${renderEnginePicker(composerEngine(), false, "", true)}
 
             <div class="picker" id="picker-options">
               <button type="button" class="picker-btn" data-picker-toggle="picker-options" aria-haspopup="dialog" aria-expanded="false">
@@ -2226,7 +2233,7 @@ function renderThreadReplyComposer(t) {
   const eff = effectiveTaskState(t);
   const waiting = eff.waiting;
   const running = t.launch === "en_cours" && eff.running;
-  const effectiveEngine = running ? (t.launch_engine || state.composer.engine) : state.composer.engine;
+  const effectiveEngine = running ? (t.launch_engine || composerEngine()) : composerEngine();
   const placeholder = waiting
     ? "Hand back to the AI with an instruction..."
     : running
@@ -2298,7 +2305,7 @@ function renderAskThread(a) {
     </header>
     <div class="thread-body" data-composer-host>
       <div class="thread-scroll"><div class="thread-inner">
-        <div class="turn-user"><div class="turn-user-bubble">${esc(a.text)}</div></div>
+        <div class="turn-user"><div class="turn-user-bubble">${esc(a.shown ?? a.text)}</div></div>
         ${wait ? `
           <div class="working-row" role="status" aria-live="polite">
             ${renderOrb({ color: "tangerine", mode: "none" }, 24, "working", "ask-wk")}
@@ -2593,7 +2600,7 @@ function renderThreadScreen() {
           <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
           ${renderOrb(getProfileOrb(t.identity), 22, eff.mood, `th-${t.identity}-${t.id}`, undercover(t))}
           <div class="thread-head-info">
-            <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</h1>
+            <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(titleOf(t))}</h1>
             <div class="thread-head-who">
               ${receiptIdx < 0 ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
               <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
@@ -2759,7 +2766,7 @@ function renderThreadScreen() {
         ` : eff.key === "waiting_cli" ? `
           <div class="done-row">
             <span class="live-dot mut"></span>
-            <span>Not started yet. Tap Run now, or run it from a terminal.</span>
+            <span>Not started yet. Tap Run now.</span>
           </div>
         ` : t.status === "termine" ? (receiptIdx >= 0 ? "" : `
           <div class="done-row">
@@ -2795,7 +2802,7 @@ function renderThreadScreen() {
 }
 
 // ---------- SCREEN: ACCOUNTS ----------
-const ACCOUNT_STATES = { ok: ["Signed in", "ok"], extra: ["Signed in", "ok"], lost: ["Signed out", "warn"], new: ["Not signed in", "mut"], unchecked: ["Not checked", "mut"], leaving: ["Signing out", "mut"] };
+const ACCOUNT_STATES = { ok: ["Signed in", "ok"], extra: ["Signed in", "ok"], said: ["Signed in", "ok"], lost: ["Signed out", "warn"], new: ["Not signed in", "mut"], unchecked: ["Not checked", "mut"], leaving: ["Signing out", "mut"] };
 
 function renderRoomScreen() {
   const groups = new Map(clientNames().map((n) => [n.toLowerCase(), { name: n, rows: [] }]));
@@ -2832,7 +2839,7 @@ function renderRoomScreen() {
               </div>
               <div class="acct-acts">
                 ${label ? `<span class="state-chip ${tone}">${label}</span>` : ""}
-                ${a.site && !["ok", "extra", "leaving"].includes(a.state) ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
+                ${a.site && !["ok", "extra", "said", "leaving"].includes(a.state) ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
                 ${a.handle ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="Change the name or the client" aria-label="Change the name or the client of ${esc(a.handle)}">${icon("edit", "sm")}</button>` : ""}
                 <button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its browser" aria-label="The browser of ${esc(a.handle || a.site || a.identity)}">${icon("tune", "sm")}</button>
               </div>
@@ -2849,7 +2856,7 @@ function openAccount(a = null) {
   $("#ac-site").value = a?.site || "";
   $("#ac-site").disabled = Boolean(a);
   $("#ac-handle").value = a?.handle || "";
-  $("#ac-client").value = a?.client || (a ? "" : state.runsFilter.client);
+  $("#ac-client").value = a?.client || "";   // never guessed from the list being looked at: a wrong label puts two clients in one browser
   $("#ac-clients").innerHTML = clientNames().map((n) => `<option value="${esc(n)}"></option>`).join("");
   const others = a ? state.accounts.filter((x) => x.identity === a.identity && x.site !== a.site).map((x) => x.site) : [];
   $("#ac-note").textContent = others.length ? `The client also applies to ${others.join(", ")}: they share a browser.` : "A label to find its tasks. Two clients never share a browser.";
@@ -2960,7 +2967,7 @@ function renderAgentScreen(profile) {
           <div class="section-bar">
             <div class="site-strip" aria-label="Connected sites">
               ${accs.length ? [...lostAccts, ...accs.filter((a) => a.state !== "lost")].slice(0, 6).map((a) => `
-                <span class="site-chip"><span class="live-dot ${a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut"}"></span>${esc(a.site)}${a.state === "lost" ? " (signed out)" : a.state === "new" ? " (not signed in)" : ""}</span>
+                <span class="site-chip"><span class="live-dot ${["ok", "said"].includes(a.state) ? "ok" : a.state === "lost" ? "warn" : "mut"}"></span>${esc(a.site)}${a.state === "lost" ? " (signed out)" : a.state === "new" ? " (not signed in)" : ""}</span>
               `).join("") + (accs.length > 6 ? `<span class="site-chip">+${accs.length - 6}</span>` : "") : `<span class="hc-detail">The sites you sign in to show up here. Nothing to do now: it asks when a task needs one.</span>`}
             </div>
             <button type="button" class="btn ghost sm" data-agent-tab="sites">Manage sites</button>
@@ -3019,8 +3026,8 @@ function renderAgentScreen(profile) {
               <div><h2>Linked sites (${accs.length})</h2><p>The bell warns you when a login expires.</p></div>
             </div>
             ${accs.length ? `<div class="flat-list">${accs.map((a) => {
-              const stLabel = a.state === "ok" ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : a.state === "new" ? "Not signed in" : "Unchecked";
-              const stTone = a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut";
+              const stLabel = ["ok", "said"].includes(a.state) ? "Signed in" : a.state === "lost" ? "Expired" : a.state === "extra" ? "Detected" : a.state === "new" ? "Not signed in" : "Unchecked";
+              const stTone = ["ok", "said"].includes(a.state) ? "ok" : a.state === "lost" ? "warn" : "mut";
               return `
                 <div class="flat-row">
                   <span class="acct-site">${esc(a.site)}${a.handle ? ` <span class="hc-detail">${esc(a.handle)}</span>` : ""}</span>
@@ -4179,11 +4186,11 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       else render();
     } catch (err) { toast(err.message); render(); }
   }));
-  $("#btn-ask-confirm", root)?.addEventListener("click", async () => {
+  for (const [id, now] of [["#btn-ask-confirm", ""], ["#btn-ask-now", "?now=1"]]) $(id, root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
     if (!aid) return;
     try {
-      const res = await apiCall("POST", `/api/asks/${aid}/create`);
+      const res = await apiCall("POST", `/api/asks/${aid}/create${now}`);
       await openCreated(aid, res);
     } catch (err) { toast(err.message); }
   });
@@ -4426,7 +4433,17 @@ function bindStageEvents() {
   // Schedules: their own screen, and the one of a browser
   stage.querySelectorAll("[data-run-sched]").forEach((b) => {
     b.addEventListener("click", async () => {
-      try { await apiCall("POST", `/api/schedules/${b.dataset.runSched}/run`); toast("Schedule triggered"); await refreshSchedules(); render(); }
+      const id = Number(b.dataset.runSched), from = state.screen, last = () => state.schedules.find((s) => s.id === id)?.last_task;
+      try {
+        await refreshSchedules();
+        const before = last();
+        await apiCall("POST", `/api/schedules/${id}/run`);
+        toast("Starting...");
+        for (let i = 0; i < 20 && last() === before; i++) { await new Promise((r) => setTimeout(r, 500)); await refreshSchedules(); }
+        if (state.screen !== from) return;   // gone elsewhere meanwhile
+        if (last() !== before) await openThread(last());   // what it does is what they pressed the button to see
+        else { toast("It starts as soon as it can"); render(); }
+      }
       catch (err) { toast(err.message); }
     });
   });

@@ -162,6 +162,8 @@ def test_a_step_after_a_human_status_puts_the_task_back_en_cours(tmpdb, profile,
     monkeypatch.setattr(service, "wait_ready", lambda port, timeout=90: True)
     monkeypatch.setattr(socket, "create_connection", lambda *a, **k: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(cli, "DATA", profile.parent / "data")
+    pulled = []
+    monkeypatch.setattr(service, "sync_cookies_forward", lambda con, tid: pulled.append(tid))
     for status in ("login", "captcha", "2fa", "bloque"):
         t = task(tmpdb, ["a.fr"], status=status, detail="connexion requise sur https://a.fr/login")
         tmpdb.execute("update identities set observed='running' where parent='pro' or name='pro'")
@@ -170,6 +172,8 @@ def test_a_step_after_a_human_status_puts_the_task_back_en_cours(tmpdb, profile,
         lock.close()
         got = cli.get_task(tmpdb, t["id"])
         assert got["status"] == "en_cours" and got["detail"].startswith("resumed after"), status
+        assert pulled == [t["id"]]   # its copy is new and the profile is up: a login of a moment ago is not on its disk yet
+        pulled.clear()
 
 
 # ---- M9: cookies go back only after a hand-off that was done ---------------------------------------------------------

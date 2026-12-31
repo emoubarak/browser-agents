@@ -2086,3 +2086,35 @@ def test_one_silence_of_a_slow_browser_does_not_reload_the_full_browser(page, ch
         assert len(opened) == 3    # silent for good
     finally:
         close_page(chrome, c)
+
+
+def test_a_point_on_the_picture_of_a_page_that_went_is_refused(page):
+    """Karim, 31/12/2026: « Log in » pressed, the picture stayed on it, pressed again: the click fell on the next page's « Post »."""
+    tid, base, fake = page
+    fake.ctl["doc()"] = "1000.5"
+    assert call(base + "/shot?w=390&h=700&dpr=2")[0] == 200
+
+    def told(now):
+        fake.ctl["fields()"] = json.dumps({"f": [], "pg": 7, "d": now})
+        with urllib.request.urlopen(base + "/shot?w=390&h=700&dpr=2&f=1", timeout=5) as r:
+            return json.loads(r.headers["X-Fields"])["d"]
+    assert [told(500.5), told(1000.5), told(1000.5)] == [500.5, 500.5, 1000.5]   # changed under the capture: not yet sure what it shows
+    assert call(base + "/tap", {"x": 0.5, "y": 0.5, "d": 1000.5})[0] == 200
+    fake.ctl["doc()"] = "2000.5"
+    fake.calls.clear()
+    status, body = call(base + "/tap", {"x": 0.5, "y": 0.5, "d": 1000.5})
+    assert status == 503 and "look, then tap again" in json.loads(body)["error"]
+    assert not [m for m, _ in fake.calls if m.startswith("Input.")]
+
+
+def test_the_capture_right_after_a_click_is_given_up_sooner(page):
+    tid, base, fake = page
+    waits = []
+    fake.sock = SimpleNamespace(settimeout=waits.append)
+    remote.LOST.clear()
+    call(base + "/shot?w=390&h=700&dpr=2")
+    assert waits[0] == remote.SHOT_S
+    assert call(base + "/tap", {"x": 0.5, "y": 0.5})[0] == 200
+    waits.clear()
+    call(base + "/shot?w=390&h=700&dpr=2")
+    assert waits[0] == remote.QUICK_S

@@ -242,6 +242,8 @@ def list_profiles(con) -> list[dict]:
             a["watch"] = a["site"] in p["watch"]
             if signed is not None and a["state"] in ("lost", "unchecked") and a["site"] not in _list(signed):
                 a["state"] = "new"   # nobody signed in there yet: nothing was lost
+            elif a["state"] == "unchecked" and SAID + a["site"] in _list(signed):
+                a["state"] = "said"   # no cookie we know shows it: their word, until a page of the site asks again
         out.append(p)
     return out
 
@@ -520,7 +522,7 @@ def sign_out(con, name: str, port: int) -> None:
         c.close()
     if left:
         raise OSError(f"still signed in to {', '.join(sorted(left))}")
-    keep = lambda col: json.dumps([s for s in json.loads(r[col] or "[]") if s not in gone])
+    keep = lambda col: json.dumps([s for s in json.loads(r[col] or "[]") if s.removeprefix(SAID) not in gone])
     con.execute("update identities set forget='[]', sites=?, signed=case when signed is null then null else ? end where name=?",
                 (keep("sites"), keep("signed"), name))
     if WAS_STOPPED in wish and not con.execute(f"select 1 from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})", (name, *ACTIVE)).fetchone():
@@ -697,6 +699,16 @@ def visited_unknown(con, name: str, port: int) -> list[str]:
         return sorted(left & {cookie_site(ck) for ck in _site_cookies(port)})
     except Exception:
         return []   # a busy browser: the next read
+
+
+SAID = "said:"   # in `signed`, before a site: the person said they signed in there (« I'm signed in »)
+
+
+def asks_again(con, name: str, site: str) -> None:
+    """A page of this site asked to log in on this account's browser: what the person had said is over. The caller commits."""
+    r = con.execute("select signed from identities where name=?", (name,)).fetchone()
+    if r and r["signed"] and SAID + site in (known := json.loads(r["signed"])):
+        con.execute("update identities set signed=? where name=?", (json.dumps([s for s in known if s != SAID + site]), name))
 
 
 def note_signed(con, name: str, sites: list[str]) -> None:
@@ -903,7 +915,7 @@ def reconnect_profile(con, name: str, site: str, source: str = "the back-office"
                    created_by=provenance.of_source(source))
     wake(con, name)   # a sleeping profile: the human signs in on its own browser, the reconciler starts it
     db.add_event(con, tid, "watch", site)
-    detail = f"login needed on https://{site}/ (reconnect requested from {source_label(source)})"
+    detail = f"login needed on https://{site}/"
     con.execute("update tasks set status='login', detail=?, updated_at=? where id=?", (detail, time.time(), tid))
     db.add_event(con, tid, "status", f"login {detail}")
     con.commit()
@@ -1649,6 +1661,10 @@ def sync_renewed_sessions(con, task_id: int) -> str | None:
     said_lines = [f"{site}: " + ", ".join(sorted(v)) for site, v in sorted(said.items())]
     return (f"{plural(len(out), 'renewed session cookie')} copied back to profile {profile['name']} "
             f"({'; '.join(said_lines)})")
+
+
+def is_running(con, name: str) -> bool:
+    return bool(con.execute("select 1 from identities where name=? and desired='running' and observed='running'", (name,)).fetchone())
 
 
 def sync_cookies_forward(con, task_id: int) -> str | None:

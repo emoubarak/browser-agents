@@ -537,5 +537,5 @@ def test_a_site_signed_in_by_hand_joins_the_sites_of_the_agent(tmpdb):
         tmpdb.commit()
         human.step_done(tmpdb, tid, "the back-office")
     p, = [p for p in service.list_profiles(tmpdb) if p["name"] == "browsie"]
-    assert p["accounts"] == ["northbay.test"] and p["account_status"][0]["state"] == "unchecked"
+    assert p["accounts"] == ["northbay.test"] and p["account_status"][0]["state"] == "said"
     assert service.set_accounts(tmpdb, "browsie", []) == []   # and it can be removed

@@ -22,7 +22,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import db, logins, net
+from . import db, logins, net, passwords
 from . import sample
 from .bash_guard import AGENT_DENIED
 from .runtime import CODE, DATA, HOME
@@ -890,6 +890,8 @@ FULL_RULES = """Follow the browsie skill (in your system prompt). You were launc
   Stop your run right away, without changing the task's status or concluding anything about the site: it is
   started again by itself when the connection returns;
 """ + DEPTH_SLOT + TAIL
+NO_PASSWORD = ("The password of this request was taken out once it had been used. If the site asks to sign in, stop on its login page: "
+               "the user signs in there.\n")
 GOAL = "Do task {tid} (profile {identity}): \"{goal}\".\n"
 # instructions the user added to a task (service.request_followup): in the task's own session when it has one
 FOLLOW = """New instruction from the user on task {tid} (current status: {status}{detail}):
@@ -1006,6 +1008,16 @@ def task_processes(tid: int) -> list[int]:
                     pass   # gone meanwhile, or another user's
                 break
     return pids
+
+
+def taken_up(con) -> None:
+    """« Signed in » told while a run was still on the task: that run saw the login itself and went on to the end. Its waiting note
+    is dropped, or the whole task was done a second time (trial of 31/12/2026: 43 s more of « Working... » after the answer)."""
+    from .human import GO_ON
+    for r in con.execute("select id, followup from tasks where followup != '' and wish = '' and status in ('termine', 'a_valider', 'a_verifier')").fetchall():
+        if all(p.strip().endswith(GO_ON) for p in r["followup"].split("\n\n")):
+            con.execute("update tasks set followup='' where id=? and followup=?", (r["id"], r["followup"]))
+    con.commit()
 
 
 def end_talk(con) -> list[int]:
@@ -1157,7 +1169,9 @@ def tick(con) -> list[int]:
     for tid, p in list(_children.items()):
         if p.poll() is not None:
             del _children[tid]
+    taken_up(con)
     end_talk(con)
+    passwords.tick(con)
     now = time.time()
     running = con.execute("select id, sites, goal, identity, launch_at, egress, egress_used, launch_engine from tasks "
                           "where launch='en_cours'").fetchall()
@@ -1732,6 +1746,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         with contextlib.closing(db.connect()) as c:
             whose = logins.told(c, t["identity"])
         prompt = (GOAL + whose + rules).format(tid=tid, identity=t["identity"], goal=t["goal"], home=HOME, inbox=inbox(tid))
+    if passwords.HIDDEN in t["goal"]:
+        prompt = NO_PASSWORD + prompt
     inbox(tid).mkdir(parents=True, exist_ok=True)
     limit_ms = str(int(minutes * 60_000))   # an `admin run` lasts up to depth.RUN_MINUTES (5 to 20 min): Bash's 2 min default would cut it
     # PWD: opencode takes its project folder (where `bin/admin` is) from it, not from the process's cwd (measured, 2.2.5)

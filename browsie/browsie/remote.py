@@ -46,7 +46,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import controls, db, hands, phone, translate
+from . import controls, db, hands, passwords, phone, translate
 from .cdp import CDP
 from .runtime import BACKOFFICE_PORT, DATA, INSTANCE, REMOTE_PORT, stealth_enabled
 
@@ -59,6 +59,7 @@ ENTER_OPENS = ("select", "color", "file")   # the controls on which Enter opens 
 CTL_RECHECK_S = 0.2   # a choice applied in the tab is read again after this: a site may put the old one back
 LOCK_S = 12     # how long closing a session waits for a /shot that holds it (a wedged capture is not waited for longer)
 SHOT_S = 3     # a capture that takes longer is lost, not slow: about 1 sign-in in 50 changed the page under it, and Chrome never answered
+QUICK_S = 0.8  # the same just after a click or a key: a form sent changes the page under the very next capture, every time (8 of 8, 31/12/2026)
 SLOW_S = 60    # the one retry after a loss gets the full time: a page really that slow is not cut off, the next frame starts at SHOT_S
 LAYOUT_S = 1.5  # how often the page of a held tab is measured again: another address, or a part grown wider than the screen
 TALL_MAX = 3200 # the tallest a page laid out wider than the screen is made (its height follows the screen's proportions)
@@ -508,6 +509,8 @@ class Session:
         else:
             self.start_translation()
 
+    shown = None  # the document (performance.timeOrigin) in the last picture sent
+    acted = 0.0   # when a click or a key last went to the page: it may be changing (QUICK_S)
     STALE = re.compile(r"Cannot find context|script error|No frame|navigated|Target closed", re.I)
 
     def ctl(self, expression: str):
@@ -555,7 +558,7 @@ class Session:
         phone frozen for 20 s and more, « Done » included): after SHOT_S the connection is closed, which lets everyone waiting for it go,
         and `Wedged` tells the caller to start again on a new one, which answers at once."""
         c, again = self.cdp, time.time() - LOST.pop(self.tid, 0) < SLOW_S   # one retry only: a later frame starts at SHOT_S
-        c.sock.settimeout(c._timeout if again else SHOT_S)
+        c.sock.settimeout(c._timeout if again else QUICK_S if time.time() - self.acted < SHOT_S else SHOT_S)
         try:
             data = c.call("Page.captureScreenshot", format="jpeg", optimizeForSpeed=True, **how)["data"]
             c.sock.settimeout(c._timeout)
@@ -1340,7 +1343,7 @@ class Handler(BaseHTTPRequestHandler):
                 con.close()
             act = actions(t)
             page = (page_html().replace("{{TID}}", str(tid)).replace("{{IDENT}}", _esc(whose))
-                    .replace("{{GOAL}}", _esc(t["goal"][:600])).replace("{{SITE_TITLE}}", _esc(step_site(t) or "Task page")).replace("{{NEKO}}", _esc(novnc_url(w["novnc_port"]) if w else ""))
+                    .replace("{{GOAL}}", _esc(passwords.hide(t["goal"])[:600])).replace("{{SITE_TITLE}}", _esc(step_site(t) or "Task page")).replace("{{NEKO}}", _esc(novnc_url(w["novnc_port"]) if w else ""))
                     .replace("{{STATUS}}", _esc(t["status"])).replace("{{STATUS_FR}}", _esc(STATUS_FR.get(t["status"], t["status"])))
                     .replace("{{STATUS_LABELS}}", json.dumps(STATUS_FR).replace("<", "\\u003c"))
                     .replace("{{SKIP}}", "1" if act["skip"] else "").replace("{{DONE}}", _esc(act["done"] or "Done"))
@@ -1429,6 +1432,8 @@ class Handler(BaseHTTPRequestHandler):
                             s.size = (*seen, 1.0) if seen else s.size
                         fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
                         if fields is not None:
+                            now = fields.get("d")   # read after the picture: if the page has just changed, the picture may be the old one's
+                            fields["d"], s.shown = s.shown or now, now   # (the next one tells; until then a click is refused)
                             if s.keep:   # the page places the fields on the image: by the image's size, like a touch
                                 fields["w"], fields["h"] = s.size[:2]
                             s.captcha = bool(fields.get("cap"))
@@ -1527,6 +1532,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(503, {"error": "The page is reloading: tap again."})   # a point would land elsewhere
                 if action in ("tap", "press", "drag") and "g" in body and str(body["g"]) != str(s.gen):   # the frame the finger saw was laid
                     return self._json(503, {"error": "The page changed: tap again."})                  # out at another width (review 2026-11-22)
+                if action in ("tap", "press", "drag") and body.get("d") and (s.ctl("doc()") or body["d"]) != body["d"]:   # another page took the
+                    return self._json(503, {"error": "The page changed: look, then tap again."})   # place of the one in the picture (an empty post sent)
+                s.acted = time.time()
                 if action == "tap":
                     x, y = float(body["x"]) * w, float(body["y"]) * h
                     found = s.ctl(f"hit({x:.1f}, {y:.1f})")   # a native control opens outside the page: no touch, the sheet instead

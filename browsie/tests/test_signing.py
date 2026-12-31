@@ -550,3 +550,15 @@ def test_the_wrong_account_is_never_signed_from_the_list(page, world, monkeypatc
     assert "signed in as @lea_cooks, not @lea_laughs" in why and not row(con, tid)["seal"]
     logins.note(con, "demo", "clipfeed.test", "@lea_cooks", "human")
     assert signing.prepare(con, tid) == "" and signing.shown(row(con, tid))["who"] == "@lea_cooks"
+
+
+def test_a_text_that_left_the_page_is_never_signed_empty(world, page):
+    """Karim, 31/12/2026: posted by hand on the page itself, then « Sign » twice: the second one sent an empty post."""
+    con, _ = world
+    tid, js = page()
+    js("document.querySelectorAll('textarea').forEach((x) => { x.value = '' }); document.querySelectorAll('[contenteditable]').forEach((x) => { x.textContent = '' })")
+    signing.request(con, tid, signing.shown(row(con, tid))["seen"], "Telegram")
+    signing.run(tid)
+    t = row(con, tid)
+    assert js("window.sent") == [] and outcome(con) == "emptied" and "may already be sent" in t["detail"]
+    assert signing.shown(t) is None   # nothing left to sign from the list

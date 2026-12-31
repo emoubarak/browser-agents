@@ -30,7 +30,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import db, egress, outputs, remote, schedule, service, signin
+from . import db, egress, human, outputs, passwords, remote, schedule, service, signin
 from .runtime import WORKSPACES
 
 basic = HTTPBasic(realm="browsie", auto_error=False)
@@ -197,6 +197,8 @@ def _enrich_tasks(c, rows) -> list[dict]:
         t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
         t["needs_human"] = t["status"] in db.NEEDS_HUMAN
         t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
+        t["result"] = passwords.hide(t["result"], t["goal"])
+        t["goal"], t["followup"] = passwords.hide(t["goal"]), passwords.hide(t["followup"])
         for k in ("seal", "retype"):   # the host's own; `human.sign` is what the page shows
             t.pop(k, None)
         t["takeover_url"] = remote.link_of(t)   # whatever its browser does: the page starts one that is off
@@ -241,6 +243,11 @@ def _enrich_tasks(c, rows) -> list[dict]:
                 txt = _step_preview(e["kind"], e["message"])
                 if txt:
                     t["last_step"] = {"kind": e["kind"], "text": txt, "ts": e["ts"]}
+        for t in out:   # a conversation that began with a sign-in is named after what was asked next
+            if human.just_sign_in(t["goal"]):
+                e = c.execute("select message from events where task_id=? and kind='consigne' order by id limit 1", (t["id"],)).fetchone()
+                if e:
+                    t["title"] = passwords.hide(e["message"].split("): ", 1)[-1])
         for r in c.execute(f"select task_id, count(*) n from events where kind='result' and message not like '(proposé par le pilote)%' "
                            f"and message not like '(proposed by the pilot)%' and task_id in ({marks}) group by task_id", list(by_id)):
             by_id[r["task_id"]]["results_n"] = r["n"]
@@ -507,7 +514,9 @@ def docs():
 def events(task_id: int):
     c = con()
     try:
-        return [dict(r) for r in c.execute("select ts, kind, message from events where task_id=? order by id", (task_id,))]
+        goal = (c.execute("select goal from tasks where id=?", (task_id,)).fetchone() or [""])[0]
+        return [{**dict(r), "message": passwords.hide(r["message"], goal) if r["message"][:1] != "{" else r["message"]}
+                for r in c.execute("select ts, kind, message from events where task_id=? order by id", (task_id,))]
     finally:
         c.close()
 
@@ -681,6 +690,7 @@ def list_schedules():
         out = []
         for r in c.execute("select * from schedules order by enabled desc, coalesce(next_run, 9e18), id"):
             d = dict(r)
+            d["goal"] = passwords.hide(d["goal"])
             d["sites"] = json.loads(d["sites"] or "[]")
             d["when"] = schedule.describe(d["cron"]) if d["cron"] else "once"
             out.append(d)
@@ -747,10 +757,10 @@ def get_ask(aid: int):
 
 
 @app.post("/api/asks/{aid}/create", status_code=201)
-def create_from_ask(aid: int):
-    """« Créer » on what was understood: the tasks (launched when they name an engine) and schedules."""
+def create_from_ask(aid: int, now: bool = False):
+    """« Créer » on what was understood: the tasks (launched when they name an engine) and schedules. now: a repeat starts today too."""
     from . import orchestrator
-    created = refused(orchestrator.create, aid, "the back-office")
+    created = refused(orchestrator.create, aid, "the back-office", now)
     return {"created": created, "message": orchestrator.created_fr(created)}
 
 

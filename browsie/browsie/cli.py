@@ -134,8 +134,9 @@ def brief(text: str, n: int) -> str:
     """A phone line: Markdown dropped (titles, bold, code, list marks, links keep their text), lines joined, cut on a
     word with « … ». The task screen behind the link has the whole text."""
     import re
+    from .passwords import hide
     out = []
-    for line in (text or "").splitlines():
+    for line in hide(text or "").splitlines():
         if line.lstrip().startswith("```"):   # a code fence and its language label are no text
             continue
         line = re.sub(r"^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)", "", line)
@@ -620,6 +621,7 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
             if not t["worker"] and con.execute("select 1 from identities where name like ? and parent is not null and desired='deleted'",
                                                (f"{t['identity']}-t{tid}%",)).fetchone():
                 reconciler.reconcile_once()   # a browser it dropped goes first: the new one takes the same name
+            new_copy = not t["worker"]
             ident = service.ensure_worker(con, t)   # its own browser (a copy of the profile), unless --shared
             t = egress.check_worker(con, t, ident)   # what the browser really does against what the task says (#67)
     except service.Refused as exc:
@@ -652,8 +654,9 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
         sys.exit(f"profile {ident['name']!r} is already driven by another `admin jev` / `admin read` / `admin run`: wait for it to finish")
     if ident["parent"] and not ident["proxy"]:
         service.take_cookie_base(con, tid, ident["cdp_port"])   # what the copy started with: its renewals go back at the end (#145)
-    if ident["parent"] and service.had_handoff(con, tid):
-        # after a hand-off the human may have signed in on the profile rather than in this copy: bring that login over
+    if ident["parent"] and (service.had_handoff(con, tid) or new_copy and service.is_running(con, t["identity"])):
+        # after a hand-off the human may have signed in on the profile rather than in this copy: bring that login over. A copy just
+        # made too: Chrome writes a cookie to disk up to 30 s late, a login of a moment ago was not in it (trial of 31/12/2026)
         msg = service.sync_cookies_forward(con, tid)
         if msg:
             db.add_event(con, tid, "sync", msg)
@@ -770,6 +773,8 @@ def _handoff(con, tid: int, ident, needs: str, url: str, start: str = "") -> Non
     load_env()
     if needs == "login":
         service.snapshot_login(con, tid, ident["cdp_port"], [url, start])
+        if not ident["proxy"]:   # a blank browser on another address is never signed in: it says nothing of the account
+            service.asks_again(con, get_task(con, tid)["identity"], service.site_of(url))
     if service.has_site(start or url) and ident["parent"]:   # what the human does there is in this browser: the site stays on it
         egress.pin(con, tid, [service.site_of(start or url)], "proxy" if ident["proxy"] else "home", "human")
     if needs == "blocked" and not ident["proxy"]:   # a refusal on a proxy IP is that IP's: another one is taken (#124)
