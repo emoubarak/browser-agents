@@ -98,13 +98,13 @@ never in a loop). **A task `en_cours` with nobody on it** (Claude died, the time
 (`db.can_resume`, the one rule for the back-office, Telegram and `admin task followup`).
 **Human actions, the same from every place** (`browsie/human.py`; the back-office row, the take-over page, Telegram):
 « I'm signed in » on a login (the site joins the agent's sites), « Done » on a captcha, 2FA or blocked page (a blocked site's pause is lifted), « Skip » (the task goes on
-without that site, blocked pages included; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (« Done »
-too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
+without that site, blocked pages included; on a sign-in-only task it ends the task; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or
+ends the task), the final click done by hand on a task to validate (« Done » too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
 « Done » again on a result to check, « Hand back to the AI » (« Can't do it » on the take-over page) with a text on any waiting task (`human.send_back`: an
 instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page), « Lift pause » on
-a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the
-task, whether it was launched from the back-office or driven from a terminal: Claude is asked again with the task's
-engine (else the instance's default), or, when a run is still finishing its turn, told to go on at its end (a follow-up).
+a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the task, whether it was launched from the back-office or driven from a terminal, except « Skip » on a
+sign-in-only task, which ends the task instead: Claude is asked again with the task's engine (else the instance's default), or, when a
+run is still finishing its turn, told to go on at its end (a follow-up).
 **Sign** (`browsie/signing.py`): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
 and its fingerprint (`tasks.seal`): button, address, every field, list and box, attached pictures, the words around the button without
 relative times, and the account the site is logged in as when the page says it itself (X's account switcher, GitHub's tag, a button whose
