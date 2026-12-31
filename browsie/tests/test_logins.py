@@ -364,3 +364,9 @@ def test_a_run_does_not_click_on_a_page_signed_in_as_someone_else(con, chrome, m
     logins.note(con, "browsie", "clipfeed.test", "@lea", "human")
     with pytest.raises(SystemExit, match="signed in as @other, and this task is for @lea"):
         cli.right_account(con, t, {"cdp_port": port}, tab)
+
+
+def test_a_browser_still_waking_up_is_asked_again_and_is_no_error(con):
+    con.execute("update identities set forget='[\"clipfeed.test\"]' where name='browsie'")
+    service.sign_out(con, "browsie", 1)   # nobody listens there
+    assert con.execute("select forget from identities where name='browsie'").fetchone()[0] == '["clipfeed.test"]'

@@ -283,6 +283,7 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 }
 .sb-clients { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px 4px; scrollbar-width: none; }
 .sb-clients[hidden] { display: none; }
+.sb-clients.more { mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
 .sb-clients::-webkit-scrollbar { display: none; }
 .client-chip {
   flex: none;

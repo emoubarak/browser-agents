@@ -499,7 +499,10 @@ def sign_out(con, name: str, port: int) -> None:
     if not gone:
         return
     from .cdp import CDP
-    c = CDP(port)
+    try:
+        c = CDP(port)
+    except OSError:   # its container is up, Chrome not yet: asked again at the next pass
+        return
     try:
         for ck in c.call("Storage.getCookies")["cookies"]:
             if cookie_site(ck) in gone:

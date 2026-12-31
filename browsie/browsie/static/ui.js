@@ -5061,6 +5061,15 @@ function init() {
     clearTimeout(searchWait);
     searchWait = setTimeout(() => refreshRuns(false).then(renderConversations).catch(() => {}), 200);
   });
+  const chips = $("#sb-clients"), more = () => chips.classList.toggle("more", chips.scrollLeft + chips.clientWidth < chips.scrollWidth - 16);
+  chips.addEventListener("wheel", (e) => {   // a mouse has one wheel: it moves the labels sideways
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || chips.scrollWidth <= chips.clientWidth) return;
+    e.preventDefault();
+    chips.scrollLeft += e.deltaY;
+  }, { passive: false });
+  chips.addEventListener("scroll", more, { passive: true });
+  new ResizeObserver(more).observe(chips);
+  new MutationObserver(more).observe(chips, { childList: true });
   $("#sb-clients").addEventListener("click", (e) => {
     const b = e.target.closest("[data-client]");
     if (!b) return;
