@@ -200,12 +200,12 @@ DOWNLOADS = "Downloads"   # /files/Downloads: where the browser of a task's copy
 MAX_DOWNLOAD = 200_000_000
 
 
-def take_downloads(worker: str, task_files: Path, wait: float = 0) -> list[str]:
+def take_downloads(worker: str, task_files: Path, wait: float = 0, finish: float = 0) -> list[str]:
     """What the browser saved since the last look, moved out of /files/Downloads: kept with the task (`task_files`, what the
     conversation shows) and put in /files, where the task's terminal reads it. Returns the names. `wait`: seconds left to a
-    download that has not started or is not over. The terminal can write there: the folder and each file are opened without
+    download that has not started; `finish`: to one under way. The terminal can write there: the folder and each file are opened without
     following a link, as everywhere in /files, and a file it renames in the meantime is simply not there."""
-    deadline, names = time.monotonic() + wait, []
+    began, names = time.monotonic(), []
     while True:
         try:
             top = os.open(files_dir(worker), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -218,31 +218,42 @@ def take_downloads(worker: str, task_files: Path, wait: float = 0) -> list[str]:
                 found, d = [], None   # nothing was ever downloaded there, or a link put in its place
             else:
                 found = sorted(os.listdir(d))
-            partial = [n for n in found if n.endswith(".crdownload")]
+            partial = [n for n in found if n.endswith(".crdownload") or n.startswith(".")]   # Chrome starts with a hidden name
+            moving = any(_moved(d, n) for n in partial)   # one Chrome holds back (a program it wants confirmed) stays for ever: not waited for
             for n in found if d is not None else []:
-                if n in partial or n.startswith(".") or n + ".crdownload" in partial:
+                if n in partial or n + ".crdownload" in partial:
                     continue
-                name = _take(d, n, worker, task_files, bool(partial))
+                name = _take(top, d, n, worker, task_files)
                 if name and name not in names:
                     names.append(name)
         finally:
             if d is not None:
                 os.close(d)
             os.close(top)
-        if time.monotonic() >= deadline or names and not partial:
+        if time.monotonic() - began >= (max(wait, finish) if moving else 0 if names else wait):
             return names
         time.sleep(0.3)
 
 
-def _take(d: int, n: str, worker: str, task_files: Path, partial: bool) -> str | None:
+def _moved(d: int, n: str) -> bool:
+    try:
+        return time.time() - os.stat(n, dir_fd=d, follow_symlinks=False).st_mtime < 10
+    except OSError:
+        return False
+
+
+def _take(top: int, d: int, n: str, worker: str, task_files: Path) -> str | None:
     try:
         fd = os.open(n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
     except OSError:
         return None
     with os.fdopen(fd, "rb") as f:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > MAX_DOWNLOAD or partial and not st.st_size:
-            return None   # empty while another one is under way: the place Chrome keeps for it
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or not st.st_size:
+            return None   # empty: the place Chrome keeps for the one under way
+        if st.st_size > MAX_DOWNLOAD:   # said, not silent: the task's terminal still has it, as long as the browser lives
+            os.rename(n, n, src_dir_fd=d, dst_dir_fd=top)
+            return f"{n} (over {MAX_DOWNLOAD // 1_000_000} MB: only in /files, not kept with the task)"
         data = f.read()
     name = keep_file(n, data, worker, task_files)
     if name:

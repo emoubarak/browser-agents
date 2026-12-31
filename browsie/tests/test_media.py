@@ -3,7 +3,9 @@ checked, a task's files placed in its browser's /files, a local-only instance re
 import base64
 import io
 import json
+import os
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -628,6 +630,18 @@ def test_what_the_browser_downloads_is_kept_with_the_task(tmpdb, tmp_path, monke
     assert media.own_file("w", name)                                # what `task result --attach` and `upload` take
     assert [p.name for p in kept.iterdir()] == [name] and media.take_downloads("w", kept) == []
     (down / "big.zip.crdownload").unlink()
+    (down / ".com.google.Chrome.x1").write_bytes(b"half")           # how Chrome starts one: nothing but an empty file has its name
+    assert media.take_downloads("w", kept) == [] and (down / "big.zip").exists()
+    os.utime(down / ".com.google.Chrome.x1", (1, 1))                # held back for ever: never waited for
+    t = time.monotonic()
+    media.take_downloads("w", kept, finish=5)
+    assert time.monotonic() - t < 1
+    (down / ".com.google.Chrome.x1").unlink()
+    monkeypatch.setattr(media, "MAX_DOWNLOAD", 5)
+    (down / "film.mp4").write_bytes(b"too long")                    # said, and left to the task's terminal
+    assert "not kept" in media.take_downloads("w", kept)[0] and (tmp_path / "w" / "files" / "film.mp4").exists()
+    assert not (kept / "film.mp4").exists() and media.take_downloads("w", kept) == []
+    monkeypatch.setattr(media, "MAX_DOWNLOAD", 200)
     (down / "big.zip").write_bytes(b"whole")
     assert media.take_downloads("w", kept) == ["big.zip"]
     (down / "big.zip").write_bytes(b"another")                      # same name, other content: both stay

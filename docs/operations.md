@@ -328,8 +328,8 @@ words). **A plain request starts by itself** from the page (`plan.go`: `orchestr
 warning, on the default agent, a fresh browser or an agent the words name. Anything else (a schedule, several tasks, a doubt, an
 agent the model guessed) is a card, « Is this right? », with « Start » (« Plan it », « Start the N tasks ») and « Edit it »; closing it cancels the
 request. On Telegram the card always shows: « Go » (« Plan it », « Add it »), « Change », « 👤 Agent », « Cancel ». The sentence names no
-agent: the task goes to **Browsie** (`service.DEFAULT`), the agent every instance has, never deleted nor renamed. Nobody can read the sentence (no reader set,
-a failure): its words are the task, unless they say when; « Start it as I wrote it » (`POST /api/asks/{id}/as-written`) does it by hand. One sentence may give several tasks (« et aussi… », one per profile).
+agent: the task goes to **Browsie** (`service.DEFAULT`), the agent every instance has, never deleted nor renamed (an agent you had called `browsie` before stays yours: `service.is_builtin`). Nobody can read the sentence (no reader set,
+a failure): the card offers its words as the task, started now, and says that a date in them is not planned; « Start it as I wrote it » (`POST /api/asks/{id}/as-written`) does it by hand. One sentence may give several tasks (« et aussi… », one per profile).
 `admin ask "…" [--create]` does the same in the terminal (`-` reads stdin). Measured
 2026-10-16: the four harnesses gave the same plans on 5 sentences with several settings; 12 real goals of this
 instance came back word for word, layout included.
@@ -573,11 +573,11 @@ only, never for accounts.
   composer (X dropped drafts twice in task 114; « to review » then meant « the model believes it is ready »). Then
   `a_valider`: the phone gets the browser link. On a `--shared` task, `type`, `select`, `click` and `page` drive the kept tab in
   the profile's own browser; `upload` and `image` are refused there, that browser having no `/files` folder (#135).
+  LinkedIn, 2026-10-09: image, 531-character post, « Media », « Next », stopped on « Post » in 55 s (Sonnet 5.5).
 - **Files a site gives** (an invoice, an export): the browser of a task's copy saves them in `/files/Downloads` (policy written by
   `worker/entrypoint.sh`); `media.take_downloads` moves them to `/files` and keeps them with the task, so the conversation shows them. Looked at after each
   `read` and `jev` (`downloaded` names them), every 3 s while a person has the page, and before the browser goes. `admin read N URL --save` also
-  keeps a PDF the browser shows instead of downloading it. 200 MB per file at most. Needs a worker image built since 31/12/2026 (`bin/admin build`).
-  LinkedIn, 2026-10-09: image, 531-character post, « Media », « Next », stopped on « Post » in 55 s (Sonnet 5.5).
+  keeps a PDF the browser shows instead of downloading it. A file over 200 MB stays in `/files` only, and `downloaded` says so. Needs a worker image built since 31/12/2026 (`bin/admin build`).
 - jev types into plain fields with `TEXT_MODEL_*` (`.env`; `anthropic/claude-haiku-5.5` through OpenRouter): `admin jev`
   loads `.env` for its steps.
 - A relay inside the worker (`worker/proxy-relay.py`) adds the credentials; Chrome is pinned to it by a managed policy

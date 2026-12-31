@@ -527,14 +527,14 @@ def cmd_task(a) -> None:
             print(time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["kind"], e["message"][:160])
 
 
-def downloaded(con, tid: int, wait: float = 0) -> list[str]:
+def downloaded(con, tid: int, wait: float = 0, finish: float = 20) -> list[str]:
     """The files the task's browser downloaded since the last look, now kept with the task (media.take_downloads): by the AI, or by
     a person on the take-over page. A --shared task has none: its browser is the profile's."""
     from . import media
     names = []
     for worker in egress.browsers_of(con, get_task(con, tid)):
         try:
-            names += media.take_downloads(worker, outputs.files_dir(db.db_path().parent, tid), wait)
+            names += media.take_downloads(worker, outputs.files_dir(db.db_path().parent, tid), wait, finish)
         except (media.MediaError, OSError) as exc:
             print(f"task {tid}: downloads not kept: {exc}", file=sys.stderr)
         wait = 0

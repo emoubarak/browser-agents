@@ -756,8 +756,7 @@ def start_ask_as_written(aid: int):
 @app.post("/api/asks/{aid}/cancel")
 def cancel_ask(aid: int):
     from . import orchestrator
-    refused(orchestrator.cancel, aid)
-    return {"id": aid}
+    return {k: v for k, v in refused(orchestrator.cancel, aid).items() if k in ("id", "status", "created", "message")}
 
 
 @app.get("/api/engines")

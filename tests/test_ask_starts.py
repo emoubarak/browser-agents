@@ -89,14 +89,33 @@ class AskStarts(unittest.TestCase):
         self.assertEqual(self.send("g", {"goal": "g"}, go=False)["status"], "prete")   # Telegram and the terminal keep their tap
         self.assertEqual(self.tasks(), [])
 
-    def test_no_reader_means_the_words_are_the_task_unless_they_say_when(self):
-        self.assertEqual(self.send("find a bike")["status"], "creee")
-        a = self.send("every Monday, find a bike")
-        self.assertEqual(a["status"], "erreur")
-        self.assertIn("when to do this", a["message"])
+    def test_an_agent_called_like_a_common_word_is_named_only_when_pointed_at(self):
+        for text, name, want in (("Find work in Paris for a cook", "work", False), ("Compare MacBook Pro prices", "pro", False),
+                                 ("what is on pro basketball tonight", "pro", False), ("read my mail on pro", "pro", True),
+                                 ("sur pro, lis mes mails", "pro", True), ("pro: read my mail", "pro", True),
+                                 ("ask the agent work for my hours", "work", True), ("use my-shop-2", "my-shop", False)):
+            self.assertEqual(self.orchestrator.names_agent(text, name), want, text)
+
+    def test_no_reader_means_a_card_with_the_words_and_no_start_by_itself(self):
+        for text in ("find a bike", "lundi matin, find a bike", "in two hours, find a bike"):
+            a = self.send(text)
+            self.assertEqual((a["status"], a["plan"]["go"], a["plan"]["items"][0]["goal"]), ("prete", False, text))
+            self.assertIn("is not planned", a["plan"]["note"])
+        self.assertEqual(self.tasks(), [])
+        self.orchestrator.create(self.con, a["id"], "the back-office")
+        self.assertEqual(self.tasks()[0][:2], ("browsie", text))
+
+    def test_start_it_as_i_wrote_it_starts_once(self):
+        def broken(*a):
+            raise RuntimeError("usage limit reached")
+        aid = self.orchestrator.add(self.con, "find a bike", "the back-office", {"go": True}, status="en_cours")
+        self.orchestrator.process(aid, completer=broken)
+        a = self.orchestrator.get(self.con, aid)
+        self.assertEqual((a["status"], self.tasks()), ("erreur", []))
+        self.assertIn("reached its limit", a["message"])
+        self.orchestrator.start_as_written(self.con, aid, "the back-office")
         self.assertEqual(len(self.tasks()), 1)
-        self.orchestrator.start_as_written(self.con, a["id"], "the back-office")
-        self.assertEqual(self.tasks()[1][:2], ("browsie", "every Monday, find a bike"))
+        self.assertEqual(self.orchestrator.cancel(self.con, aid)["status"], "creee")   # too late: the page opens its task
         with self.assertRaises(self.service.Refused):   # a double click starts nothing more
             self.orchestrator.start_as_written(self.con, a["id"], "the back-office")
 
@@ -116,6 +135,16 @@ class AskStarts(unittest.TestCase):
         for act in (lambda: self.service.delete_profile(self.con, "browsie"), lambda: self.service.rename_profile(self.con, "browsie", "x")):
             with self.assertRaises(self.service.Refused):
                 act()
+
+    def test_an_agent_someone_had_called_browsie_stays_theirs(self):
+        self.con.execute("insert into identities (name, cdp_port, novnc_port, created_at, notes) values ('browsie', 9302, 6082, 0, 'mine')")
+        self.con.commit()
+        self.service.ensure_default(self.con)
+        self.assertFalse([p for p in self.service.list_profiles(self.con) if p["name"] == "browsie"][0]["builtin"])
+        self.service.delete_profile(self.con, "browsie")
+        self.con.execute("delete from identities where name='browsie'")   # the host's part
+        self.service.ensure_default(self.con)
+        self.assertTrue([p for p in self.service.list_profiles(self.con) if p["name"] == "browsie"][0]["builtin"])
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_the_card_says_what_and_when_and_never_asks_for_an_agent(self):

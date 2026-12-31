@@ -175,9 +175,14 @@ def ensure_default(con) -> None:
     try:
         _insert(con, DEFAULT)
         con.execute("update identities set desired='sleeping', observed='sleeping' where name=?", (DEFAULT,))
-        con.commit()
+        db.set_meta(con, "default_agent", DEFAULT)   # commits
     except sqlite3.IntegrityError:   # the host and the back-office at the same moment: one of them made it
         con.rollback()
+
+
+def is_builtin(con, name: str) -> bool:
+    """The default agent we made: it keeps its name and stays. An agent someone called `browsie` before there was one is theirs."""
+    return name == DEFAULT and bool(con.execute("select 1 from meta where key='default_agent'").fetchone())
 
 
 def list_profiles(con) -> list[dict]:
@@ -204,6 +209,7 @@ def list_profiles(con) -> list[dict]:
         p.pop("avatar", None)   # bytes: served alone by /api/profiles/{name}/avatar, `avatar_at` says there is one
         read_at = p.pop("sites_at", None) or 0
         stale = {s for s, at in learned_at.items() if at >= read_at}
+        p["builtin"] = is_builtin(con, r["name"])
         p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
         signed = p.pop("signed", None)
         for a in p["account_status"]:
@@ -1703,7 +1709,7 @@ def rename_profile(con, name: str, new: str) -> None:
     p = _get(con, name)
     if p["parent"] or name == EPHEMERAL:
         raise Refused(f"unknown profile: {name}")
-    if name == DEFAULT:
+    if is_builtin(con, name):
         raise Refused("this agent comes with Browsie and keeps its name: create another one to choose the name")
     if not NAME_RX.match(new):
         raise Refused("invalid name: lowercase letters, digits and hyphens (1 to 32 characters)")
@@ -1724,7 +1730,7 @@ def rename_profile(con, name: str, new: str) -> None:
 def delete_profile(con, name: str, purge: bool = True) -> None:
     """Deleting a profile erases its folder (its logins) too: a folder left behind is an orphan the doctor flags."""
     _get(con, name)
-    if name == DEFAULT:
+    if is_builtin(con, name):
         raise Refused("this agent comes with Browsie and cannot be deleted: tasks that name no agent run on it")
     active = con.execute(f"select count(*) from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})",
                          (name, *ACTIVE)).fetchone()[0]

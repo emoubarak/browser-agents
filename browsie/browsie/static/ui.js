@@ -1287,7 +1287,7 @@ function syncHash(push = false) {
 }
 
 // The app opens on the request, or on « To do » when a task waits for the person
-const homeScreen = () => (needsTasks().length ? "inbox" : "new");
+const homeScreen = () => (needsTasks().some((t) => t.launch_engine !== "sample") ? "inbox" : "new");   // a demo left half-way is not work
 
 // No request of one's own yet (the sample is not one): the first screen shows examples
 function newHere() {
@@ -3164,7 +3164,7 @@ function renderAgentScreen(profile) {
     bodyHtml = `
       <div class="feed-scroll">
         <div class="feed-inner">
-          ${profile.name === DEFAULT_AGENT ? "" : `<section class="set-card">
+          ${profile.builtin ? "" : `<section class="set-card">
             <div class="set-card-head"><div><h2>Name and group</h2><p>Groups sort the agents in the sidebar. Renaming needs the browser stopped.</p></div></div>
             <div class="skill-tags">
               ${(profile.tags || []).map((t) => `<button type="button" class="skill-chip active" data-rm-tag="${esc(t)}">${esc(t)} ${icon("x", "sm")}</button>`).join("")}
@@ -3274,7 +3274,7 @@ function renderAgentScreen(profile) {
 
           <div class="section-bar">
             <button type="button" class="btn subtle sm" id="ag-export">${icon("download", "sm")} Export this agent</button>
-            ${profile.name === DEFAULT_AGENT ? "" : `<button type="button" class="btn danger sm" id="ag-delete">${icon("trash", "sm")} Delete agent</button>`}
+            ${profile.builtin ? "" : `<button type="button" class="btn danger sm" id="ag-delete">${icon("trash", "sm")} Delete agent</button>`}
           </div>
         </div>
       </div>
@@ -4188,17 +4188,23 @@ async function openCreated(aid, res) {
 }
 
 async function pollAsk(aid) {
+  let lost = 0;   // answers missed in a row: the app restarting, a phone changing network
   for (let i = 0; i < 240; i++) {
     if (!state.activeAsk || state.activeAsk.id !== aid) return;
     try {
       const a = await getJson(`/api/asks/${aid}`);
       if (!state.activeAsk || state.activeAsk.id !== aid) return;
-      if (a.status === "creee") { await openCreated(aid, a); return; }
+      lost = 0;
+      if (a.status === "creee") {   // `created` is written a moment after the status
+        if (a.created?.length || a.message) { await openCreated(aid, a); return; }
+        await new Promise((r) => setTimeout(r, 150));
+        continue;
+      }
       state.activeAsk = { ...state.activeAsk, ...a };
       render();
       if (a.status === "prete" && a.plan?.go && !a.message) { await new Promise((r) => setTimeout(r, 250)); continue; }   // it starts by itself
       if (a.status === "prete" || a.status === "erreur" || a.status === "annulee") return;
-    } catch { return; }
+    } catch { if (++lost > 40) break; }
     await new Promise((r) => setTimeout(r, 500));
   }
   if (state.activeAsk?.id === aid) { state.activeAsk = { ...state.activeAsk, status: "erreur", message: "It is taking too long. Is Browsie running on the computer?" }; render(); }
@@ -4310,7 +4316,13 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     state.activeAsk = null;
     if (keepText && a) state.composer.text = a.text;
     render();
-    if (a?.id) apiCall("POST", `/api/asks/${a.id}/cancel`).catch(() => {});
+    if (a?.id) apiCall("POST", `/api/asks/${a.id}/cancel`).then(async (r) => {
+      const task = r?.status === "creee" && (r.created || []).find((c) => c.kind === "task");
+      if (!task || state.screen !== "new") return;
+      if (keepText && state.composer.text === a.text) state.composer.text = "";
+      await openThread(task.id, { screen: "new", agent: null });
+      toast("It had just started. Stop it here, or tell it what to change.");
+    }).catch(() => {});
     if (keepText) $("#comp-input", $("#stage"))?.focus();
   };
   $("#btn-ask-close", root)?.addEventListener("click", () => dropAsk(false));
@@ -4340,9 +4352,10 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   compForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const goal = state.composer.text.trim();
-    if (!goal) return;
+    if (!goal || state.sending) return;   // a double Enter: one request, one task
     const isAuto = !targetProfileName && state.composer.target === "auto";
     if (!chosenAi() && (foundAis().length || !defaultEngine())) { state.askAi = true; render(); return; }   // the words stay in the box
+    state.sending = true;
     try {
       if (isAuto) {
         const res = await apiCall("POST", "/api/asks", {
@@ -4387,6 +4400,8 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       }
     } catch (err) {
       toast(err.message);
+    } finally {
+      state.sending = false;
     }
   });
 }

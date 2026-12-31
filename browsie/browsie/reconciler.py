@@ -850,7 +850,7 @@ def downloads(con) -> None:
     from .cli import downloaded
     for r in con.execute(f"select id from tasks where status in ({','.join('?' * len(db.NEEDS_HUMAN))}) and shared=0 and worker!=''",
                          db.NEEDS_HUMAN).fetchall():
-        downloaded(con, r["id"])
+        downloaded(con, r["id"], finish=0)   # every pass: one under way is for the next
 
 
 def run_forever(interval: float = 3.0) -> None:
@@ -909,6 +909,7 @@ def run_forever(interval: float = 3.0) -> None:
                 net.online()
                 db.set_meta(con, "net_down_since", net.state()["down_since"] or 0)
                 workspaces(con)
+                service.ensure_default(con)   # someone's own agent of that name may have been renamed or deleted
                 downloads(con)
             finally:
                 con.close()

@@ -389,6 +389,14 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
     return {"items": items, "note": str(raw.get("note") or "").strip()[:400]}
 
 
+def names_agent(text: str, name: str) -> bool:
+    """The words point at this agent, they do not only hold its name: « on pro, read... », « ... with work », « agent pro », « @pro ». An
+    agent called `work` or `pro` is a common word too (« find work in Paris »), and it holds someone's accounts."""
+    n = re.escape(name)
+    return bool(re.search(rf"(?:\b(?:agent|profile|profil)\s+|@){n}(?![\w-])|(?<![\w-]){n}\s+(?:agent|profile)\b|^\s*{n}\s*[,:]"
+                          rf"|\b(?:on|as|with|using|use|sur|avec)\s+{n}\s*(?:[,:;.!?]|$)", text, re.I | re.M))
+
+
 def plain(plan: dict, text: str) -> bool:
     """A request that can start without a tap: one task, now, nothing missing and nothing to say about it, on the default agent, a
     blank browser or an agent the words name (one the model guessed waits for the human: it may hold someone's accounts)."""
@@ -396,12 +404,11 @@ def plain(plan: dict, text: str) -> bool:
     if len(items) != 1 or plan.get("note"):
         return False
     it = items[0]
-    named = it["identity"] in (service.DEFAULT, service.EPHEMERAL) or re.search(rf"(?<![\w-]){re.escape(it['identity'])}(?![\w-])", text, re.I)
-    return bool(named) and not (it["missing"] or it["notes"] or it["cron"] or it["run_at"] or it["shared"])
+    named = it["identity"] in (service.DEFAULT, service.EPHEMERAL) or names_agent(text, it["identity"])
+    return named and not (it["missing"] or it["notes"] or it["cron"] or it["run_at"] or it["shared"])
 
 
-# words that ask for a later or repeated task: without a reader they would be lost, and the task run now, once
-_LATER = re.compile(r"\b(every|each|daily|weekly|monthly|hourly|tomorrow|tonight|chaque|tous les|toutes les|demain|ce soir)\b", re.I)
+UNREAD = "Your words go to the AI as they are, and it starts now: a day or a time in them is not planned."
 
 
 def as_written(con, text: str, defaults: dict | None = None) -> dict:
@@ -579,12 +586,12 @@ def start_as_written(con, aid: int, source: str) -> list[dict]:
     return create(con, aid, source)
 
 
-def cancel(con, aid: int) -> None:
-    a = get(con, aid)
-    if a["status"] in ("creee", "annulee"):
-        return
-    con.execute("update asks set status='annulee', updated_at=? where id=?", (time.time(), aid))
+def cancel(con, aid: int) -> dict:
+    """The request as it is afterwards: one that started a moment before stays `creee`, and the page opens its task."""
+    get(con, aid)
+    con.execute("update asks set status='annulee', updated_at=? where id=? and status not in ('creee', 'annulee')", (time.time(), aid))
     con.commit()
+    return get(con, aid)
 
 
 def process(aid: int, completer=None) -> None:
@@ -600,13 +607,11 @@ def process(aid: int, completer=None) -> None:
             else:
                 try:
                     plan = read(con, a["text"], a["defaults"], completer=completer)
-                except Refused:   # no reader on this instance: the AI that does the task reads the words itself
+                except Refused:   # no reader on this instance: the words are the task
                     if not go:
                         raise
-                    if _LATER.search(a["text"]):
-                        raise Refused("Browsie could not read when to do this: the AI chosen in Settings does the tasks but does not read "
-                                      "requests. Pick one that does, or start it now as you wrote it.") from None
                     plan = as_written(con, a["text"], a["defaults"])
+                    plan["note"] = UNREAD   # nobody looked for a date in it: one tap, never a start by itself
             plan["go"] = go and plain(plan, said)   # the page keeps waiting for the task instead of showing the plan
             con.execute("update asks set status='prete', plan=?, engine=?, ms=?, cost=?, message='', updated_at=? "
                         "where id=? and status='en_cours'",
