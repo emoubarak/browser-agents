@@ -168,7 +168,7 @@ h.state.profiles = [{ name: 'browsie' }];
 
 // nothing done yet: the box, the examples, no agent to choose or to create
 must(h.renderNewThreadScreen(), ['What should Browsie do?', 'comp-input', 'data-example=', 'data-sample'], ['picker-target', 'New agent', 'Create an agent']);
-h.state.profiles.push({ name: 'pro' });
+h.state.profiles.push({ name: 'pro', client: 'pro' });
 must(h.renderNewThreadScreen(), ['picker-target', 'data-pick-target="pro"'], ['data-pick-target="browsie"']);
 
 const item = { identity: 'browsie', goal: 'read the prices', missing: [], notes: [], cron: '0 9 * * 1', when: 'every Monday at 09:00' };

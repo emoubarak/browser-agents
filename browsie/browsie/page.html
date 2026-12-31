@@ -40,9 +40,6 @@
             <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
           </button>
           <div class="sb-mob-tools">
-            <button type="button" class="icon-btn" id="btn-mob-grid" title="Grid view" aria-label="Agents grid view">
-              <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
-            </button>
             <button type="button" class="icon-btn" id="btn-theme-mob" title="Switch light or dark theme" aria-label="Switch theme">
               <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
             </button>
@@ -55,38 +52,24 @@
       </div>
 
       <nav class="sb-primary" aria-label="Primary views">
-        <button type="button" class="nav-row active" data-nav="inbox" id="nav-inbox">
-          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-          <span class="nav-row-txt">To do</span>
-          <span class="sb-count" id="nav-inbox-count">0</span>
+        <label class="sb-search">
+          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="sb-search-input" type="search" placeholder="Search" aria-label="Search your tasks">
+        </label>
+        <button type="button" class="nav-row" data-nav="room" id="nav-room" title="Accounts">
+          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          <span class="nav-row-txt">Accounts</span>
+          <span class="sb-count" id="nav-room-count"></span>
         </button>
-
-        <button type="button" class="nav-row" data-nav="runs" id="nav-runs">
+        <button type="button" class="nav-row" data-nav="plans" id="nav-plans" title="Scheduled">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          <span class="nav-row-txt">History</span>
-          <span class="sb-count" id="nav-runs-count"></span>
-        </button>
-
-        <button type="button" class="nav-row" data-nav="room" id="nav-room">
-          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
-          <span class="nav-row-txt">Agents</span>
-          <span class="sb-count" id="nav-room-count">0</span>
+          <span class="nav-row-txt">Scheduled</span>
+          <span class="sb-count" id="nav-plans-count"></span>
         </button>
       </nav>
 
-      <div class="sb-search-wrap">
-        <div class="sb-search-row">
-          <label class="sb-search">
-            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input id="sb-search-input" type="search" placeholder="Filter agents">
-          </label>
-          <button type="button" class="icon-btn sb-add-agent-btn" id="btn-new-agent" title="New agent" aria-label="New agent">
-            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="sb-list" id="sb-list"></div>
+      <div class="sb-clients" id="sb-clients" role="group" aria-label="Show one client" hidden></div>
+      <div class="sb-list" id="sb-list" aria-label="Your tasks"></div>
 
       <div class="sb-footer">
         <button type="button" class="nav-row sb-foot-btn" data-nav="settings" id="nav-settings">
@@ -103,24 +86,44 @@
     <!-- MAIN CONTENT STAGE -->
     <main class="stage" id="stage"></main>
 
-    <!-- MOBILE BOTTOM BAR: 4 WORKFLOW DESTINATIONS -->
+    <!-- LIVE PANEL: a task's page, or an agent's browser -->
+    <dialog class="live" id="live" aria-labelledby="live-title" aria-describedby="live-say">
+      <header class="live-head">
+        <div id="live-orb"></div>
+        <div class="live-info">
+          <h2 id="live-title"></h2>
+          <p id="live-say" role="status"></p>
+        </div>
+        <button type="button" class="btn pri sm" id="live-take" hidden>Take over</button>
+        <button type="button" class="icon-btn" id="live-wide"></button>
+        <a class="icon-btn" id="live-tab" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">
+          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+        </a>
+        <button type="button" class="icon-btn" data-close-dialog title="Close" aria-label="Close">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </header>
+      <div class="live-body" id="live-body"><p class="live-wait" id="live-wait" role="status"></p></div>
+    </dialog>
+
+    <!-- MOBILE BOTTOM BAR: THE SAME DESTINATIONS -->
     <nav class="mob-bar" id="mob-bar" aria-label="Mobile navigation">
-      <button type="button" class="mob-btn active" data-mob="inbox">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-        <span class="mob-dot hidden" id="mob-inbox-dot"></span>
-        <span>To do</span>
-      </button>
-      <button type="button" class="mob-btn" data-mob="runs">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        <span>History</span>
+      <button type="button" class="mob-btn" data-mob="list">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="mob-dot hidden" id="mob-list-dot"></span>
+        <span>Tasks</span>
       </button>
       <button type="button" class="mob-btn mob-new" data-mob="new" aria-label="New task">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
         <span>New task</span>
       </button>
-      <button type="button" class="mob-btn" data-mob="agents">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
-        <span>Agents</span>
+      <button type="button" class="mob-btn" data-mob="room">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        <span>Accounts</span>
+      </button>
+      <button type="button" class="mob-btn" data-mob="plans">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Scheduled</span>
       </button>
       <button type="button" class="mob-btn" data-mob="settings">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>
@@ -129,99 +132,39 @@
     </nav>
   </div>
 
-  <!-- MODAL: NEW AGENT -->
-  <dialog class="modal" id="modal-new-comp" aria-labelledby="nc-title">
+  <!-- MODAL: AN ACCOUNT -->
+  <dialog class="modal modal-sm" id="modal-account" aria-labelledby="ac-title">
     <div class="modal-head">
-      <h2 id="nc-title">New agent</h2>
+      <h2 id="ac-title">Add an account</h2>
       <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
-    <form class="modal-form" id="form-new-comp">
+    <form class="modal-form" id="form-account">
       <div class="modal-body">
-        <div class="nc-preview-row">
-          <div id="nc-live-orb"></div>
-          <div class="nc-preview-meta">
-            <div class="nc-preview-name" id="nc-preview-name">work</div>
-            <div class="nc-preview-sub">Its own browser, with its own sign-ins. Useful for a second account on the same site, or to keep a client apart.</div>
-          </div>
-        </div>
-
         <div class="field">
-          <label for="nc-name">Agent name</label>
-          <input id="nc-name" maxlength="32" placeholder="work, social, research" required>
+          <label for="ac-site">Site</label>
+          <input id="ac-site" maxlength="80" placeholder="instagram.com" autocomplete="off" autocapitalize="none" required>
         </div>
-
         <div class="field">
-          <label for="nc-sites">Sites it logs in to (optional)</label>
-          <input id="nc-sites" placeholder="linkedin.com, stripe.com">
+          <label for="ac-handle">Your name there</label>
+          <input id="ac-handle" maxlength="80" placeholder="@lea" autocomplete="off" autocapitalize="none">
         </div>
-
         <div class="field">
-          <label for="nc-notes">Notes (optional)</label>
-          <input id="nc-notes" maxlength="160" placeholder="What this agent is for">
+          <label for="ac-client">Client (optional)</label>
+          <input id="ac-client" maxlength="40" placeholder="Paul Bakery" list="ac-clients" autocomplete="off">
+          <datalist id="ac-clients"></datalist>
+          <p class="opt-note" id="ac-note"></p>
         </div>
-
-        <details class="nc-appear-details" id="nc-appear-details">
-          <summary>Customize icon or photo (optional)</summary>
-          <div class="nc-appear-body">
-            <div class="field" id="nc-color-field">
-              <label>Orb color</label>
-              <div class="orb-picker-row" id="nc-orb-grid"></div>
-            </div>
-
-            <div class="field">
-              <div class="section-bar">
-                <label>Avatar style</label>
-                <div class="seg-group" id="nc-badge-mode" role="radiogroup" aria-label="Avatar style">
-                  <button type="button" class="seg-btn active" data-nc-mode="auto">Auto</button>
-                  <button type="button" class="seg-btn" data-nc-mode="photo">Photo</button>
-                  <button type="button" class="seg-btn" data-nc-mode="corner">Orb + badge</button>
-                  <button type="button" class="seg-btn" data-nc-mode="none">Orb only</button>
-                </div>
-              </div>
-              <div class="mark-grid" id="nc-mark-grid"></div>
-              <div class="flock-extra-row" id="nc-extra-row">
-                <input id="nc-flock" maxlength="2" placeholder="1-2 letters (S, IN)">
-                <label class="btn subtle sm upload-btn" id="nc-upload-lbl">
-                  <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
-                  <span id="nc-upload-txt">Upload photo</span>
-                  <input type="file" id="nc-upload" accept="image/*" hidden>
-                </label>
-                <button type="button" class="btn ghost sm" id="nc-clear-img" hidden>Clear</button>
-              </div>
-              <p class="opt-note" id="nc-badge-hint" hidden></p>
-            </div>
-          </div>
-        </details>
       </div>
-
       <div class="modal-foot-bar">
+        <button type="button" class="btn ghost danger" id="ac-remove">Remove</button>
         <button type="button" class="btn ghost" data-close-dialog>Cancel</button>
-        <button type="submit" class="btn pri" id="nc-submit">Create agent</button>
+        <button type="submit" class="btn pri" id="ac-submit">Add and sign in</button>
       </div>
     </form>
   </dialog>
 
-  <!-- LIVE PANEL: a task's page, or an agent's browser -->
-  <dialog class="live" id="live" aria-labelledby="live-title" aria-describedby="live-say">
-    <header class="live-head">
-      <div id="live-orb"></div>
-      <div class="live-info">
-        <h2 id="live-title"></h2>
-        <p id="live-say" role="status"></p>
-      </div>
-      <button type="button" class="btn pri sm" id="live-take" hidden>Take over</button>
-      <button type="button" class="icon-btn" id="live-wide"></button>
-      <a class="icon-btn" id="live-tab" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">
-        <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
-      </a>
-      <button type="button" class="icon-btn" data-close-dialog title="Close" aria-label="Close">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-      </button>
-    </header>
-    <div class="live-body" id="live-body"><p class="live-wait" id="live-wait" role="status"></p></div>
-  </dialog>
 
   <!-- MODAL: CONFIRM -->
   <dialog class="modal modal-sm" id="modal-confirm" aria-labelledby="cf-title">

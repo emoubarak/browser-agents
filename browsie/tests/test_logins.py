@@ -191,3 +191,84 @@ def test_the_tasks_of_a_client_are_those_of_all_its_browsers(con):
     assert {t["identity"] for t in app.tasks(client="")} == {"browsie"} and app.tasks(client="nobody") == []
     app.set_client("browsie", app.ClientLabel(client="  Me  "))
     assert {t["identity"] for t in app.tasks(client="me")} == {"browsie"}
+
+
+def test_a_name_with_spaces_stays_as_it_is():
+    assert logins.clean("  Paul Bakery  Paris ") == "Paul Bakery Paris" and logins.clean("lea") == "@lea" and logins.clean(" @ ") == ""
+
+
+def test_the_list_shows_the_last_one_touched_first_and_goes_on_from_there(con):
+    from browsie import app
+    from browsie.db import connect
+    ids = [service.add_task(con, "browsie", f"goal {n}", created_by="backoffice") for n in range(4)]
+    for n, at in zip(ids, (40, 10, 30, 30)):
+        con.execute("update tasks set updated_at=? where id=?", (at, n))
+    con.commit()
+    order = [ids[0], ids[3], ids[2], ids[1]]
+    assert [t["id"] for t in app.tasks(recent=True)] == order
+    assert [t["id"] for t in app.tasks(recent=True, limit=2)] + [t["id"] for t in app.tasks(recent=True, limit=2, before_id=order[1])] == order
+
+
+def test_removing_an_account_signs_out_or_drops_the_browser_opened_for_it(con):
+    from browsie import app
+    app.add_account(app.NewAccount(site="clipfeed.test", handle="@lea"))
+    app.add_account(app.NewAccount(site="other.test", handle="@lea"))
+    second = app.add_account(app.NewAccount(site="clipfeed.test", handle="@two"))["identity"]
+    with pytest.raises(service.Refused):   # its sign-in is still open
+        service.forget_account(con, "browsie", "clipfeed.test")
+    con.execute("update tasks set status='annulee'")
+    con.commit()
+    app.remove_account("browsie", "clipfeed.test")
+    r = con.execute("select forget, desired, accounts from identities where name='browsie'").fetchone()
+    assert r["forget"] == '["clipfeed.test"]' and r["desired"] == "running" and "clipfeed.test" not in r["accounts"]
+    app.remove_account(second, "clipfeed.test")
+    assert con.execute("select desired from identities where name=?", (second,)).fetchone()[0] == "deleted"
+    assert [(a["site"], a["handle"]) for a in logins.accounts(con)] == [("other.test", "@lea")]
+
+
+def test_the_prompt_names_the_accounts_of_the_browser_even_with_braces(con):
+    logins.note(con, "browsie", "clipfeed.test", "@lea_{x}", "human")
+    said = logins.told(con, "browsie")
+    assert "clipfeed.test: @lea_{x}" in said.format() and logins.told(con, "nobody") == ""
+
+
+def test_telegram_asks_which_account_and_the_tap_starts_the_task(con, monkeypatch):
+    import json
+    import time
+
+    from browsie import orchestrator, telegram
+    app_accounts = [("browsie", "@lea_cooks"), ("browsie-2", "@lea_laughs")]
+    service.create_profile(con, "browsie-2")
+    con.execute("update identities set client='' where name='browsie-2'")
+    for n, h in app_accounts:
+        logins.note(con, n, "clipfeed.test", h, "human")
+    item = {"identity": "browsie", "goal": "Post it on clipfeed", "sites": [], "launch": "", "launch_label": "", "shared": False, "quiet": False, "egress": "",
+            "decision": "", "cron": "", "run_at": None, "when": "now", "notes": [], "missing": [orchestrator.WHICH], "account": "",
+            "choices": [a for a in logins.accounts(con) if a["site"] == "clipfeed.test"], "new_account": None, "depth": "normal"}
+    con.execute("insert into asks (text, source, status, plan, created_at, updated_at) values ('Post it on clipfeed','Telegram','prete',?,?,?)",
+                (json.dumps({"items": [item], "note": ""}), time.time(), time.time()))
+    con.commit()
+    text, kb = telegram.ask_view(con, 1)
+    assert "Which account?" in text and [b["text"] for row in kb for b in row][:2] == ["@lea_cooks · clipfeed.test", "@lea_laughs · clipfeed.test"]
+    monkeypatch.setattr(telegram, "_ctx", {})
+    telegram.on_tap(con, {}, "aP", ["1", "0", "1"])
+    it = orchestrator.get(con, 1)["plan"]["items"][0]
+    assert it["identity"] == "browsie-2" and not it["choices"] and orchestrator.WHICH not in it["missing"]
+    assert telegram._pname("browsie-2") == "Browsie"
+
+
+from test_select_dom import chrome  # noqa: E402,F401  (the headless Chrome fixture)
+
+
+def test_sign_out_removes_one_site_and_leaves_the_others(con, chrome):
+    from browsie.cdp import CDP
+    port, _ = chrome
+    c = CDP(port)
+    c.call("Storage.setCookies", cookies=[{"name": "sid", "value": "1", "domain": d, "path": "/", "secure": True, "expires": 4e9}
+                                          for d in (".clipfeed.test", "www.clipfeed.test", ".other.test")])
+    con.execute("update identities set forget='[\"clipfeed.test\"]', sites='[\"clipfeed.test\",\"other.test\"]' where name='browsie'")
+    service.sign_out(con, "browsie", port)
+    left = {k["domain"] for k in c.call("Storage.getCookies")["cookies"]}
+    c.close()
+    r = con.execute("select forget, sites from identities where name='browsie'").fetchone()
+    assert left == {".other.test"} and tuple(r) == ("[]", '["other.test"]')

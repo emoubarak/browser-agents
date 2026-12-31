@@ -49,16 +49,16 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 <sub>The screens below show sample data.</sub>
 
-**One list of what waits for you.** One sentence, a picture of the page, one button.
+**It works like a chat.** Your tasks on the left, what waits for you on top, the live page on the right.
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/backoffice-phone.png">
-  <img src="docs/assets/backoffice.png" alt="The To do list: a result to check, and a listing ready to publish with its Take over button" width="100%">
+  <img src="docs/assets/backoffice.png" alt="A task at work: the conversation in the middle, the list of tasks on the left, the live page on the right" width="100%">
 </picture>
 
-**It stays signed in.** Browsie is there from the start, and you sign in once per site. Add an agent only to keep things apart: a second account on the same site, a client. Each one has its own browser and its own logins.
+**It stays signed in.** Browsie is there from the start, and you sign in once per site. Two Instagram accounts, three clients? Add them all: two accounts of one site never share a browser, and Browsie asks which one when your words do not say.
 
-<img src="docs/assets/all-agents.png" alt="Six agents, each with its own browser: running, waiting, active or asleep" width="100%">
+<img src="docs/assets/accounts.png" alt="The accounts, one line each, grouped by client" width="100%">
 
 **Watch it work.** A ball shows where the agent clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
 
@@ -88,7 +88,7 @@ By default, each task runs in a throwaway copy of the agent's browser, in its ow
 
 ## Use
 
-From the app, or from a terminal. In the app, write the task in your own words: a plain request starts at once, on Browsie or on the agent you name; a schedule, or several tasks in one sentence, is shown first for one tap.
+From the app, or from a terminal. In the app, write the task in your own words: a plain request starts at once, on the account your words mean; a schedule, or several tasks in one sentence, is shown first for one tap.
 
 ```bash
 bin/admin task add browsie "Read the 12 newest listings on example.com" --sites example.com

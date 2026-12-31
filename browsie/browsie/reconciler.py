@@ -388,6 +388,9 @@ def _reconcile_locked() -> None:
                     if observed == "running":   # up, but a dead link from the phone or the laptop is still a bug
                         from .doctor import unexposed_hint
                         msg = unexposed_hint(row["novnc_port"], _served_ports())
+                        if row["forget"] != "[]":
+                            from .service import sign_out
+                            sign_out(con, name, row["cdp_port"])
                     con.execute("update identities set observed=?, message=? where name=?", (observed, msg, name))
                 else:  # stopped, or sleeping (idle: orphans.sleep_idle), which the next use wakes (service.wake)
                     # said before the browser stops: a command reading `observed` meanwhile waits for a start

@@ -398,7 +398,7 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
 WHICH = "which account"   # `missing`, until the person taps one of `choices`
 
 
-def choose_account(con, aid: int, index: int, identity: str) -> dict:
+def choose_account(con, aid: int, index: int, identity: str, source: str = "the back-office") -> dict:
     """The person's tap on one of the accounts a request could mean."""
     a = get(con, aid)
     items = (a["plan"] or {}).get("items") or []
@@ -410,7 +410,11 @@ def choose_account(con, aid: int, index: int, identity: str) -> dict:
     it.update(identity=identity, account="chosen", choices=[], missing=[m for m in it["missing"] if m != WHICH])
     con.execute("update asks set plan=?, updated_at=? where id=? and status='prete'", (json.dumps(a["plan"], ensure_ascii=False), time.time(), aid))
     con.commit()
-    return get(con, aid)
+    a = get(con, aid)
+    if a["defaults"].get("go") and plain(a["plan"], a["text"]):   # it could start by itself: this tap was the only thing missing
+        create(con, aid, source)
+        a = get(con, aid)
+    return a
 
 
 def names_agent(text: str, name: str) -> bool:

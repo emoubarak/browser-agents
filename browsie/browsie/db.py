@@ -181,6 +181,7 @@ MIGRATIONS = {
                    "signed": "text",   # JSON: the sites this profile was ever signed in to; null on a profile older than 2026-12-30: not known
                    "appearance": "text not null default '{}'",
                    "client": "text",   # the label of who it is for (service.client_of): null = an agent made before accounts, '' = nobody
+                   "forget": "text not null default '[]'",   # JSON: the sites the person removed, to sign out of on its browser (service.forget_account)
                    "egress": "text not null default ''",   # the way out of its tasks (egress.CHOICES); '' = what Settings says
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",

@@ -2538,7 +2538,7 @@ def own_task_only(a) -> None:
 def keep_off(t, ident) -> None:
     """A launched run never touches a page the person has in hand (hands.py). A command typed in a terminal is someone's own."""
     from . import hands
-    if agent_mode() and hands.held(t, ident["novnc_port"]):
+    if agent_mode() and hands.held(t, dict(ident).get("novnc_port")):
         sys.exit(f"task {t['id']}: {hands.SAID}")
 
 

@@ -87,11 +87,11 @@ footer{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;paddin
 </head>
 <body>
 <header><a class="back" id="back" href="{{OFFICE}}" aria-label="Back to the task"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a><h1>{{GOAL}}</h1></header>
-<main id="stage" aria-label="The page the agent is on"><div id="others" aria-hidden="true"></div><div id="air" aria-hidden="true"></div></main>
+<main id="stage" aria-label="The page it is on"><div id="others" aria-hidden="true"></div><div id="air" aria-hidden="true"></div></main>
 <footer>
   <div id="says" role="status"><p id="what">Connecting...</p><p id="more"></p></div>
   <a class="act main" id="take" hidden>Take over</a>
-  <a class="act" id="full" href="{{FULL}}" target="_blank" rel="noopener" title="The agent's whole browser, with its tabs">Full browser</a>
+  <a class="act" id="full" href="{{FULL}}" target="_blank" rel="noopener" title="The whole browser, with its tabs">Full browser</a>
 </footer>
 <script>
 "use strict";
@@ -302,7 +302,7 @@ function words(now) {
   const s = cells.some((c) => c.tab) && now - quiet < 1200, b = balls.get("me"); let what, more = "", need = false;
   if (over) what = "Done";
   else if (!state) what = "Connecting...";
-  else if (state.waiting) { what = state.label; more = "The agent waits for you"; need = true; }
+  else if (state.waiting) { what = state.label; more = "It waits for you"; need = true; }
   else if (s) { what = `${Math.max(2, count)} pages at once`; more = plan ? `${Math.min(done, plan)} of ${plan} read` : done ? `${done} read` : "Reading"; }
   else if (plan > 1 && !done && !front.length) what = `Getting ${plan} pages ready`;
   else {

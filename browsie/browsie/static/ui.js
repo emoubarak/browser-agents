@@ -35,6 +35,8 @@ const PATHS = {
   "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
   "cpu": '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
   "inbox": '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  "user": '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  "edit": '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   "tune": '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
   "play": '<polygon points="6 4 20 12 6 20 6 4"/>',
   "square": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
@@ -74,7 +76,12 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const DEFAULT_AGENT = "browsie";   // there from the install: what a request runs on when it names no agent (service.DEFAULT)
-const pname = (n) => (n === "ephemere" ? "Ephemeral" : n === DEFAULT_AGENT ? "Browsie" : String(n || ""));
+// what the person reads for a browser: Browsie, or the client it is for. The one Browsie opened for a second account is Browsie too.
+const pname = (n) => {
+  if (n === "ephemere") return "A fresh browser";
+  const p = state.profiles.find((x) => x.name === n);
+  return n === DEFAULT_AGENT ? "Browsie" : p ? p.client || "Browsie" : String(n || "");
+};
 const taskAgent = (t) => (t.launch_engine === "sample" ? "Sample" : pname(t.identity));
 const cleanLabel = (s) => String(s || "").replace(/\s*·\s*/g, " - ");
 const slugify = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|[-._]+$/g, "").slice(0, 48);
@@ -117,24 +124,6 @@ function initialTheme() {
   return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
-function initialCollapsedGroups() {
-  try {
-    const raw = localStorage.getItem("browsie_collapsed_groups");
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((g) => typeof g === "string"));
-  } catch (_) {
-    return new Set();
-  }
-}
-
-function saveCollapsedGroups() {
-  try {
-    localStorage.setItem("browsie_collapsed_groups", JSON.stringify([...state.collapsedGroups]));
-  } catch (_) {}
-}
-
 function initialSidebarCollapsed() {
   try {
     return localStorage.getItem("browsie_sidebar_collapsed") === "1";
@@ -157,9 +146,10 @@ function hashStr(s) {
 
 const state = {
   loaded: false,
+  listed: false,                // the list on the left has its first answer
   online: true,
-  screen: "inbox",              // "inbox" | "new" | "thread" | "runs" | "room" | "agent" | "settings"
-  prevScreen: { screen: "inbox", agent: null },
+  screen: "new",                // "new" | "thread" | "plans" | "room" (accounts) | "agent" (one browser) | "settings"
+  prevScreen: { screen: "new", agent: null },
   selectedAgent: null,
   selectedTaskId: null,
   threadTask: null,             // full task object for current Thread View
@@ -172,14 +162,11 @@ const state = {
   settingsTab: "general",       // "general" | "host"
   mobShowSidebar: false,
   sidebarCollapsed: initialSidebarCollapsed(),
-  search: "",
   skillSearch: "",
   settingsSearch: "",
   engineCatalogSearch: "",
   decisionCatalogSearch: "",
   clickModelSearch: "",
-  collapsedGroups: initialCollapsedGroups(),
-  roomFilter: "all",
   theme: initialTheme(),
   revealIp: false,
   shotTick: 0,
@@ -191,15 +178,15 @@ const state = {
   runs: [],
   runsHasMore: false,
   runsLoading: false,
-  runsFilter: { q: "", status: "all", identity: "", quiet: false },
+  runsFilter: { q: "", client: "" },
   agentTasks: [],
   agentHasMore: false,
   agentLoading: false,
   agentShowQuiet: false,
   agentSiteDraft: "",
-  agentTagDraft: "",
   agentRenameDraft: "",
 
+  accounts: [],
   schedules: [],
   engines: [],
   harnesses: [],                // GET /api/harnesses
@@ -260,7 +247,6 @@ const state = {
     text: "",
   },
   threadReplyText: "",
-  newComp: { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" },
   pendingRender: false,
 };
 
@@ -460,7 +446,7 @@ function avatarUrl(p) {
 function getProfileOrb(name) {
   const p = state.profiles.find((x) => x.name === name);
   const ap = (p && p.appearance && typeof p.appearance === "object") ? p.appearance : {};
-  if (name === DEFAULT_AGENT && !ap.color && !ap.mode && !avatarUrl(p)) return { color: "tangerine", mode: "none", mark: "", text: "", img: "" };   // the ball of the logo
+  if ((name === DEFAULT_AGENT || (p && p.client === "")) && !ap.color && !ap.mode && !avatarUrl(p)) return { color: "tangerine", mode: "none", mark: "", text: "", img: "" };   // the ball of the logo
   const defaultColor = ORBS[hashStr(name || "x") % ORBS.length].id;
   const img = avatarUrl(p);
   const mode = ap.mode || "auto";
@@ -584,6 +570,15 @@ const signAsk = (t) => {
 const signPlain = (s) => !s.careful && !s.cut && !s.again && !s.texts.some((x) => x.text.length > 1200);
 const signRead = new Set();   // "id:seen" of the previews whose end was on the screen: « Sign all » wants them all
 
+const bareSite = (x) => String(x || "").replace(/^www\./, "");
+// the account a task works with: the only one of its browser, or the one of the site it is about
+function taskAccount(t) {
+  const mine = state.accounts.filter((a) => a.identity === t.identity && a.handle);
+  const said = `${t.goal || ""} ${t.detail || ""} ${t.human?.url || ""}`.toLowerCase();
+  return (mine.find((a) => said.includes(a.site)) || mine.find((a) => a.site.split(".")[0].length > 2 && said.includes(a.site.split(".")[0])))?.handle || "";
+}
+const accountOn = (identity, site) => state.accounts.find((a) => a.identity === identity && a.handle && (bareSite(site) === a.site || bareSite(site).endsWith(`.${a.site}`)))?.handle || "";
+
 function renderSignBox(t) {
   const s = t.human.sign;
   const extra = [[s.images, "image"], [s.videos, "video"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n > 1 ? "s" : ""}`);
@@ -598,7 +593,7 @@ function renderSignBox(t) {
   };
   return `
     <div class="sign-box" aria-label="What will be sent">
-      ${s.who ? `<div class="sign-name">As <b>${esc(s.who)}</b> on ${esc(s.site.replace(/^www\./, ""))}</div>` : ""}
+      ${s.who ? `<div class="sign-name">As <b>${esc(s.who)}</b> on ${esc(bareSite(s.site))}</div>` : accountOn(t.identity, s.site) ? `<div class="sign-name">On ${esc(bareSite(s.site))}. The page does not say which account; you named it <b>${esc(accountOn(t.identity, s.site))}</b></div>` : ""}
       ${s.texts.map(part).join("")}
       ${s.around ? `<div class="sign-part"><div class="sign-name">On the page</div><div class="sign-text dim">${esc(s.around)}</div></div>` : ""}
       ${s.prose ? `<details class="sign-part" data-det-key="sign-${t.id}-prose"><summary class="sign-name">Descriptions on the page</summary><div class="sign-text dim">${esc(s.prose)}</div></details>` : ""}
@@ -644,7 +639,7 @@ function renderNeeds(needs) {
 // A card that arrives moves the others: a tap already on its way would sign another text than the one read.
 const signLayout = { key: "", at: 0 };
 const signJustMoved = () => {
-  const moved = state.screen === "inbox" && performance.now() - signLayout.at < 700;
+  const moved = state.screen === "new" && performance.now() - signLayout.at < 700;
   if (moved) toast("The list just changed. Read it, then sign.");
   return moved;
 };
@@ -748,7 +743,7 @@ async function openReconnect(profileName, site, back) {
     await refreshInboxData();
     await openThread(r.id, back);
     const t = findTaskById(r.id), l = t && taskLive(t);   // its page starts the agent's browser if it is off
-    if (l?.takeover && panelFits() && frameable(l) && !$("dialog[open]")) openLive(l);
+    if (l?.takeover && panelFits() && frameable(l) && !modalOpen()) openLive(l);
   } catch (err) { toast(err.message); }
 }
 
@@ -942,11 +937,12 @@ let profilesSeq = 0, inboxSeq = 0, runsSeq = 0, agentSeq = 0, threadSeq = 0;
 
 async function refreshProfiles() {
   const seq = ++profilesSeq;
-  const raw = await getJson("/api/profiles");
+  const [raw, accounts] = await Promise.all([getJson("/api/profiles"), getJson("/api/accounts")]);
   if (seq !== profilesSeq) return;
+  state.accounts = accounts;
   state.profiles = raw.filter((p) => !p.parent);
   if (state.screen === "agent" && state.selectedAgent && !state.profiles.some((p) => p.name === state.selectedAgent)) {
-    state.screen = "inbox";
+    state.screen = "room";
     state.selectedAgent = null;
   }
 }
@@ -972,9 +968,9 @@ async function refreshRuns(append = false) {
   const f = state.runsFilter;
   const qs = new URLSearchParams({ limit: "30" });
   if (f.q.trim()) qs.set("q", f.q.trim());
-  if (f.status !== "all") qs.set("status", f.status);
-  if (f.identity) qs.set("identity", f.identity);
-  if (!f.quiet) qs.set("quiet", "0");
+  if (f.client) qs.set("client", f.client);
+  qs.set("quiet", "0");
+  qs.set("recent", "1");
   if (append && state.runs.length) qs.set("before_id", String(state.runs[state.runs.length - 1].id));
   const seq = ++runsSeq;
   state.runsLoading = true;
@@ -986,6 +982,16 @@ async function refreshRuns(append = false) {
   } finally {
     if (seq === runsSeq) state.runsLoading = false;
   }
+}
+
+// what changed, without folding back the older ones the person had opened
+async function refreshRunsHere() {
+  const older = state.runs.slice(30), more = state.runsHasMore;
+  await refreshRuns(false);
+  if (!older.length) return;
+  const top = new Set(state.runs.map((t) => t.id));
+  state.runs = [...state.runs, ...older.filter((t) => !top.has(t.id))];
+  state.runsHasMore = more;
 }
 
 async function refreshAgentTasks(name, append = false) {
@@ -1098,14 +1104,14 @@ function pollConfigUntilSynced() {
 }
 
 async function loadInitial() {
+  const list = Promise.all([refreshProfiles(), refreshInboxData(), refreshRuns(false)]).then(() => { state.listed = true; render(); });   // on screen before the slow ones (the models)
   try {
     const [skills, orModels, ocModels] = await Promise.all([
       getJson("/api/skills").catch(() => []),
       getJson("/api/models/openrouter").catch(() => []),
       getJson("/api/models/opencode").catch(() => []),
-      refreshProfiles(),
-      refreshInboxData(),
-      refreshSchedules(),
+      list,
+      refreshSchedules().then(updateSidebarChrome),
       refreshHealth(),
       refreshSettings().catch(() => {}),
       refreshConfig(true),
@@ -1128,7 +1134,7 @@ async function loadInitial() {
     await applyInitialHash(true);
     render();
   } catch (err) {
-    state.loaded = true;
+    state.loaded = state.listed = true;
     state.online = false;
     render();
     toast(`Backend unreachable: ${err.message}`);
@@ -1219,8 +1225,7 @@ function connectStream() {
     es.onopen = () => { state.online = true; updateHostLed(); };
     es.addEventListener("profiles", () => { refreshProfiles().then(scheduleRender).catch(() => {}); });
     es.addEventListener("tasks", () => {
-      const jobs = [refreshInboxData(), refreshHealth()];
-      if (state.screen === "runs") jobs.push(refreshRuns(false));
+      const jobs = [refreshInboxData(), refreshHealth(), refreshRunsHere()];
       if (state.screen === "agent" && state.selectedAgent) jobs.push(refreshAgentTasks(state.selectedAgent, false));
       if (state.screen === "thread" && state.selectedTaskId) jobs.push(refreshThread(state.selectedTaskId, true));
       Promise.all(jobs).then(scheduleRender).catch(() => {});
@@ -1250,7 +1255,7 @@ function connectStream() {
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
     const liveActive = state.activeTasks.some((t) => effectiveTaskState(t).running) || effectiveTaskState(state.threadTask).running;
-    if (liveActive && (state.screen === "inbox" || state.screen === "thread")) {
+    if (liveActive && (state.screen === "new" || state.screen === "thread")) {
       refreshLiveShotsInPlace();
     }
   }, 6000);
@@ -1266,15 +1271,17 @@ function connectStream() {
   }, 15000);
 }
 
+let searchWait = 0;
+let ready = null;   // the first load: a request sent before its end waits for it
 let lastHistHash = location.hash;
 
 // ---------- NAVIGATION & HASH SYNC ----------
 function syncHash(push = false) {
-  let target = "#inbox";
+  let target = "#new";
   if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}` : "#new";
   else if (state.screen === "thread" && state.selectedTaskId) target = `#tasks/${state.selectedTaskId}`;
-  else if (state.screen === "runs") target = "#runs";
-  else if (state.screen === "room") target = "#profiles";
+  else if (state.screen === "plans") target = "#scheduled";
+  else if (state.screen === "room") target = "#accounts";
   else if (state.screen === "settings") target = "#settings";
   else if (state.screen === "agent" && state.selectedAgent) target = `#agent/${encodeURIComponent(state.selectedAgent)}`;
   lastHistHash = target;
@@ -1285,9 +1292,6 @@ function syncHash(push = false) {
     } catch { /* noop */ }
   }
 }
-
-// The app opens on the request, or on « To do » when a task waits for the person
-const homeScreen = () => (needsTasks().some((t) => t.launch_engine !== "sample") ? "inbox" : "new");   // a demo left half-way is not work
 
 // No request of one's own yet (the sample is not one): the first screen shows examples
 function newHere() {
@@ -1326,22 +1330,18 @@ async function applyInitialHash(fromInitial = false) {
       if (changed) state.agentTasks = [];
       await refreshAgentTasks(name, false);
     }
-  } else if (h === "#runs" || h === "#tasks") {
-    state.screen = "runs";
+  } else if (h === "#scheduled") {
+    state.screen = "plans";
     state.mobShowSidebar = false;
-    await refreshRuns(false);
-  } else if (h === "#profiles") {
+  } else if (h === "#accounts" || h === "#profiles") {
     state.screen = "room";
     state.mobShowSidebar = false;
   } else if (h === "#settings") {
     state.screen = "settings";
     state.mobShowSidebar = false;
     if (!fromInitial) await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
-  } else if (h === "#inbox") {
-    state.screen = "inbox";
-    state.mobShowSidebar = false;
   } else {
-    state.screen = homeScreen();
+    state.screen = "new";
     state.mobShowSidebar = false;
   }
 }
@@ -1352,10 +1352,7 @@ async function navigateTo(screen) {
   state.mobShowSidebar = false;
   syncHash(push);
   render();
-  if (screen === "runs") {
-    await refreshRuns(false);
-    render();
-  } else if (screen === "settings") {
+  if (screen === "settings") {
     await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
     render();
   }
@@ -1409,7 +1406,6 @@ async function openAgent(name, tab = "threads") {
   if (changed) {
     state.agentTasks = [];
     state.agentSiteDraft = "";
-    state.agentTagDraft = "";
     state.agentRenameDraft = "";
   }
   syncHash(push);
@@ -1457,16 +1453,11 @@ function toggleSidebarCollapsed() {
 }
 
 function updateSidebarChrome() {
-  const needsN = needsTasks().length;
-  $("#nav-inbox-count").textContent = String(needsN);
-  $("#nav-inbox-count").classList.toggle("warn", needsN > 0);
-  $("#nav-room-count").textContent = String(state.profiles.length);
-  $("#nav-runs-count").textContent = fmtCount(runCount());
-  $("#mob-inbox-dot").classList.toggle("hidden", needsN === 0);
-
-  $("#nav-inbox").classList.toggle("active", state.screen === "inbox");
-  $("#nav-runs").classList.toggle("active", state.screen === "runs");
-  $("#nav-room").classList.toggle("active", state.screen === "room");
+  $("#nav-room-count").textContent = fmtCount(state.accounts.length);
+  $("#nav-plans-count").textContent = fmtCount(state.schedules.filter((x) => x.enabled).length);
+  $("#mob-list-dot").classList.toggle("hidden", !needsTasks().length && !lostSessions().length);
+  $("#nav-room").classList.toggle("active", state.screen === "room" || state.screen === "agent");
+  $("#nav-plans").classList.toggle("active", state.screen === "plans");
   $("#nav-settings").classList.toggle("active", state.screen === "settings");
   updateHostLed();
 
@@ -1483,119 +1474,91 @@ function updateSidebarChrome() {
   }
   $$("#mob-bar [data-mob]").forEach((b) => {
     const m = b.dataset.mob;
-    const isAct = state.mobShowSidebar
-      ? m === "agents"
-      : (m === "inbox" && state.screen === "inbox") || (m === "new" && state.screen === "new") ||
-        (m === "runs" && (state.screen === "runs" || state.screen === "thread")) ||
-        (m === "agents" && (state.screen === "room" || state.screen === "agent")) ||
-        (m === "settings" && state.screen === "settings");
+    const isAct = state.mobShowSidebar || state.screen === "thread" ? m === "list"
+      : m === "room" ? state.screen === "room" || state.screen === "agent" : m === state.screen;
     b.classList.toggle("active", isAct);
   });
 
-  renderSidebarAgents();
+  renderConversations();
 }
 
-function renderSidebarAgents() {
-  const q = state.search.trim().toLowerCase();
-  const filtered = state.profiles.filter((p) =>
-    !q ||
-    p.name.toLowerCase().includes(q) ||
-    (p.notes || "").toLowerCase().includes(q) ||
-    (p.tags || []).some((t) => t.toLowerCase().includes(q)) ||
-    (p.account_status || []).some((a) => a.site.toLowerCase().includes(q))
-  );
+const clientOf = (name) => state.profiles.find((p) => p.name === name)?.client || "";
+const clientNames = () => [...new Map(state.profiles.map((p) => p.client).filter(Boolean).map((c) => [c.toLowerCase(), c])).values()].sort((a, b) => a.localeCompare(b));
 
-  const tagFreq = new Map();
-  for (const p of state.profiles) {
-    if (p.name === DEFAULT_AGENT) continue;
-    const g = (p.tags && p.tags[0]) || "Other";
-    tagFreq.set(g, (tagFreq.get(g) || 0) + 1);
-  }
-  const groups = new Map();
-  for (const p of filtered) {
-    if (p.name === DEFAULT_AGENT) { groups.set("", [p]); continue; }   // always the first row, in no group
-    const g = (p.tags && p.tags[0]) || "Other";
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(p);
-  }
-  const sortedGroups = [...groups.entries()].sort(([a], [b]) => {
-    if (!a || !b) return a ? 1 : -1;
-    if (a === "Other") return 1;
-    if (b === "Other") return -1;
-    return (tagFreq.get(b) || 0) - (tagFreq.get(a) || 0) || a.localeCompare(b);
-  });
+// one word for what the person has to do, at the end of the row
+function rowHint(t, eff) {
+  if (eff.failed) return "Failed";
+  if (!eff.waiting) return eff.running ? "now" : eff.queued ? "next" : t.schedule ? "repeats" : "";
+  return { login: "Sign in", captcha: "Check", "2fa": "Code", a_valider: t.human?.sign?.button || t.final_click ? `${t.human?.sign?.button || t.final_click}?` : "Last click", a_verifier: "Read" }[t.status] || "Look";
+}
 
-  const activeAgent = state.screen === "agent"
-    ? state.selectedAgent
-    : state.screen === "thread"
-      ? state.threadTask?.identity
-      : null;
+function dayOf(ts) {
+  const d = new Date((ts || 0) * 1000), now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : days < 31 ? "This month" : "Older";
+}
 
-  let html = "";
-  for (const [groupName, items] of sortedGroups) {
-    const collapsed = groupName && state.collapsedGroups.has(groupName) && !q;
-    if (groupName) html += `
-      <button type="button" class="sb-group-head" data-toggle-group="${esc(groupName)}" aria-expanded="${!collapsed}">
-        <span class="sb-group-left">${icon(collapsed ? "chevron-right" : "chevron-down", "sm")}<span>${esc(groupName)}</span></span>
-        <span class="sb-group-cnt">${items.length}</span>
-      </button>
-    `;
-    if (!collapsed) {
-      for (const p of items) {
-        const n = needsTasks(p.name).length;
-        const failedRun = state.activeTasks.some((t) => t.identity === p.name && effectiveTaskState(t).failed);
-        const liveRunN = state.activeTasks.filter((t) => t.identity === p.name && (effectiveTaskState(t).running || (effectiveTaskState(t).queued && effectiveTaskState(t).key !== "waiting_cli"))).length;
-        const err = isProfileErrored(p.name);
-        const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
-        const isActiveRow = activeAgent === p.name;
-        const sites = (p.account_status || []).slice(0, 2).map((a) => a.site.replace(/\.(com|fr|org|ai|so|app|net|io)$/, "")).join(", ");
-        const sub = err
-          ? (p.message || (failedRun ? "Failed" : "Blocked"))
-          : n > 0
-            ? `${n} waiting on you`
-            : liveRunN > 0
-              ? `${liveRunN} running`
-              : sites || (p.notes ? p.notes.slice(0, 32) : pl.label);
-        const dotTone = err ? "bad" : liveRunN > 0 ? "run" : pl.tone;
-        html += `
-          <button type="button" class="comp-row${isActiveRow ? " active" : ""}" data-open-agent="${esc(p.name)}">
-            ${renderOrb(getProfileOrb(p.name), 32, profileMood(p.name), p.name)}
-            <div class="comp-info">
-              <div class="comp-name">${esc(pname(p.name))}</div>
-              <div class="comp-sub">${esc(sub)}</div>
-            </div>
-            <div class="comp-end">
-              ${n > 0 ? `<span class="need-count">${n}</span>` : `<span class="live-dot ${dotTone}" title="${esc(pl.label)}"></span>`}
-            </div>
-          </button>
-        `;
-      }
-    }
+const lostSay = (l) => `${accountOn(l.profile, l.site) || pname(l.profile)} is signed out of ${l.site}`;
+
+function conversationGroups() {
+  const q = state.runsFilter.q.trim().toLowerCase(), c = state.runsFilter.client;
+  const found = (t) => !q || `${t.goal} ${t.detail || ""} ${t.result || ""} ${pname(t.identity)} ${clientOf(t.identity)}`.toLowerCase().includes(q);
+  const mine = (t) => !c || clientOf(t.identity).toLowerCase() === c.toLowerCase();
+  const waiting = needsTasks().filter(found);   // never hidden by a client: a signature waiting for another one would be missed
+  const working = runningTasks().filter((t) => found(t) && mine(t));
+  const top = new Set([...waiting, ...working].map((t) => t.id));
+  const groups = [["Waiting for you", waiting], ["Working", working]];
+  const days = new Map();
+  for (const t of state.runs) {
+    if (top.has(t.id)) continue;
+    const day = dayOf(t.updated_at || t.created_at);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(t);
   }
-  if (!state.loaded) {
-    html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>Connecting...</p></div>`;
-  } else if (!filtered.length) {
-    html = `<div class="calm-empty" style="margin-top:10px;padding:18px 12px"><p>${state.search ? `No agent matches "${esc(state.search)}"` : "No agents yet"}</p></div>`;
+  return [...groups, ...days].filter(([, list]) => list.length);
+}
+
+function renderConversations() {
+  const names = clientNames();
+  const chips = names.length ? [["", "All"], ...names.map((n) => [n, n])].map(([v, l]) =>
+    `<button type="button" class="client-chip${state.runsFilter.client.toLowerCase() === v.toLowerCase() ? " active" : ""}" data-client="${esc(v)}" aria-pressed="${state.runsFilter.client.toLowerCase() === v.toLowerCase()}">${esc(l)}</button>`).join("") : "";
+  const box = $("#sb-clients");
+  if (box.dataset.html !== chips) {
+    const left = box.scrollLeft;
+    box.innerHTML = chips; box.dataset.html = chips; box.scrollLeft = left;
   }
+  box.hidden = !chips;
+
+  const groups = conversationGroups(), q = state.runsFilter.q.trim(), lost = q ? [] : lostSessions();
+  if (lost.length && groups[0]?.[0] !== "Waiting for you") groups.unshift(["Waiting for you", []]);
+  let html = groups.map(([name, list]) => `
+    <section class="conv-group" aria-label="${esc(name)}">
+      <h2 class="conv-day">${esc(name)}</h2>
+      ${name === "Waiting for you" ? lost.map((l) => `<button type="button" class="conv-row" data-lost="${esc(l.profile)}" data-site="${esc(l.site)}" title="${esc(lostSay(l))}">
+          <span class="live-dot warn"></span><span class="conv-name">${esc(lostSay(l))}</span><span class="conv-hint warn">Sign in</span>
+        </button>`).join("") : ""}
+      ${list.map((t) => {
+        const eff = effectiveTaskState(t), hint = rowHint(t, eff), open = state.screen === "thread" && state.selectedTaskId === t.id;
+        const tone = eff.failed ? "bad" : eff.waiting ? "warn" : eff.running || eff.queued ? "run" : "";
+        const who = !state.runsFilter.client && clientOf(t.identity);
+        return `<button type="button" class="conv-row${open ? " active" : ""}" data-conv="${t.id}"${open ? ` aria-current="page"` : ""} title="${esc(`${String(t.goal || "").slice(0, 300)}${who ? ` (${who})` : ""}`)}">
+          <span class="live-dot ${tone}"${tone ? "" : " hidden"}></span>
+          <span class="conv-name">${esc(taskTitle(t.goal))}</span>
+          ${hint ? `<span class="conv-hint ${tone}">${esc(hint)}</span>` : ""}
+        </button>`;
+      }).join("")}
+    </section>`).join("");
+  if (!state.listed) html = `<p class="conv-empty">Connecting...</p>`;
+  else if (!groups.length) html = `<p class="conv-empty">${q ? `Nothing matches “${esc(q)}”` : state.runsFilter.client ? `Nothing yet for ${esc(state.runsFilter.client)}` : "What you ask shows up here"}</p>`;
+  else if (state.runsHasMore) html += `<button type="button" class="btn ghost sm conv-more" id="btn-conv-more">${state.runsLoading ? "Loading..." : "Show older ones"}</button>`;
 
   const list = $("#sb-list");
   if (html === lastSidebarHtml) return;
-  const prevTop = list.scrollTop;
+  const top = list.scrollTop, held = document.activeElement?.dataset?.conv;
   lastSidebarHtml = html;
   list.innerHTML = html;
-  list.scrollTop = prevTop;
-  list.querySelectorAll("[data-toggle-group]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const g = b.dataset.toggleGroup;
-      if (state.collapsedGroups.has(g)) state.collapsedGroups.delete(g);
-      else state.collapsedGroups.add(g);
-      saveCollapsedGroups();
-      renderSidebarAgents();
-    });
-  });
-  list.querySelectorAll("[data-open-agent]").forEach((b) => {
-    b.addEventListener("click", () => openAgent(b.dataset.openAgent, "threads"));
-  });
+  list.scrollTop = top;
+  if (held) list.querySelector(`[data-conv="${held}"]`)?.focus({ preventScroll: true });
 }
 
 // ---------- STRUCTURED OUTPUTS & CSV ----------
@@ -1708,7 +1671,7 @@ function renderOutput(taskId, o) {
 }
 
 // ---------- LIVE PANEL: the task's page or an agent's browser, on the right of the app ----------
-const live = { frame: null, url: "", task: null, agent: "", takeover: false, ready: false, from: null, wait: 0, park: 0 };
+const live = { docked: false, frame: null, url: "", task: null, agent: "", takeover: false, ready: false, from: null, wait: 0, park: 0 };
 const LIVE_PARK_MS = 60000;      // a hidden window lets a live screen go after this: it streams video even unseen
 const LIVE_READY_MS = 9000;      // the take-over page says when it is there; past this, the panel says what to do
 
@@ -1748,7 +1711,7 @@ function followLive(e) {
   const a = e.target.closest?.("a[data-live]");
   if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   const l = { url: a.href, takeover: a.dataset.live === "takeover", task: Number(a.dataset.liveTask) || null, agent: a.dataset.liveAgent };
-  if (panelFits() && frameable(l)) { e.preventDefault(); openLive(l); return; }
+  if (panelFits() && frameable(l)) { e.preventDefault(); localStorage.setItem("live_side", "1"); openLive(l); return; }
   if ((l.takeover || watching(l.url)) && !panelFits()) {   // a phone: the page takes the whole screen of this tab, its arrow comes back here
     e.preventDefault();
     const u = new URL(l.url, location.href);
@@ -1809,7 +1772,24 @@ function openLive(l) {
     syncLive();
     mountLive();
   }
-  if (!dlg.open) showModalClean(dlg);
+  live.docked = dockFits() && state.screen === "thread" && l.task === state.selectedTaskId;
+  if (dlg.open && dlg.classList.contains("docked") !== live.docked) { dlg.classList.remove("docked"); live.swap = true; dlg.close(); }
+  dlg.classList.toggle("docked", live.docked);
+  $("#shell").classList.toggle("with-live", live.docked);
+  if (!dlg.open) { if (live.docked) dlg.show(); else showModalClean(dlg); }
+}
+
+// ---- beside the conversation: a wide screen shows both, and the page of a task at work comes by itself ----
+const dockFits = () => innerWidth >= 1200 && panelFits();
+const modalOpen = () => $("dialog[open]:not(.docked)");
+
+function dockLive() {   // after each drawing
+  const t = state.screen === "thread" && state.threadTask?.id === state.selectedTaskId ? state.threadTask : null;
+  if (live.docked && live.url && live.task !== (t?.id ?? state.selectedTaskId) || live.docked && state.screen !== "thread") closeLive();
+  if (!t || live.url || !dockFits() || modalOpen() || localStorage.getItem("live_side") === "0" || !effectiveTaskState(t).running) return;
+  const l = taskLive(t);
+  if (l.takeover || !frameable(l)) return;   // taking over stays a choice: it stops the AI
+  openLive(l);
 }
 
 function setLiveWide(on) {
@@ -1829,7 +1809,7 @@ function syncLive() {
   $("#live-orb").innerHTML = renderOrb(getProfileOrb(live.agent), 28, eff ? eff.mood : profileMood(live.agent), `live-${live.agent}`, undercover(t));
   $("#live-title").textContent = t ? taskTitle(t.goal) : pname(live.agent);
   $("#live-say").textContent = live.takeover ? t?.human?.todo || "The page this task is on"
-    : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "Watch it work, or stop the task to act yourself." : eff.label) : "This agent's browser, with its tabs and address bar";
+    : t ? (eff.waiting ? t.human?.todo || eff.label : eff.running ? "Watch it work, or stop the task to act yourself." : eff.label) : "Its whole browser, with its tabs and address bar";
   setTimeout(watchedOff, 0, t, eff);   // after this drawing: it may close the panel or load another page
   $("#live-take").hidden = live.takeover || !t || !eff.waiting || !taskLive(t).takeover;
 }
@@ -1837,10 +1817,13 @@ function syncLive() {
 function closeLive() { const d = $("#live"); if (d.open) d.close(); }
 
 function liveClosed() {
+  if (live.swap) { live.swap = false; return; }   // the same page, from beside the conversation to the front or back
+  $("#shell").classList.remove("with-live");
+  $("#live").classList.remove("docked");
   const from = live.from;
   live.frame?.remove();   // its page lets the tab go (pagehide): the AI, or another device, has it back at once
   clearTimeout(live.wait); clearTimeout(live.park);
-  Object.assign(live, { frame: null, coming: false, seen: false, url: "", task: null, agent: "", takeover: false, from: null });
+  Object.assign(live, { docked: false, frame: null, coming: false, seen: false, url: "", task: null, agent: "", takeover: false, from: null });
   if (from && document.activeElement === document.body) $(`#stage a[data-live]${from.task ? `[data-live-task="${from.task}"]` : ""}`)?.focus();   // the browser gives the focus back itself, unless the list was drawn again meanwhile
 }
 
@@ -1853,7 +1836,7 @@ function liveMessage(e) {   // what the take-over page says to the panel that sh
   if (e.data.browsie === "over" || e.data.browsie === "close") {
     closeLive();
     if (e.data.browsie === "over" && e.data.text) toast(String(e.data.text).slice(0, 200));
-    if (id && !(state.screen === "inbox" && e.data.browsie === "over")) openThread(id);
+    if (id && !(state.screen === "new" && e.data.browsie === "over")) openThread(id);
     else refreshInboxData().then(scheduleRender).catch(() => {});
   }
 }
@@ -2015,15 +1998,18 @@ function composerSearchMatches(q) {
   return out;
 }
 
+const stillMissing = (it) => (it.missing || []).filter((m) => m !== "which account");   // asked with its own buttons
+
 function renderAskCard() {
   const a = state.activeAsk;
   if (!a) return "";
   const items = a.plan?.items || [];
   const missing = items.flatMap((it) => it.missing || []);
+  const asksWho = items.some((it) => (it.choices || []).length);
   return `
     <div class="ask-card">
       <div class="section-bar">
-        <strong>${a.status === "prete" ? "Is this right?" : "Browsie could not read your request"}</strong>
+        <strong>${a.status === "prete" ? (asksWho && items.length === 1 ? "Which account?" : "Is this right?") : "Browsie could not read your request"}</strong>
         <button type="button" class="icon-btn" id="btn-ask-close" aria-label="Cancel this request">${icon("x", "sm")}</button>
       </div>
       ${a.status === "erreur" ? `
@@ -2034,18 +2020,23 @@ function renderAskCard() {
           <button type="button" class="btn ghost sm" id="btn-ask-edit">Edit it</button>
         </div>` : ""}
       ${a.status === "prete" ? `
-        ${items.map((it) => `
+        ${items.map((it, i) => `
           <div class="ask-item">
-            <strong>${esc(pname(it.identity))}</strong>
+            ${(it.choices || []).length ? "" : `<strong>${esc([pname(it.identity), taskAccount(it)].filter(Boolean).join(", "))}</strong>`}
             <span>${esc(it.goal || "")}</span>
             ${it.cron || it.run_at ? `<span class="section-meta">${esc(it.when)}</span>` : ""}
             ${(it.notes || []).map((n) => `<span class="hc-detail">${esc(n.charAt(0).toUpperCase() + n.slice(1))}</span>`).join("")}
-            ${(it.missing || []).length ? `<span class="hc-detail">Still missing: ${esc(it.missing.join(", "))}</span>` : ""}
+            ${(it.choices || []).length ? `
+              ${items.length > 1 ? `<strong class="ask-which">Which account?</strong>` : ""}
+              <div class="ask-choices">${it.choices.map((c) => `
+                <button type="button" class="ask-choice" data-ask-account="${esc(c.identity)}" data-item="${i}"><span>${esc(c.handle || pname(c.identity))}</span><small>${esc(c.site)}${c.handle && c.client ? `, ${esc(c.client)}` : ""}</small></button>`).join("")}
+              </div>` : ""}
+            ${stillMissing(it).length ? `<span class="hc-detail">Still missing: ${esc(stillMissing(it).join(", "))}</span>` : ""}
           </div>
         `).join("")}
         ${[a.plan?.note, a.message].filter(Boolean).map((x) => `<div class="hc-detail">${esc(x)}</div>`).join("")}
         <div class="hc-acts">
-          <button type="button" class="btn pri sm" id="btn-ask-confirm" ${items.length && !missing.length ? "" : "disabled"}>${items.every((it) => it.cron || it.run_at) ? "Plan it" : items.length > 1 ? `Start ${items.length} tasks` : "Start"}</button>
+          ${asksWho ? "" : `<button type="button" class="btn pri sm" id="btn-ask-confirm" ${items.length && !missing.length ? "" : "disabled"}>${items.every((it) => it.cron || it.run_at) ? "Plan it" : items.length > 1 ? `Start ${items.length} tasks` : "Start"}</button>`}
           <button type="button" class="btn ghost sm" id="btn-ask-edit">Edit it</button>
         </div>
       ` : ""}
@@ -2100,8 +2091,10 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
 function renderNewTaskComposer(targetProfileName) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
   const undercover = composerUndercover(targetProfileName);
-  const others = state.profiles.filter((p) => p.name !== DEFAULT_AGENT);
-  const targetLabel = isAuto ? "Browsie" : pname(targetProfileName || state.composer.target);
+  const others = state.profiles.map((p) => ({ name: p.name, client: p.client, accs: state.accounts.filter((a) => a.identity === p.name) })).filter((p) => p.name !== "ephemere" && (p.accs.length || p.client));
+  const nameOf = (p) => p.accs.map((a) => a.handle || a.site).slice(0, 2).join(", ") + (p.accs.length > 2 ? ` +${p.accs.length - 2}` : "") || p.client;
+  const chosen = others.find((p) => p.name === state.composer.target);
+  const targetLabel = isAuto ? "Any account" : chosen ? nameOf(chosen) : pname(state.composer.target);
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
     : isAuto
@@ -2120,7 +2113,7 @@ function renderNewTaskComposer(targetProfileName) {
   if (!isAuto && state.composer.egress) activeChips.push({ key: "egress", label: `Undercover: ${undercoverLabel(state.composer.egress)}` });
   if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
   if (state.composer.quiet) activeChips.push({ key: "quiet", label: "No phone alert" });
-  if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "Agent's own browser" });
+  if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "In its open browser" });
 
   return `
     <div class="composer-inline" data-composer-host>
@@ -2132,19 +2125,19 @@ function renderNewTaskComposer(targetProfileName) {
             ${!targetProfileName && (others.length || !isAuto) ? `
               <div class="picker" id="picker-target">
                 <button type="button" class="picker-btn" data-picker-toggle="picker-target" aria-haspopup="listbox" aria-expanded="false">
-                  ${icon("globe", "sm")}<span>${esc(targetLabel)}</span>${icon("chevron-down", "sm")}
+                  ${icon("user", "sm")}<span>${esc(targetLabel)}</span>${icon("chevron-down", "sm")}
                 </button>
                 <div class="picker-menu down" role="listbox">
                   <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
-                    <span>Browsie</span><span class="picker-hint">or the agent you name</span>
+                    <span>Any account</span><span class="picker-hint">the one your words mean</span>
                   </button>
                   <button type="button" class="picker-opt${state.composer.target === "ephemere" ? " active" : ""}" role="option" data-pick-target="ephemere">
-                    <span>Ephemeral</span><span class="picker-hint">one-shot browser</span>
+                    <span>No account</span><span class="picker-hint">a fresh browser</span>
                   </button>
                   <div class="picker-sep"></div>
                   ${others.map((p) => `
                     <button type="button" class="picker-opt${state.composer.target === p.name ? " active" : ""}" role="option" data-pick-target="${esc(p.name)}">
-                      <span>${esc(pname(p.name))}</span><span class="picker-hint">${esc((p.tags && p.tags[0]) || "Other")}</span>
+                      <span>${esc(nameOf(p))}</span><span class="picker-hint">${esc(p.client || (p.accs.length === 1 ? p.accs[0].site : ""))}</span>
                     </button>
                   `).join("")}
                 </div>
@@ -2206,7 +2199,7 @@ function renderNewTaskComposer(targetProfileName) {
                     `}
                     <div class="hc-acts">
                       <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>No phone alert</button>
-                      ${isAuto ? "" : `<button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag title="Work in the agent's own browser instead of a throwaway copy">Agent's own browser</button>`}
+                      ${isAuto ? "" : `<button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag title="Work in the browser that is already open instead of a throwaway copy">In its open browser</button>`}
                       ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full access to this computer)</button>` : ""}
                     </div>
                   </div>
@@ -2220,7 +2213,7 @@ function renderNewTaskComposer(targetProfileName) {
                 <span>${esc(c.label)}</span>${icon("x", "sm")}
               </button>
             `).join("")}
-            ${state.health?.bypass ? `<button type="button" class="opt-chip warn" data-open-approvals title="The agent makes final clicks without asking. Open the setting.">Bypass on</button>` : ""}
+            ${state.health?.bypass ? `<button type="button" class="opt-chip warn" data-open-approvals title="The AI makes final clicks without asking. Open the setting.">Bypass on</button>` : ""}
           </div>
           <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
         </div>
@@ -2264,75 +2257,6 @@ function renderThreadReplyComposer(t) {
 }
 
 // ---------- SCREEN 1: INBOX (PURE TRIAGE, ZERO HYBRID COMPOSER) ----------
-function renderInboxScreen() {
-  const needs = needsTasks();
-  const running = runningTasks();
-  const lost = lostSessions();
-  const activeCount = state.profiles.filter((p) => p.observed === "running").length;
-  const asleepCount = state.profiles.length - activeCount;
-
-  return `
-    <header class="view-head flat">
-      <div class="vh-row">
-        <div class="vh-left">
-          <div>
-            <h1 class="vh-title">To do</h1>
-            <div class="vh-sub">${!state.loaded ? "Loading..." : needs.length ? `${needs.length} ${needs.length === 1 ? "task needs" : "tasks need"} you` : lost.length ? `${lost.length} expired ${lost.length === 1 ? "session" : "sessions"}` : running.length ? `Nothing needs you, ${running.length} in progress` : "Nothing needs you"}</div>
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <div class="feed-scroll">
-      <div class="feed-inner">
-        ${!state.loaded ? `<div class="calm-strip"><span>Connecting to host...</span></div>`
-          : needs.length
-            ? renderNeeds(needs)
-            : !running.length && !lost.length
-              ? `<div class="calm-strip">
-                   <div class="calm-strip-left">
-                     <span class="live-dot ok"></span>
-                     <strong>All clear</strong>
-                     <span>${state.profiles.length} agents (${activeCount} active, ${asleepCount} asleep)</span>
-                   </div>
-                   <button type="button" class="btn ghost sm" id="btn-jump-runs">History</button>
-                 </div>`
-              : ""
-        }
-
-        ${state.loaded && lost.length ? `
-          <div class="section-bar"><span class="section-title">Expired sessions</span><span class="section-meta">${lost.length}</span></div>
-          ${lost.map((l) => `
-            <div class="run-row">
-              <div class="run-top">
-                <span class="live-dot warn"></span>
-                <div class="run-info">
-                  <div class="run-goal">${esc(pname(l.profile))} is signed out of ${esc(l.site)}</div>
-                  <div class="run-sub">Its tasks on this site will stop at the login page.</div>
-                </div>
-                <div class="acct-acts"><button type="button" class="btn subtle sm" data-inbox-reconnect="${esc(l.profile)}" data-site="${esc(l.site)}">Log back in</button></div>
-              </div>
-            </div>
-          `).join("")}
-        ` : ""}
-
-        ${running.length ? `
-          <div class="section-bar"><span class="section-title">In progress</span><span class="section-meta">${running.length}</span></div>
-          ${running.map((t) => renderInboxCard(t)).join("")}
-        ` : ""}
-
-        ${!needs.length && state.inboxPreview.length ? `
-          <div class="section-bar">
-            <span class="section-title">Recent tasks</span>
-            <button type="button" class="btn ghost sm" id="btn-jump-runs-2">History</button>
-          </div>
-          ${renderThreadRowList(state.inboxPreview, true)}
-        ` : ""}
-      </div>
-    </div>
-  `;
-}
-
 // ---------- SCREEN 2: THE REQUEST (WHAT THE APP OPENS ON) ----------
 const EXAMPLES = [
   ["Find a second-hand road bike under 300 euros near Paris", "No account needed"],
@@ -2393,7 +2317,8 @@ function renderNewThreadScreen() {
   const orb = target ? getProfileOrb(target.name) : { color: isEph ? "cobalt" : "tangerine", mode: "none" };
   const mood = target ? profileMood(target.name) : "idle";
   const examples = newHere() && !target && !isEph;
-  const recent = examples ? [] : state.inboxPreview.filter((t) => t.launch_engine !== "sample" && (!target || t.identity === target.name)).slice(0, 3);
+  const lost = lostSessions().filter((l) => !target || l.profile === target.name);
+  const needs = needsTasks().filter((t) => t.launch_engine !== "sample" && (!target || t.identity === target.name));
   const sample = sampleTask(), going = sample && !effectiveTaskState(sample).ended && !effectiveTaskState(sample).failed;
 
   return `
@@ -2412,12 +2337,11 @@ function renderNewThreadScreen() {
             <button type="button" class="btn subtle sm" data-sample${state.sampleBusy ? " disabled" : ""}>${going ? "Continue the demo" : "Watch the demo"}</button>
           </div>
         ` : ""}
-        ${recent.length ? `
-          <div class="new-recent">
-            <span class="section-meta">Or continue a recent task</span>
-            ${renderThreadRowList(recent, !target)}
-          </div>
-        ` : ""}
+        ${needs.length || lost.length ? `<section class="new-needs" aria-label="Waiting for you">
+          <h2 class="section-title">Waiting for you</h2>
+          ${lost.length ? `<div class="flat-list">${lost.map((l) => `<div class="flat-row"><span>${esc(lostSay(l))}</span><button type="button" class="btn subtle sm" data-sign-in="${esc(l.profile)}" data-site="${esc(l.site)}">Sign in</button></div>`).join("")}</div>` : ""}
+          ${renderNeeds(needs)}
+        </section>` : ""}
       </div>
     </div>
   `;
@@ -2673,13 +2597,13 @@ function renderThreadScreen() {
             <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(taskTitle(t.goal))}</h1>
             <div class="thread-head-who">
               ${receiptIdx < 0 ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
-              <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc(taskAgent(t))}</button>
+              <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
               <span class="thread-head-meta">${esc(headMeta.join(" · "))}</span>
             </div>
           </div>
         </div>
         <div class="vh-right">
-          ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm" ${liveLink} aria-label="Watch live">${icon("monitor", "sm")} <span class="btn-lbl">Watch live</span></a>` : ""}
+          ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm watch-btn" ${liveLink} aria-label="Watch live">${icon("monitor", "sm")} <span class="btn-lbl">Watch live</span></a>` : ""}
           ${canLaunch && !inCard ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
           ${!isEnded && !t.wish && (waiting || !inCard) ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}" aria-label="Stop">${icon("square", "sm")} <span class="btn-lbl">Stop</span></button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy the command that reopens this session in a terminal" aria-label="Copy session command">${icon("copy", "sm")}</button>` : ""}
@@ -2872,136 +2796,133 @@ function renderThreadScreen() {
 }
 
 // ---------- SCREEN 4: RUNS (SERVER-FILTERED ARCHIVE) ----------
-function renderRunsScreen() {
-  const f = state.runsFilter;
-  const agLabel = f.identity ? pname(f.identity) : "All agents";
+// ---------- SCREEN 5: ALL AGENTS ----------
+const ACCOUNT_STATES = { ok: ["Signed in", "ok"], extra: ["Signed in", "ok"], lost: ["Signed out", "warn"], new: ["Not signed in", "mut"], unchecked: ["Not checked", "mut"] };
 
+function renderRoomScreen() {
+  const groups = new Map(clientNames().map((n) => [n.toLowerCase(), { name: n, rows: [] }]));
+  const mine = { name: "", rows: [] };
+  for (const p of state.profiles) {
+    const g = p.client ? groups.get(p.client.toLowerCase()) : mine;
+    const accs = state.accounts.filter((a) => a.identity === p.name);
+    g.rows.push(...(accs.length ? accs : p.builtin ? [] : [{ identity: p.name, site: "", handle: "", state: "" }]));
+  }
+  const n = state.accounts.length;
   return `
     <header class="view-head flat">
       <div class="vh-row">
-        <div class="vh-left">
-          <div>
-            <h1 class="vh-title">History</h1>
-            <div class="vh-sub">${runCount(f.quiet) ? `${fmtCount(runCount(f.quiet))} tasks` : "No task yet"}</div>
-          </div>
-        </div>
+        <div class="vh-left"><div>
+          <h1 class="vh-title">Accounts</h1>
+          <div class="vh-sub">${n ? "Two accounts of one site never mix." : "Where Browsie can go signed in"}</div>
+        </div></div>
+        <div class="vh-right"><button type="button" class="btn pri sm" id="btn-add-account">${icon("plus", "sm")} Add an account</button></div>
       </div>
     </header>
-
-    <div class="feed-scroll">
-      <div class="feed-inner">
-        <div class="runs-toolbar">
-          <input type="search" class="set-input runs-search" id="in-runs-search" value="${esc(f.q)}" placeholder="Search tasks...">
-          <div class="picker" id="picker-runs-agent">
-            <button type="button" class="picker-btn" data-picker-toggle="picker-runs-agent" aria-haspopup="listbox" aria-expanded="false">
-              ${icon("globe", "sm")}<span>${esc(agLabel)}</span>${icon("chevron-down", "sm")}
-            </button>
-            <div class="picker-menu down" role="listbox">
-              <button type="button" class="picker-opt${f.identity === "" ? " active" : ""}" data-runs-agent=""><span>All agents</span></button>
-              ${state.profiles.map((p) => `
-                <button type="button" class="picker-opt${f.identity === p.name ? " active" : ""}" data-runs-agent="${esc(p.name)}">
-                  <span>${esc(pname(p.name))}</span><span class="picker-hint">${p.tasks || 0}</span>
-                </button>
-              `).join("")}
-            </div>
-          </div>
-        </div>
-
-        <div class="section-bar">
-          <div class="seg-group" role="radiogroup" aria-label="Filter tasks by status">
-            ${[["all", "All"], ["needs", "Needs you"], ["active", "Running"], ["failed", "Failed"], ["termine", "Done"], ["annulee", "Cancelled"]].map(([id, lbl]) => `
-              <button type="button" class="seg-btn${f.status === id ? " active" : ""}" data-runs-status="${id}">${lbl}</button>
-            `).join("")}
-          </div>
-          <button type="button" class="skill-chip${f.quiet ? " active" : ""}" id="btn-runs-quiet">Include quiet tests</button>
-        </div>
-
-        ${state.runsLoading && !state.runs.length
-          ? `<div class="calm-strip"><span>Searching...</span></div>`
-          : renderThreadRowList(state.runs, true)
-        }
-
-        ${state.runsHasMore ? `<div><button type="button" class="btn subtle sm" id="btn-runs-more">${state.runsLoading ? "Loading..." : "Load 30 more"}</button></div>` : ""}
-      </div>
-    </div>
-  `;
+    <div class="feed-scroll"><div class="feed-inner">
+      ${!n ? `<div class="calm-empty"><h3>No account yet</h3><p>You do not have to add one first. Ask for something, and Browsie opens the sign-in page when a site needs it.</p></div>` : ""}
+      ${[mine, ...groups.values()].filter((g) => g.rows.length).map((g) => `
+        <section class="set-card">
+          ${g.name || groups.size ? `<div class="set-card-head"><h2>${esc(g.name || "Yours")}</h2></div>` : ""}
+          <div class="flat-list">${g.rows.map((a) => {
+            const [label, tone] = ACCOUNT_STATES[a.state] || ["", ""];
+            return `
+            <div class="flat-row">
+              <div class="flat-row-info">
+                <div class="set-row-lbl">${esc(a.handle || a.site || pname(a.identity))}</div>
+                <div class="hc-detail">${a.site ? (a.handle ? esc(a.site) : `<button type="button" class="link-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}">Say which account this is</button>`) : "No account yet"}</div>
+              </div>
+              <div class="acct-acts">
+                ${label ? `<span class="state-chip ${tone}">${label}</span>` : ""}
+                ${a.site && a.state !== "ok" && a.state !== "extra" ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
+                ${a.handle ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="Change the name or the client" aria-label="Change the name or the client of ${esc(a.handle)}">${icon("edit", "sm")}</button>` : ""}
+                <button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its browser" aria-label="The browser of ${esc(a.handle || a.site || a.identity)}">${icon("tune", "sm")}</button>
+              </div>
+            </div>`;
+          }).join("")}</div>
+        </section>`).join("")}
+    </div></div>`;
 }
 
-// ---------- SCREEN 5: ALL AGENTS ----------
-function renderRoomScreen() {
-  const attentionCount = state.profiles.filter((p) => needsTasks(p.name).length > 0 || isProfileErrored(p.name)).length;
-  const items = [...state.profiles]
-    .filter((p) => {
-      if (state.roomFilter === "needs") return needsTasks(p.name).length > 0 || isProfileErrored(p.name);
-      if (state.roomFilter === "running") return p.observed === "running" || p.active_tasks > 0;
-      if (state.roomFilter === "sleeping") return (p.observed === "sleeping" || p.observed === "stopped") && !p.active_tasks;
-      return true;
-    })
-    .sort((a, b) => {
-      const aAct = (a.observed === "running" || a.active_tasks > 0) ? 0 : 1;
-      const bAct = (b.observed === "running" || b.active_tasks > 0) ? 0 : 1;
-      return aAct - bAct || (b.last_activity || 0) - (a.last_activity || 0) || a.name.localeCompare(b.name);
-    });
+let accountEdited = null;
+function openAccount(a = null) {
+  accountEdited = a;
+  $("#ac-title").textContent = a ? "This account" : "Add an account";
+  $("#ac-site").value = a?.site || "";
+  $("#ac-site").disabled = Boolean(a);
+  $("#ac-handle").value = a?.handle || "";
+  $("#ac-client").value = a?.client || (a ? "" : state.runsFilter.client);
+  $("#ac-clients").innerHTML = clientNames().map((n) => `<option value="${esc(n)}"></option>`).join("");
+  const others = a ? state.accounts.filter((x) => x.identity === a.identity && x.site !== a.site).map((x) => x.site) : [];
+  $("#ac-note").textContent = others.length ? `The client also applies to ${others.join(", ")}: they share a browser.` : "A label to find its tasks. Two clients never share a browser.";
+  $("#ac-remove").hidden = !a;
+  $("#ac-submit").textContent = a ? "Save" : "Add and sign in";
+  showModalClean($("#modal-account"));
+  $(a ? "#ac-handle" : "#ac-site").focus();
+}
 
+function removeAccount() {
+  const a = accountEdited;
+  $("#modal-account").close();
+  confirmAction(`Remove ${a.handle || a.site}?`, `Browsie signs out of ${a.site} and forgets this account. The account itself stays on the site, and its past tasks stay in the list.`, async () => {
+    try {
+      await apiCall("DELETE", `/api/accounts/${encodeURIComponent(a.identity)}/${encodeURIComponent(a.site)}`);
+      await refreshProfiles();
+      render();
+      toast(`${a.handle || a.site} is removed`);
+    } catch (err) { toast(err.message); }
+  }, "Remove");
+}
+
+async function saveAccount(e) {
+  e.preventDefault();
+  const a = accountEdited, handle = $("#ac-handle").value.trim(), client = $("#ac-client").value.trim(), btn = $("#ac-submit");
+  btn.disabled = true;
+  try {
+    if (a) {
+      if (handle && handle !== a.handle) await apiCall("PUT", `/api/accounts/${encodeURIComponent(a.identity)}/${encodeURIComponent(a.site)}`, { handle });
+      if (client !== a.client) await apiCall("PUT", `/api/profiles/${encodeURIComponent(a.identity)}/client`, { client });
+      $("#modal-account").close();
+      await refreshProfiles();
+      render();
+      toast("Saved");
+    } else {
+      const r = await apiCall("POST", "/api/accounts", { site: $("#ac-site").value.trim(), handle, client });
+      $("#modal-account").close();
+      await Promise.all([refreshProfiles(), refreshInboxData()]);
+      await openThread(r.id, { screen: "room" });
+      const t = findTaskById(r.id), l = t && taskLive(t);
+      if (l?.takeover && panelFits() && frameable(l)) openLive(l);
+    }
+  } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+}
+
+// ---------- SCREEN: WHAT COMES BACK BY ITSELF ----------
+function renderPlanRow(r) {
   return `
-    <header class="view-head flat">
-      <div class="vh-row">
-        <div class="vh-left">
-          <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
-          <div>
-            <h1 class="vh-title">Agents</h1>
-            <div class="vh-sub">${state.profiles.length} ${state.profiles.length === 1 ? "agent" : "agents, sorted by recent activity"}</div>
-          </div>
-        </div>
-        <div class="vh-right">
-          <div class="seg-group" role="radiogroup" aria-label="Filter agents">
-            ${[["all", "All"], ["needs", `Needs you (${attentionCount})`], ["running", "Active"], ["sleeping", "Asleep"]].map(([id, lbl]) => `
-              <button type="button" class="seg-btn${state.roomFilter === id ? " active" : ""}" data-room-filter="${id}">${lbl}</button>
-            `).join("")}
-          </div>
-          <button type="button" class="btn pri sm" id="btn-room-new">${icon("plus", "sm")} New agent</button>
-        </div>
+    <div class="flat-row">
+      <div class="flat-row-info">
+        <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
+        <div class="hc-detail">${esc(r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${r.enabled ? "" : ", paused"}</div>
       </div>
-    </header>
+      <div class="acct-acts">
+        ${r.last_task ? `<button type="button" class="btn ghost sm" data-open-thread="${r.last_task}">Last one</button>` : ""}
+        <button type="button" class="btn subtle sm" data-run-sched="${r.id}">Run now</button>
+        <button type="button" class="btn subtle sm" data-toggle-sched="${r.id}" data-sched-en="${r.enabled ? "1" : "0"}">${r.enabled ? "Pause" : "Resume"}</button>
+        <button type="button" class="icon-btn" data-del-sched="${r.id}" title="Delete" aria-label="Delete “${esc(taskTitle(r.goal))}”">${icon("trash", "sm")}</button>
+      </div>
+    </div>`;
+}
 
-    <div class="feed-scroll">
-      <div class="feed-inner wide">
-        ${items.length ? `
-          <div class="room-grid">
-            ${items.map((p) => {
-              const n = needsTasks(p.name).length;
-              const err = isProfileErrored(p.name);
-              const pl = PROF_LABELS[p.observed] || PROF_LABELS.stopped;
-              const runsN = Math.max(0, (p.tasks || 0) - (p.tasks_quiet || 0));
-              return `
-                <button type="button" class="room-card" data-jump-agent="${esc(p.name)}">
-                  <div class="rc-top">
-                    ${renderOrb(getProfileOrb(p.name), 50, profileMood(p.name), `room-${p.name}`)}
-                    ${err
-                      ? `<span class="state-chip bad"><span class="live-dot bad"></span>Blocked</span>`
-                      : n > 0
-                        ? `<span class="state-chip warn"><span class="live-dot warn"></span>${n} waiting</span>`
-                        : p.active_tasks > 0
-                          ? `<span class="state-chip run"><span class="live-dot run"></span>${p.active_tasks} running</span>`
-                          : `<span class="state-chip ${pl.tone}"><span class="live-dot ${pl.tone}"></span>${esc(pl.label)}</span>`
-                    }
-                  </div>
-                  <div>
-                    <div class="rc-name">${esc(pname(p.name))}</div>
-                    <div class="rc-sub">${esc(p.notes || (p.account_status || []).map((a) => a.site).join(", ") || "Persistent Chromium profile")}</div>
-                  </div>
-                  <div class="rc-foot">
-                    <span>${esc((p.tags && p.tags[0]) || "Other")}</span>
-                    <span>${runsN} ${runsN === 1 ? "task" : "tasks"}</span>
-                  </div>
-                </button>
-              `;
-            }).join("")}
-          </div>
-        ` : `<div class="calm-empty"><h3>No agents in this filter</h3><p>Switch to All to see every profile.</p></div>`}
-      </div>
-    </div>
-  `;
+function renderPlansScreen() {
+  return `
+    <header class="view-head flat"><div class="vh-row"><div class="vh-left"><div>
+      <h1 class="vh-title">Scheduled</h1>
+      <div class="vh-sub">They start by themselves while this computer is on.</div>
+    </div></div></div></header>
+    <div class="feed-scroll"><div class="feed-inner">
+      ${state.schedules.length ? `<div class="flat-list">${state.schedules.map(renderPlanRow).join("")}</div>`
+        : `<div class="calm-empty"><h3>Nothing scheduled</h3><p>Say when in your request, for example “every Monday at 9:00”.</p><button type="button" class="btn subtle sm" data-go-new>New task</button></div>`}
+    </div></div>`;
 }
 
 // ---------- SCREEN 6: SINGLE AGENT WORKSPACE ----------
@@ -3012,7 +2933,7 @@ function renderAgentScreen(profile) {
   const running = runningTasks(profile.name);
   const activeIds = new Set([...needs, ...running].map((t) => t.id));
   const historyRows = state.agentTasks.filter((t) => !activeIds.has(t.id));
-  const accs = profile.account_status || [];
+  const accs = (profile.account_status || []).map((a) => ({ ...a, handle: accountOn(profile.name, a.site) }));
   const lostAccts = accs.filter((a) => a.state === "lost");
   const newAccts = accs.filter((a) => a.state === "new" && !state.activeTasks.some((t) => t.identity === profile.name && t.goal === `Sign in to ${a.site}`));
   const routines = state.schedules.filter((s) => s.identity === profile.name);
@@ -3103,7 +3024,7 @@ function renderAgentScreen(profile) {
               const stTone = a.state === "ok" ? "ok" : a.state === "lost" ? "warn" : "mut";
               return `
                 <div class="flat-row">
-                  <span class="acct-site">${esc(a.site)}</span>
+                  <span class="acct-site">${esc(a.site)}${a.handle ? ` <span class="hc-detail">${esc(a.handle)}</span>` : ""}</span>
                   <div class="acct-acts">
                     <span class="state-chip ${stTone}">${esc(stLabel)}</span>
                     <button type="button" class="icon-btn${a.watch ? " active" : ""}" data-watch-site="${esc(a.site)}" data-watch-on="${a.watch ? "1" : "0"}" title="${a.watch ? "Watching login" : "Watch this login"}" aria-label="Toggle watch for ${esc(a.site)}">${icon(a.watch ? "bell" : "bell-off", "sm")}</button>
@@ -3122,19 +3043,7 @@ function renderAgentScreen(profile) {
 
           <section class="set-card">
             <div class="set-card-head"><div><h2>Scheduled tasks (${routines.length})</h2><p>They start by themselves while this computer is on.</p></div></div>
-            ${routines.length ? `<div class="flat-list">${routines.map((r) => `
-              <div class="flat-row">
-                <div class="flat-row-info">
-                  <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
-                  <div class="hc-detail">${esc(r.when)}${r.engine ? `, ${esc(shortEngineLabel(r.engine))}` : ""}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}</div>
-                </div>
-                <div class="acct-acts">
-                  <button type="button" class="btn subtle sm" data-run-sched="${r.id}">Run now</button>
-                  <button type="button" class="btn subtle sm" data-toggle-sched="${r.id}" data-sched-en="${r.enabled ? "1" : "0"}">${r.enabled ? "Pause" : "Resume"}</button>
-                  <button type="button" class="icon-btn" data-del-sched="${r.id}" title="Delete schedule" aria-label="Delete schedule">${icon("trash", "sm")}</button>
-                </div>
-              </div>
-            `).join("")}</div>` : `<p class="hc-detail">No scheduled task yet. Set a schedule in the Options of a new task.</p>`}
+            ${routines.length ? `<div class="flat-list">${routines.map(renderPlanRow).join("")}</div>` : `<p class="hc-detail">No scheduled task yet. Set a schedule in the Options of a new task.</p>`}
           </section>
 
           <section class="set-card">
@@ -3157,7 +3066,6 @@ function renderAgentScreen(profile) {
     const mode = cfg.mode || "auto";
     const effMode = mode === "auto" ? (cfg.img ? "shirt" : "corner") : mode;
     const hideColor = effMode === "photo" && Boolean(cfg.img);
-    const allTags = [...new Set(state.profiles.flatMap((p) => p.tags || []))].sort();
     const skillQ = state.skillSearch.trim().toLowerCase();
     const filteredSkills = state.skills.filter((s) => !skillQ || s.name.toLowerCase().includes(skillQ) || (s.description || "").toLowerCase().includes(skillQ));
     const shownSkills = state.showAllSkills || skillQ ? filteredSkills : filteredSkills.slice(0, 12);
@@ -3166,15 +3074,14 @@ function renderAgentScreen(profile) {
       <div class="feed-scroll">
         <div class="feed-inner">
           ${profile.builtin ? "" : `<section class="set-card">
-            <div class="set-card-head"><div><h2>Name and group</h2><p>Groups sort the agents in the sidebar. Renaming needs the browser stopped.</p></div></div>
-            <div class="skill-tags">
-              ${(profile.tags || []).map((t) => `<button type="button" class="skill-chip active" data-rm-tag="${esc(t)}">${esc(t)} ${icon("x", "sm")}</button>`).join("")}
-              ${allTags.filter((t) => !(profile.tags || []).includes(t)).map((t) => `<button type="button" class="skill-chip" data-add-tag="${esc(t)}">+ ${esc(t)}</button>`).join("")}
-            </div>
-            <form class="inline-add-form" id="form-add-tag">
-              <input class="set-input" id="in-add-tag" value="${esc(state.agentTagDraft)}" placeholder="New group (e.g. Agency, Research)">
-              <button type="submit" class="btn subtle sm">Add group</button>
+            <div class="set-card-head"><div><h2>Client</h2><p>Its tasks and accounts are found under this name. Leave it empty if they are yours.</p></div></div>
+            <form class="inline-add-form" id="form-client">
+              <input class="set-input" id="in-client" maxlength="40" value="${esc(profile.client)}" placeholder="Paul Bakery" aria-label="Client">
+              <button type="submit" class="btn subtle sm">Save</button>
             </form>
+          </section>
+          <section class="set-card">
+            <div class="set-card-head"><div><h2>Name in the terminal</h2><p>For <code>browsie task add</code>. Renaming needs the browser stopped.</p></div></div>
             <form class="inline-add-form" id="form-rename-prof">
               <input class="set-input mono" id="in-rename-prof" value="${esc(state.agentRenameDraft || profile.name)}" placeholder="New profile name">
               <button type="submit" class="btn subtle sm">Rename</button>
@@ -3183,19 +3090,19 @@ function renderAgentScreen(profile) {
 
           <section class="set-card">
             <div class="set-card-head"><div><h2>Undercover</h2><p>When its tasks use another internet address than yours. A task can have its own choice.</p></div></div>
-            ${profile.proxy ? `<p class="hc-detail">This agent was created on the proxy: it always goes through it.</p>` : `
+            ${profile.proxy ? `<p class="hc-detail">It was created on the proxy: it always goes through it.</p>` : `
             <div class="seg-group seg-fit" role="radiogroup" aria-label="Undercover">
               ${[["", `Default (${undercoverLabel(state.health?.undercover?.choice)})`], ...UNDERCOVER].map(([id, lbl]) => {
                 const no = id === "proxy" && accs.length > 0 && profile.egress !== "proxy";
                 return `<button type="button" class="seg-btn${(profile.egress || "") === id ? " active" : ""}" role="radio" aria-checked="${(profile.egress || "") === id}" data-ag-undercover="${id}" ${no ? "disabled" : ""}>${esc(lbl)}</button>`;
               }).join("")}
             </div>
-            <p class="opt-note">${esc(undercoverNote(profile.egress || state.health?.undercover?.choice || "auto"))}${accs.length ? " Always is for agents without an account, because undercover never uses one." : ""}</p>`}
+            <p class="opt-note">${esc(undercoverNote(profile.egress || state.health?.undercover?.choice || "auto"))}${accs.length ? " Always is for a browser without an account, because undercover never uses one." : ""}</p>`}
           </section>
 
           <section class="set-card">
             <div class="section-bar">
-              <div><h2 style="font-size:15px;font-weight:500">Agent skills (${(profile.skills || []).length} of ${state.skills.length})</h2></div>
+              <div><h2 style="font-size:15px;font-weight:500">Skills (${(profile.skills || []).length} of ${state.skills.length})</h2></div>
               ${filteredSkills.length > 12 && !skillQ ? `<button type="button" class="btn ghost sm" id="ag-toggle-skills">${state.showAllSkills ? "Show fewer" : `Show all ${filteredSkills.length}`}</button>` : ""}
             </div>
             <input class="set-input" id="in-skill-filter" value="${esc(state.skillSearch)}" placeholder="Filter skills">
@@ -3274,8 +3181,8 @@ function renderAgentScreen(profile) {
           </details>
 
           <div class="section-bar">
-            <button type="button" class="btn subtle sm" id="ag-export">${icon("download", "sm")} Export this agent</button>
-            ${profile.builtin ? "" : `<button type="button" class="btn danger sm" id="ag-delete">${icon("trash", "sm")} Delete agent</button>`}
+            <button type="button" class="btn subtle sm" id="ag-export">${icon("download", "sm")} Export this browser</button>
+            ${profile.builtin ? "" : `<button type="button" class="btn danger sm" id="ag-delete">${icon("trash", "sm")} Delete this browser</button>`}
           </div>
         </div>
       </div>
@@ -3286,10 +3193,10 @@ function renderAgentScreen(profile) {
     <header class="view-head">
       <div class="vh-row">
         <div class="vh-left">
-          <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to agents">${icon("chevron-left")}</button>
+          <button type="button" class="icon-btn vh-back" id="btn-mob-back" aria-label="Back to accounts">${icon("chevron-left")}</button>
           ${renderOrb(cfg, 38, profileMood(profile.name), `head-${profile.name}`)}
           <div style="min-width:0">
-            <h1 class="vh-title">${esc(pname(profile.name))}</h1>
+            <h1 class="vh-title">${esc(accs.filter((a) => a.handle).map((a) => a.handle).slice(0, 2).join(", ") || pname(profile.name))}</h1>
             <div class="vh-sub">${esc(needs.length ? `${needs.length} waiting on you` : profile.active_tasks > 0 ? `${profile.active_tasks} running` : pl.label)}${profile.notes ? `, ${esc(profile.notes)}` : ""}</div>
           </div>
         </div>
@@ -3299,7 +3206,7 @@ function renderAgentScreen(profile) {
         </div>
       </div>
 
-      <div class="tab-strip" role="tablist" aria-label="Agent sections">
+      <div class="tab-strip" role="tablist" aria-label="Sections">
         <button type="button" class="tab-btn${state.agentTab === "threads" ? " active" : ""}" role="tab" data-agent-tab="threads">Tasks</button>
         <button type="button" class="tab-btn${state.agentTab === "sites" ? " active" : ""}" role="tab" data-agent-tab="sites">Sites and schedules</button>
         <button type="button" class="tab-btn${state.agentTab === "customize" ? " active" : ""}" role="tab" data-agent-tab="customize">Settings</button>
@@ -4095,78 +4002,6 @@ async function startSample() {
   } catch (err) { toast(err.message); } finally { state.sampleBusy = false; }
 }
 
-// ---------- NEW AGENT MODAL ----------
-function renderNewCompModal() {
-  const nc = state.newComp;
-  const effMode = nc.mode === "auto" ? (nc.img ? "shirt" : "corner") : nc.mode;
-  const hideColor = effMode === "photo" && Boolean(nc.img);
-  $("#nc-live-orb").innerHTML = renderOrb(nc, 54, "working", "nc-preview");
-  $("#nc-preview-name").textContent = ($("#nc-name").value || "work").trim();
-  $$("#nc-badge-mode [data-nc-mode]").forEach((b) => b.classList.toggle("active", b.dataset.ncMode === nc.mode));
-  $("#nc-color-field").hidden = hideColor;
-
-  $("#nc-orb-grid").innerHTML = ORBS.map((o) => `
-    <button type="button" class="orb-pick${nc.color === o.id ? " active" : ""}" data-nc-orb="${o.id}" title="${o.label}">
-      ${renderOrb({ color: o.id, mode: "none" }, 30, "idle", `nc-o-${o.id}`)}
-    </button>
-  `).join("");
-
-  const markGrid = $("#nc-mark-grid");
-  const extraRow = $("#nc-extra-row");
-  const flockInput = $("#nc-flock");
-  const uploadTxt = $("#nc-upload-txt");
-  const clearBtn = $("#nc-clear-img");
-  const hint = $("#nc-badge-hint");
-
-  if (effMode === "corner") {
-    markGrid.hidden = false;
-    extraRow.hidden = false;
-    flockInput.hidden = false;
-    uploadTxt.textContent = nc.img ? "Replace photo" : "Upload photo";
-    clearBtn.hidden = !(nc.img || nc.text || nc.mark);
-    hint.hidden = true;
-    markGrid.innerHTML = FLOCK_MARKS.map((m) => `
-      <button type="button" class="mark-pick${!nc.img && !nc.text && nc.mark === m.id ? " active" : ""}" data-nc-mark="${m.id}" title="${esc(m.label)}">
-        <svg viewBox="0 0 24 24" aria-hidden="true">${m.svg}</svg>
-      </button>
-    `).join("");
-  } else if (effMode === "photo" || effMode === "shirt") {
-    markGrid.hidden = true;
-    extraRow.hidden = false;
-    flockInput.hidden = true;
-    uploadTxt.textContent = nc.img ? "Replace photo" : "Upload photo";
-    clearBtn.hidden = !nc.img;
-    hint.hidden = false;
-    hint.textContent = nc.img
-      ? (effMode === "shirt" ? "Logo ready on orb shirt (saved when created)." : "Photo ready (saved to backend when created).")
-      : "Upload any square PNG, JPG, WebP, or SVG.";
-  } else {
-    markGrid.hidden = true;
-    extraRow.hidden = true;
-    hint.hidden = false;
-    hint.textContent = "Clean animated orb with no corner badge.";
-  }
-
-  $$("#nc-orb-grid [data-nc-orb]").forEach((b) => b.addEventListener("click", () => { nc.color = b.dataset.ncOrb; renderNewCompModal(); }));
-  $$("#nc-mark-grid [data-nc-mark]").forEach((b) => {
-    b.addEventListener("click", () => {
-      nc.mark = b.dataset.ncMark; nc.text = ""; nc.img = "";
-      if (nc.mode === "none" || nc.mode === "photo") nc.mode = "corner";
-      $("#nc-flock").value = "";
-      renderNewCompModal();
-    });
-  });
-}
-
-function openNewCompModal() {
-  state.newComp = { color: "tangerine", mode: "auto", mark: "globe", text: "", img: "" };
-  $("#nc-name").value = ""; $("#nc-sites").value = ""; $("#nc-notes").value = ""; $("#nc-flock").value = "";
-  $("#nc-appear-details").open = false;
-  renderNewCompModal();
-  showModalClean($("#modal-new-comp"));
-  $("#nc-name").focus();
-}
-
 // ---------- ASKS POLLING ----------
 // What a request became: its task opens in place, a planned one shows on its agent
 async function openCreated(aid, res) {
@@ -4181,7 +4016,7 @@ async function openCreated(aid, res) {
   if (!here) { render(); toast(res?.message || "Started"); return; }
   if (task) await openThread(task.id, { screen: "new", agent: null });
   else {
-    await openAgent(items[0]?.identity || DEFAULT_AGENT, "sites");
+    await navigateTo("plans");
     toast(`Planned${items[0]?.when ? `: ${items[0].when}` : ""}`);
   }
   const warn = made.find((c) => c.warning);
@@ -4333,6 +4168,18 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     if (!aid) return;
     try { await openCreated(aid, await apiCall("POST", `/api/asks/${aid}/as-written`)); } catch (err) { toast(err.message); }
   });
+  root.querySelectorAll("[data-ask-account]").forEach((b) => b.addEventListener("click", async () => {
+    const aid = state.activeAsk?.id;
+    if (!aid) return;
+    root.querySelectorAll("[data-ask-account]").forEach((x) => { x.disabled = true; });
+    try {
+      const a = await apiCall("POST", `/api/asks/${aid}/account`, { item: Number(b.dataset.item), identity: b.dataset.askAccount });
+      if (state.activeAsk?.id !== aid) return;
+      state.activeAsk = a;
+      if (a.status === "creee") await openCreated(aid, a);
+      else render();
+    } catch (err) { toast(err.message); render(); }
+  }));
   $("#btn-ask-confirm", root)?.addEventListener("click", async () => {
     const aid = state.activeAsk?.id;
     if (!aid) return;
@@ -4355,6 +4202,12 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     const goal = state.composer.text.trim();
     if (!goal || state.sending) return;   // a double Enter: one request, one task
     const isAuto = !targetProfileName && state.composer.target === "auto";
+    if (!state.loaded) {
+      state.sending = true;
+      toast("One moment, Browsie is starting");
+      await ready;
+      state.sending = false;
+    }
     if (!chosenAi() && (foundAis().length || !defaultEngine())) { state.askAi = true; render(); return; }   // the words stay in the box
     state.sending = true;
     try {
@@ -4390,14 +4243,14 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         state.composer.text = "";
         state.composer.repeat = "once";
         await refreshSchedules();
-        await openAgent(identity, "sites");
-        toast(`Schedule #${r.id} created`);
+        await navigateTo("plans");
+        toast("Planned");
       } else {
         const r = await apiCall("POST", "/api/tasks", body);
         state.composer.text = "";
         await refreshInboxData();
         // Immediately open the newly created thread so the prompt sits right above the composer
-        await openThread(r.id, targetProfileName ? { screen: "agent", agent: identity } : { screen: "inbox", agent: null });
+        await openThread(r.id, targetProfileName ? { screen: "agent", agent: identity } : { screen: "new", agent: null });
       }
     } catch (err) {
       toast(err.message);
@@ -4451,8 +4304,6 @@ function bindThreadReplyEvents(root, t) {
 }
 
 // ---------- STAGE EVENTS ----------
-let runsDebounce = null;
-
 function bindStageEvents() {
   const stage = $("#stage");
   const curProfile = state.screen === "agent" ? state.profiles.find((p) => p.name === state.selectedAgent) : null;
@@ -4461,11 +4312,13 @@ function bindStageEvents() {
 
   $("#btn-mob-back", stage)?.addEventListener("click", () => { state.mobShowSidebar = true; updateSidebarChrome(); });
   $("#btn-thread-back", stage)?.addEventListener("click", () => {
-    const p = state.prevScreen || { screen: "inbox", agent: null };
+    const p = state.prevScreen || { screen: "new", agent: null };
     if (p.screen === "agent" && p.agent) openAgent(p.agent, "threads");
-    else navigateTo(p.screen && p.screen !== "thread" ? p.screen : "inbox");
+    else navigateTo(p.screen && p.screen !== "thread" ? p.screen : "new");
   });
-  $("#btn-room-new", stage)?.addEventListener("click", openNewCompModal);
+  $("#btn-add-account", stage)?.addEventListener("click", () => openAccount());
+  stage.querySelectorAll("[data-name-account]").forEach((b) => b.addEventListener("click", () => openAccount(state.accounts.find((a) => `${a.identity} ${a.site}` === b.dataset.nameAccount))));
+  stage.querySelectorAll("[data-sign-in]").forEach((b) => b.addEventListener("click", () => openReconnect(b.dataset.signIn, b.dataset.site, { screen: state.screen, agent: null })));
   stage.querySelectorAll("[data-sample]").forEach((b) => b.addEventListener("click", startSample));
   stage.querySelectorAll("[data-go-new]").forEach((b) => b.addEventListener("click", () => openNewTask()));
   stage.querySelectorAll("[data-ai-settings]").forEach((b) => b.addEventListener("click", () => navigateTo("settings")));
@@ -4484,11 +4337,6 @@ function bindStageEvents() {
     const box = $("#comp-input", $("#stage"));
     if (box) { box.style.height = "auto"; box.style.height = `${Math.min(120, box.scrollHeight)}px`; box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   }));
-  stage.querySelectorAll("[data-inbox-reconnect]").forEach((b) => {
-    b.addEventListener("click", () => openReconnect(b.dataset.inboxReconnect, b.dataset.site, { screen: "inbox" }));
-  });
-  $("#btn-jump-runs", stage)?.addEventListener("click", () => navigateTo("runs"));
-  $("#btn-jump-runs-2", stage)?.addEventListener("click", () => navigateTo("runs"));
   $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
 
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
@@ -4503,40 +4351,9 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
   stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 
-  // Runs screen events
-  const runsSearch = $("#in-runs-search", stage);
-  runsSearch?.addEventListener("input", () => {
-    state.runsFilter.q = runsSearch.value;
-    clearTimeout(runsDebounce);
-    runsDebounce = setTimeout(async () => {
-      const pos = runsSearch.selectionStart;
-      await refreshRuns(false);
-      render();
-      const next = $("#in-runs-search", $("#stage"));
-      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
-    }, 220);
-  });
-  stage.querySelectorAll("[data-runs-status]").forEach((b) => b.addEventListener("click", async () => {
-    state.runsFilter.status = b.dataset.runsStatus;
-    await refreshRuns(false); render();
-  }));
-  stage.querySelectorAll("[data-runs-agent]").forEach((b) => b.addEventListener("click", async () => {
-    state.runsFilter.identity = b.dataset.runsAgent;
-    closeAllPickers();
-    await refreshRuns(false); render();
-  }));
-  $("#btn-runs-quiet", stage)?.addEventListener("click", async () => {
-    state.runsFilter.quiet = !state.runsFilter.quiet;
-    await refreshRuns(false); render();
-  });
-  $("#btn-runs-more", stage)?.addEventListener("click", async () => {
-    await refreshRuns(true); render();
-  });
-
   // Task actions
   const reloadCurrentTasks = async () => {
-    const jobs = [refreshInboxData()];
-    if (state.screen === "runs") jobs.push(refreshRuns(false));
+    const jobs = [refreshInboxData(), refreshRunsHere()];
     if (state.screen === "agent" && state.selectedAgent) jobs.push(refreshAgentTasks(state.selectedAgent, false));
     if (state.screen === "thread" && state.selectedTaskId) jobs.push(refreshThread(state.selectedTaskId, true));
     await Promise.all(jobs);
@@ -4590,9 +4407,9 @@ function bindStageEvents() {
           if (state.screen === "thread" && state.selectedTaskId === id) {
             state.selectedTaskId = null;
             state.threadTask = null;
-            const p = state.prevScreen || { screen: "inbox", agent: null };
+            const p = state.prevScreen || { screen: "new", agent: null };
             if (p.screen === "agent" && p.agent) await openAgent(p.agent, "threads");
-            else await navigateTo("inbox");
+            else await navigateTo("new");
           } else {
             await reloadCurrentTasks();
           }
@@ -4604,6 +4421,30 @@ function bindStageEvents() {
     b.addEventListener("click", () => {
       const id = Number(b.dataset.exportCsv);
       if (state.threadOutput) exportCsv(id, state.threadOutput);
+    });
+  });
+
+  // Schedules: their own screen, and the one of a browser
+  stage.querySelectorAll("[data-run-sched]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try { await apiCall("POST", `/api/schedules/${b.dataset.runSched}/run`); toast("Schedule triggered"); await refreshSchedules(); render(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-toggle-sched]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const nextEn = b.dataset.schedEn !== "1";
+      try { await apiCall("PATCH", `/api/schedules/${b.dataset.toggleSched}`, { enabled: nextEn }); toast(nextEn ? "Schedule resumed" : "Schedule paused"); await refreshSchedules(); render(); }
+      catch (err) { toast(err.message); }
+    });
+  });
+  stage.querySelectorAll("[data-del-sched]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const sid = b.dataset.delSched;
+      confirmAction(`Delete schedule #${sid}`, "Its past tasks stay in the history.", async () => {
+        try { await apiCall("DELETE", `/api/schedules/${sid}`); toast("Schedule deleted"); await refreshSchedules(); render(); }
+        catch (err) { toast(err.message); }
+      }, "Delete");
     });
   });
 
@@ -4674,29 +4515,6 @@ function bindStageEvents() {
       catch (err) { toast(err.message); }
     });
 
-    stage.querySelectorAll("[data-run-sched]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        try { await apiCall("POST", `/api/schedules/${b.dataset.runSched}/run`); toast("Schedule triggered"); await refreshSchedules(); render(); }
-        catch (err) { toast(err.message); }
-      });
-    });
-    stage.querySelectorAll("[data-toggle-sched]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const nextEn = b.dataset.schedEn !== "1";
-        try { await apiCall("PATCH", `/api/schedules/${b.dataset.toggleSched}`, { enabled: nextEn }); toast(nextEn ? "Schedule resumed" : "Schedule paused"); await refreshSchedules(); render(); }
-        catch (err) { toast(err.message); }
-      });
-    });
-    stage.querySelectorAll("[data-del-sched]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const sid = b.dataset.delSched;
-        confirmAction(`Delete schedule #${sid}`, "Its past tasks stay in the history.", async () => {
-          try { await apiCall("DELETE", `/api/schedules/${sid}`); toast("Schedule deleted"); await refreshSchedules(); render(); }
-          catch (err) { toast(err.message); }
-        }, "Delete");
-      });
-    });
-
     stage.querySelectorAll("[data-ag-orb]").forEach((b) => b.addEventListener("click", () => saveAppearance({ color: b.dataset.agOrb })));
     stage.querySelectorAll("[data-ag-mode]").forEach((b) => b.addEventListener("click", () => saveAppearance({ mode: b.dataset.agMode })));
     stage.querySelectorAll("[data-ag-mark]").forEach((b) => b.addEventListener("click", () => saveAppearance({ mark: b.dataset.agMark, text: "", mode: "corner" })));
@@ -4723,27 +4541,9 @@ function bindStageEvents() {
       catch (err) { toast(err.message); }
     });
 
-    stage.querySelectorAll("[data-rm-tag]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const next = (curProfile.tags || []).filter((t) => t !== b.dataset.rmTag);
-        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); await refreshProfiles(); render(); }
-        catch (err) { toast(err.message); }
-      });
-    });
-    stage.querySelectorAll("[data-add-tag]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const next = [...new Set([...(curProfile.tags || []), b.dataset.addTag])];
-        try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); await refreshProfiles(); render(); }
-        catch (err) { toast(err.message); }
-      });
-    });
-    $("#in-add-tag", stage)?.addEventListener("input", (e) => { state.agentTagDraft = e.target.value; });
-    $("#form-add-tag", stage)?.addEventListener("submit", async (e) => {
+    $("#form-client", stage)?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const val = $("#in-add-tag", stage).value.trim();
-      if (!val) return;
-      const next = [...new Set([...(curProfile.tags || []), val])];
-      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/tags`, { tags: next }); state.agentTagDraft = ""; await refreshProfiles(); render(); toast(`Added to ${val}`); }
+      try { await apiCall("PUT", `/api/profiles/${encodeURIComponent(pName)}/client`, { client: $("#in-client", stage).value }); await refreshProfiles(); render(); toast("Saved"); }
       catch (err) { toast(err.message); }
     });
     $("#in-rename-prof", stage)?.addEventListener("input", (e) => { state.agentRenameDraft = e.target.value; });
@@ -4791,7 +4591,7 @@ function bindStageEvents() {
       confirmAction(`Delete ${pname(pName)}`, "Deletes this browser profile and all its saved logins.", async () => {
         try {
           await apiCall("DELETE", `/api/profiles/${encodeURIComponent(pName)}?purge=true`);
-          state.screen = "inbox"; state.selectedAgent = null;
+          state.screen = "room"; state.selectedAgent = null;
           await refreshProfiles(); render();
           toast(`Delete requested for ${pname(pName)}`);
         } catch (err) { toast(err.message); }
@@ -4810,7 +4610,7 @@ function bindStageEvents() {
     else bindNewTaskComposerEvents(compWrap, curProfile ? curProfile.name : null);
   }
 
-  stage.querySelectorAll("[data-room-filter]").forEach((b) => b.addEventListener("click", () => { state.roomFilter = b.dataset.roomFilter; render(); }));
+
 
   // Settings: config.toml + cascading Engine Builder
   $("#btn-toggle-ip", stage)?.addEventListener("click", () => { state.revealIp = !state.revealIp; render(); });
@@ -5157,7 +4957,7 @@ function bindStageEvents() {
     };
     const erased = keys.filter((k) => payload[k] === null);
     if (payload.BYPASS_APPROVALS === "1") confirmAction("Turn on bypass?",
-      "The agent will publish, send, buy and delete without asking, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick the agent." + (erased.length ? ` This also clears: ${erased.join(", ")}.` : ""),
+      "The AI will publish, send, buy and delete without asking, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick it." + (erased.length ? ` This also clears: ${erased.join(", ")}.` : ""),
       doSave, "Bypass approvals");
     else if (erased.length) confirmAction("Clear these settings?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
     else await doSave();
@@ -5177,7 +4977,7 @@ function render(force = true) {
   const scEl = sameView ? $(scSel, stage) : null;
   const savedTop = scEl ? scEl.scrollTop : null;
   let inboxAnchor = null;
-  if (sameView && state.screen === "inbox" && scEl && savedTop > 20) {
+  if (sameView && state.screen === "new" && scEl && savedTop > 20) {
     const scRect = scEl.getBoundingClientRect();
     const card = $$(".hcard[data-task-id]", scEl).find((c) => c.getBoundingClientRect().bottom > scRect.top + 8);
     if (card) inboxAnchor = { id: card.dataset.taskId, relTop: card.getBoundingClientRect().top - scRect.top };
@@ -5187,14 +4987,13 @@ function render(force = true) {
   updateSidebarChrome();
   syncLive();
   let nextHtml = "";
-  if (state.screen === "inbox") nextHtml = renderInboxScreen();
-  else if (state.screen === "new") nextHtml = renderNewThreadScreen();
+  if (state.screen === "new") nextHtml = renderNewThreadScreen();
   else if (state.screen === "thread") nextHtml = renderThreadScreen();
-  else if (state.screen === "runs") nextHtml = renderRunsScreen();
+  else if (state.screen === "plans") nextHtml = renderPlansScreen();
   else if (state.screen === "room") nextHtml = renderRoomScreen();
   else if (state.screen === "agent") {
     const p = state.profiles.find((x) => x.name === state.selectedAgent) || state.profiles[0];
-    nextHtml = p ? renderAgentScreen(p) : renderInboxScreen();
+    nextHtml = p ? renderAgentScreen(p) : renderRoomScreen();
   } else if (state.screen === "settings") nextHtml = renderSettingsScreen();
   else nextHtml = renderDay1Screen();
 
@@ -5224,6 +5023,7 @@ function render(force = true) {
       }
     }
   }
+  dockLive();
 }
 
 function init() {
@@ -5256,18 +5056,32 @@ function init() {
   $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
   $("#btn-sidebar-toggle").addEventListener("click", toggleSidebarCollapsed);
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
-  $("#btn-new-agent").addEventListener("click", openNewCompModal);
-  $("#btn-mob-grid").addEventListener("click", () => navigateTo("room"));
   $("#sb-search-input").addEventListener("input", (e) => {
-    state.search = e.target.value;
-    renderSidebarAgents();
+    state.runsFilter.q = e.target.value;
+    renderConversations();
+    clearTimeout(searchWait);
+    searchWait = setTimeout(() => refreshRuns(false).then(renderConversations).catch(() => {}), 200);
+  });
+  $("#sb-clients").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-client]");
+    if (!b) return;
+    state.runsFilter.client = b.dataset.client;
+    renderConversations();
+    refreshRuns(false).then(renderConversations).catch(() => {});
+  });
+  $("#sb-list").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-conv]");
+    if (row) { openThread(Number(row.dataset.conv)); return; }
+    const lost = e.target.closest("[data-lost]");
+    if (lost) { openReconnect(lost.dataset.lost, lost.dataset.site, { screen: state.screen === "thread" ? "new" : state.screen, agent: state.selectedAgent }); return; }
+    if (e.target.closest("#btn-conv-more")) refreshRuns(true).then(renderConversations).catch((err) => toast(err.message));
   });
 
   $$("#mob-bar [data-mob]").forEach((b) => {
     b.addEventListener("click", () => {
       const m = b.dataset.mob;
       if (m === "new") { openNewTask(state.screen === "agent" && !state.mobShowSidebar ? state.selectedAgent : null); return; }
-      if (m === "agents") { state.mobShowSidebar = true; updateSidebarChrome(); return; }
+      if (m === "list") { state.mobShowSidebar = true; updateSidebarChrome(); return; }
       navigateTo(m);
     });
   });
@@ -5285,69 +5099,14 @@ function init() {
   document.addEventListener("visibilitychange", parkLive);
   window.addEventListener("message", liveMessage);
   $("#live").addEventListener("close", liveClosed);
+  $("#live [data-close-dialog]").addEventListener("click", () => { if (live.docked) localStorage.setItem("live_side", "0"); });   // closed by hand: it no longer comes by itself
   $("#live-wide").addEventListener("click", () => { const on = !$("#live").classList.contains("wide"); localStorage.setItem("live_wide", on ? "1" : "0"); setLiveWide(on); live.frame?.focus(); });
   $("#live-tab").addEventListener("click", () => setTimeout(closeLive, 0));   // one place drives the page at a time
   $("#live-take").addEventListener("click", () => { const t = findTaskById(live.task); if (t) openLive(taskLive(t)); });
-  $$("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+  $$("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d && !d.classList.contains("docked")) d.close(); }));
 
-  // New Agent modal live inputs
-  $("#nc-name").addEventListener("input", () => { $("#nc-preview-name").textContent = ($("#nc-name").value || "work").trim(); });
-  $$("#nc-badge-mode [data-nc-mode]").forEach((b) => b.addEventListener("click", () => { state.newComp.mode = b.dataset.ncMode; renderNewCompModal(); }));
-  $("#nc-flock").addEventListener("input", () => {
-    state.newComp.text = $("#nc-flock").value.trim().toUpperCase();
-    if (state.newComp.text) { state.newComp.mark = ""; state.newComp.img = ""; if (state.newComp.mode !== "corner") state.newComp.mode = "corner"; }
-    $("#nc-live-orb").innerHTML = renderOrb(state.newComp, 54, "working", "nc-preview");
-  });
-  $("#nc-upload").addEventListener("change", async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    try {
-      state.newComp.img = await resizeAvatarFile(f);
-      state.newComp.mark = ""; state.newComp.text = "";
-      if (state.newComp.mode === "none") state.newComp.mode = "auto";
-      $("#nc-flock").value = "";
-      renderNewCompModal();
-    } catch (err) { toast(err.message); }
-  });
-  $("#nc-clear-img").addEventListener("click", () => {
-    state.newComp.img = ""; state.newComp.text = ""; state.newComp.mark = "";
-    $("#nc-flock").value = "";
-    renderNewCompModal();
-  });
-  $("#form-new-comp").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const raw = $("#nc-name").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "");
-    if (!raw || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(raw)) {
-      toast("Use letters or digits for the agent name (e.g. work, research)");
-      $("#nc-name").focus();
-      return;
-    }
-    if (state.profiles.some((p) => p.name === raw)) {
-      toast(`Agent "${raw}" already exists`);
-      $("#nc-name").focus();
-      return;
-    }
-    const sites = $("#nc-sites").value.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
-    const notes = $("#nc-notes").value.trim();
-    const btn = $("#nc-submit");
-    btn.disabled = true;
-    try {
-      await apiCall("POST", "/api/profiles", { name: raw, notes });
-      if (sites.length) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/accounts`, { accounts: sites });
-      if (state.newComp.img) await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/avatar`, { data: state.newComp.img });
-      await apiCall("PUT", `/api/profiles/${encodeURIComponent(raw)}/appearance`, {
-        color: state.newComp.color, mode: state.newComp.mode, mark: state.newComp.mark, text: state.newComp.text,
-      });
-      $("#modal-new-comp").close();
-      await refreshProfiles();
-      await openAgent(raw, "threads");
-      toast(`Created ${raw}`);
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  $("#form-account").addEventListener("submit", saveAccount);
+  $("#ac-remove").addEventListener("click", removeAccount);
 
   document.addEventListener("click", closeAllPickers);
   document.addEventListener("pointerdown", () => { pointerDown = true; }, true);
@@ -5369,10 +5128,10 @@ function init() {
   document.addEventListener("focusout", () => { setTimeout(flushPendingRender, 80); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeAllPickers();
-    if (document.activeElement?.matches("input, textarea") || $("dialog[open]")) return;
-    if (e.key === "1") navigateTo("inbox");
-    if (e.key === "2") navigateTo("runs");
-    if (e.key === "3") navigateTo("room");
+    if (document.activeElement?.matches("input, textarea") || modalOpen()) return;
+    if (e.key === "1") openNewTask();
+    if (e.key === "2") navigateTo("room");
+    if (e.key === "3") navigateTo("plans");
     if (e.key === "4") navigateTo("settings");
     if (e.key === "n" || e.key === "N") { e.preventDefault(); openNewTask(state.screen === "agent" ? state.selectedAgent : null); }
     if (e.key === "/") { e.preventDefault(); $("#sb-search-input")?.focus(); }
@@ -5389,7 +5148,7 @@ function init() {
   window.addEventListener("hashchange", syncFromHistory);
 
   render();
-  loadInitial();
+  ready = loadInitial();
   connectStream();
 }
 

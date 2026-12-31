@@ -70,7 +70,7 @@ RENAMED = {
 }
 
 OLD_ADDRESSES = ["#taches", "#profils", "#reglages", "/reveil"]
-NEW_ADDRESSES = ["#tasks", "#profiles", "#settings", "/wake"]
+NEW_ADDRESSES = ["#tasks", "#accounts", "#settings", "/wake"]
 
 DOCS = ["README.md", "docs/policy.md", "docs/index.html"]
 
@@ -123,12 +123,12 @@ def test_docs_match_the_labels_the_code_draws():
     assert "Log back in" in ui and "Full result" in tg and "Lift pause" in ui
     assert "What should Browsie do?" in ui and "Start it as I wrote it" in ui
     assert "Full browser" in remote and "Task details" in remote and "Show original" in remote
-    assert "#tasks" in ui and "#profiles" in ui and "#settings" in ui
+    assert "#tasks" in ui and "#accounts" in ui and "#profiles" in ui and "#scheduled" in ui and "#settings" in ui
     assert "/wake/" in app
     assert "Don't run" in ui
-    assert "Scheduled" in ui and "Previous results" in ui and "Needs you" in ui
+    assert "Scheduled" in ui and "Previous results" in ui and "Waiting for you" in ui
 
     docs = english_text(ROOT / "docs/index.html") + (ROOT / "README.md").read_text(encoding="utf-8")
-    for label in ("Run with", "Done", "Skip", "Settings", "Log back in", "Take over",
+    for label in ("Run with", "Done", "Skip", "Settings", "Waiting for you", "Accounts", "Scheduled", "Take over",
                   "Hand back to the AI", "Full result", "Task details", "Lift pause"):
         assert label in docs, f"the docs never mention “{label}”, the label the interface shows"

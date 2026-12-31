@@ -267,11 +267,12 @@ def tasks(
     q: str = "",
     before_id: int | None = None,
     client: str | None = None,
+    recent: bool = False,   # the last one touched first, as the list on the left shows them
 ):
     c = con()
     try:
         lim = max(1, min(limit, 500))
-        filtered = any((identity, status, quiet != "", q, before_id is not None, client is not None))
+        filtered = any((identity, status, quiet != "", q, before_id is not None, client is not None, recent))
         if not filtered:
             sql = (_TASK_COLS +
                    "where id in (select id from tasks order by id desc limit ?) "
@@ -317,10 +318,13 @@ def tasks(
                 where.append("(goal like ? escape '\\' or detail like ? escape '\\' or result like ? escape '\\' or identity like ? escape '\\')")
                 params.extend([like, like, like, like])
             if before_id is not None:
-                where.append("id < ?")
+                if recent:
+                    where.append("(updated_at, id) < (select updated_at, id from tasks where id=?)")
+                else:
+                    where.append("id < ?")
                 params.append(int(before_id))
             clause = ("where " + " and ".join(where) + " ") if where else ""
-            rows = c.execute(_TASK_COLS + clause + "order by id desc limit ?", (*params, lim)).fetchall()
+            rows = c.execute(_TASK_COLS + clause + ("order by updated_at desc, id desc limit ?" if recent else "order by id desc limit ?"), (*params, lim)).fetchall()
         return _enrich_tasks(c, rows)
     finally:
         c.close()
@@ -759,11 +763,7 @@ class PickAccount(BaseModel):
 def pick_ask_account(aid: int, body: PickAccount):
     """The person's answer to « which account? »: a request that could start by itself starts on this tap."""
     from . import orchestrator
-    a = refused(orchestrator.choose_account, aid, body.item, body.identity)
-    if a["defaults"].get("go") and orchestrator.plain(a["plan"], a["text"]):
-        refused(orchestrator.create, aid, "the back-office")
-        a = refused(orchestrator.get, aid)
-    return a
+    return refused(orchestrator.choose_account, aid, body.item, body.identity)
 
 
 @app.get("/api/accounts")
@@ -774,6 +774,12 @@ def accounts():
         return logins.accounts(c)
     finally:
         c.close()
+
+
+@app.delete("/api/accounts/{identity}/{site}")
+def remove_account(identity: str, site: str):
+    refused(service.forget_account, identity, site)
+    return {"ok": True}
 
 
 class NewAccount(BaseModel):

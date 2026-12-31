@@ -192,6 +192,14 @@ def client_of(row) -> str:
     return row["name"] if row["client"] is None else row["client"]
 
 
+def shown_name(con, name: str) -> str:
+    """What the person reads for a browser: they know Browsie and their clients, never the browser Browsie opened for a second account."""
+    if name == EPHEMERAL:
+        return "A fresh browser"
+    r = con.execute("select name, client from identities where name=?", (name,)).fetchone()
+    return (client_of(r) or "Browsie") if r else ("Browsie" if name == DEFAULT else name)
+
+
 def set_client(con, name: str, client: str) -> str:
     client = re.sub(r"\s+", " ", client or "").strip()[:40]
     if not con.execute("update identities set client=? where name=? and parent is null", (client, name)).rowcount:
@@ -227,6 +235,8 @@ def list_profiles(con) -> list[dict]:
         p["builtin"] = is_builtin(con, r["name"])
         p["client"] = client_of(r)
         p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
+        gone = _list(p.pop("forget", None))   # being signed out of: no longer an account
+        p["account_status"] = [a for a in p["account_status"] if a["site"] not in gone]
         signed = p.pop("signed", None)
         for a in p["account_status"]:
             a["watch"] = a["site"] in p["watch"]
@@ -456,6 +466,54 @@ def add_account(con, name: str, site: str) -> None:
     known = json.loads(r["accounts"] or "[]")
     if site not in known and len(known) < 40:
         con.execute("update identities set accounts=? where name=?", (json.dumps([*known, site]), name))   # the caller commits
+
+
+def forget_account(con, name: str, site: str) -> None:
+    """« Remove » on an account. The only one of a browser opened for it: that browser goes, its sign-in with it. Else its browser signs
+    out of this site alone (sign_out, by the reconciler: the browser must be up)."""
+    r = _get(con, name)
+    others = {a["site"] for p in list_profiles(con) if p["name"] == name for a in p["account_status"]} - {site}
+    if not others and not is_builtin(con, name):
+        delete_profile(con, name)
+        return
+    active = con.execute(f"select count(*) from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})", (name, *ACTIVE)).fetchone()[0]
+    if active:   # its copies would bring the sign-in back when they end
+        raise Refused(_busy_profile(active))
+    drop = lambda col: json.dumps([s for s in json.loads(r[col] or "[]") if s != site])
+    con.execute("update identities set accounts=?, watch=?, forget=?, desired='running', used_at=? where name=?",
+                (drop("accounts"), drop("watch"), json.dumps(sorted({*json.loads(r["forget"]), site})), time.time(), name))
+    con.execute("delete from logins where identity=? and site=?", (name, site))
+    con.commit()
+
+
+def sign_out(con, name: str, port: int) -> None:
+    """The removed sites leave the browser: cookies, then what their pages stored."""
+    r = _get(con, name)
+    gone = set(json.loads(r["forget"]))
+    if not gone:
+        return
+    from .cdp import CDP
+    c = CDP(port)
+    try:
+        for ck in c.call("Storage.getCookies")["cookies"]:
+            if cookie_site(ck) in gone:
+                c.call("Storage.setCookies", cookies=[{k: ck[k] for k in _COOKIE_KEYS if k in ck} | {"expires": 1}])
+        left = {cookie_site(ck) for ck in c.call("Storage.getCookies")["cookies"]} & gone
+        tab = c.call("Target.createTarget", url="about:blank", background=True)["targetId"]   # Chrome clears an origin from a page only
+        page = CDP(port, target=tab)
+        try:
+            for host in (h for site in gone for h in (site, f"www.{site}")):
+                page.call("Storage.clearDataForOrigin", origin=f"https://{host}", storageTypes="local_storage,indexeddb,service_workers,cache_storage")
+        finally:
+            page.close()
+            c.call("Target.closeTarget", targetId=tab)
+    finally:
+        c.close()
+    if left:
+        raise OSError(f"still signed in to {', '.join(sorted(left))}")
+    keep = lambda col: json.dumps([s for s in json.loads(r[col] or "[]") if s not in gone])
+    con.execute("update identities set forget='[]', sites=?, signed=case when signed is null then null else ? end where name=?",
+                (keep("sites"), keep("signed"), name))
 
 
 TAG_RX = re.compile(r"^[^\x00-\x1f<>\"]{1,24}$")
@@ -1788,7 +1846,7 @@ def delete_profile(con, name: str, purge: bool = True) -> None:
     """Deleting a profile erases its folder (its logins) too: a folder left behind is an orphan the doctor flags."""
     _get(con, name)
     if is_builtin(con, name):
-        raise Refused("this agent comes with Browsie and cannot be deleted: tasks that name no agent run on it")
+        raise Refused("this browser comes with Browsie and cannot be deleted: tasks that need no account run on it")
     active = con.execute(f"select count(*) from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})",
                          (name, *ACTIVE)).fetchone()[0]
     if active:

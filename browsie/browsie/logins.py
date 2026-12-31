@@ -17,9 +17,9 @@ SOURCES = ("page", "said", "human")
 
 
 def clean(handle: str) -> str:
-    """As shown: `@lea_cooks`, or an email address as it is."""
-    h = re.sub(r"\s+", "", handle or "").strip()[:80]
-    return "" if not h.strip("@") else h if "@" in h[1:] else "@" + h.lstrip("@")
+    """As shown: `@lea_cooks`; an email address, or a name with spaces (a page, a shop), as it is."""
+    h = re.sub(r"\s+", " ", handle or "").strip()[:80]
+    return "" if not h.strip("@ ") else h if "@" in h[1:] or " " in h else "@" + h.lstrip("@")
 
 
 def same(a: str, b: str) -> bool:
@@ -168,3 +168,12 @@ def add(con, site: str, handle: str = "", client: str = "", source: str = "the b
     service.add_account(con, name, site)
     con.commit()
     return {**service.reconnect_profile(con, name, site, source), "identity": name}
+
+
+def told(con, identity: str) -> str:
+    """The line of the prompt that says whose accounts this browser holds, so that the AI stops on the wrong one instead of posting there."""
+    mine = [f"{r['site']}: {r['handle']}" for r in con.execute("select site, handle from logins where identity=? and handle!='' order by site", (identity,))]
+    if not mine:
+        return ""
+    line = f"Accounts of this browser: {', '.join(mine)}. On one of these sites, another account than the one written here is a mistake: stop and say so.\n"
+    return line.replace("{", "{{").replace("}", "}}")   # the prompt is a format string

@@ -569,10 +569,10 @@ def test_the_app_says_task_and_done_and_keeps_every_setting():
     ui, page = (pkg / "static" / "ui.js").read_text(), (pkg / "page.html").read_text()
     for old in (">Inbox<", ">Runs<", ">Threads<", "Approve result", "I clicked", "Mark finished", "Mark done", "Run failed"):
         assert old not in ui and old not in page, old
-    for new in (">To do<", ">History<", ">Agents<", ">New task<"):
+    for new in (">Tasks<", ">Accounts<", ">Scheduled<", ">New task<"):
         assert new in page, new
-    for status in ("needs", "failed", "termine", "annulee"):   # History can show each way a task ends
-        assert re.search(rf'\["{status}", "[A-Z]', ui), status
+    for gone in (">To do<", ">History<", ">Agents<", "renderInboxScreen", "renderRunsScreen", "openNewCompModal"):   # the list on the left is both
+        assert gone not in ui and gone not in page, gone
     card = ui.split("function renderInboxCard(t) {")[1].split("function renderThreadRowList(")[0]
     assert "data-task-act" not in card and "data-task-stop" not in card   # one button: the rest is on the task's page
     screen = ui.split("function renderSettingsScreen() {")[1]

@@ -374,7 +374,7 @@ def test_the_first_screen_speaks_plainly():
     ui = (Path(launcher.__file__).parent / "static" / "ui.js").read_text()
     first = ui[ui.index("const EXAMPLES"):ui.index("// ---------- SCREEN 3")]
     for jargon in ("harness,", "provider,", "CLI", "Folder tag", "profile"):
-        assert jargon not in re.sub(r"\bstate\.profiles\b|profileMood", "", first)
+        assert jargon not in re.sub(r"\bstate\.profiles\b|profileMood|\bl\.profile\b", "", first)
     page = (Path(launcher.__file__).parent / "page.html").read_text()
     assert "Folder tag" not in page and "nc-folder" not in page + ui
 

@@ -20,6 +20,7 @@ MIRROR = {
     "POST /api/asks/{aid}/create": ["ac"],
     "POST /api/asks/{aid}/as-written": ["aT"],
     "POST /api/asks/{aid}/cancel": ["aX"],
+    "POST /api/asks/{aid}/account": ["aP"],
 }
 SETUP = "setting an agent up, done in the app (its page works on a phone): the bot only answers what cannot wait"
 TIDY = "tidying up or planning, done in the app: nothing waits for it"
@@ -31,6 +32,10 @@ WITHOUT = {   # what the phone does without, and why
     "DELETE /api/schedules/{sid}": TIDY,
     "DELETE /api/cooldowns/{site}": "« Done » on the blocked task lifts its site's pause; the list of paused sites is in the app",
     "POST /api/profiles": SETUP,
+    "POST /api/accounts": SETUP,
+    "DELETE /api/accounts/{identity}/{site}": "it erases a sign-in: never from a chat",
+    "PUT /api/accounts/{identity}/{site}": SETUP,
+    "PUT /api/profiles/{name}/client": SETUP,
     "PUT /api/profiles/{name}/accounts": SETUP,
     "PUT /api/profiles/{name}/watch": SETUP,
     "PUT /api/profiles/{name}/undercover": SETUP,

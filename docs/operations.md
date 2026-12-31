@@ -259,7 +259,8 @@ task names (`a_valider --click`), else the field in use, else the largest field 
 « Zoom on the form » switches, and your own pinch or pan is never undone. **« Can't do it »** asks « What is the problem? » with one-tap reasons
 for the step (« I don't have the password », « The button does not work »…) and a free text; the AI gets the page back with the reason and is
 told not to ask for the same step again (`human._cannot`), and on a final click to check first whether it went through. **Where it opens**: in the back-office on a computer (a window 900 px wide or more, no touch screen), « Take over »,
-« Watch live », « Open screen » and « Wake screen » open a panel on the right of the app (70 % of the window, a button for the full
+The live screen of a task at work sits beside its conversation (window of 1200 px or more; it comes by itself until you close it, then « Watch live »
+brings it back). « Watch live » elsewhere, « Open screen » and « Wake screen » open it as a panel over the page (70 % of the window, a button for the full
 window, remembered). Its header keeps the task's title and the sentence of what to do; the page is loaded with `?embed=<the app's origin>`
 and tells the panel when it is there and when the step is over (`postMessage`): the panel then closes on its own. While the AI works, the
 panel shows **the agent at work** (`watch.py`, below); when the task stops for a human, « Take over » appears in the same header. « Log back in » opens the site's login page at
@@ -303,8 +304,7 @@ the page says « another internet address, not yours ». « Full browser » stil
 button on each profile card; the task waits, `en_attente`, until the terminal runs it). It shows: a health banner (reconciler heartbeat, browsers,
 the shared public IP, an `admin doctor` summary), each task as a timeline of jev steps with a screenshot of the
 page at the end of each step, its duration and model-call cost (and the model-free page reads), the sites paused after a refusal, each profile's photo (its card, row, « Edit » and tag: click it, drop or paste an image; initials
-otherwise; `admin profile avatar NAME --file IMAGE` from the terminal), each profile's tags (categories such as Content or Agency: a bar filters the profiles, « All » groups them; set in « Edit » or with `admin profile tag NAME Content`), the accounts you declare
-for each profile, checked against each site's login cookie (a known list, a generic name such as `__Secure-Login`, or the cookie learned when you sign in during a hand-off: ✓, "logged out?", or unchecked, also when the cookie was learned after a sleeping profile was last read); sites seen logged in but not declared show as "detected"; the bell on an account opens a « Log back in » task when that login goes (its Telegram message leads to the phone take-over page), and `(N)` in the tab title plus a browser notification when a task waits for you. The reconciler
+otherwise; `admin profile avatar NAME --file IMAGE` from the terminal), the accounts (one line each: @, site, client, state; `browsie/logins.py`), checked against each site's login cookie (a known list, a generic name such as `__Secure-Login`, or the cookie learned when you sign in during a hand-off: « Signed in », « Signed out », or « Not checked », also when the cookie was learned after a sleeping profile was last read); the bell on an account opens a « Log back in » task when that login goes (its Telegram message leads to the phone take-over page), and `(N)` in the tab title plus a browser notification when a task waits for you. The reconciler
 writes the host facts it shows (`meta` table); screenshots live in `data/shots/` (they can show logged-in pages), and the
 text of every page a task read in `data/pages/<task>.jsonl.gz` (logged-in pages too): a resumed `admin run` gets back
 what it read, and `admin read N <url> --cached MIN` serves a page read less than MIN minutes ago without loading the
@@ -325,7 +325,8 @@ lundi à 8 h 30 sur pro, avec Sonnet, relève les 10 derniers posts de r/selfhos
 then checks every field with the form's rules (profile, engine or a model named in words found in the OpenRouter catalog,
 date or cron, sites only when the sentence limits the task, way out, decision model, « My Claude » never taken from
 words). **A plain request starts by itself** from the page (`plan.go`: `orchestrator.plain`): one task, now, nothing missing, no
-warning, on the default agent, a fresh browser or an agent the words name. Anything else (a schedule, several tasks, a doubt, an
+warning, on Browsie, a fresh browser, or the account the words mean. **Which account** is the code's call, never the model's (`logins.choose`: an @, a client,
+a site); when two could fit, the card asks « Which account? », one button each, here and on Telegram. Anything else (a schedule, several tasks, a doubt, an
 agent the model guessed) is a card, « Is this right? », with « Start » (« Plan it », « Start the N tasks ») and « Edit it »; closing it cancels the
 request. On Telegram the card always shows: « Go » (« Plan it », « Add it »), « Change », « 👤 Agent », « Cancel ». The sentence names no
 agent: the task goes to **Browsie** (`service.DEFAULT`), the agent every instance has, never deleted nor renamed (an agent you had called `browsie` before stays yours: `service.is_builtin`). Nobody can read the sentence (no reader set,

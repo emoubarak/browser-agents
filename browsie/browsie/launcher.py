@@ -22,7 +22,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import db, net
+from . import db, logins, net
 from . import sample
 from .bash_guard import AGENT_DENIED
 from .runtime import CODE, DATA, HOME
@@ -1729,7 +1729,9 @@ def _run(t, followup: str = "", sid: str = "") -> int:
                                                                     home=HOME, status=t["status"], detail=detail,
                                                                     text=followup, inbox=inbox(tid))
     else:
-        prompt = (GOAL + rules).format(tid=tid, identity=t["identity"], goal=t["goal"], home=HOME, inbox=inbox(tid))
+        with contextlib.closing(db.connect()) as c:
+            whose = logins.told(c, t["identity"])
+        prompt = (GOAL + whose + rules).format(tid=tid, identity=t["identity"], goal=t["goal"], home=HOME, inbox=inbox(tid))
     inbox(tid).mkdir(parents=True, exist_ok=True)
     limit_ms = str(int(minutes * 60_000))   # an `admin run` lasts up to depth.RUN_MINUTES (5 to 20 min): Bash's 2 min default would cut it
     # PWD: opencode takes its project folder (where `bin/admin` is) from it, not from the process's cwd (measured, 2.2.5)

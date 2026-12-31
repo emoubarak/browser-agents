@@ -24,6 +24,7 @@ instance that asked the question, else to the reader's (one bot per instance on 
 Only TELEGRAM_CHAT_ID counts; anything else is dropped silently. A button's data stays under Telegram's 64 bytes
 whatever the profile's name (_ref: a long name travels as a short hash).
 """
+import contextlib
 import fcntl
 import hashlib
 import html
@@ -82,7 +83,7 @@ WISH_FR = {"stop": "Stopping…", "delete": "Deleting…", "termine": "Finishing
 _STATUS_RX = re.compile(r"(?<![\w/.])(" + "|".join(sorted(TASK_FR, key=len, reverse=True)) + r")(?![\w/.])")
 _PLAIN_WORDS = ("login",)   # also an ordinary English word ("the login page"): replaced only where a status stands alone
 # taps that stop, skip, sign, end or launch something: refused when the update is older than STALE_S
-DESTRUCTIVE = {"tSx", "tix", "tf", "tVx", "tGx", "tL", "ac", "aR", "aX", "dok"}
+DESTRUCTIVE = {"tSx", "tix", "tf", "tVx", "tGx", "tL", "ac", "aR", "aX", "aP", "dok"}
 
 # the update being handled: the chat's state (the list a task was opened from), the chat, its age
 _ctx: dict = {"st": {}, "chat": "", "stale": False}
@@ -285,7 +286,11 @@ def _app(tid: int | None = None) -> dict | None:
 
 
 def _pname(n: str) -> str:
-    return {service.DEFAULT: "Browsie", service.EPHEMERAL: "A fresh browser"}.get(n, n)
+    fixed = {service.DEFAULT: "Browsie", service.EPHEMERAL: "A fresh browser"}.get(n)
+    if fixed or not n:
+        return fixed or ""
+    with contextlib.closing(db.connect()) as con:
+        return service.shown_name(con, n)
 
 
 def _profiles(con) -> list[str]:
@@ -607,6 +612,11 @@ def ask_view(con, aid: int) -> tuple[str, list]:
     planned = all(it["cron"] or it["run_at"] for it in items)
     go = "🗓 Plan it" if planned else "▶️ Go" if any(it["launch"] for it in items) else "➕ Add it"
     complete = not any(it["missing"] for it in items)
+    i, it = next(((i, it) for i, it in enumerate(items) if it.get("choices")), (0, {}))
+    if it:   # one question at a time, each account is a button
+        lines.append("👤 <b>Which account?</b>")
+        return "\n".join(lines) + _pc(con), _rows(*[[_btn(_cap(c["handle"] or c["client"] or _pname(c["identity"])) + f" · {c['site']}", "aP", aid, i, n)]
+                                                    for n, c in enumerate(it["choices"][:8])], [_btn("✏️ Change", "aC", aid), drop])
     first = _btn(go, "ac", aid, style="success") if complete else None
     who = _btn("👤 Agent", "af", aid) if complete and len(items) == 1 else None
     return "\n".join(lines) + _pc(con), _rows([first, who, _btn("✏️ Change", "aC", aid)], [drop])
@@ -701,6 +711,15 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
             st.setdefault("prefs", {})["profile"] = a["plan"]["items"][0]["identity"]
             one = len(created) == 1 and created[0]["kind"] == "task"
             return (*(task(con, created[0]["id"]) if one else ask_view(con, aid)), _cap(next((c["warning"] for c in created if c.get("warning")), "🚀 On its way"))[:190])
+        if action == "aP":   # « Which account? »
+            i, n = int(args[1]), int(args[2])
+            try:
+                who = orchestrator.get(con, aid)["plan"]["items"][i]["choices"][n]["identity"]
+            except (IndexError, KeyError, TypeError):
+                raise Refused("this question is already answered") from None
+            a = orchestrator.choose_account(con, aid, i, who, "Telegram")
+            made = [c for c in a["created"] or [] if c["kind"] == "task"]
+            return (*(task(con, made[0]["id"]) if made else ask_view(con, aid)), "🚀 On its way" if made else "")
         if action == "af":
             it = orchestrator.get(con, aid)["plan"]["items"][0]
             _new_draft(st, it["goal"], **{k: it[k] for k in ("identity", "sites", "launch", "shared", "quiet", "egress", "decision", "cron", "run_at")},

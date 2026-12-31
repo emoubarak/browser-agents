@@ -130,7 +130,7 @@ def test_sidebar_toggle_markup_css_and_docs():
     assert "aria-label=" in toggle, "toggle has an accessible label"
 
     # Nav buttons keep their visible text and counts in their accessible name.
-    for ident in ("nav-inbox", "nav-runs", "nav-room", "nav-settings"):
+    for ident in ("nav-room", "nav-plans", "nav-settings"):
         opening = page.split(f'id="{ident}"')[0].rsplit("<button", 1)[-1]
         assert "aria-label=" not in opening, f"{ident} must not override its text with aria-label"
 
