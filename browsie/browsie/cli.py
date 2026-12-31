@@ -397,6 +397,8 @@ def cmd_task(a) -> None:
             sys.exit(str(exc))
     elif a.action == "list":
         where, args = provenance.sql_filter(a.by) if getattr(a, "by", "") else ("1", [])
+        if agent_mode() and os.environ.get("BROWSIE_LAUNCHED", "").isdigit():
+            where, args = "id=?", [int(os.environ["BROWSIE_LAUNCHED"])]
         for r in con.execute(f"select * from tasks where {where} order by id desc limit ?", (*args, a.limit)):
             lvl = f" [{r['depth']}]" if r["depth"] != "normal" else ""
             print(f"#{r['id']:<4} {r['status']:<11} {(r['worker'] or r['identity']):<16} {(r['created_by'] or '?'):<26} {r['goal'][:60]}{lvl}")
@@ -640,6 +642,7 @@ def _prepare(con, tid: int, urls: list[str] | None = None, mode: str = "read", c
                  "Start it: admin profile start NAME, and check `admin doctor`")
     # one driver per identity: two agents on the same logged-in browser would fight over its tabs
     import fcntl
+    keep_off(t, ident)
     lock_dir = DATA / "locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock = open(lock_dir / f"{ident['name']}.lock", "w")
@@ -1505,6 +1508,7 @@ def _kept_page(con, tid: int):
         if t["spare"] and t["status"] not in db.DONE:
             _kept_in(con, t)   # the page may be in the browser that waits: it is the one in use from here on
         t, ident = _task_worker(con, tid)
+    keep_off(t, ident)
     try:
         owned = json.loads((service.TABS_DIR / f"{ident['name']}.json").read_text())
     except (OSError, ValueError):
@@ -2497,6 +2501,24 @@ def cmd_open(a) -> None:
     sys.exit(start.open_app(serve, reconciler_unit()))
 
 
+def own_task_only(a) -> None:
+    """A launched run knows its own task only (#30): it opened another one, read the password written there and signed in with it (trial
+    of 31/12/2026). With several accounts, that is someone else's."""
+    mine = os.environ.get("BROWSIE_LAUNCHED", "")
+    if not agent_mode() or not mine.isdigit():
+        return
+    tid = getattr(a, "id", None)
+    if isinstance(tid, int) and tid != int(mine):
+        sys.exit(f"refused: this run works on task {mine} and sees no other one")
+
+
+def keep_off(t, ident) -> None:
+    """A launched run never touches a page the person has in hand (hands.py). A command typed in a terminal is someone's own."""
+    from . import hands
+    if agent_mode() and hands.held(t, ident["novnc_port"]):
+        sys.exit(f"task {t['id']}: {hands.SAID}")
+
+
 def agent_mode() -> bool:
     """A run « Lancer avec » started (launcher.py sets BROWSIE_AGENT; its Bash cannot unset it: bash_guard): it reads
     untrusted pages, so no argument may name a file of this machine (@FILE, --attach PATH, --out FILE)."""
@@ -2949,6 +2971,7 @@ def main() -> None:
     without_windows_programs()
     a = p.parse_args()
     agent_gate(a)
+    own_task_only(a)
     {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "open": cmd_open, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,

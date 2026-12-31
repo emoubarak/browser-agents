@@ -46,7 +46,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import controls, db, phone, translate
+from . import controls, db, hands, phone, translate
 from .cdp import CDP
 from .runtime import BACKOFFICE_PORT, DATA, INSTANCE, REMOTE_PORT, stealth_enabled
 
@@ -891,13 +891,15 @@ def hold(tid: int, client: str, take: bool = False) -> bool:
     """Whether this device drives the task's page: it held it already, nobody did within HOLD_S, or it takes it
     (« Prendre la main ici »). A device without an id (an old page) always drives: nothing changes for it."""
     if not client:
+        hands.mark(tid)
         return True
     with _SLOCK:
         h, now = HOLDERS.get(tid), time.time()
         if h and h[0] != client and now - h[1] < HOLD_S and not take:
             return False
         HOLDERS[tid] = (client, now)
-        return True
+    hands.mark(tid)   # the run that still goes keeps off this page
+    return True
 
 
 def leave(tid: int, client: str) -> bool:
@@ -906,6 +908,7 @@ def leave(tid: int, client: str) -> bool:
         h = HOLDERS.get(tid)
         if client and h and h[0] == client:
             HOLDERS.pop(tid, None)
+            hands.clear(tid)
             return True
     return False
 
