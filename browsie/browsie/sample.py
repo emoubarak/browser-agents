@@ -75,6 +75,16 @@ def _on_error_page(c) -> bool:
     return str((c.call("Runtime.evaluate", expression="location.href").get("result") or {}).get("value")).startswith("chrome-error:")
 
 
+def _shown(c) -> str:
+    """What the page says instead, so that a failure tells a shop that is down from a connection that is."""
+    try:
+        text = (c.call("Runtime.evaluate", expression="(document.title + ' | ' + (document.body?.innerText || '')).replace(/\\s+/g, ' ').slice(0, 160)")
+                .get("result") or {}).get("value")
+    except OSError:
+        text = ""
+    return f" (the page shows: “{text}”)" if text and text.strip(" |") else " (the page is empty)"
+
+
 def _wait(c, css: str, seconds: float = LOAD_S) -> str:
     start = time.monotonic()
     while (waited := time.monotonic() - start) < seconds:
@@ -87,7 +97,7 @@ def _wait(c, css: str, seconds: float = LOAD_S) -> str:
         if oid:
             return oid
         time.sleep(0.2)
-    raise Unreachable(f"the demo shop ({SITE}) did not answer as expected")
+    raise Unreachable(f"the demo shop ({SITE}) did not answer as expected{_shown(c)}")
 
 
 def _type(c, css: str, text: str) -> None:

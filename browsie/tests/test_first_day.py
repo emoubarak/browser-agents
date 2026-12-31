@@ -205,8 +205,8 @@ def test_without_internet_the_sample_does_not_wait_as_long_as_for_a_slow_page(mo
 
     class Page:
         def call(self, method, expression="", **kw):
-            return {"result": {"value": url} if "href" in expression else {}}
-    with pytest.raises(sample.Unreachable):
+            return {"result": {"value": url} if "href" in expression else {"value": "503 | Down"} if "title" in expression else {}}
+    with pytest.raises(sample.Unreachable, match="the page shows: “503 | Down”"):
         sample._wait(Page(), "#user-name")
     assert abs(clock[0] - gives_up_after) < 1
 
