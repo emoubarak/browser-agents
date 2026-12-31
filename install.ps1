@@ -2,19 +2,31 @@
 #   irm https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.ps1 | iex
 # Browsie runs in WSL 2, the Linux that comes with Windows. This script turns WSL on if needed (it asks first), then runs
 # install.sh inside it. Safe to run again: it then updates.
-# BROWSIE_DISTRO: the WSL distribution to use (installed when missing; default: yours, else Ubuntu-24.04). BROWSIE_YES=1: answer yes to the questions. BROWSIE_REPO and BROWSIE_DIR: as in
+# BROWSIE_DISTRO: the WSL distribution to use (installed when missing; default: yours, else Ubuntu-24.04). BROWSIE_YES=1: answer yes to the questions. BROWSIE_REPO, BROWSIE_BRANCH and BROWSIE_DIR: as in
 # install.sh. BROWSIE_INSTALL_SH: another address for install.sh.
+# Browsie-Setup.exe (packaging/windows) runs this same script in a window: BROWSIE_ICON=1, it then goes on by itself after a restart.
 # ASCII only: Windows PowerShell 5.1 reads a file without a BOM in the machine's old code page.
 
 function Install-Browsie {
     $ErrorActionPreference = 'Continue'   # wsl.exe writes notes on stderr: they are not failures, the exit codes are read
     $env:WSL_UTF8 = '1'                   # without it wsl.exe answers in UTF-16
     $sh = if ($env:BROWSIE_INSTALL_SH) { $env:BROWSIE_INSTALL_SH } else { 'https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh' }
-    $again = 'then run this command again.'
+    $icon = $env:BROWSIE_ICON -eq '1'
+    $again = if ($icon) { 'then open Browsie again.' } else { 'then run this command again.' }
 
     function Confirm-Step([string]$question) {
         if ($env:BROWSIE_YES -eq '1') { return $true }
         return ((Read-Host "$question [Y/n]") -match '^\s*(y|yes)?\s*$')
+    }
+    function Request-Restart([string]$why) {
+        if (-not $icon) { Write-Host "`n$why, $again"; return }
+        Write-Host "`n$why. Browsie then goes on by itself when you sign in."
+        # run once, at the next sign-in; Windows removes the line before it runs it
+        $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\open.ps1`""
+        $once = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+        if (-not (Test-Path $once)) { $null = New-Item $once }   # a new Windows account does not have it yet
+        $null = New-ItemProperty -Force -Path $once -Name Browsie -Value $line
+        if ((Read-Host 'Restart now? Save your work first. [y/N]') -match '^\s*(y|yes)\s*$') { & shutdown.exe /r /t 5 }
     }
     # one command in $distro, as its default user or another one; the output comes back as clean lines
     function Invoke-Linux([string]$command, [string]$user) {
@@ -41,14 +53,14 @@ function Install-Browsie {
     # --- WSL 2 ---
     # looked up, not asked: where WSL is missing, Windows' own wsl.exe waits a minute for a key before it answers anything
     $wsl = Join-Path $env:ProgramFiles 'WSL\wsl.exe'
-    $agreed = $false
+    $agreed = $icon   # the installer has just said what it sets up
     if (-not (Test-Path $wsl)) {
         Write-Host 'Browsie runs in WSL, the Linux that comes with Windows. It needs to be set up on this computer, with Ubuntu.'
-        if (-not (Confirm-Step 'Set it up now? Windows asks for your permission, and may need a restart.')) { Write-Host 'Nothing was changed.'; return }
+        if (-not $agreed -and -not (Confirm-Step 'Set it up now? Windows asks for your permission, and may need a restart.')) { Write-Host 'Nothing was changed.'; return }
         $agreed = $true
         try { Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait }
         catch { Write-Host 'Windows did not get your permission. Nothing was changed.'; return }
-        if (-not (Test-Path $wsl)) { Write-Host "`nRestart Windows to finish setting up WSL, $again"; return }
+        if (-not (Test-Path $wsl)) { Request-Restart 'Restart Windows to finish setting up WSL'; return }
     }
 
     # --- the distribution: the one asked for, else the default one when it can run Browsie, else Ubuntu ---
@@ -65,7 +77,7 @@ function Install-Browsie {
     }
     if (-not (Test-Linux 'true' 'root')) {
         if ($new) {
-            Write-Host "`nOne more step: restart Windows, $again"
+            Request-Restart 'One more step: restart Windows'
             Write-Host 'Still the same after a restart? Turn on virtualization in the BIOS of this computer: https://aka.ms/enablevirtualization'
         } else { Write-Host "The Linux distribution '$distro' does not start. See: wsl -d $distro" }
         return
@@ -123,7 +135,7 @@ command -v podman >/dev/null || command -v docker >/dev/null || echo podman
     }
 
     # --- Browsie itself, in this window ---
-    $vars = @(foreach ($n in 'BROWSIE_REPO', 'BROWSIE_DIR', 'BROWSIE_YES') {   # @(): one string alone would be passed letter by letter
+    $vars = @(foreach ($n in 'BROWSIE_REPO', 'BROWSIE_BRANCH', 'BROWSIE_DIR', 'BROWSIE_YES') {   # @(): one string alone would be passed letter by letter
         $v = [Environment]::GetEnvironmentVariable($n); if ($v) { "$n=$v" }
     })
     $vars += "BROWSIE_LANG=$((Get-UICulture).Name)"
@@ -143,6 +155,8 @@ command -v podman >/dev/null || command -v docker >/dev/null || echo podman
         Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList "--headless wsl.exe $keep" -WindowStyle Hidden
     }
     $dir = if ($env:BROWSIE_DIR) { $env:BROWSIE_DIR } else { '~/browsie' }
+    $null = New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\Browsie"   # where the icon finds it (packaging/windows/open.ps1)
+    Set-Content -Path "$env:LOCALAPPDATA\Browsie\where.txt" -Encoding UTF8 -Value $distro, $user, $dir
     Write-Host "`nBrowsie starts with Windows. Its files are in WSL: \\wsl.localhost\$distro"
     Write-Host "Its commands run there too: wsl -d $distro -u $user, then $dir/bin/admin"
 }

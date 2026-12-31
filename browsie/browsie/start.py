@@ -16,6 +16,7 @@ from pathlib import Path
 from . import runtime, signin, verbs
 from .runtime import BACKOFFICE_PORT, CODE, DATA, ENV_FILE, HOME, WORKER_IMAGE
 
+NOT_READY = 3   # `admin open` before the first setup is finished
 STEP = re.compile(r"^STEP (\d+)/(\d+)|\[\s*(\d+)/(\d+)\]")   # podman's build output | BuildKit's
 
 
@@ -186,6 +187,24 @@ def _open(url: str) -> bool:
     return True
 
 
+def _link() -> str:
+    from .service import backoffice_base, public_base
+    base = f"http://127.0.0.1:{BACKOFFICE_PORT}" if "127.0.0.1" in public_base() else backoffice_base()
+    return base if _auth_off() else f"{base}/signin/{signin.make(DATA)}"
+
+
+def open_app(serve, unit: str) -> int:
+    """`admin open`, what an icon runs (packaging/), with nobody to read what it says: the app, signed in, at once when it runs.
+    Else it is started, but never set up from here: NOT_READY sends the icon to a window that shows the download, or what is wrong."""
+    runtime.load_env()
+    # before the app itself: it already answers while the browser downloads, and a setup cut there must go on at the next click
+    if runtime.image_id(WORKER_IMAGE) is None or port_problem():
+        return NOT_READY
+    if wait_app(1):
+        return 0 if _open(_link()) else 1
+    return start(serve, unit)
+
+
 def start(serve, unit: str, show: bool = True) -> int:
     """`serve(log)` builds and starts the back-office container (cli.serve), `unit` is the service's text."""
     why = engine_problem() or port_problem()
@@ -216,9 +235,7 @@ def start(serve, unit: str, show: bool = True) -> int:
     if not wait_app():
         return _failed("The app does not answer", path)
     keep = "" if manual else _linger()
-    from .service import backoffice_base, public_base
-    base = f"http://127.0.0.1:{BACKOFFICE_PORT}" if "127.0.0.1" in public_base() else backoffice_base()
-    url = base if _auth_off() else f"{base}/signin/{signin.make(DATA)}"
+    url = _link()
     say(f"\nBrowsie is ready ({_took(since)}).\n")
     say(f"  Open it: {url}")
     if not _auth_off():
@@ -230,7 +247,7 @@ def start(serve, unit: str, show: bool = True) -> int:
         say(f"\nThis system has no background services for your account. Keep this running in a terminal:\n  {_admin()} daemon run")
     if keep:
         say(f"\nTo keep Browsie running after you log out:\n  {keep}")
-    if os.environ.get("SSH_CONNECTION") and "127.0.0.1" in base:
+    if os.environ.get("SSH_CONNECTION") and "127.0.0.1" in url:
         say(f"\nOn another computer? Forward the port first: ssh -L {BACKOFFICE_PORT}:127.0.0.1:{BACKOFFICE_PORT} this-machine")
     if show:
         _open(url)

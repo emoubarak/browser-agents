@@ -24,3 +24,4 @@ docs/changelog.html
 # an instance config of its own (engines, docs/engines.md)
 /config.toml
 browsie-videos/
+dist/

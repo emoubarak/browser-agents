@@ -3,6 +3,7 @@ import json
 import multiprocessing
 import os
 import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -138,6 +139,56 @@ def test_the_image_builds_with_an_old_podman():
     worker = Path(launcher.__file__).parents[2] / "worker"
     text = (worker / "Containerfile").read_text()
     assert "<<" not in text and all((worker / n).exists() for n in ("patch-neko.py", "neko-watchdog.js"))
+
+
+# --- the icon (packaging/) ---
+
+@pytest.mark.parametrize("runs, image, port, code, did", [
+    (True, "sha256:x", "", 0, ["opened"]),             # the app answers: at once, nothing started
+    (False, None, "", start.NOT_READY, []),            # 2.4 GB to download: in a window that shows it, never from a silent click
+    (True, None, "", start.NOT_READY, []),             # the first setup was cut during the download: the app runs, without a browser
+    (True, "sha256:x", "used", start.NOT_READY, []),   # another program answers there: it never gets a sign-in link
+    (False, "sha256:x", "", 0, ["started"])])
+def test_the_icon_opens_the_app_and_never_sets_it_up_in_silence(env_file, monkeypatch, runs, image, port, code, did):
+    done = []
+    monkeypatch.setattr(start, "port_problem", lambda: port)
+    monkeypatch.setattr(start, "wait_app", lambda s=60: runs)
+    monkeypatch.setattr(start, "_link", lambda: "http://127.0.0.1:8090/signin/x")
+    monkeypatch.setattr(start, "_open", lambda url: done.append("opened") or True)
+    monkeypatch.setattr(start, "start", lambda *a: done.append("started") or 0)
+    monkeypatch.setattr(start.runtime, "image_id", lambda name: image)
+    assert start.open_app(None, "") == code and done == did
+
+
+def _icon(tmp_path, *args, admin="", terminal=True):
+    """packaging/linux/browsie with a fake Browsie and a fake terminal that says what it was asked to run."""
+    box = tmp_path / "bin"
+    box.mkdir()
+    for tool in ("sh", "id", "cat", "dirname"):
+        (box / tool).symlink_to(shutil.which(tool))
+    if terminal:
+        (box / "konsole").write_text('#!/bin/sh\necho "window: $*"\n')
+        (box / "konsole").chmod(0o755)
+    if admin:
+        a = tmp_path / "browsie/bin/admin"
+        a.parent.mkdir(parents=True)
+        a.write_text(f"#!/bin/sh\necho \"admin $*\" >> {tmp_path}/said\n{admin}\n")
+        a.chmod(0o755)
+    script = runtime.CODE / "packaging/linux/browsie"
+    p = subprocess.run([str(script), *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                       env={"PATH": str(box), "HOME": str(tmp_path), "BROWSIE_SHARE": str(tmp_path)})
+    said = tmp_path / "said"
+    return p.returncode, p.stdout, said.read_text() if said.exists() else ""
+
+
+@pytest.mark.skipif(os.name != "posix" or os.getuid() == 0, reason="as a normal user")
+def test_the_linux_icon_shows_a_window_only_when_there_is_something_to_read(tmp_path):
+    for n, (admin, code, window, said) in enumerate([("", 0, True, ""), ("exit 0", 0, False, "admin open\n"), ("exit 3", 0, True, "admin open\n")]):
+        (tmp_path / str(n)).mkdir()
+        rc, out, did = _icon(tmp_path / str(n), admin=admin)
+        assert (rc, "window: -e" in out and "--setup" in out, did) == (code, window, said), n
+    (tmp_path / "z").mkdir()
+    assert _icon(tmp_path / "z", "doctor", "--json", admin="exit 4")[::2] == (4, "admin doctor --json\n")
 
 
 # --- the sample ---

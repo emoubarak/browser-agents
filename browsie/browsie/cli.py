@@ -2492,6 +2492,11 @@ def cmd_start(a) -> None:
     sys.exit(start.start(serve, reconciler_unit(), show=not a.no_open))
 
 
+def cmd_open(a) -> None:
+    from . import start
+    sys.exit(start.open_app(serve, reconciler_unit()))
+
+
 def agent_mode() -> bool:
     """A run « Lancer avec » started (launcher.py sets BROWSIE_AGENT; its Bash cannot unset it: bash_guard): it reads
     untrusted pages, so no argument may name a file of this machine (@FILE, --attach PATH, --out FILE)."""
@@ -2926,6 +2931,7 @@ def main() -> None:
     pstart = sub.add_parser("start", help="everything in one command: password, browser image, background service, app; prints a "
                             "link that opens the app signed in")
     pstart.add_argument("--no-open", action="store_true", help="print the link without opening it")
+    sub.add_parser("open", help="open the app signed in, starting it if needed: what the icon runs")
     sub.add_parser("serve", help="rebuild and start the back-office only")
     sub.add_parser("build", help="rebuild the worker image")
     pdoc = sub.add_parser("doctor", help="audit the whole system (secrets, services, workers, network)")
@@ -2943,7 +2949,7 @@ def main() -> None:
     without_windows_programs()
     a = p.parse_args()
     agent_gate(a)
-    {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "serve": cmd_serve,
+    {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "open": cmd_open, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
      "egress": cmd_egress, "claude": cmd_claude, "schedule": cmd_schedule, "ask": cmd_ask,

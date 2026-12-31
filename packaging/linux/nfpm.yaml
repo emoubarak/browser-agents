@@ -1,0 +1,25 @@
+# The .deb and the .rpm (.github/workflows/packages.yml): an icon, a `browsie` command, and what Browsie needs from the system.
+# Browsie itself is not inside: the first click puts it in the user's account; `browsie update` updates it there.
+name: browsie
+arch: all
+version: ${VERSION}
+maintainer: Browsie <noreply@github.com>
+description: |
+  Agents that do your online tasks and leave you the last click.
+  The first click on the icon sets Browsie up in your account and downloads its browser (about 2.4 GB, once).
+homepage: https://github.com/mahdidaemon/browsie
+license: MIT
+section: net
+depends: [git, curl]
+contents:
+  - {src: packaging/linux/browsie, dst: /usr/bin/browsie, file_info: {mode: 0755}}
+  - {src: install.sh, dst: /usr/share/browsie/install.sh, file_info: {mode: 0644}}
+  - {src: packaging/linux/browsie.desktop, dst: /usr/share/applications/browsie.desktop, file_info: {mode: 0644}}
+  - {src: browsie/browsie/static/icons/browsie-192.png, dst: /usr/share/icons/hicolor/192x192/apps/browsie.png, file_info: {mode: 0644}}
+  - {src: browsie/browsie/static/icons/browsie-512.png, dst: /usr/share/icons/hicolor/512x512/apps/browsie.png, file_info: {mode: 0644}}
+  - {src: LICENSE, dst: /usr/share/doc/browsie/copyright, file_info: {mode: 0644}}
+overrides:
+  deb:
+    depends: [git, curl, "podman | docker.io | docker-ce"]
+  rpm:
+    depends: [git, curl, podman]
