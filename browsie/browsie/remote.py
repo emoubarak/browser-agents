@@ -557,11 +557,8 @@ class Session:
         c, again = self.cdp, time.time() - LOST.pop(self.tid, 0) < SLOW_S   # one retry only: a later frame starts at SHOT_S
         c.sock.settimeout(c._timeout if again else SHOT_S)
         try:
-            asked = time.monotonic()
             data = c.call("Page.captureScreenshot", format="jpeg", optimizeForSpeed=True, **how)["data"]
             c.sock.settimeout(c._timeout)
-            if again and time.monotonic() - asked < SHOT_S:   # quick again: that page was changing, not slow, and the next loss is told as fast (#24)
-                LOST.pop(self.tid, None)
             return data
         except TimeoutError as exc:
             LOST[self.tid] = time.time()
