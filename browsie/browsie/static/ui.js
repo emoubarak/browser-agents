@@ -4167,10 +4167,8 @@ function closeAllPickers() {
     el.classList.remove("open");
     el.querySelector(".picker-btn")?.setAttribute("aria-expanded", "false");
   });
-  if (state.pendingRender && !isUserEditingStage()) {
-    state.pendingRender = false;
-    render();
-  }
+  // after the click, not during it: drawing the page here removes the form before the browser submits it, and « Send » is lost
+  setTimeout(flushPendingRender, 0);
 }
 
 function reopenPickerById(id) {
