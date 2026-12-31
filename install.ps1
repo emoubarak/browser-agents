@@ -2,7 +2,7 @@
 #   irm https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.ps1 | iex
 # Browsie runs in WSL 2, the Linux that comes with Windows. This script turns WSL on if needed (it asks first), then runs
 # install.sh inside it. Safe to run again: it then updates.
-# BROWSIE_DISTRO: the WSL distribution to use (installed when missing; default: yours, else Ubuntu-24.04). BROWSIE_YES=1: answer yes to the questions. BROWSIE_REPO and BROWSIE_DIR: as in
+# BROWSIE_DISTRO: the WSL distribution to use (installed when missing; default: yours, else Ubuntu-24.04). BROWSIE_YES=1: answer yes to the questions. BROWSIE_REPO, BROWSIE_BRANCH and BROWSIE_DIR: as in
 # install.sh. BROWSIE_INSTALL_SH: another address for install.sh.
 # Browsie-Setup.exe (packaging/windows) runs this same script in a window: BROWSIE_ICON=1, it then goes on by itself after a restart.
 # ASCII only: Windows PowerShell 5.1 reads a file without a BOM in the machine's old code page.
@@ -133,7 +133,7 @@ command -v podman >/dev/null || command -v docker >/dev/null || echo podman
     }
 
     # --- Browsie itself, in this window ---
-    $vars = @(foreach ($n in 'BROWSIE_REPO', 'BROWSIE_DIR', 'BROWSIE_YES') {   # @(): one string alone would be passed letter by letter
+    $vars = @(foreach ($n in 'BROWSIE_REPO', 'BROWSIE_BRANCH', 'BROWSIE_DIR', 'BROWSIE_YES') {   # @(): one string alone would be passed letter by letter
         $v = [Environment]::GetEnvironmentVariable($n); if ($v) { "$n=$v" }
     })
     $vars += "BROWSIE_LANG=$((Get-UICulture).Name)"
