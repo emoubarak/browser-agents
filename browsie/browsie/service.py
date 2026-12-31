@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import time
 from contextlib import contextmanager
 
@@ -162,6 +163,28 @@ def _ensure_ephemeral(con) -> None:
         con.commit()
 
 
+# The agent that is there from the install: what a task runs on when nobody named one, so nothing has to be created before the
+# first request. A real one (its sign-ins stay), asleep until a task or the person needs its browser.
+DEFAULT = "browsie"
+
+
+def ensure_default(con) -> None:
+    """The default agent exists: the host at its start, and whoever gives it a task before that."""
+    if con.execute("select 1 from identities where name=?", (DEFAULT,)).fetchone():
+        return
+    try:
+        _insert(con, DEFAULT)
+        con.execute("update identities set desired='sleeping', observed='sleeping' where name=?", (DEFAULT,))
+        db.set_meta(con, "default_agent", DEFAULT)   # commits
+    except sqlite3.IntegrityError:   # the host and the back-office at the same moment: one of them made it
+        con.rollback()
+
+
+def is_builtin(con, name: str) -> bool:
+    """The default agent we made: it keeps its name and stays. An agent someone called `browsie` before there was one is theirs."""
+    return name == DEFAULT and bool(con.execute("select 1 from meta where key='default_agent'").fetchone())
+
+
 def list_profiles(con) -> list[dict]:
     out, learned = [], learned_login_cookies()
     learned_at = login_cookies_learned_at()   # a sleeping profile read before that says nothing about the site: not « logged out »
@@ -186,6 +209,7 @@ def list_profiles(con) -> list[dict]:
         p.pop("avatar", None)   # bytes: served alone by /api/profiles/{name}/avatar, `avatar_at` says there is one
         read_at = p.pop("sites_at", None) or 0
         stale = {s for s, at in learned_at.items() if at >= read_at}
+        p["builtin"] = is_builtin(con, r["name"])
         p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
         signed = p.pop("signed", None)
         for a in p["account_status"]:
@@ -405,6 +429,17 @@ def set_accounts(con, name: str, accounts: list[str]) -> list[str]:
     con.execute("update identities set accounts=? where name=?", (json.dumps(clean), name))
     con.commit()
     return clean
+
+
+def add_account(con, name: str, site: str) -> None:
+    """A site the human just signed in to for this agent joins its sites: they see it there, can remove it, and a page of that site
+    is read with the account. Not on an agent always undercover, nor on the fresh browser, which keeps nothing."""
+    r = con.execute("select accounts, egress from identities where name=?", (name,)).fetchone()
+    if not r or name == EPHEMERAL or r["egress"] == "proxy" or not SITE_RX.match(site):
+        return
+    known = json.loads(r["accounts"] or "[]")
+    if site not in known and len(known) < 40:
+        con.execute("update identities set accounts=? where name=?", (json.dumps([*known, site]), name))   # the caller commits
 
 
 TAG_RX = re.compile(r"^[^\x00-\x1f<>\"]{1,24}$")
@@ -699,6 +734,8 @@ def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shar
         if shared:
             raise Refused("an ephemeral task has no profile browser: untick “In the profile's own browser”")
         _ensure_ephemeral(con)
+    elif identity == DEFAULT:
+        ensure_default(con)
     row = con.execute("select desired from identities where name=?", (identity,)).fetchone()
     if not row or row["desired"] == "deleted":
         raise Refused(f"unknown profile: {identity!r}")
@@ -799,6 +836,8 @@ def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | 
     identity = (identity or "").strip().lower()
     goal = (goal or "").strip()
     cron = (cron or "").strip()
+    if identity == DEFAULT:
+        ensure_default(con)
     row = con.execute("select desired from identities where name=?", (identity,)).fetchone()
     if identity != EPHEMERAL and (not row or row["desired"] == "deleted"):
         raise Refused(f"unknown profile: {identity!r}")
@@ -1670,6 +1709,8 @@ def rename_profile(con, name: str, new: str) -> None:
     p = _get(con, name)
     if p["parent"] or name == EPHEMERAL:
         raise Refused(f"unknown profile: {name}")
+    if is_builtin(con, name):
+        raise Refused("this agent comes with Browsie and keeps its name: create another one to choose the name")
     if not NAME_RX.match(new):
         raise Refused("invalid name: lowercase letters, digits and hyphens (1 to 32 characters)")
     if new == name:
@@ -1689,6 +1730,8 @@ def rename_profile(con, name: str, new: str) -> None:
 def delete_profile(con, name: str, purge: bool = True) -> None:
     """Deleting a profile erases its folder (its logins) too: a folder left behind is an orphan the doctor flags."""
     _get(con, name)
+    if is_builtin(con, name):
+        raise Refused("this agent comes with Browsie and cannot be deleted: tasks that name no agent run on it")
     active = con.execute(f"select count(*) from tasks where identity=? and status in ({','.join('?' * len(ACTIVE))})",
                          (name, *ACTIVE)).fetchone()[0]
     if active:

@@ -3,12 +3,14 @@ checked, a task's files placed in its browser's /files, a local-only instance re
 import base64
 import io
 import json
+import os
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from browsie import cli, media, service
+from browsie import cli, db, media, outputs, service
 
 
 @pytest.fixture(autouse=True)
@@ -608,3 +610,64 @@ def test_admin_click_presses_a_save_whose_data_testid_says_confirm_but_not_a_fin
         with pytest.raises(media.MediaError, match="clic final"):
             media._press(page, label)
         assert not page.pressed
+
+
+def test_what_the_browser_downloads_is_kept_with_the_task(tmpdb, tmp_path, monkeypatch):
+    """Trial, 31/12/2026: « Get my latest invoice » ended with a link, the file stayed in a browser that was deleted."""
+    monkeypatch.setattr(media, "relay_dir", lambda w: tmp_path / w)
+    down, kept = tmp_path / "w" / "files" / "Downloads", tmp_path / "kept"
+    assert media.take_downloads("w", kept) == []                    # no /files at all
+    down.mkdir(parents=True)
+    (down / "Facture n\u00b0 12 (déc).pdf").write_bytes(b"%PDF-1")
+    (down / "big.zip").write_bytes(b"")                             # the place Chrome keeps for the one under way
+    (down / "big.zip.crdownload").write_bytes(b"half")
+    (tmp_path / "secret").write_text("key")
+    (down / "key.txt").symlink_to(tmp_path / "secret")              # planted by the task's terminal
+    (down / "hard.txt").hardlink_to(tmp_path / "secret")
+    name, = media.take_downloads("w", kept)
+    assert name.endswith(".pdf") and " " not in name
+    assert (kept / name).read_bytes() == (tmp_path / "w" / "files" / name).read_bytes() == b"%PDF-1"
+    assert media.own_file("w", name)                                # what `task result --attach` and `upload` take
+    assert [p.name for p in kept.iterdir()] == [name] and media.take_downloads("w", kept) == []
+    (down / "big.zip.crdownload").unlink()
+    (down / ".com.google.Chrome.x1").write_bytes(b"half")           # how Chrome starts one: nothing but an empty file has its name
+    assert media.take_downloads("w", kept) == [] and (down / "big.zip").exists()
+    os.utime(down / ".com.google.Chrome.x1", (1, 1))                # held back for ever: never waited for
+    t = time.monotonic()
+    media.take_downloads("w", kept, finish=5)
+    assert time.monotonic() - t < 1
+    (down / ".com.google.Chrome.x1").unlink()
+    monkeypatch.setattr(media, "MAX_DOWNLOAD", 5)
+    (down / "film.mp4").write_bytes(b"too long")                    # said, and left to the task's terminal
+    assert "not kept" in media.take_downloads("w", kept)[0] and (tmp_path / "w" / "files" / "film.mp4").exists()
+    assert not (kept / "film.mp4").exists() and media.take_downloads("w", kept) == []
+    monkeypatch.setattr(media, "MAX_DOWNLOAD", 200)
+    (down / "big.zip").write_bytes(b"whole")
+    assert media.take_downloads("w", kept) == ["big.zip"]
+    (down / "big.zip").write_bytes(b"another")                      # same name, other content: both stay
+    assert media.take_downloads("w", kept) == ["big-2.zip"] and (kept / "big.zip").read_bytes() == b"whole"
+
+
+def test_a_downloads_folder_that_is_a_link_is_never_followed(tmp_path, monkeypatch):
+    monkeypatch.setattr(media, "relay_dir", lambda w: tmp_path / w)
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "id.txt").write_text("key")
+    (tmp_path / "w" / "files").mkdir(parents=True)
+    (tmp_path / "w" / "files" / "Downloads").symlink_to(tmp_path / "home")
+    assert media.take_downloads("w", tmp_path / "kept") == [] and (tmp_path / "home" / "id.txt").exists()
+
+
+def test_a_file_saved_by_hand_shows_while_the_person_is_still_there(tmpdb, tmp_path, monkeypatch):
+    from browsie import reconciler, service
+    monkeypatch.setattr(media, "relay_dir", lambda w: tmp_path / w)
+    service.create_profile(tmpdb, "p")
+    tid = service.add_task(tmpdb, "p", "g", quiet=True)
+    tmpdb.execute("update tasks set status='login', worker='p-t1' where id=?", (tid,))
+    tmpdb.commit()
+    down = tmp_path / "p-t1" / "files" / "Downloads"
+    down.mkdir(parents=True)
+    (down / "a.pdf").write_bytes(b"%PDF-1")
+    reconciler.downloads(tmpdb)
+    reconciler.downloads(tmpdb)
+    assert [r[0] for r in tmpdb.execute("select message from events where task_id=? and kind='note'", (tid,))] == ["Downloaded: a.pdf"]
+    assert outputs.attached(db.db_path().parent, tid) == {"a.pdf"}

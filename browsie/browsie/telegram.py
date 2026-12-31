@@ -285,7 +285,7 @@ def _app(tid: int | None = None) -> dict | None:
 
 
 def _pname(n: str) -> str:
-    return "Browsie" if n == service.EPHEMERAL else n
+    return {service.DEFAULT: "Browsie", service.EPHEMERAL: "A fresh browser"}.get(n, n)
 
 
 def _profiles(con) -> list[str]:
@@ -512,7 +512,7 @@ def task_sign_confirm(con, tid: int) -> tuple[str, list]:
 def draft(con, st: dict) -> tuple[str, list]:
     """A task about to start: who does what. What the sentence said of its sites, level or connection is kept, and told."""
     d = st["draft"]
-    who = "A fresh browser" if d["identity"] == service.EPHEMERAL else d["identity"]
+    who = _pname(d["identity"])
     engine = d["launch"]
     text = f"📝 <b>{_esc(who)}</b> · {_esc(_when(d))}" + (f" · {_esc(_label(engine))}" if engine else "") + f"\n{_esc(d['goal'][:1500])}{'…' if len(d['goal']) > 1500 else ''}"
     extra = _extras(d)
@@ -535,7 +535,7 @@ def _extras(it: dict) -> str:
 
 
 def pick_profile(con, goal: str = "") -> tuple[str, list]:
-    kb = [_btn(n, "dp", _ref(n)) for n in _profiles(con)]
+    kb = [_btn(_pname(n), "dp", _ref(n)) for n in _profiles(con)]
     return "👤 <b>Who should do it?</b>" + (f"\n<i>{_esc(goal[:300])}</i>" if goal else ""), _rows(*[kb[i:i + 2] for i in range(0, len(kb), 2)], [_btn("A fresh browser", "dp", service.EPHEMERAL)],
                                                [_btn("Cancel", "dc")])
 
@@ -571,8 +571,7 @@ def new_ask(con, st: dict, text: str, parent: int | None = None) -> tuple[str, l
 
 
 def _item_lines(it: dict, n: int | None = None, cut: int = 500) -> list[str]:
-    who = "A fresh browser" if it["identity"] == service.EPHEMERAL else it["identity"]
-    lines = [(f"{n}. " if n else "") + (f"<b>{_esc(who)}</b>" if who else "<i>Which agent?</i>") + f" · {_esc(it['when'])}"
+    lines = [(f"{n}. " if n else "") + f"<b>{_esc(_pname(it['identity']))}</b>" + f" · {_esc(it['when'])}"
              + (f" · {_esc(it['launch_label'].removeprefix('Claude '))}" if it["launch"] else " · not started"),
              _esc(it["goal"][:cut]) + ("…" if len(it["goal"]) > cut else "") or "<i>What should it do?</i>"]
     extra = _extras(it)
@@ -608,9 +607,9 @@ def ask_view(con, aid: int) -> tuple[str, list]:
     planned = all(it["cron"] or it["run_at"] for it in items)
     go = "🗓 Plan it" if planned else "▶️ Go" if any(it["launch"] for it in items) else "➕ Add it"
     complete = not any(it["missing"] for it in items)
-    first = (_btn(go, "ac", aid, style="success") if complete else
-             _btn("👤 Choose the agent", "af", aid) if len(items) == 1 and items[0]["missing"] == ["profile"] else None)
-    return "\n".join(lines) + _pc(con), _rows([first, _btn("✏️ Change", "aC", aid)], [drop])
+    first = _btn(go, "ac", aid, style="success") if complete else None
+    who = _btn("👤 Agent", "af", aid) if complete and len(items) == 1 else None
+    return "\n".join(lines) + _pc(con), _rows([first, who, _btn("✏️ Change", "aC", aid)], [drop])
 
 
 # ---- what a tap or a typed text does --------------------------------------------------------------------------
@@ -622,13 +621,13 @@ def _new_draft(st: dict, goal: str, **said) -> None:
 
 
 def _draft_next(con, st: dict) -> tuple[str, list]:
-    """The task about to start, or the question it still needs: what, then who."""
+    """The task about to start, or the question it still needs: what. Nobody named: the default agent, « Agent » changes it."""
     d = st["draft"]
     if not d["goal"]:
         return ask(st, "goal")
     if d["identity"] != service.EPHEMERAL and d["identity"] not in _profiles(con):
-        d["identity"] = ""
-    return draft(con, st) if d["identity"] else pick_profile(con, d["goal"])
+        d["identity"] = service.DEFAULT
+    return draft(con, st)
 
 
 def _submit(con, st: dict) -> tuple[str, list, str]:
@@ -706,7 +705,7 @@ def on_tap(con, st: dict, action: str, args: list[str]) -> tuple[str, list, str]
             it = orchestrator.get(con, aid)["plan"]["items"][0]
             _new_draft(st, it["goal"], **{k: it[k] for k in ("identity", "sites", "launch", "shared", "quiet", "egress", "decision", "cron", "run_at")},
                        depth=it.get("depth", "normal"))
-            return (*_draft_next(con, st), "")
+            return (*pick_profile(con, it["goal"]), "")
         if action == "aC":
             return (*ask(st, "correct", aid), "")
         if action == "aR":   # a correction is retried as a correction (its text alone means nothing)

@@ -62,7 +62,7 @@ def test_what_the_model_got_wrong_is_said_never_invented(profiles, monkeypatch):
         {"profile": "acme", "goal": "poste ça", "engine": "?modele qui n'existe pas", "when": {"kind": "at", "at": past},
          "egress": "proxy", "sites": ["pas un site !"]}))
     it = plan["items"][0]
-    assert it["identity"] == "" and it["missing"] == ["profile", "a proxy in Settings"] and it["launch"] == ""
+    assert it["identity"] == service.DEFAULT and it["missing"] == ["a proxy in Settings"] and it["launch"] == ""
     assert it["egress"] == "proxy" and it["sites"] == [] and it["run_at"] is None   # no proxy set: never turned into a run on this PC's IP
     notes = " ".join(it["notes"])
     assert "acme" in notes and "not found" in notes and "passed" in notes and "proxy" in notes
@@ -115,8 +115,8 @@ def test_an_incomplete_plan_is_not_created(profiles):
     aid = orchestrator.add(profiles, "x", "le back-office")
     profiles.execute("update asks set status='en_cours' where id=?", (aid,))
     profiles.commit()
-    orchestrator.process(aid, completer=answer({"goal": "sans profil"}))
-    with pytest.raises(Refused, match="profile"):
+    orchestrator.process(aid, completer=answer({"goal": ""}))
+    with pytest.raises(Refused, match="goal"):
         orchestrator.create(profiles, aid, "le back-office")
     assert orchestrator.get(profiles, aid)["status"] == "prete" and not profiles.execute("select 1 from tasks").fetchone()
 
@@ -384,3 +384,12 @@ def test_a_failure_while_creating_is_recorded(profiles, monkeypatch):
         orchestrator.create(profiles, aid, "le back-office")
     a = orchestrator.get(profiles, aid)
     assert a["status"] == "creee" and len(a["created"]) == 1 and "base occupée" in a["message"]
+
+
+def test_a_reader_that_fails_is_said_in_plain_words():
+    """A trial, 31/12/2026: the free model's refusal was shown as it came, a page of JSON."""
+    raw = 'opencode : error\\",\\"error\\":{\\"type\\":\\"FreeUsageLimitError\\",\\"message\\":\\"Free usage limit reached. https://opencode.ai/go'
+    assert "reached its limit" in orchestrator.said_plainly(raw)
+    assert "not signed in" in orchestrator.said_plainly("Not logged in · Please run /login")
+    assert "{" not in orchestrator.said_plainly('claude: {"a": 1}')
+    assert orchestrator.said_plainly("no task found in the request") == "no task found in the request"

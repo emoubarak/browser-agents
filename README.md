@@ -30,7 +30,7 @@ On Windows 11 (64-bit Intel or AMD), in PowerShell:
 irm https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.ps1 | iex
 ```
 
-The app opens on **a sample task you can run right away**, before connecting any AI or account: Browsie fills in an order on a demo shop and leaves you the last click. Then you connect your AI and create your first agent.
+The app opens on **one box: what should Browsie do?** Click an example or write your own. It asks which AI to use the first time, and asks you to sign in when a site needs it. Just curious? The demo fills in an order on a demo shop and leaves you the last click, with no AI and no account.
 
 <details>
 <summary>What the command does</summary>
@@ -56,7 +56,7 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
   <img src="docs/assets/backoffice.png" alt="The To do list: a result to check, and a listing ready to publish with its Take over button" width="100%">
 </picture>
 
-**Agents that stay signed in.** Each one has its own browser, its own accounts and its own logins. You sign in once.
+**It stays signed in.** Browsie is there from the start, and you sign in once per site. Add an agent only to keep things apart: a second account on the same site, a client. Each one has its own browser and its own logins.
 
 <img src="docs/assets/all-agents.png" alt="Six agents, each with its own browser: running, waiting, active or asleep" width="100%">
 
@@ -82,17 +82,16 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 1. You ask, in one sentence.
 2. The AI works in a copy of your agent's browser, already signed in.
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
-4. You tap **Done**. It carries on, and ends with a receipt.
+4. You tap **I'm signed in**, or **Done**. It carries on, and ends with a receipt and the files it downloaded.
 
 By default, each task runs in a throwaway copy of the agent's browser, in its own container. Only sign-ins go back to the agent: the ones you did by hand, and the ones a site renewed along the way.
 
 ## Use
 
-From the app, or from a terminal. In the app's composer, « Let Browsie choose » reads a task written in your own words; when the sentence does not name an agent, the card asks which agent should do it (or creates a new one) before you can create the task:
+From the app, or from a terminal. In the app, write the task in your own words: a plain request starts at once, on Browsie or on the agent you name; a schedule, or several tasks in one sentence, is shown first for one tap.
 
 ```bash
-bin/admin profile add work            # an agent, and the link to sign in once
-bin/admin task add work "Read the 12 newest listings on example.com" --sites example.com
+bin/admin task add browsie "Read the 12 newest listings on example.com" --sites example.com
 bin/admin claude 1                    # your AI does it, and stops when it needs you
 ```
 

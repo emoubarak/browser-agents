@@ -2,6 +2,7 @@
 import json
 import multiprocessing
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -368,11 +369,24 @@ def test_an_ai_installed_with_its_own_script_is_found_by_the_background_service(
 
 def test_the_first_screen_speaks_plainly():
     ui = (Path(launcher.__file__).parent / "static" / "ui.js").read_text()
-    day1 = ui[ui.index("function renderDay1Screen"):ui.index("async function startSample")]
-    for jargon in ("harness,", "provider,", "CLI", "Folder tag"):
-        assert jargon not in day1
+    first = ui[ui.index("const EXAMPLES"):ui.index("// ---------- SCREEN 3")]
+    for jargon in ("harness,", "provider,", "CLI", "Folder tag", "profile"):
+        assert jargon not in re.sub(r"\bstate\.profiles\b|profileMood", "", first)
     page = (Path(launcher.__file__).parent / "page.html").read_text()
     assert "Folder tag" not in page and "nc-folder" not in page + ui
+
+
+def test_skip_on_a_task_that_is_only_a_sign_in_ends_it(tmpdb, monkeypatch):
+    """#25: nothing was launched behind it, and the page said « Working... » for ever."""
+    from browsie import human
+    service.create_profile(tmpdb, "p")
+    tid = service.reconnect_profile(tmpdb, "p", "example.com")["id"]
+    assert "Not signed in to example.com" in human.ignore(tmpdb, tid, "the back-office")
+    assert tmpdb.execute("select wish, launch from tasks where id=?", (tid,)).fetchone()[:] == ("stop", "")
+    monkeypatch.setattr("browsie.reconciler.reconcile_once", lambda: None)
+    launcher.wishes(tmpdb)
+    t = tmpdb.execute("select status, wish, result from tasks where id=?", (tid,)).fetchone()
+    assert tuple(t) == ("annulee", "", "You did not sign in to example.com.")
 
 
 def test_a_new_podman_install_uses_no_pod_and_an_old_one_keeps_its_own(monkeypatch):
@@ -508,3 +522,17 @@ def test_a_first_start_keeps_the_language_of_the_mac_or_windows_around_it(env_fi
     monkeypatch.setenv("BROWSIE_LANG", "de_DE")
     start.ensure_password()
     assert env_file.read_text() == before
+
+
+def test_a_site_signed_in_by_hand_joins_the_sites_of_the_agent(tmpdb):
+    """Trial, 31/12/2026: signed in to a site no cookie can tell, « The sites you sign in to show up here » stayed empty."""
+    from browsie import human
+    service.ensure_default(tmpdb)
+    for _ in range(2):
+        tid = service.add_task(tmpdb, "browsie", "my invoice", quiet=True)
+        tmpdb.execute("update tasks set status='login', detail='on https://www.northbay.test/x' where id=?", (tid,))
+        tmpdb.commit()
+        human.step_done(tmpdb, tid, "the back-office")
+    p, = [p for p in service.list_profiles(tmpdb) if p["name"] == "browsie"]
+    assert p["accounts"] == ["northbay.test"] and p["account_status"][0]["state"] == "unchecked"
+    assert service.set_accounts(tmpdb, "browsie", []) == []   # and it can be removed

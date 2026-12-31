@@ -97,7 +97,7 @@ never in a loop). **A task `en_cours` with nobody on it** (Claude died, the time
 « Resume » is accepted once nothing has written on the task for 120 s and no Claude is asked or running
 (`db.can_resume`, the one rule for the back-office, Telegram and `admin task followup`).
 **Human actions, the same from every place** (`browsie/human.py`; the back-office row, the take-over page, Telegram):
-« Done » on a login, captcha, 2FA or blocked page (a blocked site's pause is lifted), « Skip » (the task goes on
+« I'm signed in » on a login (the site joins the agent's sites), « Done » on a captcha, 2FA or blocked page (a blocked site's pause is lifted), « Skip » (the task goes on
 without that site, blocked pages included; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (« Done »
 too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
 « Done » again on a result to check, « Hand back to the AI » (« Can't do it » on the take-over page) with a text on any waiting task (`human.send_back`: an
@@ -253,7 +253,7 @@ same for every connection (measured 2026-11-21: a second `Page.createIsolatedWor
 service before), so an older version left in a tab is replaced, never kept. On the PC the same sheet opens as a card, its search field
 focused. In Neko nothing changes: Neko streams the whole screen, the native list shows in its video and is usable there (measured). A draft to validate keeps its desktop size (X drops its drafts when the layout turns mobile): the phone
 shows it scaled down and opens on its form (« Framed on the form », below), pinch or double-tap to zoom, one finger to pan, a swipe past the edge scrolls the page. Every view has
-the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; on a final click to validate, it ends the task; both ask a second tap), « Can't do it » (below), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
+the task's detail in full in « Task details » (on a task to validate: the IA's list of what is left), the main button of `human.actions` (« Done »: the task goes on; « I'm signed in » on a login; one tap; on a final click to validate, it ends the task and asks a second tap), « Can't do it » (below), « Skip » where the task can go on without the site (a second tap too), and a switch to the other views (`?mode=phone`,
 `?mode=pc`, `?mode=neko`). **Framed on the form** (phone): a page shown scaled down (a draft, a desktop page) opens zoomed on the block that holds the button the
 task names (`a_valider --click`), else the field in use, else the largest field (`controls.js` `formBox`), once per page; « Whole page » /
 « Zoom on the form » switches, and your own pinch or pan is never undone. **« Can't do it »** asks « What is the problem? » with one-tap reasons
@@ -282,8 +282,8 @@ task and works only while the task waits for a human. The tab gets its desktop s
 page; 2026-10-10 on a PC on an X composer; the 2026-11-21 page on a test task (Taobao mobile login) in a headless Chrome playing the Pixel 8 Pro
 (448 px, touch, the keyboard simulated by a viewport at 55 %) and a 1440 px PC, dark and light: not yet on the real phone.
 A capture asked while the page changes may never be answered by Chrome (measured 2026-12-30: 1 of 51 sign-ins, the phone frozen for 20 s and
-more). It is given 3 s (`SHOT_S`), then the connection is replaced and the picture taken again; a page that already lost one in the last
-minute gets the full 20 s.
+more). It is given 3 s (`SHOT_S`), then the connection is replaced and the picture taken again, that one with the full 20 s (a page really
+that slow is not cut off); the next frame gets 3 s again, even after a loss.
 **Watch live** (`browsie/watch.py`, link `<take-over link>/watch`, also from Telegram; look only, it never presses anything) shows the tab the
 agent is in, wherever that tab is: a read opens its page in the background and closes it, which is why the browser's own screen often showed
 an empty tab. Between two pages it keeps the last one, dimmed. A ball stands for the agent, in its colour: it glides to the button and
@@ -324,10 +324,12 @@ lundi à 8 h 30 sur pro, avec Sonnet, relève les 10 derniers posts de r/selfhos
 (local, 12 to 22 s; the only one on a local-only instance); `ORCHESTRATOR_MODEL`), one JSON answer and no tool. The code
 then checks every field with the form's rules (profile, engine or a model named in words found in the OpenRouter catalog,
 date or cron, sites only when the sentence limits the task, way out, decision model, « My Claude » never taken from
-words) and shows what it understood with its warnings: « Create and run » (or « Create without running », « Schedule », « Create the N tasks »), « Correct » (read again with your correction),
-« Adjust in the form », « Close »; on Telegram « Go » (« Plan it », « Add it »), « Change », « Cancel », and « Choose the agent » when the sentence named none. Nothing exists before that first button. When the sentence
-leaves out the agent, the card asks « Which agent should do this? » with the agents and « New agent », and « Create task »
-stays off until one is picked. One sentence may give several tasks (« et aussi… », one per profile).
+words). **A plain request starts by itself** from the page (`plan.go`: `orchestrator.plain`): one task, now, nothing missing, no
+warning, on the default agent, a fresh browser or an agent the words name. Anything else (a schedule, several tasks, a doubt, an
+agent the model guessed) is a card, « Is this right? », with « Start » (« Plan it », « Start the N tasks ») and « Edit it »; closing it cancels the
+request. On Telegram the card always shows: « Go » (« Plan it », « Add it »), « Change », « 👤 Agent », « Cancel ». The sentence names no
+agent: the task goes to **Browsie** (`service.DEFAULT`), the agent every instance has, never deleted nor renamed (an agent you had called `browsie` before stays yours: `service.is_builtin`). Nobody can read the sentence (no reader set,
+a failure): the card offers its words as the task, started now, and says that a date in them is not planned; « Start it as I wrote it » (`POST /api/asks/{id}/as-written`) does it by hand. One sentence may give several tasks (« et aussi… », one per profile).
 `admin ask "…" [--create]` does the same in the terminal (`-` reads stdin). Measured
 2026-10-16: the four harnesses gave the same plans on 5 sentences with several settings; 12 real goals of this
 instance came back word for word, layout included.
@@ -572,6 +574,10 @@ only, never for accounts.
   `a_valider`: the phone gets the browser link. On a `--shared` task, `type`, `select`, `click` and `page` drive the kept tab in
   the profile's own browser; `upload` and `image` are refused there, that browser having no `/files` folder (#135).
   LinkedIn, 2026-10-09: image, 531-character post, « Media », « Next », stopped on « Post » in 55 s (Sonnet 5.5).
+- **Files a site gives** (an invoice, an export): the browser of a task's copy saves them in `/files/Downloads` (policy written by
+  `worker/entrypoint.sh`); `media.take_downloads` moves them to `/files` and keeps them with the task, so the conversation shows them. Looked at after each
+  `read` and `jev` (`downloaded` names them), every 3 s while a person has the page, and before the browser goes. `admin read N URL --save` also
+  keeps a PDF the browser shows instead of downloading it. A file over 200 MB stays in `/files` only, and `downloaded` says so. Needs a worker image built since 31/12/2026 (`bin/admin build`).
 - jev types into plain fields with `TEXT_MODEL_*` (`.env`; `anthropic/claude-haiku-5.5` through OpenRouter): `admin jev`
   loads `.env` for its steps.
 - A relay inside the worker (`worker/proxy-relay.py`) adds the credentials; Chrome is pinned to it by a managed policy

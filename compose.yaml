@@ -27,6 +27,7 @@ services:
       BROWSIE_SHARED_DB: /shared/shared.db
       BROWSIE_DOCS: /docs/index.html
       PUBLIC_BASE: ${PUBLIC_BASE:-http://127.0.0.1}
+      REMOTE_PORT: ${REMOTE_PORT:-8095}   # the take-over links it writes
       HUB_ORIGIN: ${HUB_ORIGIN:-}   # optional dashboard embedding this page in an iframe (receives {hub:"theme"})
       BACKOFFICE_PASSWORD: ${BACKOFFICE_PASSWORD:-}   # required unless BACKOFFICE_AUTH=off (app.py refuses with 503)
       BACKOFFICE_AUTH: ${BACKOFFICE_AUTH:-}   # off: no password (instance reached only over a private network)

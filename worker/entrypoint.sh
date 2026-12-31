@@ -72,6 +72,12 @@ else
   export CHROME_EXTRA="--disable-features=OverscrollHistoryNavigation"
 fi
 export CHROME_EXTRA="${CHROME_EXTRA:-}"
+# A task's own copy has /files, shared with the engine and the task's terminal: what the browser downloads goes there, so it is
+# kept with the task (media.take_downloads). A profile's own browser has none: Chrome keeps its usual folder.
+if [ -d /files ]; then
+  echo '{"DownloadDirectory": "/files/Downloads", "PromptForDownloadLocation": false}' > /etc/opt/chrome/policies/managed/downloads.json
+  chmod 644 /etc/opt/chrome/policies/managed/downloads.json
+fi
 # Neko login: VNC_PASSWORD, a random one per browser made by the engine (runtime.screen_env) or the user's own (.env).
 # None given (an engine older than that) -> the login "jev" its links use.
 export NEKO_MEMBER_MULTIUSER_USER_PASSWORD="${VNC_PASSWORD:-jev}" NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD="${VNC_PASSWORD:-jev}"

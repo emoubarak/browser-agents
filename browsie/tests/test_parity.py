@@ -18,6 +18,7 @@ MIRROR = {
     "POST /api/tasks/{task_id}/refuse": ["tc", "ti"],   # with the reason as a text, or without one
     "POST /api/asks": ["aC", "aR"],   # and any text typed outside a question (on_text)
     "POST /api/asks/{aid}/create": ["ac"],
+    "POST /api/asks/{aid}/as-written": ["aT"],
     "POST /api/asks/{aid}/cancel": ["aX"],
 }
 SETUP = "setting an agent up, done in the app (its page works on a phone): the bot only answers what cannot wait"

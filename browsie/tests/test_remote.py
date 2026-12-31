@@ -341,7 +341,7 @@ def test_the_page_says_what_to_do_and_where(page, tmpdb):
     assert 'autocomplete="on" inputmode="text"' in html
     # the bar of 2026-11-21: the site and the state in one word; one line of instruction that stays; the rest in the details
     assert '<strong id="site">ebay.de</strong><span id="state">Login</span>' in html
-    assert 'title="Task details"><span>Log in, then tap Done</span></button>' in html   # above the page, for as long as it is open
+    assert 'title="Task details"><span>Sign in, then tap I&#x27;m signed in</span></button>' in html   # above the page, for as long as it is open
     assert "interactive-widget=resizes-content" in html   # the keyboard shrinks the page: the sheets stay above it
     set_status(tmpdb, tid, "2fa", "code 2FA demandé sur https://www.ebay.de/2fa")
     html = call(base)[1].decode()
@@ -376,7 +376,7 @@ def test_done_tells_where_to_follow_the_task(page, monkeypatch):   # R4
     monkeypatch.setenv("PUBLIC_BASE", "https://box.tail.ts.net")
     tid, base, _ = page
     html = call(base)[1].decode()
-    assert "Sure? Tap again" in html and "Skip? Tap again" in html and 'id="ignore"' in html   # a confirmation, "Skip" a discreet link
+    assert "Tap again to finish" in html and "if (KEEP) confirmable(" in html and "Skip? Tap again" in html and 'id="ignore"' in html   # a confirmation, "Skip" a discreet link
     j = json.loads(call(base + "/done", {})[1])
     assert j["ok"] and j["office"] == f"https://box.tail.ts.net:8090/#tasks/{tid}"
     assert "no longer needs anything from you" in call(base)[1].decode()   # reloaded: the task went on, the page says so
@@ -499,7 +499,7 @@ def test_the_served_page_is_english(page, tmpdb, monkeypatch):
     html = call(base)[1].decode()
     words = served_words(html)
     assert any("Can't do it" in w for w in words) and any("Tap to click" in w for w in words)   # the scan does read the page
-    assert any("Sure? Tap again" in w for w in words) and any("No text in the task" in w for w in words)   # ...its script strings and CSS texts too
+    assert any("Tap again to finish" in w for w in words) and any("No text in the task" in w for w in words)   # ...its script strings and CSS texts too
     assert any(w == "Open the keyboard" for w in words) and any(w == "More actions" for w in words)   # ...and the bar's aria-labels and titles
     assert any("Pasted into the page" in w for w in words) and any("Translate into " in w for w in words)
     text = "\n".join(words)
@@ -527,7 +527,7 @@ def test_the_bar_and_the_instruction_speak_english_for_every_human_step(page, tm
         set_status(tmpdb, tid, status, "on https://signin.ebay.de/x")
         html = call(base)[1].decode()
         assert f'<span id="state">{remote.STATE_WORD[status]}</span>' in html and f'<span>{esc(remote.HINT[status])}</span></button>' in html
-        assert re.search(r"Done|Tap|Log in|Solve|Enter the code|Get through|Check it", remote.HINT[status])
+        assert re.search(r"Done|Tap|Sign in|Solve|Enter the code|Get through|Check it", remote.HINT[status])
     for word in list(remote.STATE_WORD.values()) + list(remote.HINT.values()) + list(remote.STATUS_FR.values()):
         assert not re.search(r"[éèêàçùûôîœÉÀ«»]", word) and not (set(re.findall(r"[a-z]+", word.lower())) & FRENCH_WORDS), word
 
@@ -2048,6 +2048,7 @@ def test_a_capture_lost_to_a_change_of_page_is_taken_again_at_once(page, monkeyp
     assert call(base + "/shot?w=390&h=700&dpr=2")[0] == 200
     assert len(made) == 2 and made[0].closed and not made[1].closed
     assert waits[0] == remote.SHOT_S and remote.SHOT_S not in waits[1:]   # lost once just now: a page really this slow gets the full time
+    assert tid not in remote.LOST   # the new one answered at once: the page was changing, not slow, so the next loss is told as fast (#24)
     old = remote.SESSIONS[tid]
     remote.drop(tid, SimpleNamespace())   # one that was replaced never closes the one that took its place
     assert remote.SESSIONS[tid] is old
