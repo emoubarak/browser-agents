@@ -23,7 +23,9 @@ function Install-Browsie {
         Write-Host "`n$why. Browsie then goes on by itself when you sign in."
         # run once, at the next sign-in; Windows removes the line before it runs it
         $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\open.ps1`""
-        $null = New-ItemProperty -Force -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name Browsie -Value $line
+        $once = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+        if (-not (Test-Path $once)) { $null = New-Item $once }   # a new Windows account does not have it yet
+        $null = New-ItemProperty -Force -Path $once -Name Browsie -Value $line
         if ((Read-Host 'Restart now? Save your work first. [y/N]') -match '^\s*(y|yes)\s*$') { & shutdown.exe /r /t 5 }
     }
     # one command in $distro, as its default user or another one; the output comes back as clean lines
