@@ -1,5 +1,5 @@
 # The one-command install on real computers of other kinds, as a user types it: a Mac, and Linux on ARM (the browser image an
-# Apple silicon Mac uses: GitHub's own Apple silicon machines cannot run a virtual machine, so the Mac here is an Intel one).
+# Apple silicon Mac uses). GitHub's own Apple silicon machines can only emulate the Linux inside: apple-silicon.yml does that.
 name: platforms
 
 on:

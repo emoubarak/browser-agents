@@ -39,7 +39,7 @@ It needs git, and podman or Docker: if one is missing, it asks before using `sud
 
 On Windows, it first sets up WSL 2 with Ubuntu, the Linux that comes with Windows: Windows asks for your permission, and wants one restart if WSL was never on. Run the same command again after it. Details: [`docs/deploy.md`](docs/deploy.md#windows-wsl-2).
 
-On a Mac (macOS 14 or later, 8 GB of memory), it sets up a small Linux virtual machine that runs in the background, and opens the app in your browser. Details: [Mac](docs/deploy.md#mac-a-linux-virtual-machine). Tried on an Intel Mac; not yet from start to end on Apple silicon.
+On a Mac (macOS 14 or later, 8 GB of memory), it sets up a small Linux virtual machine that runs in the background, and opens the app in your browser. Details: [Mac](docs/deploy.md#mac-a-linux-virtual-machine). Tried from start to end on an Intel Mac; on Apple silicon, the install only, on a machine that emulates the Linux inside.
 
 Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then `bin/admin start` does the same.
 

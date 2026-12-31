@@ -1,14 +1,14 @@
 # The one-command install on a real Apple silicon Mac. GitHub's are free for a public repository, but are virtual machines
 # themselves: macOS gives them no hardware virtualization (kern.hv_support), so the Linux inside is emulated by QEMU, several times
 # slower than on a Mac at home. What this proves is everything but Apple's own virtual machine (vz): the ARM download of Lima, the
-# script on this macOS, the ports, the ARM browser, the start at login.
+# script on this macOS, the ports, the build of the ARM browser, the start at login. Not the sample task: Chrome takes more than
+# 90 s to show a first page here. platforms.yml runs it, live screen included, on a real ARM Linux and on an Intel Mac.
 name: apple-silicon
 
 on:
   workflow_dispatch:
   push:
-    branches: [mac-cli]
-    paths: [install.sh, "worker/**", tools/try-install, browsie/browsie/sample.py, .github/workflows/apple-silicon.yml]
+    paths: [install.sh, .github/workflows/apple-silicon.yml]
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   install:
     runs-on: macos-26
-    timeout-minutes: 350
+    timeout-minutes: 90
     env:
       BROWSIE_YES: "1"
       BROWSIE_BRANCH: ${{ github.ref_name }}
@@ -44,12 +44,7 @@ jobs:
         run: |
           curl -fsSL "$BROWSIE_INSTALL_SH" -o /tmp/install.sh
           PATH=$HOME/shim:$PATH sh /tmp/install.sh
-      - name: The sample task and its live screen
-        run: |
-          uvx playwright install chromium
-          tools/try-install "$(~/.browsie/linux sh -c 'cat ~/browsie/.env' | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png --patience 40
       - name: Log out and in again
-        if: "!cancelled()"
         run: |
           vm=$(echo ~/.browsie/lima-*/bin/limactl); $vm stop browsie
           plist=$(ls ~/Library/LaunchAgents/*browsie*.plist)
@@ -66,9 +61,3 @@ jobs:
           ~/.browsie/admin doctor || true
           ~/.browsie/linux sh -c 'uname -m; uptime; free -m; df -h /; tail -40 ~/browsie/data/start.log' || true
           df -h /
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: sample-apple-silicon
-          path: sample.png
-          if-no-files-found: ignore

@@ -63,7 +63,8 @@ The same `install.sh` on macOS 14 or later sets up a small Ubuntu virtual machin
 - **What sites see**: Chrome on Linux, from your own connection, drawing 3D without the graphics card; on Apple silicon, also an ARM
   processor, which is rare for a Linux computer.
 - **Tried** by [a workflow](../.github/workflows/platforms.yml) on an Intel Mac, and on Linux ARM for the browser image Apple silicon uses.
-  Not tried yet on an Apple silicon Mac from start to end.
+  On an Apple silicon Mac, [another one](../.github/workflows/apple-silicon.yml) tries the install and the start at login, with the
+  Linux emulated by QEMU (that machine cannot virtualize). Not tried yet: Apple's own virtual machine, and a task from start to end.
 
 ## One podman storage per user, one run folder
 
