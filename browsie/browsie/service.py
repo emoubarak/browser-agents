@@ -1296,7 +1296,7 @@ _COOKIE_KEYS = ("name", "value", "domain", "path", "secure", "httpOnly", "sameSi
                 "sourcePort", "partitionKey")
 
 
-IGNORED_RX = re.compile(r"\bskipped(?: on \S+)?: the task goes on|\bskipped by you\b|\bignorée\b")   # what a status event says when « Skip » was chosen (English now, French in older rows)
+IGNORED_RX = re.compile(r"\bskipped(?: on \S+)?: the task (?:goes on|ends)|\bskipped by you\b|\bignorée\b")   # what a status event says when « Skip » was chosen (English now, French in older rows)
 DONE_BY_HAND_RX = re.compile(r"done by hand|faite à la main", re.I)   # what « C'est fait » writes in the status event (English now, French in older rows)
 
 

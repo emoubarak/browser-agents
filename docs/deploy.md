@@ -36,8 +36,8 @@
 
 `Browsie-Setup.exe`, `browsie.deb` (Ubuntu, Debian, Mint) and `browsie.rpm` (Fedora) add an icon. Its first click runs the same script as
 the command, in a window that shows where it is; the next ones open the app, signed in (`admin open`). They hold no copy of
-Browsie: a new package is needed only when `packaging/` or an install script changes. They are not in a release yet: each run of the
-workflow below keeps the files it built.
+Browsie: a new package is needed only when `packaging/` or an install script changes. They are in the
+[latest release](https://github.com/mahdidaemon/browsie/releases/latest); pushing a tag `v*` builds, tries and publishes them.
 
 - **Built and clicked** by [a workflow](../.github/workflows/packages.yml): Ubuntu 24.04 from the icon to the open app, Fedora for the
   install alone. `Browsie-Setup.exe` was tried by hand on a new Windows 11, restart included.

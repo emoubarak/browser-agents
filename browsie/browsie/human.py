@@ -3,7 +3,8 @@ a login, captcha, 2FA or blocked page done by hand or skipped, a final click don
 
 Every one of them puts a pilot back on the task, so it never stays « en cours » with nobody driving it: its harness is asked
 again (the task's engine, else the instance's default), or, when a run is still finishing its turn, told to go on at
-the end of it (a follow-up). Ending a task is a wish (`wish='termine'`): the host ends it the normal way (cookies kept,
+the end of it (a follow-up). « Skip » on a task that is only a sign-in ends the task instead: no pilot is put
+back on it. Ending a task is a wish (`wish='termine'`): the host ends it the normal way (cookies kept,
 browser copy released, phone told), so the back-office, which runs nothing, can ask for it too."""
 import re
 import time
@@ -139,8 +140,21 @@ def _end_sample(con, tid: int, source: str) -> str:
     return said
 
 
+def _sign_in_only_goal(t) -> bool:
+    """The goal is exactly « Sign in to SITE » / « Log back in to SITE »: without the site it has nothing left to do
+    (a plain task can carry that goal without ever getting a « watch » event)."""
+    try:
+        goal = (t["goal"] or "").strip()
+    except (IndexError, KeyError):
+        return False
+    return bool(re.fullmatch(r"(?:Sign in|Log back in) to \S+", goal))
+
+
 def sign_in_only(con, t) -> bool:
-    """A task that is only « sign in to SITE » (service.reconnect_profile, the bell of a watched account), not given to an AI since."""
+    """A task that is only « sign in to SITE »: either that exact goal, or a reconnect of a watched account
+    (service.reconnect_profile, the bell) not given to an AI since."""
+    if _sign_in_only_goal(t):
+        return True
     return not t["launch"] and bool(con.execute("select 1 from events where task_id=? and kind='watch'", (t["id"],)).fetchone())
 
 
@@ -172,9 +186,11 @@ def ignore(con, tid: int, source: str) -> str:
     site = step_site(t)
     if sign_in_only(con, t):   # nothing but the sign-in was asked: without it nothing is left, and no AI is behind it
         from .service import request_stop
+        why = f"{STEP_FR[t['status']]} skipped{f' on {site}' if site else ''}: the task ends here"
         _give_back(tid)
         con.execute("update tasks set result=iif(result='', ?, result) where id=?",
                     (f"You did not sign in{f' to {site}' if site else ''}.", tid))
+        db.add_event(con, tid, "status", f"annulee {why} (from {source_label(source)})")
         request_stop(con, tid, source)
         return f"Not signed in{f' to {site}' if site else ''}. The task is ending."
     if site:
@@ -256,7 +272,9 @@ def actions(t, site: str = "") -> dict:
     shows the result to copy instead of the tab."""
     status, on = t["status"], f"on {site}" if site else "on the site"
     out = {"todo": "", "done": "", "confirm": "", "skip": status in db.NEEDS_HUMAN, "back": status in db.NEEDS_HUMAN,
-           "skip_confirm": "The task goes on without this site: what was to be done there will not be done.",
+           "skip_confirm": ("This task only asks for this sign-in: skipping it ends the task."
+                            if _sign_in_only_goal(t) else
+                            "The task goes on without this site: what was to be done there will not be done."),
            "back_hint": "What is wrong or what is left to do (e.g. “use the Google account instead”)"}
     out["reasons"] = REASONS.get(status, [])
     out["click"] = final_click(t) if status == "a_valider" else ""

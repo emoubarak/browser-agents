@@ -18,13 +18,21 @@ Browsie gives your AI its own browsers, signed in to the sites you choose, on yo
 
 ## Install
 
-On Linux or a Mac, one command:
+| | Download, then open it |
+|---|---|
+| **Windows 11** (64-bit Intel or AMD) | [Browsie-Setup.exe](https://github.com/mahdidaemon/browsie/releases/latest/download/Browsie-Setup.exe) |
+| **Ubuntu, Debian, Mint** | [browsie.deb](https://github.com/mahdidaemon/browsie/releases/latest/download/browsie.deb) |
+| **Fedora** | [browsie.rpm](https://github.com/mahdidaemon/browsie/releases/latest/download/browsie.rpm) |
+
+The first opening finishes the setup in a window that shows where it is. The Windows file is not signed yet, so Windows warns about an unknown publisher: **More info**, then **Run anyway**.
+
+Prefer a command? On Linux or a Mac:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh | sh
 ```
 
-On Windows 11 (64-bit Intel or AMD), in PowerShell:
+On Windows 11, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.ps1 | iex
@@ -82,7 +90,7 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 1. You ask, in one sentence.
 2. The AI works in a copy of your agent's browser, already signed in.
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
-4. You tap **I'm signed in**, or **Done**. It carries on, and ends with a receipt and the files it downloaded.
+4. You tap **I'm signed in**, or **Done**. It carries on, and ends with a receipt and the files it downloaded. On a task that only asks you to sign in, **Skip** ends that task.
 
 By default, each task runs in a throwaway copy of the agent's browser, in its own container. Only sign-ins go back to the agent: the ones you did by hand, and the ones a site renewed along the way.
 
@@ -152,6 +160,15 @@ They run offline, in about five minutes.
 [Models and agents](docs/engines.md) · [Phone, servers, backups](docs/deploy.md) · [Rules and data](docs/policy.md) · [Reading many pages at once](docs/proxy.md) · [Full reference](docs/operations.md) · [Four real bugs, from symptom to fix](docs/engineering-notes.md) · [Contributing](CONTRIBUTING.md)
 
 The visual documentation is in the app, at `/docs`.
+
+## Code signing policy
+
+The Windows installer is not signed yet. We are applying for free code signing provided by [SignPath.io](https://about.signpath.io/), with a certificate by [SignPath Foundation](https://signpath.org/).
+
+- Committer, reviewer and approver: [mahdidaemon](https://github.com/mahdidaemon). Every signature is approved by hand.
+- Only files built from this repository by [its public workflow](.github/workflows/packages.yml) are signed.
+- Privacy: [Data sources](#data-sources) says what leaves your computer, and to whom.
+- Uninstalling: [the packages](docs/deploy.md#the-packages-an-icon-instead-of-a-command).
 
 ## License
 
