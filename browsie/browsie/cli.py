@@ -3022,6 +3022,10 @@ def main() -> None:
     a = p.parse_args()
     agent_gate(a)
     own_task_only(a)
+    # a script that knows a browser by its old name still finds it; never to delete or rename one: those need its name of today
+    held = "identity" if getattr(a, "identity", None) else "name" if a.cmd == "profile" and a.action in ("start", "stop", "export") and a.name else ""
+    if held:
+        setattr(a, held, service.now_called(db.connect(), getattr(a, held)))
     {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "open": cmd_open, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
      "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,

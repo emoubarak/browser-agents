@@ -289,7 +289,7 @@ def tasks(
             where, params = [], []
             if identity:
                 where.append("identity = ?")
-                params.append(identity.strip().lower())
+                params.append(service.now_called(c, identity.strip().lower()))
             if client is not None:   # every browser of that label
                 mine = [r["name"] for r in c.execute("select * from identities where parent is null") if service.client_of(r).lower() == client.strip().lower()]
                 where.append(f"identity in ({','.join('?' * len(mine))})")

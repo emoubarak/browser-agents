@@ -541,7 +541,8 @@ def _extras(it: dict) -> str:
 
 
 def pick_profile(con, goal: str = "") -> tuple[str, list]:
-    kb = [_btn(_pname(n), "dp", _ref(n)) for n in _profiles(con)]
+    from .logins import told_apart
+    kb = [_btn(told_apart(con, n), "dp", _ref(n)) for n in _profiles(con)]
     return "👤 <b>Who should do it?</b>" + (f"\n<i>{_esc(goal[:300])}</i>" if goal else ""), _rows(*[kb[i:i + 2] for i in range(0, len(kb), 2)], [_btn("A fresh browser", "dp", service.EPHEMERAL)],
                                                [_btn("Cancel", "dc")])
 

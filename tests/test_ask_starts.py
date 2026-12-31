@@ -154,7 +154,7 @@ const src = fs.readFileSync(process.argv[1], 'utf8')
   .replace(/^export /gm, '')
   .replace(/\ninit\(\);\s*$/, '\n');
 const fn = new Function('window', 'document', 'localStorage', 'location', 'history', 'navigator',
-  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen };');
+  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen };');
 const noop = () => ({});
 const el = () => ({ dataset: {}, classList: { contains: () => false, toggle: noop }, addEventListener: noop,
   setAttribute: noop, getAttribute: () => null, querySelectorAll: () => [] });
@@ -170,6 +170,14 @@ h.state.profiles = [{ name: 'browsie' }];
 must(h.renderNewThreadScreen(), ['What should Browsie do?', 'comp-input', 'data-example=', 'data-sample'], ['picker-target', 'New agent', 'Create an agent']);
 h.state.profiles.push({ name: 'pro', client: 'pro' });
 must(h.renderNewThreadScreen(), ['picker-target', 'data-pick-target="pro"'], ['data-pick-target="browsie"']);
+// one line per account, never per browser: two accounts of one site are two lines, with their site
+h.state.profiles.push({ name: 'browsie-2', client: '' });
+h.state.accounts = [{ identity: 'browsie', site: 'clip.test', handle: '@lea', client: '' }, { identity: 'browsie', site: 'mail.test', handle: '', client: '' },
+  { identity: 'browsie-2', site: 'clip.test', handle: '@lea_two', client: '' }];
+must(h.renderNewThreadScreen(), ['<span>@lea</span><span class="picker-hint">clip.test</span>', '<span>@lea_two</span><span class="picker-hint">clip.test</span>', 'data-pick-account="mail.test"'], ['+1', '@lea, mail.test']);
+must(h.renderRoomScreen(), ['@lea_two', 'title="This account"'], ['Its browser']);
+{ const html = h.renderRoomScreen(); if (html.indexOf('@lea_two') > html.indexOf('mail.test')) throw new Error('the accounts of one site are not together'); }
+h.state.profiles.pop(); h.state.accounts = [];
 
 const item = { identity: 'browsie', goal: 'read the prices', missing: [], notes: [], cron: '0 9 * * 1', when: 'every Monday at 09:00' };
 h.state.activeAsk = { id: 7, status: 'prete', text: 'read the prices', plan: { items: [item], note: '' } };

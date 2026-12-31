@@ -370,3 +370,31 @@ def test_a_browser_still_waking_up_is_asked_again_and_is_no_error(con):
     con.execute("update identities set forget='[\"clipfeed.test\"]' where name='browsie'")
     service.sign_out(con, "browsie", 1)   # nobody listens there
     assert con.execute("select forget from identities where name='browsie'").fetchone()[0] == '["clipfeed.test"]'
+
+
+def test_browsie_is_never_offered_twice(con):
+    """31/12/2026: five accounts of one site are five browsers, and the phone listed « Browsie » five times."""
+    from browsie import telegram
+    account(con, "browsie", "clipfeed.test", "@lea_cooks", client="")
+    account(con, "browsie-2", "clipfeed.test", "@lea_travels", client="")
+    account(con, "browsie-2", "other.test", client="")
+    account(con, "paul-bakery", "clipfeed.test", "@paulbakery", client="Paul Bakery")
+    assert [logins.told_apart(con, n) for n in ("browsie", "browsie-2", "paul-bakery")] == ["Browsie", "@lea_travels, other.test", "Paul Bakery"]
+    labels = [b["text"] for row in telegram.pick_profile(con)[1] for b in row]
+    assert labels.count("Browsie") == 1 and "@lea_travels, other.test" in labels
+
+
+def test_an_old_name_still_leads_to_the_browser(con):
+    """31/12/2026: a dozen scripts said « recherche » when its accounts moved to Browsie."""
+    account(con, "browsie", "clipfeed.test", "@lea_cooks", client="")
+    service.note_renamed(con, "older", "recherche")
+    service.note_renamed(con, "recherche", "browsie")
+    for name in ("recherche", "older", "Recherche"):
+        tid = service.add_task(con, name, "read the comments", quiet=True, created_by="backoffice")
+        assert con.execute("select identity from tasks where id=?", (tid,)).fetchone()[0] == "browsie"
+    with pytest.raises(service.Refused):
+        service.delete_profile(con, "recherche")   # an old name never deletes the browser it leads to
+    account(con, "recherche", "other.test", client="")
+    assert service.now_called(con, "recherche") == "recherche"   # one that really has the name wins
+    with pytest.raises(service.Refused):
+        service.add_task(con, "nobody", "read", quiet=True, created_by="backoffice")

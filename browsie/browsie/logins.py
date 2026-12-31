@@ -71,6 +71,18 @@ def accounts(con) -> list[dict]:
     return sorted(out, key=lambda a: (a["client"].lower(), a["site"], a["handle"].lower()))
 
 
+def told_apart(con, name: str) -> str:
+    """What a button says for a browser. Browsie opens one more for each second account of a site: those are never « Browsie » again and
+    again, but the accounts they are there for."""
+    from . import service
+    shown = service.shown_name(con, name)
+    if name == service.DEFAULT or shown != "Browsie":
+        return shown
+    mine = [a for a in accounts(con) if a["identity"] == name]
+    names = list(dict.fromkeys(a["handle"] or a["site"] for a in sorted(mine, key=lambda a: not a["handle"])))
+    return ", ".join(names[:2]) + (f" +{len(names) - 2}" if len(names) > 2 else "") or shown
+
+
 def _said(word: str, text: str) -> bool:
     return bool(re.search(rf"(?<![\w@.-]){re.escape(word)}(?![\w-]|\.\w)", text, re.I))
 

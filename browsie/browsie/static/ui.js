@@ -80,7 +80,7 @@ const DEFAULT_AGENT = "browsie";   // there from the install: what a request run
 const pname = (n) => {
   if (n === "ephemere") return "A fresh browser";
   const p = state.profiles.find((x) => x.name === n);
-  return n === DEFAULT_AGENT ? "Browsie" : p ? p.client || "Browsie" : String(n || "");
+  return n === DEFAULT_AGENT ? "Browsie" : p?.client || (n ? "Browsie" : "");   // a browser that is gone: its past tasks are Browsie's
 };
 const taskAgent = (t) => (t.launch_engine === "sample" ? "Sample" : pname(t.identity));
 const cleanLabel = (s) => String(s || "").replace(/\s*·\s*/g, " - ");
@@ -244,6 +244,7 @@ const state = {
     shared: false,
     decision: "",
     target: "auto",
+    account: "",   // the site of the account picked: several accounts may live in one browser
     text: "",
   },
   threadReplyText: "",
@@ -1913,7 +1914,7 @@ function renderInboxCard(t) {
       <div class="hc-top">
         <div class="hc-who">
           ${renderOrb(getProfileOrb(t.identity), 28, eff.mood, `${t.identity}-${t.id}`, undercover(t))}
-          <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
+          <button type="button" class="hc-who-btn" data-go-accounts title="Accounts">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
           ${t.quiet ? `<span class="state-chip mut">Quiet</span>` : ""}
         </div>
         <div class="hc-meta">
@@ -2095,13 +2096,16 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
   `;
 }
 
+const bySite = (a, b) => a.site.localeCompare(b.site) || (a.handle || "~").localeCompare(b.handle || "~");
+
 function renderNewTaskComposer(targetProfileName) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
   const undercover = composerUndercover(targetProfileName);
   const others = state.profiles.map((p) => ({ name: p.name, client: p.client, accs: state.accounts.filter((a) => a.identity === p.name) })).filter((p) => p.name !== "ephemere" && (p.accs.length || p.client));
-  const nameOf = (p) => p.accs.map((a) => a.handle || a.site).slice(0, 2).join(", ") + (p.accs.length > 2 ? ` +${p.accs.length - 2}` : "") || p.client;
-  const chosen = others.find((p) => p.name === state.composer.target);
-  const targetLabel = isAuto ? "Any account" : chosen ? nameOf(chosen) : pname(state.composer.target);
+  // one line per account, sites together: the person picks an account, never the browser that holds it
+  const picks = others.flatMap((p) => (p.accs.length ? p.accs : [{ identity: p.name, site: "", handle: "", client: p.client }])).sort(bySite);
+  const chosen = picks.find((a) => a.identity === state.composer.target && a.site === state.composer.account);
+  const targetLabel = isAuto ? "Any account" : chosen ? chosen.handle || chosen.site || chosen.client : pname(state.composer.target);
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
     : isAuto
@@ -2142,9 +2146,9 @@ function renderNewTaskComposer(targetProfileName) {
                     <span>No account</span><span class="picker-hint">a fresh browser</span>
                   </button>
                   <div class="picker-sep"></div>
-                  ${others.map((p) => `
-                    <button type="button" class="picker-opt${state.composer.target === p.name ? " active" : ""}" role="option" data-pick-target="${esc(p.name)}">
-                      <span>${esc(nameOf(p))}</span><span class="picker-hint">${esc(p.client || (p.accs.length === 1 ? p.accs[0].site : ""))}</span>
+                  ${picks.map((a) => `
+                    <button type="button" class="picker-opt${a === chosen ? " active" : ""}" role="option" data-pick-target="${esc(a.identity)}" data-pick-account="${esc(a.site)}">
+                      <span>${esc(a.handle || a.site || a.client)}</span><span class="picker-hint">${esc([a.handle && a.site, (a.handle || a.site) && a.client].filter(Boolean).join(", "))}</span>
                     </button>
                   `).join("")}
                 </div>
@@ -2603,7 +2607,7 @@ function renderThreadScreen() {
             <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(titleOf(t))}</h1>
             <div class="thread-head-who">
               ${receiptIdx < 0 ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
-              <button type="button" class="hc-who-btn" data-jump-agent="${esc(t.identity)}">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
+              <button type="button" class="hc-who-btn" data-go-accounts title="Accounts">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
               <span class="thread-head-meta">${esc(headMeta.join(" · "))}</span>
             </div>
           </div>
@@ -2826,7 +2830,7 @@ function renderRoomScreen() {
     </header>
     <div class="feed-scroll"><div class="feed-inner">
       ${!n ? `<div class="calm-empty"><h3>No account yet</h3><p>You do not have to add one first. Ask for something, and Browsie opens the sign-in page when a site needs it.</p></div>` : ""}
-      ${[mine, ...groups.values()].filter((g) => g.rows.length).map((g) => `
+      ${[mine, ...groups.values()].filter((g) => g.rows.length).map((g) => (g.rows.sort(bySite), `
         <section class="set-card">
           ${g.name || groups.size ? `<div class="set-card-head"><h2>${esc(g.name || "Yours")}</h2></div>` : ""}
           <div class="flat-list">${g.rows.map((a) => {
@@ -2840,12 +2844,12 @@ function renderRoomScreen() {
               <div class="acct-acts">
                 ${label ? `<span class="state-chip ${tone}">${label}</span>` : ""}
                 ${a.site && !["ok", "extra", "said", "leaving"].includes(a.state) ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
-                ${a.handle ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="Change the name or the client" aria-label="Change the name or the client of ${esc(a.handle)}">${icon("edit", "sm")}</button>` : ""}
-                <button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its browser" aria-label="The browser of ${esc(a.handle || a.site || a.identity)}">${icon("tune", "sm")}</button>
+                ${a.site ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="This account" aria-label="Open ${esc(a.handle || a.site)}">${icon("tune", "sm")}</button>`
+                  : `<button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its settings" aria-label="The settings of ${esc(pname(a.identity))}">${icon("tune", "sm")}</button>`}
               </div>
             </div>`;
           }).join("")}</div>
-        </section>`).join("")}
+        </section>`)).join("")}
     </div></div>`;
 }
 
@@ -2861,6 +2865,7 @@ function openAccount(a = null) {
   const others = a ? state.accounts.filter((x) => x.identity === a.identity && x.site !== a.site).map((x) => x.site) : [];
   $("#ac-note").textContent = others.length ? `The client also applies to ${others.join(", ")}: they share a browser.` : "A label to find its tasks. Two clients never share a browser.";
   $("#ac-remove").hidden = !a;
+  $("#ac-more").hidden = !a;
   $("#ac-submit").textContent = a ? "Save" : "Add and sign in";
   showModalClean($("#modal-account"));
   $(a ? "#ac-handle" : "#ac-site").focus();
@@ -4114,6 +4119,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   root.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
     if (state.composer.target !== b.dataset.pickTarget) state.composer.sites = "";
     state.composer.target = b.dataset.pickTarget;
+    state.composer.account = b.dataset.pickAccount || "";
     closeAllPickers();
     if (state.screen === "new") syncHash();
     render();
@@ -4346,6 +4352,7 @@ function bindStageEvents() {
   $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
 
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
+  stage.querySelectorAll("[data-go-accounts]").forEach((b) => b.addEventListener("click", () => $("#nav-room")?.click()));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
   stage.querySelectorAll("[data-open-approvals]").forEach((b) => b.addEventListener("click", async () => {
     state.settingsTab = "general";
@@ -5132,6 +5139,8 @@ function init() {
 
   $("#form-account").addEventListener("submit", saveAccount);
   $("#ac-remove").addEventListener("click", removeAccount);
+  $("#ac-login").addEventListener("click", () => { const a = accountEdited; $("#modal-account").close(); openReconnect(a.identity, a.site, { screen: state.screen, agent: null }); });
+  $("#ac-advanced").addEventListener("click", () => { const a = accountEdited; $("#modal-account").close(); openAgent(a.identity, "sites"); });
 
   document.addEventListener("click", closeAllPickers);
   document.addEventListener("pointerdown", () => { pointerDown = true; }, true);

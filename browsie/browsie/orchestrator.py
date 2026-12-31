@@ -318,11 +318,12 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         ident = str(t.get("profile") or "").strip().lower()
         if ident and ident not in (service.EPHEMERAL, service.DEFAULT):
             row = con.execute("select 1 from identities where name=? and parent is null and desired != 'deleted'",
-                              (ident,)).fetchone()
+                              (service.now_called(con, ident),)).fetchone()
             if not row:
                 notes.append(f"unknown profile \"{ident}\"")
                 ident = ""
         told = bool(ident) and (ident == service.EPHEMERAL or names_agent(text or goal, ident))
+        ident = service.now_called(con, ident)
         if not ident and defaults.get("identity"):
             ident, told = defaults["identity"], True
             notes.append(f"profile not given: {ident}, as in the form")

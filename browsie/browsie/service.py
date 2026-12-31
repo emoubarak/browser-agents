@@ -180,6 +180,20 @@ def ensure_default(con) -> None:
         con.rollback()
 
 
+def now_called(con, name: str) -> str:
+    """The browser an old name leads to: scripts and notes keep the name they knew after a rename, or once its accounts moved to another
+    browser (meta `renamed`: {old: new}). A browser that really has this name always wins."""
+    if not name or con.execute("select 1 from identities where name=?", (name,)).fetchone():
+        return name
+    return ((db.get_meta(con).get("renamed") or {}).get("value") or {}).get(name, name)
+
+
+def note_renamed(con, old: str, new: str) -> None:
+    """`old` leads to `new` from now on, and so does every name that led to `old`. Commits."""
+    names = (db.get_meta(con).get("renamed") or {}).get("value") or {}
+    db.set_meta(con, "renamed", {k: v for k, v in {**{k: new if v == old else v for k, v in names.items()}, old: new}.items() if k != v})
+
+
 def is_builtin(con, name: str) -> bool:
     """The default agent we made: it keeps its name and stays. An agent someone called `browsie` before there was one is theirs."""
     return name == DEFAULT and bool(con.execute("select 1 from meta where key='default_agent'").fetchone())
@@ -197,7 +211,7 @@ def shown_name(con, name: str) -> str:
     if name == EPHEMERAL:
         return "A fresh browser"
     r = con.execute("select name, client from identities where name=?", (name,)).fetchone()
-    return (client_of(r) or "Browsie") if r else ("Browsie" if name == DEFAULT else name)
+    return (client_of(r) if r else "") or "Browsie"
 
 
 def set_client(con, name: str, client: str) -> str:
@@ -824,7 +838,7 @@ def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shar
     from .autopilot import normalize_sites
     from . import egress as eg
     depth = _depth(depth)
-    identity = (identity or "").strip().lower()
+    identity = now_called(con, (identity or "").strip().lower())
     egress = "proxy" if proxy else eg.check_wish(egress) or eg.default_wish(con, identity)
     proxy = egress == "proxy"
     if identity == EPHEMERAL:
@@ -942,7 +956,7 @@ def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | 
     from . import schedule
     from .autopilot import normalize_sites
     from . import egress as eg
-    identity = (identity or "").strip().lower()
+    identity = now_called(con, (identity or "").strip().lower())
     goal = (goal or "").strip()
     cron = (cron or "").strip()
     if identity == DEFAULT:

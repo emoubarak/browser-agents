@@ -153,6 +153,7 @@ def test_fresh_cookies_add_and_extend_only():
 def test_rename_profile_moves_every_reference(tmpdb, tmp_path, monkeypatch):
     from browsie import reconciler
     monkeypatch.setattr(reconciler, "PROFILES_DIR", tmp_path / "profiles")
+    monkeypatch.setattr(reconciler, "SWEEP_FLAG", tmp_path / "sweep.pending")   # no data/ in a fresh copy
     (tmp_path / "profiles" / "old").mkdir(parents=True)
     service.create_profile(tmpdb, "old")
     service.create_profile(tmpdb, "taken")
@@ -172,3 +173,4 @@ def test_rename_profile_moves_every_reference(tmpdb, tmp_path, monkeypatch):
     assert tmpdb.execute("select name, rename_to from identities where name='new'").fetchone()[1] == ""
     assert not tmpdb.execute("select 1 from identities where name='old'").fetchone()
     assert (tmp_path / "profiles" / "new").is_dir() and not (tmp_path / "profiles" / "old").exists()
+    assert service.now_called(tmpdb, "old") == "new"   # the scripts that knew it by its old name still find it

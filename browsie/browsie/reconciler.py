@@ -334,6 +334,8 @@ def _rename(con, driver, name: str, new: str) -> None:
                 "update exports set name=? where name=?", "update logins set identity=? where identity=?", "update schedules set identity=? where identity=?"):
         con.execute(sql, (new, name))
     con.commit()
+    from .service import note_renamed
+    note_renamed(con, name, new)
     driver.regenerate(con) if hasattr(driver, "regenerate") else None
     _forget(name)
 
