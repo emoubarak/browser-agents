@@ -5,6 +5,8 @@ name: packages
 on:
   workflow_dispatch:
   push:
+    branches: ["**"]
+    tags: ["v*"]   # a release: the job at the end (paths do not count for a tag)
     paths: [install.sh, install.ps1, "packaging/**", .github/workflows/packages.yml]
 
 permissions:
@@ -35,7 +37,7 @@ jobs:
           printf '#!/bin/sh\necho "$1" >>/tmp/opened\n' | sudo tee /usr/local/bin/xdg-open; sudo chmod +x /usr/local/bin/xdg-open
           Xvfb :9 >/dev/null 2>&1 & export DISPLAY=:9; sleep 2
           click() { rm -f /tmp/opened; since=$(date +%s); gtk-launch browsie; until [ -s /tmp/opened ]; do [ $(($(date +%s) - since)) -lt $1 ] || { ps aux | grep -i browsie; tail -30 ~/browsie/data/start.log; exit 1; }; sleep 0.2; done; echo "opened after $(($(date +%s) - since)) s: $(cut -c1-40 /tmp/opened)"; }
-          export BROWSIE_BRANCH=$GITHUB_REF_NAME
+          export BROWSIE_BRANCH=${{ github.ref_type == 'tag' && 'main' || github.ref_name }}
           click 900   # the first one: in a terminal window, everything to download
           pgrep -af 'browsie --setup'
           curl -s -o /dev/null -w '%{http_code}\n' "$(cat /tmp/opened)" | grep 303   # signed in
@@ -69,3 +71,20 @@ jobs:
           foreach ($f in Get-ChildItem $app\*.ps1) { $e = $null; $null = [Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); if ($e) { throw "$f $e" } }
           Start-Process -Wait "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
           if (Test-Path $icon) { throw 'the icon is still there' }
+
+  release:   # a draft with the files that were just tried; its text is written by hand, then it is published
+    if: github.ref_type == 'tag'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: dist, merge-multiple: true}
+      - run: |
+          [ "$GITHUB_REF_NAME" = "v$VERSION" ]
+          cd dist; ls -l; sha256sum * | tee SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" * -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME"

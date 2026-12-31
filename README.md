@@ -18,13 +18,21 @@ Browsie gives your AI its own browsers, signed in to the sites you choose, on yo
 
 ## Install
 
-On Linux or a Mac, one command:
+| | Download, then open it |
+|---|---|
+| **Windows 11** (64-bit Intel or AMD) | [Browsie-Setup.exe](https://github.com/mahdidaemon/browsie/releases/latest/download/Browsie-Setup.exe) |
+| **Ubuntu, Debian, Mint** | [browsie.deb](https://github.com/mahdidaemon/browsie/releases/latest/download/browsie.deb) |
+| **Fedora** | [browsie.rpm](https://github.com/mahdidaemon/browsie/releases/latest/download/browsie.rpm) |
+
+The first opening finishes the setup in a window that shows where it is. The Windows file is not signed yet, so Windows warns about an unknown publisher: **More info**, then **Run anyway**.
+
+Prefer a command? On Linux or a Mac:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.sh | sh
 ```
 
-On Windows 11 (64-bit Intel or AMD), in PowerShell:
+On Windows 11, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/mahdidaemon/browsie/main/install.ps1 | iex
@@ -152,6 +160,15 @@ They run offline, in about five minutes.
 [Models and agents](docs/engines.md) · [Phone, servers, backups](docs/deploy.md) · [Rules and data](docs/policy.md) · [Reading many pages at once](docs/proxy.md) · [Full reference](docs/operations.md) · [Four real bugs, from symptom to fix](docs/engineering-notes.md) · [Contributing](CONTRIBUTING.md)
 
 The visual documentation is in the app, at `/docs`.
+
+## Code signing policy
+
+The Windows installer is not signed yet. We are applying for free code signing provided by [SignPath.io](https://about.signpath.io/), with a certificate by [SignPath Foundation](https://signpath.org/).
+
+- Committer, reviewer and approver: [mahdidaemon](https://github.com/mahdidaemon). Every signature is approved by hand.
+- Only files built from this repository by [its public workflow](.github/workflows/packages.yml) are signed.
+- Privacy: [Data sources](#data-sources) says what leaves your computer, and to whom.
+- Uninstalling: [the packages](docs/deploy.md#the-packages-an-icon-instead-of-a-command).
 
 ## License
 
