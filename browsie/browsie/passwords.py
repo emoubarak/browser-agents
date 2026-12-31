@@ -54,7 +54,7 @@ def _spans(text: str) -> list[tuple[int, int]]:
 
 def find(text: str) -> list[str]:
     """The passwords a person wrote in these words, longest first."""
-    return sorted({text[a:b] for a, b in _spans(text or "")}, key=len, reverse=True)
+    return sorted({text[a:b] for a, b in _spans(text or "")}, key=lambda w: (-len(w), w))
 
 
 def without(text: str, secrets: list[str]) -> str:
