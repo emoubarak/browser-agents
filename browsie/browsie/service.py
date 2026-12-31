@@ -185,6 +185,21 @@ def is_builtin(con, name: str) -> bool:
     return name == DEFAULT and bool(con.execute("select 1 from meta where key='default_agent'").fetchone())
 
 
+def client_of(row) -> str:
+    """Who a browser is for, as shown: the label the person gave it. An agent made before accounts existed has its own name for label."""
+    if row["name"] in (DEFAULT, EPHEMERAL):
+        return row["client"] or ""
+    return row["name"] if row["client"] is None else row["client"]
+
+
+def set_client(con, name: str, client: str) -> str:
+    client = re.sub(r"\s+", " ", client or "").strip()[:40]
+    if not con.execute("update identities set client=? where name=? and parent is null", (client, name)).rowcount:
+        raise Refused(f"unknown profile: {name!r}")
+    con.commit()
+    return client
+
+
 def list_profiles(con) -> list[dict]:
     out, learned = [], learned_login_cookies()
     learned_at = login_cookies_learned_at()   # a sleeping profile read before that says nothing about the site: not « logged out »
@@ -210,6 +225,7 @@ def list_profiles(con) -> list[dict]:
         read_at = p.pop("sites_at", None) or 0
         stale = {s for s, at in learned_at.items() if at >= read_at}
         p["builtin"] = is_builtin(con, r["name"])
+        p["client"] = client_of(r)
         p["account_status"] = account_status(p["accounts"], p["sites"], {s: n for s, n in learned.items() if s not in stale})
         signed = p.pop("signed", None)
         for a in p["account_status"]:

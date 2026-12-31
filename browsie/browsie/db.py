@@ -93,6 +93,9 @@ create table if not exists identities (
   used_at real,                                -- last use of its own browser (a wake, a command on it, a viewer, a start)
   sites_at real,                               -- when `sites` was last read from its browser (never while it sleeps)
   lang text not null default '');              -- its browser's language, fr-FR (runtime.identity_lang), kept for its life
+create table if not exists logins (          -- the @ of an account: one per browser and site (logins.py)
+  identity text not null, site text not null, handle text not null, source text not null default 'page',   -- page | said | human
+  updated_at real not null, primary key (identity, site));
 create table if not exists tasks (
   id integer primary key autoincrement, identity text not null references identities(name),
   goal text not null, status text not null default 'en_attente', detail text not null default '',
@@ -177,6 +180,7 @@ MIGRATIONS = {
                    "lang": "text not null default ''",
                    "signed": "text",   # JSON: the sites this profile was ever signed in to; null on a profile older than 2026-12-30: not known
                    "appearance": "text not null default '{}'",
+                   "client": "text",   # the label of who it is for (service.client_of): null = an agent made before accounts, '' = nobody
                    "egress": "text not null default ''",   # the way out of its tasks (egress.CHOICES); '' = what Settings says
                    "write_back": "text not null default 'handoff'"},   # handoff | always: when a task's copy renews the profile's cookies (#145)
     "tasks": {"worker": "text", "shared": "integer not null default 0", "sites": "text not null default '[]'",

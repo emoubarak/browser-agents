@@ -536,3 +536,17 @@ def test_another_account_is_never_signed_for(page, world):
     sign(con, tid)
     assert js("window.sent") == [] and con.execute("select outcome from signatures").fetchone()[0] == "changed"
     assert signing.shown(row(con, tid))["who"] == "@mehdi"   # shown again, with the account it has now
+
+
+def test_the_wrong_account_is_never_signed_from_the_list(page, world, monkeypatch):
+    from browsie import logins
+    con, _ = world
+    tid, js = page()
+    js("document.body.insertAdjacentHTML('afterbegin', '<header><span>Signed in as @lea_cooks</span></header>')")
+    monkeypatch.setattr(service, "site_of", lambda url: "clipfeed.test")
+    logins.note(con, "demo", "clipfeed.test", "@lea_laughs", "said")
+    why = signing.prepare(con, tid)
+    con.commit()
+    assert "signed in as @lea_cooks, not @lea_laughs" in why and not row(con, tid)["seal"]
+    logins.note(con, "demo", "clipfeed.test", "@lea_cooks", "human")
+    assert signing.prepare(con, tid) == "" and signing.shown(row(con, tid))["who"] == "@lea_cooks"

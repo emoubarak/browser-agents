@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 
 from . import db
 from .service import Refused, source_label
+from .who import WHO_JS
 
 PENDING = ("sign", "retype")
 STALE_S = 240          # a `pressing` older than this has lost its process (the machine restarted under it)
@@ -146,17 +147,6 @@ def _look_js() -> str:
   if (beyond) { const find = (r) => r.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) find(e.shadowRoot);
     if (heads.length < 12 && e.matches('h1, h2, h3, [role=heading], header') && outside(e)) { const t = flat((e.innerText || '').split('\n').find((x) => x.trim())).slice(0, 120);
       if (t && !heads.includes(t)) heads.push(t); } }); find(document); }
-  // The account the site is logged in as, only where a site says it itself: X's switcher, a page's own tag, a button whose label opens
-  // with « Google Account: », « Signed in as ». An @name elsewhere may be the one you write to. Two different ones, or none: nothing is claimed.
-  const who = new Set(), tag = document.querySelector('meta[name=user-login], meta[name="octolytics-actor-login"]');
-  if (tag && tag.content) who.add('@' + tag.content.replace(/^@/, ''));
-  const account = (r) => r.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) account(e.shadowRoot);
-    if (base && base !== document.body && within(base, e)) return;
-    if (e.matches('[data-testid="SideNav_AccountSwitcher_Button"] [data-testid^="UserAvatar-Container-"]')) who.add('@' + e.dataset.testid.slice(21));
-    if (!e.matches('button, a, [role=button]')) return;
-    const m = flat(e.getAttribute('aria-label') || e.title).match(/^(?:google account|compte google|(?:signed|logged) in as|connecté(?:e|\(e\))? en tant que)\b.*?([\w.+-]+@[\w-]+(?:\.[\w-]+)+|@[\w.]{2,40})/i);
-    if (m) who.add(m[1]); });
-  if (!who.size) account(document);
   const seen = (r) => r.querySelectorAll('*').forEach((e) => { const b = e.getBoundingClientRect(), vis = b.width > 0 && b.height > 0;
     if (e.matches(D) && vis) dialogs.push(flat(e.innerText).slice(0, 300));
     if (e.matches('input[type=checkbox], input[type=radio], [role=checkbox], [role=radio], [role=switch]') && (within(root, e) || (beyond && (e.checked || e.getAttribute('aria-checked') === 'true') && outside(e))))
@@ -165,7 +155,7 @@ def _look_js() -> str:
       media.push([e.tagName.toLowerCase(), (e.currentSrc || e.src || '').slice(0, 200)]);
     if (e.shadowRoot) seen(e.shadowRoot); }); seen(document);
   return {button: flat(btn.innerText || btn.getAttribute('aria-label') || btn.value || btn.title).slice(0, 300), url: location.href,
-    title: document.title, fields, boxes, media, dialogs, lists, beyond, who: who.size === 1 ? [...who][0].slice(0, 80) : '', marked: (heads.join('\n') + '\n' + said).slice(0, 21000),
+    title: document.title, fields, boxes, media, dialogs, lists, beyond, who: """ + WHO_JS + r"""(base), marked: (heads.join('\n') + '\n' + said).slice(0, 21000),
     text: (heads.join('\n') + '\n' + said).replace(/\u0001/g, '').slice(0, 20000)}; }"""
 
 
@@ -299,6 +289,11 @@ def _shoot(c, tid: int) -> str:
 
 def _seal(con, t, c) -> dict:
     _oid, seen = look(c, t["final_click"])
+    from . import logins, service
+    site = service.site_of(seen["url"])
+    due = logins.wrong_account(con, t["identity"], site, seen.get("who") or "")
+    if due:   # never signed from the list as somebody else
+        raise NoSign(f"{site} is signed in as {seen['who']}, not {due}")
     again = con.execute("select 1 from signatures where task_id=? and outcome='unsure'", (t["id"],)).fetchone()
     p = {**preview(seen, t["typed"], bool(again)), "shot": _shoot(c, t["id"])}
     con.execute("update tasks set seal=? where id=?", (json.dumps(p, ensure_ascii=False), t["id"]))

@@ -331,7 +331,7 @@ def _rename(con, driver, name: str, new: str) -> None:
         (WORKSPACES / name).rename(WORKSPACES / new)
     for sql in ("update identities set name=?, rename_to='' where name=?", "update identities set parent=? where parent=?",
                 "update tasks set identity=? where identity=?", "update tasks set worker=? where worker=?", "update tasks set spare=? where spare=?",
-                "update exports set name=? where name=?"):
+                "update exports set name=? where name=?", "update logins set identity=? where identity=?", "update schedules set identity=? where identity=?"):
         con.execute(sql, (new, name))
     con.commit()
     driver.regenerate(con) if hasattr(driver, "regenerate") else None
@@ -358,6 +358,7 @@ def _reconcile_locked() -> None:
                 if row["desired"] == "deleted":
                     driver.remove(name, bool(row["purge"]))
                     con.execute("delete from identities where name=?", (name,))
+                    con.execute("delete from logins where identity=?", (name,))
                     driver.regenerate(con) if hasattr(driver, "regenerate") else None
                     _forget(name)
                 elif row["desired"] == "running":

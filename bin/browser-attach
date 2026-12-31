@@ -2007,6 +2007,26 @@ def pdf_text(data):
     return re.sub(r"\n{3,}", "\n\n", text).strip(), pages, None
 
 
+def signed_in_as(session):
+    """The account the page says it is signed in as (browsie/who.py, loaded as final_words is), '' when it does not say. Never fails a read."""
+    global _WHO_JS
+    try:
+        if _WHO_JS is None:
+            pkg = str(Path(__file__).resolve().parent.parent / "browsie")
+            sys.path.insert(0, pkg)
+            try:
+                from browsie.who import WHO_JS
+            finally:
+                sys.path.remove(pkg)
+            _WHO_JS = WHO_JS
+        return str(evaluate(session, f"{_WHO_JS}(null)") or "")
+    except Exception:
+        return ""
+
+
+_WHO_JS = None
+
+
 def read_pdf(session, text_chars):
     """What `admin read` gives for a tab that shows a PDF: {"text": ..., "pdf": {...}}, never silent about it."""
     info = {"extracted": False}
@@ -2147,6 +2167,8 @@ def read_once(a, session, url, n, egress=None, rotate=None, budget=None):
             text = pdf["text"]
             rec["pdf"] = pdf["pdf"]
         rec.update(final_url=page["url"], title=page["title"], needs=needs, text=text)
+        if not doc and not needs and not egress and (who := signed_in_as(session)):   # undercover has no account to show
+            rec["signed_in_as"] = who
         if rotate and needs in ("blocked", "captcha"):   # refused with every allowed swap spent (0: none): said, #70
             rec["rotations_max"] = limit
         if a.links is not None:

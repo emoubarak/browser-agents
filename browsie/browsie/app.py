@@ -266,11 +266,12 @@ def tasks(
     quiet: str = "",
     q: str = "",
     before_id: int | None = None,
+    client: str | None = None,
 ):
     c = con()
     try:
         lim = max(1, min(limit, 500))
-        filtered = any((identity, status, quiet != "", q, before_id is not None))
+        filtered = any((identity, status, quiet != "", q, before_id is not None, client is not None))
         if not filtered:
             sql = (_TASK_COLS +
                    "where id in (select id from tasks order by id desc limit ?) "
@@ -281,6 +282,10 @@ def tasks(
             if identity:
                 where.append("identity = ?")
                 params.append(identity.strip().lower())
+            if client is not None:   # every browser of that label
+                mine = [r["name"] for r in c.execute("select * from identities where parent is null") if service.client_of(r).lower() == client.strip().lower()]
+                where.append(f"identity in ({','.join('?' * len(mine))})")
+                params.extend(mine)
             if status:
                 st = status.strip().lower()
                 if st == "active":
@@ -743,6 +748,73 @@ def create_from_ask(aid: int):
     from . import orchestrator
     created = refused(orchestrator.create, aid, "the back-office")
     return {"created": created, "message": orchestrator.created_fr(created)}
+
+
+class PickAccount(BaseModel):
+    item: int = 0
+    identity: str
+
+
+@app.post("/api/asks/{aid}/account")
+def pick_ask_account(aid: int, body: PickAccount):
+    """The person's answer to « which account? »: a request that could start by itself starts on this tap."""
+    from . import orchestrator
+    a = refused(orchestrator.choose_account, aid, body.item, body.identity)
+    if a["defaults"].get("go") and orchestrator.plain(a["plan"], a["text"]):
+        refused(orchestrator.create, aid, "the back-office")
+        a = refused(orchestrator.get, aid)
+    return a
+
+
+@app.get("/api/accounts")
+def accounts():
+    from . import logins
+    c = con()
+    try:
+        return logins.accounts(c)
+    finally:
+        c.close()
+
+
+class NewAccount(BaseModel):
+    site: str
+    handle: str = ""
+    client: str = ""
+
+
+@app.post("/api/accounts", status_code=201)
+def add_account(body: NewAccount):
+    from . import logins
+    return refused(logins.add, body.site, body.handle, body.client)
+
+
+class ClientLabel(BaseModel):
+    client: str
+
+
+@app.put("/api/profiles/{name}/client")
+def set_client(name: str, body: ClientLabel):
+    return {"client": refused(service.set_client, name, body.client)}
+
+
+class AccountName(BaseModel):
+    handle: str
+
+
+@app.put("/api/accounts/{identity}/{site}")
+def name_account(identity: str, site: str, body: AccountName):
+    """The @ of an account, written by the person: no page changes it afterwards."""
+    from . import logins
+    c = con()
+    try:
+        if not any(a["identity"] == identity and a["site"] == site for a in logins.accounts(c)):
+            raise HTTPException(404, "unknown account")
+        if not logins.note(c, identity, site, body.handle, "human"):
+            raise HTTPException(400, "write the name of the account, for example @lea")
+        c.commit()
+        return {"identity": identity, "site": site, "handle": logins.clean(body.handle)}
+    finally:
+        c.close()
 
 
 @app.post("/api/asks/{aid}/as-written", status_code=201)

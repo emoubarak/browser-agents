@@ -983,6 +983,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
                    **({"wait_for_missed": True} if p.get("wait_for_missed") else {}),
                    **({"refused": p["refused"]} if p.get("refused") else {}), **({"retries": p["retries"]} if p.get("retries") else {}),
                    **({"print": _print(p["text"])} if p.get("text") else {}),
+                   **({"who": p["signed_in_as"]} if p.get("signed_in_as") else {}),
                    **({"pdf": p["pdf"]} if p.get("pdf") else {}),
                    **({"lane": p.get("lane"), "ip": p.get("ip")} if many else {})}
                   for p in pages],
@@ -992,6 +993,9 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
         "side": "proxy" if ident["proxy"] else "home",   # undercover, or with the account's browser (the task's page counts them)
         "ips": [end["egress"]] if isinstance(end.get("egress"), str) else end.get("egress") or [],
         **({"lanes": end["contexts"], "ips": len(end.get("egress") or [])} if many else {})}, ensure_ascii=False))
+    wrong = note_accounts(con, tid, pages)
+    if wrong:
+        end["wrong_account"] = wrong
     con.commit()
     if isinstance(end.get("egress"), str) and end.get("egress_home") is not None:   # one browser: its measured exit IP (#67)
         egress.note_measured(con, tid, ident, end["egress"], bool(end["egress_home"]))
@@ -1043,6 +1047,24 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
     if scout:   # one page only: it was the scout
         _scouted(con, tid, scout, pages, end)
     return pages, end
+
+
+def note_accounts(con, tid: int, pages: list[dict]) -> str:
+    """The @ the pages show goes to their account; what to say when it is not the one this task is for. The caller commits."""
+    from . import logins
+    said, identity = "", get_task(con, tid)["identity"]
+    for p in pages:
+        who = p.get("signed_in_as") or ""
+        site = service.site_of(p.get("final_url") or p.get("url") or "")
+        if not who or not site:
+            continue
+        due = logins.wrong_account(con, identity, site, who)
+        if due:
+            said = (f"{site} is signed in as {who}, and this task is for {due}: do nothing there. Run `bin/admin task set {tid} login --detail "
+                    f"\"on https://{site}/: sign in as {due}\"` and end your run")
+        elif identity != service.EPHEMERAL:
+            logins.note(con, identity, site, who)
+    return said
 
 
 def _account_sites(con, tid: int, ident) -> set[str]:
@@ -1998,6 +2020,7 @@ def _read(a) -> int:
     saved = shown_kept(con, a.id, folder) + downloaded(con, a.id, 20 if urls and any(IS_FILE in (p.get("error") or "") for p in pages) else 0)
     print(json.dumps({"read": len(pages) - empty - refused + len(cached), "asked": len(a.urls), "empty": empty, "needs": end.get("needs"),
                       **({"refused": refused} if refused else {}), **({"downloaded": saved} if saved else {}),
+                      **({"wrong_account": end["wrong_account"]} if end.get("wrong_account") else {}),
                       **({"same": again} if agent_mode() and not a.click and (again := same_again(con, a.id, pages)) else {}),
                       "ms": round((time.monotonic() - started) * 1000), "error": end.get("error"),
                       **({"cached": len(cached)} if cached else {}), **({"out": where} if where else {}),

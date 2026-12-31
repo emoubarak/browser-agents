@@ -21,7 +21,7 @@ import re
 import threading
 import time
 
-from . import db, depth, provenance, service
+from . import db, depth, logins, provenance, service
 from .service import Refused
 
 HARNESSES = {"api": "Direct OpenRouter call (the fastest)", "claude": "Claude Code (your subscription)",
@@ -321,10 +321,15 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
             if not row:
                 notes.append(f"unknown profile \"{ident}\"")
                 ident = ""
+        told = bool(ident) and (ident == service.EPHEMERAL or names_agent(text or goal, ident))
         if not ident and defaults.get("identity"):
-            ident = defaults["identity"]
+            ident, told = defaults["identity"], True
             notes.append(f"profile not given: {ident}, as in the form")
-        if not ident:   # nobody named one: the agent that is always there, never a question
+        # the account the words mean, read by the code: the model's idea of it only breaks no tie (logins.choose)
+        pick = {} if told else logins.choose(con, goal if len(tasks) > 1 else text or goal)
+        if pick.get("identity"):
+            ident = pick["identity"]
+        elif pick.get("new") or pick.get("choices") or not ident:   # nobody named one: the one that is always there, never a question
             ident = service.DEFAULT
         eng = str(t.get("engine") or "").strip()
         if eng.lower() == "none":
@@ -381,12 +386,31 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
             shared = False
             notes.append("the profile's own browser cannot be used undercover: a blank one is used")
         cron, run_at = _when(t.get("when"), notes)
-        missing = [k for k, v in (("profile", ident), ("goal", goal), ("a proxy in Settings", not no_proxy)) if not v]
+        missing = [k for k, v in (("profile", ident), ("goal", goal), ("a proxy in Settings", not no_proxy), (WHICH, not pick.get("choices"))) if not v]
         items.append({"identity": ident, "goal": goal, "sites": sites, "launch": launch,
                       "launch_label": _elabel(con, launch) if launch else "", "decision": decision, "egress": egress,
                       "depth": level, "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
+                      "account": pick.get("why") or "", "choices": pick.get("choices") or [], "new_account": pick.get("new"),
                       "cron": cron, "run_at": run_at, "when": when_fr(cron, run_at), "notes": notes, "missing": missing})
     return {"items": items, "note": str(raw.get("note") or "").strip()[:400]}
+
+
+WHICH = "which account"   # `missing`, until the person taps one of `choices`
+
+
+def choose_account(con, aid: int, index: int, identity: str) -> dict:
+    """The person's tap on one of the accounts a request could mean."""
+    a = get(con, aid)
+    items = (a["plan"] or {}).get("items") or []
+    if a["status"] != "prete" or not 0 <= index < len(items):
+        raise Refused("this request is not waiting for an answer")
+    it = items[index]
+    if identity not in {c["identity"] for c in it.get("choices") or []}:
+        raise Refused("that account is not one of the choices")
+    it.update(identity=identity, account="chosen", choices=[], missing=[m for m in it["missing"] if m != WHICH])
+    con.execute("update asks set plan=?, updated_at=? where id=? and status='prete'", (json.dumps(a["plan"], ensure_ascii=False), time.time(), aid))
+    con.commit()
+    return get(con, aid)
 
 
 def names_agent(text: str, name: str) -> bool:
@@ -404,7 +428,7 @@ def plain(plan: dict, text: str) -> bool:
     if len(items) != 1 or plan.get("note"):
         return False
     it = items[0]
-    named = it["identity"] in (service.DEFAULT, service.EPHEMERAL) or names_agent(text, it["identity"])
+    named = it["identity"] in (service.DEFAULT, service.EPHEMERAL) or bool(it.get("account")) or names_agent(text, it["identity"])
     return named and not (it["missing"] or it["notes"] or it["cron"] or it["run_at"] or it["shared"])
 
 
@@ -478,6 +502,9 @@ def create_item(con, item: dict, source: str) -> dict:
     """One checked item -> a task (launched when it names an engine) or a schedule. Refused like the form."""
     if item.get("missing"):
         raise Refused(f"still missing: {', '.join(item['missing'])}")
+    if item.get("new_account"):   # its browser is made now, not when the words were read: a cancelled request leaves nothing
+        new = item["new_account"]
+        item = {**item, "identity": logins.space_for(con, new["site"], new.get("handle") or "", new.get("client") or ""), "new_account": None}
     if item.get("launch"):
         from .decision import conflict
         why = conflict(service.engine_lookup(con, item["launch"]), item.get("decision") or "")
