@@ -17,7 +17,7 @@ jobs:
       matrix:
         os: [macos-15-intel, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 80
     env:
       BROWSIE_YES: "1"
       BROWSIE_BRANCH: ${{ github.ref_name }}
@@ -34,7 +34,7 @@ jobs:
         run: |
           read_env() { if [ -x ~/.browsie/linux ]; then ~/.browsie/linux sh -c 'cat ~/browsie/.env'; else cat ~/browsie/.env; fi; }
           uvx playwright install --with-deps chromium
-          tools/try-install "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png
+          tools/try-install "$(read_env | sed -n 's/^BACKOFFICE_PASSWORD=//p')" --shot sample.png --patience 20
       - name: Run it again (update)
         if: "!cancelled()"
         run: curl -fsSL "$BROWSIE_INSTALL_SH" | sh
