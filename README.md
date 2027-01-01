@@ -12,8 +12,8 @@
 Browsie gives your AI its own browsers, signed in to your accounts, on your own computer. You ask in one sentence. It does the clicking, and comes back to you for two things: a step only you can do (a login, a code, a captcha) and the last click before something is posted, sent or bought. Both work from your phone, after [a short setup](docs/deploy.md).
 
 <p align="center">
-  <img src="docs/assets/demo.webp" alt="A task typed in one sentence. A small ball shows the agent at work on the page, until a login stops it. The page opens on the phone, the user signs in and taps Done, and the AI finishes with a table of prices." width="100%">
-  <br><sub>A real run with Claude Sonnet, on a shop made up for this film. The waits are cut.</sub>
+  <img src="docs/assets/demo.webp" alt="Three photos of a desk are dropped in the box with one sentence: sell this desk for 140 EUR. A small ball adds the photos to a listing form and fills it in. The phone shows the exact text, the user approves and confirms, and the listing is online." width="100%">
+  <br><sub>A real run with Claude Haiku, on a marketplace made up for this film: 1 min 14 s, $0.007. The waits are cut.</sub>
 </p>
 
 ## Install
