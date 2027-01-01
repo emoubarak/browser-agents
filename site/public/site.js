@@ -90,6 +90,24 @@
   // another tab is open: the scene waits for its turn
   async function onScreen(stage) { while (!stage.offsetParent) await wait(250); }
 
+  // on a phone the cards come under the page: the scene keeps the room of its tallest moment, so that nothing below it moves
+  function reserve(stage) {
+    var cards = $$(".card", stage), fields = $$("[data-t]", stage), step = stage.dataset.step, tall = 0;
+    function measure() {
+      stage.style.minHeight = ""; if (!stage.offsetParent || innerWidth > 1100) return;
+      var was = cards.map(function (c) { return c.hidden; }), now = fields.map(function (e) { return e.textContent; }); step = stage.dataset.step; tall = 0;
+      fields.forEach(function (e, i) { e.textContent = full[i]; });
+      cards.forEach(function (one) {
+        cards.forEach(function (c) { c.hidden = c !== one; }); stage.dataset.step = one.dataset.card || "work"; tall = Math.max(tall, stage.offsetHeight);
+      });
+      cards.forEach(function (c, i) { c.hidden = was[i]; }); fields.forEach(function (e, i) { e.textContent = now[i]; }); stage.dataset.step = step;
+      stage.style.minHeight = tall + "px";
+    }
+    var full = fields.map(function (e) { return e.textContent; }), width = innerWidth;
+    measure(); document.fonts.ready.then(measure); stage.addEventListener("shown", measure);
+    addEventListener("resize", function () { if (innerWidth !== width) { width = innerWidth; measure(); } });
+  }
+
   var sell = $('[data-scene="sell"]');
   if (sell) (function (stage) {
     var win = $(".win", stage), ball = rider($(".view", stage)), doing = $("[data-doing]", stage), live = $("[data-live]"), shop = $(".shop", stage), run = 0;
@@ -142,6 +160,7 @@
       if (d !== "sure") firstButton(stage);
     });
     stage.addEventListener("shown", ball.again);
+    reserve(stage);
     if (!still) { texts(false); step("ask"); rest(0); }
     first(stage, still ? ready : play);
   })(sell);
@@ -162,6 +181,7 @@
     }
     stage.addEventListener("click", function (e) { if (e.target.closest('[data-do="again"]')) { if (!still) play(); $(".who", stage).focus({ preventScroll: true }); } });
     stage.addEventListener("shown", ball.again);
+    reserve(stage);
     if (!still) step("read"); else rest(0);
     first(stage, still ? function () { rest(0); } : play);
   })(find);
