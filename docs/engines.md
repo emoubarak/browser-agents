@@ -90,8 +90,9 @@ without it the entry is not offered. `LAUNCH_ENGINES` filters it like the others
 
 ### The AI included (Browsie Plus)
 
-For someone who has no AI at all. It is offered only where `BROWSIE_PLUS_URL` names a server; the app is complete
-without it, and a local-only instance never shows it.
+For someone who has no AI at all. A free try, then €12 a month ([terms](https://browsie.dev/terms)). The app is complete
+without it: nothing is asked of its server before you press the button, `BROWSIE_PLUS_URL=` in `.env` takes the button away,
+and a local-only instance never shows it.
 
 - "Use the AI included" on the first screen asks that server for a code (`BROWSIE_PLUS_KEY`, kept in `.env` like any
   other key), puts OpenCode on the computer when it has none (one version, its SHA-256 checked before it is opened) and

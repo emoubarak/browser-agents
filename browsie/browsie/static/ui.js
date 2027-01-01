@@ -4597,7 +4597,7 @@ function renderPlusCard() {
         <div class="set-row-info">
           <div class="set-row-lbl" role="status">${esc(p.busy || (a ? plusLeft(a) : "Try it free, with no account and no card."))}</div>
           ${a ? `<div class="plus-bar" role="img" aria-label="${a.left_percent}% left"><i style="width:${a.left_percent}%"></i></div>` : ""}
-          ${a?.tasks ? `<div class="set-row-help">A month is about ${a.tasks.plus} tasks. A top-up adds about ${a.tasks.topup}, kept until you use them. Long tasks count for more.</div>` : ""}
+          ${a?.tasks ? `<div class="set-row-help">A month is about ${a.tasks.plus} tasks. A top-up adds about ${a.tasks.topup}, kept until you use them. Long tasks count for more. <a href="https://browsie.dev/terms" target="_blank" rel="noopener">Terms</a></div>` : ""}
           ${p.error ? `<div class="set-row-help bad" role="alert">${esc(p.error)}</div>` : ""}
           ${state.plusPaying && p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<div class="set-row-help">The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</div>` : ""}
         </div>

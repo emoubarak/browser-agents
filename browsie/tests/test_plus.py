@@ -64,6 +64,16 @@ def test_nothing_shows_without_a_server(monkeypatch, tmpdb, tmp_path):
     assert "BROWSIE_PLUS_KEY" not in json.dumps(app.get_settings())
 
 
+def test_offered_by_default_and_nothing_leaves_before_the_button(monkeypatch, tmpdb, tmp_path):
+    monkeypatch.delenv("BROWSIE_PLUS_URL", raising=False)
+    monkeypatch.delenv("BROWSIE_PLUS_KEY", raising=False)
+    monkeypatch.setattr(runtime, "load_env", lambda *a, **k: None)
+    monkeypatch.setattr(plus.urllib.request, "urlopen", lambda *a, **k: pytest.fail("asked before the button"))
+    assert plus.url() == plus.SERVER and plus.entry() is None
+    plus.work("look", tmp_path)
+    assert said()["offered"] is True and said()["account"] is None and said()["error"] == ""
+
+
 def test_a_local_only_install_never_uses_it(monkeypatch, server):
     monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)
     assert plus.entry()

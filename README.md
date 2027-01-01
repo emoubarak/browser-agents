@@ -187,6 +187,7 @@ To use the app from your phone, serve it on your private network with Tailscale,
 | Codex, Gemini CLI, any command-line agent | Through the skill, or added in Settings |
 | OpenRouter, or any OpenAI-compatible API | With your key |
 | Ollama, vLLM, llama-swap | On your machine: page text stays there |
+| None yet | One is included: about 20 free tasks, no account, no card, then €12 a month ([terms](https://browsie.dev/terms)) |
 
 **A small, fast model is enough.** Claude Haiku 5.5 at low effort is a good first choice: see [what we measured](docs/engines.md#which-model-is-enough).
 

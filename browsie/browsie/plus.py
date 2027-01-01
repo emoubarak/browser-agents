@@ -1,7 +1,7 @@
 """Browsie Plus: the AI included, for someone who has none (docs/engines.md). The app stays complete without it.
 
 The server holds the key of the AI. This computer holds a code (BROWSIE_PLUS_KEY) that says who still has some of it left. Nothing
-here is offered while BROWSIE_PLUS_URL is empty. The back-office writes a wish; the host asks the server and says what it answered."""
+here leaves this computer before someone presses its button, and an empty BROWSIE_PLUS_URL takes the button away. The back-office writes a wish; the host asks the server and says what it answered."""
 import contextlib
 import hashlib
 import json
@@ -19,6 +19,7 @@ from pathlib import Path
 from .runtime import DATA
 
 KEY = "plus"                       # the « Run with » entry
+SERVER = "https://plus.browsie.dev"   # BROWSIE_PLUS_URL names another one, or none when it is empty
 VAR = "BROWSIE_PLUS_KEY"
 CODE_RX = re.compile(r"brw_[A-Za-z0-9]{32}")
 RECOVERY_RX = re.compile(r"(?i)BROWSIE(-[0-9A-F]{5}){4}")   # written on every invoice
@@ -39,7 +40,7 @@ OPENCODE_SHA = {
 def url() -> str:
     from .runtime import load_env, local_only
     load_env()
-    return "" if local_only() else os.environ.get("BROWSIE_PLUS_URL", "").strip().rstrip("/")
+    return "" if local_only() else os.environ.get("BROWSIE_PLUS_URL", SERVER).strip().rstrip("/")
 
 
 def code() -> str:
