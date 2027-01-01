@@ -21,6 +21,9 @@ what it refuses to do; site terms and local law remain your responsibility.
    tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning it off reaches a
    run under way at its next command. The same switch in Settings (`BYPASS_APPROVALS=1`) is only what a new task starts with: each
    task and schedule keeps its own choice. A launched run cannot turn it on for itself (rule 1’s “My Claude”, with full access to the machine, aside), and words in a request never do.
+   **An AI you connect yourself** (`bin/admin mcp`) is held like a launched run inside Browsie: its own tasks only, no tool that approves, and
+   the switch above only if you turned on “Let it finish without asking” for it (`MCP_FINISH=1`). What its app lets it do outside Browsie is that app's rule.
+   **No task's browser opens Browsie itself**: an AI there could approve its own click. The commands and Chrome both refuse its address.
 3. **Human steps stop and notify.** A login, captcha, 2FA code or blocked page pauses the step: you take over through
    the take-over page (login/captcha/2FA) or decide Skip. Browsie has no captcha solver: it waits a
    few seconds for a check that passes on its own, then hands over to you. Cookies from a hand-off you did may be
@@ -31,7 +34,8 @@ what it refuses to do; site terms and local law remain your responsibility.
    nothing to an LLM: it only loads the pages through the browser. The take-over page's translator sends the visible
    text of the tab you hold to the translation model, only while you hold it; the agent's reads always see the
    original page. Files you add to a task stay on this machine; the AI that runs it opens the pictures, PDFs and texts among them, so
-   their content goes to its provider, and the model that reads your request gets their names only. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
+   their content goes to its provider, and the model that reads your request gets their names only. An AI you connect with `bin/admin mcp` receives the text
+   of the pages it reads and the pictures of the page it asks for, and can take files only from the folders named in Settings. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
    another decision model. A local model keeps the content on your machine
    when every one of these uses is local. Outside services also see this machine's (or the proxy's) public IP address, with
    no page content: api.ipify.org for the address and, with `STEALTH=1`, ipinfo.io or ipwho.is for the time zone.

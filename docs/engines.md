@@ -88,6 +88,20 @@ It receives the skill and the task on stdin (or as `"{prompt}"`), in the instanc
 shell and files are only as safe as its own sandbox, and it reads untrusted pages. `unguarded = true` says you know;
 without it the entry is not offered. `LAUNCH_ENGINES` filters it like the others.
 
+## From an app that speaks MCP
+
+`bin/admin mcp` is an MCP server over stdio, started by the app itself. `bin/admin mcp config` prints what to paste in each one (Settings shows the
+same), `install` writes it for Claude Desktop and Cursor (the file is kept next to it as `.before-browsie`) and prints the command for Claude Code
+and Codex, `uninstall` takes it out. On Windows the command goes through `wsl.exe`, on a Mac through the small Linux.
+
+The AI of the app is the pilot: its tools run the same `admin` commands as a launched run, with the same refusals, and no other model is called.
+`delegate_task` is the exception: it starts a run of Browsie's own AI. It sees only the tasks made from that app, no tool approves, and a last click waits for
+the user in Browsie unless **Let it finish without asking** (`MCP_FINISH=1`) is on and the request asks for it. `upload_files` takes files from
+Downloads, Pictures, Videos and Desktop, or from `MCP_FOLDERS`; on a Mac, files are dropped in the app.
+
+What the page says goes to the AI of that app. The app may give it other tools (a shell, other servers): Browsie does not limit those.
+A server over HTTP does not exist: claude.ai and the phone apps cannot connect.
+
 ## From your own coding agent
 
 The bundled skill (`.claude/skills/browsie/`) follows the open [Agent Skills](https://agentskills.io) format.

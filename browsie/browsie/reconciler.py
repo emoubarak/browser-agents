@@ -742,6 +742,12 @@ def workspaces(con) -> None:
             db.set_meta(con, "config", cfg_sum)
     except Exception as exc:
         print(f"config summary: {exc}", flush=True)
+    try:   # how the person's own AI starts `admin mcp`: paths of the host
+        from .mcp_clients import ways
+        if (db.get_meta(con).get("mcp_ways") or {}).get("value") != (shown := ways()):
+            db.set_meta(con, "mcp_ways", shown)
+    except Exception as exc:
+        print(f"mcp: {exc}", flush=True)
     for name, wanted in con.execute("select name, skills from identities where parent is null and name != ?", (EPHEMERAL,)).fetchall():
         workspace(name)
         try:

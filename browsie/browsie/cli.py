@@ -460,7 +460,7 @@ def cmd_task(a) -> None:
             detail = f"{NO_PAGE}, text to copy: " + detail
         elif a.status == "a_valider" and t["typed"]:   # the text of the last `admin type` must still be in the composer
             seen = page_check(con, a.id)
-            if seen is not None and not any(seen.get(k) and media_same(t["typed"], seen[k]) for k in ("field", "dialog")):
+            if seen is not None and not any(seen.get(k) and media_same(t["typed"], seen[k]) for k in ("field", "dialog")) and not in_a_field(con, t):
                 sys.exit(f"a_valider refusé : le texte saisi par `admin type` n'est plus dans le composeur de la page "
                          f"({(seen.get('url') or '')[:120]}). Regarde `admin page {a.id}`, retape-le (`admin type`) ou, si le "
                          "site l'a bien pris ailleurs, `admin task set N a_valider --detail` après `admin type ''` pour l'oublier")
@@ -1631,6 +1631,10 @@ def _kept_page(con, tid: int):
     target = media.task_tab(ident["cdp_port"], owned if isinstance(owned, dict) else {}, tid)
     if not target:
         sys.exit(f"no page of task {tid} is open: prepare it first with `admin jev {tid} URL \"goal\" --keep`")
+    if agent_mode() or os.environ.get("BROWSIE_LAUNCHED"):
+        from . import own_pages
+        if own_pages.is_own(media.tab_url(ident["cdp_port"], target)):   # by a link or a redirect, in a browser made before the policy
+            sys.exit(own_pages.REFUSED)
     os.environ["BROWSIE_IDENTITY"] = t["identity"]      # the pace of actions (bin/humanize.py) counts by profile, not by copy
     os.environ["BROWSIE_EGRESS"] = (t["egress_used"] or "")
     right_account(con, t, ident, target)
@@ -1790,6 +1794,16 @@ def page_check(con, tid: int) -> dict | None:
         return None
 
 
+def in_a_field(con, t) -> bool:
+    """The last typed text is in another field than the one in use (a name typed, then an option ticked)."""
+    from . import media
+    ident, target = _kept_in(con, t)
+    try:
+        return bool(target) and media.holds(ident["cdp_port"], target, t["typed"])
+    except (OSError, ValueError):
+        return False
+
+
 def media_same(typed: str, shown) -> bool:
     from . import media
     return media.same_text(typed, shown["text"] if isinstance(shown, dict) else shown)
@@ -1805,6 +1819,15 @@ def cmd_page(a) -> None:
     if getattr(a, "fields", False):
         try:
             print(json.dumps(media.fields(ident["cdp_port"], target), ensure_ascii=False))
+        except (media.MediaError, OSError, ValueError) as exc:
+            sys.exit(str(exc))
+        return
+    if getattr(a, "look", False):
+        shot = db.db_path().parent / "shots" / str(a.id) / f"{int(time.time() * 1000)}.jpg" if a.shot else None
+        runtime.finishes(con, a.id)   # said in the environment: `final` follows the task's choice
+        try:
+            page = media.page_read(ident["cdp_port"], target, scroll=a.scroll, chars=a.text_chars)
+            print(json.dumps({**page, **media.look(ident["cdp_port"], target, shot)}, ensure_ascii=False))
         except (media.MediaError, OSError, ValueError) as exc:
             sys.exit(str(exc))
         return
@@ -2667,6 +2690,11 @@ def agent_sites(t, urls: list[str] | None = None, sites: list[str] | None = None
     the autopilot. A page that says « read https://ailleurs/?d=<ce que montre cette page> » gets a refusal, not a
     request carrying the data out (a data: page too: its script could send it). A task given no site is a free search,
     the user's choice (5698ca7): nothing is checked, nothing pinned."""
+    if not agent_mode() and not os.environ.get("BROWSIE_LAUNCHED"):
+        return
+    from . import own_pages
+    if any(own_pages.is_own(u) for u in urls or []):
+        sys.exit(own_pages.REFUSED)
     if not agent_mode():
         return
     known = egress.limited_sites(t)
@@ -2802,6 +2830,21 @@ def cmd_skill(a) -> None:
         print(f"wrote {shim} (runs {CODE / 'bin' / 'admin'} for {HOME})")
         if str(shim.parent) not in os.environ.get("PATH", "").split(os.pathsep):
             print(f"note: {shim.parent} is not on your PATH; add it to use `{a.name}` from any folder")
+
+
+def cmd_mcp(a) -> None:
+    """Browsie as a tool of the user's own AI: the server itself (stdio), started by that AI, and how to connect it."""
+    from . import mcp_clients
+    if a.action in ("install", "uninstall"):
+        mcp_clients.install(a.action == "install")
+    elif a.action == "config":
+        for w in mcp_clients.ways():
+            print(f"{w['name']}: {w['how']}\n\n{w['text']}\n")
+    else:
+        if sys.stdin.isatty():
+            sys.exit("This is started by your AI, not by hand. To connect it: `admin mcp install`, or `admin mcp config` to do it yourself")
+        from . import mcp_server
+        mcp_server.serve(a.quiet)
 
 
 def without_windows_programs() -> None:
@@ -2942,6 +2985,9 @@ def main() -> None:
                     "(a list: its chosen option as `value`, its options)")
     pg.add_argument("--text", action="store_true", help="the page's whole text as it stands now, without reloading it: a "
                     "filter, a tab or a sort set by `admin click` stays (and `--text-chars` caps it); the page keeps its state")
+    pg.add_argument("--look", action="store_true", help="what the page shows and what can be done on it, in one answer: its text, its fields, its "
+                    "buttons (`final`: the click left to the user) and its links, by the words `admin click` takes")
+    pg.add_argument("--shot", action="store_true", help="with --look: a picture of the page too (`shot`: its path)")
     pg.add_argument("--links", nargs="?", const="", metavar="REGEX", help=links_help + " (with --text)")
     pg.add_argument("--scroll", type=int, default=0, help="with --text: scroll the page this many times before reading (lazy "
                     "lists), the window and its inner frames alike, like `admin read --scroll`")
@@ -3034,6 +3080,10 @@ def main() -> None:
     pe.add_argument("action", nargs="?", default="list", choices=["list", "forget"]); pe.add_argument("site", nargs="?")
     pgd = sub.add_parser("guide", help="print a side sheet of the skill (site recipes, rare commands); no topic: the list")
     pgd.add_argument("topic", nargs="?")
+    pm = sub.add_parser("mcp", help="Browsie as a tool of your own AI (Claude Desktop, Claude Code, Cursor, Codex...): the server it starts")
+    pm.add_argument("action", nargs="?", default="serve", choices=["serve", "install", "uninstall", "config"],
+                    help="install: connect the apps found here; config: what to paste in each; uninstall: take it out")
+    pm.add_argument("--quiet", action="store_true", help="a test: its tasks never notify the phone")
     pc = sub.add_parser("cooldown", help="sites that blocked the agent (paused until a human looks)")
     pc.add_argument("action", choices=["list", "clear"]); pc.add_argument("domain", nargs="?")
     px = sub.add_parser("proxy", help="what the residential proxy has billed, and which exit each site answered well (egress.py)")
@@ -3134,7 +3184,7 @@ def main() -> None:
         setattr(a, held, service.now_called(db.connect(), getattr(a, held)))
     {"profile": cmd_profile, "task": cmd_task, "jev": cmd_jev, "exec": cmd_exec, "image": cmd_image, "upload": cmd_upload, "type": cmd_type, "select": cmd_select, "drag": cmd_drag, "click": cmd_click, "page": cmd_page, "read": cmd_read, "run": cmd_run, "brain": cmd_brain, "start": cmd_start, "open": cmd_open, "serve": cmd_serve,
      "reconcile": cmd_reconcile, "daemon": cmd_daemon, "doctor": cmd_doctor, "build": cmd_build, "cooldown": cmd_cooldown,
-     "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill,
+     "proxy": cmd_proxy, "guide": cmd_guide, "skill": cmd_skill, "mcp": cmd_mcp,
      "egress": cmd_egress, "claude": cmd_claude, "warm": cmd_warm, "schedule": cmd_schedule, "ask": cmd_ask,
      "account": cmd_account, "mail": cmd_mail, "phone": cmd_phone, "install": cmd_install, "uninstall": cmd_uninstall,
      "config": cmd_config, "status": cmd_status}[a.cmd](a)

@@ -1186,12 +1186,13 @@ FOLLOWUP_MAX = 4000   # characters of instructions waiting on one task
 def request_followup(con, task_id: int, text: str, engine: str = "", source: str = "the back-office", files: list | None = None) -> str:
     """Add instructions to a task, whatever its status: the host runs its harness on it again, in the task's own session
     when it has one (launcher.py, Claude only). A run in progress gets them when it ends; an ended task is reopened. Only a wish.
-    Returns the engine. Raises Refused for an empty text, an unknown task or engine, a stop or delete asked."""
+    A task the person's own AI drives (connected.py) keeps them for it while it is there, or when Browsie has no AI of its own.
+    Returns the engine (`mcp:<client>` for a connected AI). Raises Refused for an empty text, an unknown task or engine, a stop or delete asked."""
     from .launcher import resume_engine
     text = (text or "").strip()
     if not text:
         raise Refused("the instruction is empty")
-    t = con.execute("select id, status, launch, launch_engine, decision_engine, wish, followup, signing, shared from tasks where id=?",
+    t = con.execute("select id, status, launch, launch_engine, decision_engine, wish, followup, signing, shared, created_by from tasks where id=?",
                     (task_id,)).fetchone()
     if not t:
         raise Refused(f"unknown task: {task_id}")
@@ -1201,6 +1202,9 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     _not_signing(t)
     if t["launch_engine"] == "sample":
         raise Refused("the sample follows a fixed script and cannot answer: connect your AI, then give it a task of your own")
+    from . import connected
+    if connected.drives(t) and t["status"] not in db.DONE and (connected.here(con, task_id) or not _has_ai(con, engine)):
+        return _for_connected(con, t, text, source, files)
     from .launcher import local_key
     engine = local_key(engine or t["launch_engine"] or _run_default(con, "resume"))   # a legacy local id: the `local` entry
     entry = engine_lookup(con, engine)
@@ -1241,6 +1245,29 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
                       con.execute("select max(id) from events where task_id=? and kind='consigne'", (task_id,)).fetchone()[0])
     con.commit()
     return engine
+
+
+def _has_ai(con, engine: str) -> bool:
+    try:
+        return bool(engine_lookup(con, engine or _run_default(con, "resume")))
+    except Refused:
+        return False
+
+
+def _for_connected(con, t, text: str, source: str, files: list | None) -> str:
+    """An instruction for the person's own AI (connected.py): its next tool call gives it. Nothing is launched."""
+    from . import connected
+    handed = _handed(files, t["shared"])
+    if len(t["followup"]) + len(text) > FOLLOWUP_MAX:
+        raise Refused(f"instruction too long ({len(t['followup']) + len(text)} characters waiting, {FOLLOWUP_MAX} at most)")
+    db.add_event(con, t["id"], "consigne", f"From {source_label(source)} ({connected.name_of(t['created_by'])}): {text}", touch=False)
+    if handed:
+        new = given.to_task(con, db.db_path().parent, t["id"], handed,
+                            con.execute("select max(id) from events where task_id=? and kind='consigne'", (t["id"],)).fetchone()[0])
+        text += f"\n(Files added to the task: {', '.join(f['name'] for f in new)})"
+    connected.leave_note(con, t, f"The user wrote in Browsie: {text}")
+    con.commit()
+    return t["created_by"]
 
 
 def request_stop(con, task_id: int, source: str = "the back-office") -> None:

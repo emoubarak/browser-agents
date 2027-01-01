@@ -1306,6 +1306,10 @@ dialog::backdrop { background: var(--bg-overlay); }
 .inline-add-form input { flex: 1; min-width: 160px; }
 
 .cli-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 12.5px; color: var(--fg-2); }
+.connect-ways { align-self: flex-start; flex-wrap: wrap; }
+.connect-how { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg-muted); }
+.connect-code { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--bg-inset); }
+.connect-code pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; color: var(--fg-2); }
 .cli-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .skill-tags { display: flex; flex-wrap: wrap; gap: 6px; }

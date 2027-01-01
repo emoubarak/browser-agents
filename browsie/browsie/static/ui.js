@@ -5,7 +5,7 @@ const TASK={en_attente:"Waiting",en_cours:"Running",login:"Login needed",captcha
 const ORDER=["login","captcha","2fa","a_valider","bloque","a_verifier","en_cours","en_attente","termine","echec","annulee"];
 const TASK_GROUPS={"@active":["en_cours","login","captcha","2fa","a_valider","a_verifier","bloque"]};
 const KIND={decision:"Decision",run:"Autopilot",read:"Page read",jev:"Click step",status:"Status",launch:"Run with",note:"Note"};
-const BY_FAMILY={backoffice:"Back-office",telegram:"Telegram",schedule:"Schedule",unit:"Timer or service",routine:"Routine",run:"Launched run",session:"Claude session",api:"API client",watch:"Login watch",terminal:"Terminal"};
+const BY_FAMILY={backoffice:"Back-office",telegram:"Telegram",schedule:"Schedule",unit:"Timer or service",routine:"Routine",run:"Launched run",session:"Claude session",api:"API client",watch:"Login watch",terminal:"Terminal",mcp:"Connected AI"};
 const APP_TITLE=((document.querySelector('meta[name="app-title"]')||{}).content||"Browsie").trim();
 const HUB_ORIGIN=((document.querySelector('meta[name="hub-origin"]')||{}).content||"").trim();
 
@@ -507,6 +507,11 @@ export function effectiveTaskState(t) {
   if (t.launch === "en_cours" && !isDone) {
     return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
   }
+  // the person's own AI drives it (MCP): Browsie can hold what they say for it, not start it
+  if (t.connected?.drives && ["en_attente", "en_cours"].includes(t.status)) {
+    if (t.connected.here) return { key: "running", label: "Running", tone: "run", mood: "working", active: true, queued: false, running: true, failed: false, waiting: false, paused: false, ended: false };
+    return { key: "paused", label: `Waiting for ${t.connected.name}`, tone: "mut", mood: "idle", active: false, queued: false, running: false, failed: false, waiting: false, paused: true, ended: false };
+  }
   // 2. Launch queued or follow-up waiting to start (including while a previous termine turn winds down)
   if (t.launch === "demandee" || (hasFollowup && t.launch !== "erreur")) {
     if (t.launch_waiting_until) {
@@ -581,7 +586,7 @@ export function cardLine(t, eff) {
   if (eff.running) return t.last_step?.text || startingLine(t);
   if (eff.key === "starting") return "Starting...";
   if (eff.key === "waiting_cli") return "Not started yet.";
-  if (eff.paused) return "Paused: no AI is working on it.";
+  if (eff.paused) return t.connected?.drives ? `${eff.label}.` : "Paused: no AI is working on it.";
   if (t.human?.sign) return signAsk(t);
   if (t.status === "a_verifier" && t.result) return `Check the result: ${plainPreview(cleanResultText(t.result), 150)}`;
   return t.human?.todo || ownDetail(t, eff.label) || eff.label;
@@ -2902,7 +2907,7 @@ function renderThreadScreen() {
               </div>
             </details>`;
           const stepsLast = turn.results.length > 0 || isReceipt;
-          const agentEngine = turn.engineLabel || (isLast && t.launch_engine ? shortEngineLabel(t.launch_engine) : "");
+          const agentEngine = turn.engineLabel || (isLast && t.launch_engine ? shortEngineLabel(t.launch_engine) : t.connected?.drives ? t.connected.name : "");
 
           return `
             <div class="turn-user">
@@ -2910,7 +2915,7 @@ function renderThreadScreen() {
               <div class="turn-user-bubble">${esc(turn.userText)}</div>
               <div class="turn-user-meta">
                 <span>${turn.pending ? "Sending..." : ago(turn.userTs)}</span>
-                ${turn.isInitial && t.created_by && byLabel(t.created_by) !== "Back-office" ? `<span>${esc(byLabel(t.created_by))}</span>` : ""}
+                ${turn.isInitial && t.created_by && byLabel(t.created_by) !== "Back-office" ? `<span>${esc(t.connected?.name || byLabel(t.created_by))}</span>` : ""}
                 ${turn.isInitial && initOpts.length ? `<span>${esc(initOpts.join(", "))}</span>` : ""}
               </div>
             </div>
@@ -2977,7 +2982,7 @@ function renderThreadScreen() {
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">${esc(t.human?.done || "Done")}</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}`}
             </div>
-            ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">${t.status === "login" ? "The AI is stopped while you type. After that it goes on with your request by itself." : "Something to change? Write it below."}</div>`}
+            ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">${t.status === "login" ? t.connected?.drives && !t.connected.here ? `Then go back to ${esc(t.connected.name)} and tell it to continue.` : `${t.connected?.drives ? esc(t.connected.name) : "The AI"} is stopped while you type. After that it goes on with your request by itself.` : "Something to change? Write it below."}</div>`}
           </div>
         ` : eff.failed && !isEnded ? `
           <div class="takeover-card error-card">
@@ -3009,9 +3014,9 @@ function renderThreadScreen() {
           </div>
         ` : eff.paused ? `
           <div class="takeover-card">
-            <p class="takeover-say">No AI is working on this task. Resume it, or write below what to do next.</p>
+            <p class="takeover-say">${t.connected?.drives ? `${esc(t.connected.name)} started this task. Go back to it and tell it to continue.` : "No AI is working on this task. Resume it, or write below what to do next."}</p>
             <div class="hc-acts">
-              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Resume</button>
+              ${t.connected?.drives && !state.engines.length ? "" : `<button type="button" class="btn ${t.connected?.drives ? "subtle" : "pri"} sm" data-task-launch="${t.id}">${icon("play", "sm")} ${t.connected?.drives ? "Let Browsie finish it" : "Resume"}</button>`}
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
             </div>
           </div>
@@ -4061,6 +4066,22 @@ function renderSettingRow(item, pending) {
   `;
 }
 
+// The person's own AI as the pilot (MCP): what to paste in it, said by the host (mcp_clients.ways)
+function renderConnectCard(ways, items, pending) {
+  if (!ways.length) return "";
+  const w = ways.find((x) => x.id === state.connectWay) || ways[0];
+  return `
+    <section class="set-card" id="connect-ai">
+      <div class="set-card-head"><div><h2>Use Browsie from your AI</h2><p>Ask your usual AI, and it does the task in Browsie. You still approve the last click here.</p></div></div>
+      <div class="connect-ways seg-group" role="radiogroup" aria-label="Your AI">
+        ${ways.map((x) => `<button type="button" class="seg-btn${x.id === w.id ? " active" : ""}" role="radio" aria-checked="${x.id === w.id}" data-connect-way="${esc(x.id)}">${esc(x.name)}</button>`).join("")}
+      </div>
+      <p class="connect-how">${esc(w.how)}</p>
+      <div class="connect-code"><pre tabindex="0">${esc(w.text)}</pre><button type="button" class="btn subtle sm" data-copy-cli="${esc(w.text)}">${icon("copy", "sm")} Copy</button></div>
+      ${items.map((i) => renderSettingRow(i, pending)).join("")}
+    </section>`;
+}
+
 function renderSettingsScreen() {
   const sd = state.settingsData;
   const cfg = state.configData || { use: {}, engines: {}, pending: false };
@@ -4152,7 +4173,7 @@ function renderSettingsScreen() {
     const mainAi = new Set(items.some((i) => i.key === "OPENROUTER_API_KEY") ? ["OPENROUTER_API_KEY", "TYPESAFE_API_KEY"] : ["LOCAL_MODEL_URL"]);
     const inGroup = (i, g) => i.group === g.key && (q
       ? (i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q))
-      : i.group !== "phone" && !mainAi.has(i.key));
+      : !["phone", "mcp"].includes(i.group) && !mainAi.has(i.key));
     const visibleGroups = groups.filter((g) => items.some((i) => inGroup(i, g)))
       .sort((a, b) => (b.key === "approvals" ? 1 : 0) - (a.key === "approvals" ? 1 : 0));   // who clicks last comes first
 
@@ -4214,6 +4235,8 @@ function renderSettingsScreen() {
               </div>
               ${items.filter((i) => i.group === "phone").map((i) => renderSettingRow(i, pending)).join("")}
             </section>
+
+            ${renderConnectCard(sd?.connect || [], items.filter((i) => i.group === "mcp"), pending)}
 
             <button type="button" class="adv-toggle" id="btn-toggle-opt-groups" aria-expanded="${state.showAllSettingsGroups}">
               <span>Advanced${state.cooldowns.length ? ` <span class="state-chip warn">${state.cooldowns.length} ${state.cooldowns.length === 1 ? "site" : "sites"} paused</span>` : ""}</span>
@@ -4999,6 +5022,7 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
   stage.querySelectorAll("[data-go-accounts]").forEach((b) => b.addEventListener("click", () => $("#nav-room")?.click()));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
+  stage.querySelectorAll("[data-connect-way]").forEach((b) => b.addEventListener("click", () => { state.connectWay = b.dataset.connectWay; render(); }));
   stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
   stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 

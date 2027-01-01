@@ -30,7 +30,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import db, egress, given, human, outputs, passwords, remote, schedule, service, signin
+from . import connected, db, egress, given, human, outputs, passwords, remote, schedule, service, signin
 from .runtime import WORKSPACES
 
 basic = HTTPBasic(realm="browsie", auto_error=False)
@@ -185,6 +185,7 @@ def _enrich_tasks(c, rows) -> list[dict]:
     idents = {i["name"]: i for i in c.execute("select * from identities")}
     out = []
     now = time.time()
+    ais = connected.all_here(c, now)
     for t in rows:
         t = dict(t)
         kind, n = t.pop("output_kind", None), t.pop("output_n", None)
@@ -207,6 +208,11 @@ def _enrich_tasks(c, rows) -> list[dict]:
         t["model_calls"] = 0
         t["last_shot"] = None
         t["session"] = None
+        t["connected"] = None
+        if who := connected.name_of(t["created_by"]):   # the person's own AI (MCP): `drives` while no AI of Browsie was asked on it
+            t["connected"] = {"name": who, "drives": connected.drives(t), "here": str(t["id"]) in ais}
+            if t["connected"]["drives"] and t["status"] in db.DONE:
+                t["followup"] = ""   # words it never came back for
         t["can_resume"] = db.can_resume(t, now)
         wait_at = db.waiting_until(t, now)
         t["launch_waiting_until"] = db.waiting_text(wait_at) if wait_at else None
@@ -1074,13 +1080,13 @@ def get_settings():
     extra = {"ORCHESTRATOR_HARNESS": {"choices": [["", "Default"]] + [[h, HARNESSES[h]] for h in harnesses]},
              "ORCHESTRATOR_MODEL": {"suggest": _model_suggestions(meta)},
              "BYPASS_APPROVALS": {"choices": on_off}, "UNDERCOVER": {"choices": undercover, "default": "auto"},
-             "STEALTH": {"choices": on_off}, "SIGNUP": {"choices": on_off}}
+             "MCP_FINISH": {"choices": on_off}, "STEALTH": {"choices": on_off}, "SIGNUP": {"choices": on_off}}
     return {"groups": [{"key": g, "label": label, "help": settings.GROUP_HELP.get(g, ""), **({"cta": settings.GROUP_CTA[g]} if g in settings.GROUP_CTA else {})} for g, label in settings.GROUPS.items()],
             "items": [{"key": k, "group": g, "label": lab, "secret": sec, "help": hlp, **(known.get(k) or {"set": False, "from": "", "hint": ""}),
                        **extra.get(k, {})}
                       for k, g, lab, sec, hlp in settings.CATALOG if k in keys],
             "pending": settings.pending_keys(DATA), "applied": (meta.get("settings_applied") or {}).get("value"),
-            "known": bool(known)}
+            "known": bool(known), "connect": (meta.get("mcp_ways") or {}).get("value") or []}
 
 
 def _model_suggestions(meta: dict) -> list[list[str]]:

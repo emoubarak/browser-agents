@@ -139,6 +139,14 @@ Or from the coding agent you already use. Install the skill once, then ask it to
 bin/admin skill install
 ```
 
+Or from Claude Desktop, Cursor, or any app that speaks MCP. **Settings → Use Browsie from your AI** gives what to paste, and so does:
+
+```bash
+bin/admin mcp config
+```
+
+Your AI then drives the browser itself, and sends you to Browsie to sign in or to approve the last click.
+
 To use the app from your phone, serve it on your private network with Tailscale, then add it to your home screen: [`docs/deploy.md`](docs/deploy.md). Never put it on a public address, because whoever gets in controls your logged-in browsers.
 
 ## Works with
@@ -146,6 +154,7 @@ To use the app from your phone, serve it on your private network with Tailscale,
 | Your AI | How |
 |---|---|
 | Claude Code, OpenCode, Antigravity, Pi | Found on your computer, used with their own login |
+| Claude Desktop, Cursor, any MCP app | Connected to Browsie as a tool, on the same computer |
 | Codex, Gemini CLI, any command-line agent | Through the skill, or added in Settings |
 | OpenRouter, or any OpenAI-compatible API | With your key |
 | Ollama, vLLM, llama-swap | On your machine: page text stays there |

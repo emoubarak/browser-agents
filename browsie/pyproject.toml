@@ -20,6 +20,7 @@ dev = [
     "pytest>=9.1.1",
 ]
 host = ["podman-compose>=1.6"]   # starts the containers under podman (runtime.compose_cmd); the back-office image has no use for it
+mcp = ["mcp>=2.4,<3"]   # `admin mcp`: Browsie as a tool of the user's own AI; the back-office image has no use for it either
 
 [tool.uv]
-default-groups = ["dev", "host"]
+default-groups = ["dev", "host", "mcp"]

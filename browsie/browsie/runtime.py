@@ -605,6 +605,8 @@ class ComposeDriver:
         out = ["# GENERATED from the state DB by the reconciler. Do not edit.", "services:" if rows else "services: {}"]
         load_env()
         own_password = bool(os.environ.get("VNC_PASSWORD"))
+        from .own_pages import write_policy
+        policy = write_policy()
         for f in (DATA / "neko").glob("[0-9]*"):   # a browser that is gone takes its password with it
             if f.name.split(".")[0] not in {str(r["novnc_port"]) for r in rows}:
                 f.unlink(missing_ok=True)
@@ -641,7 +643,7 @@ class ComposeDriver:
             tz = worker_tz(bool(r["proxy"]))   # the exit IP's zone for a home worker, France for the proxy's
             relay = f", \"{relay_dir(r['name'])}:/relay:z\", \"{relay_dir(r['name']) / 'files'}:/files:z\"" if term else ""
             out += [f"    ports: [\"127.0.0.1:{r['cdp_port']}:9223\", \"127.0.0.1:{r['novnc_port']}:8080\", \"127.0.0.1:{mux}:{mux}\", \"127.0.0.1:{mux}:{mux}/udp\"]",
-                    f"    volumes: [\"{PROFILES_DIR / r['name']}:/profile:Z\"{relay}]",
+                    f"    volumes: [\"{PROFILES_DIR / r['name']}:/profile:Z\", \"{policy}:/etc/opt/chrome/policies/managed/own-pages.json:ro,z\"{relay}]",
                     *([] if own_password else [f"    env_file: [\"{screen_env(r['novnc_port'])}\"]"]),
                     "    environment: [" + ("VNC_PASSWORD, " if own_password else "") + "PUBLIC_BASE, \"PROFILE_NAME=" + r["name"] + "\", "
                     f"\"TZ={tz}\", \"WORKER_LANG={identity_lang(con, r)}\", "

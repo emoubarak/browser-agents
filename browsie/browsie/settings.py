@@ -78,6 +78,11 @@ CATALOG = [
      "What a new task starts with. Off: it stops before the final click and waits for you. On: it publishes, sends, buys "
      "and deletes what you asked for, without asking. Each task keeps its own choice: change it from the + of the request box, or "
      "in the task. It still stops when it cannot go on alone (login, captcha, 2FA)."),
+    ("MCP_FINISH", "mcp", "Let it finish without asking", False,
+     "Off: the AI you connected prepares, and you approve the last click in Browsie. On: it may publish, send and buy by itself, on the tasks where you "
+     "tell it to."),
+    ("MCP_FOLDERS", "mcp", "Folders it may take files from", False,
+     "For photos or documents to add to a page. Empty: Downloads, Pictures, Videos and Desktop. Several: separated by commas."),
     ("STEALTH", "stealth", "Stealth mode (human-like automation)", False,
      "1 or empty, off by default. On: human-like gestures and pacing, a screen and core count per profile, the exit IP's "
      "time zone, phone browser emulation in the take-over page, and IP rotation on refused pages. Turn on only where "
@@ -111,7 +116,7 @@ CATALOG = [
     ("ALIASES_PER_DAY", "mail", "Most aliases invented on one domain in a day", False, "Empty: 5."),
 ]
 GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links, access and language",
-          "approvals": "Approvals", "launch": "Runs from the back-office", "local": "Local models (optional)",
+          "approvals": "Approvals", "mcp": "Your own AI", "launch": "Runs from the back-office", "local": "Local models (optional)",
           "orch": "One-sentence tasks (optional)", "proxy": "Undercover (optional)", "stealth": "Stealth (optional)",
           "mail": "Account creation (optional)"}
 GROUP_HELP = {
@@ -119,6 +124,7 @@ GROUP_HELP = {
     "phone": "Optional. Get a notification on Telegram or ntfy when a task needs you (login, captcha, final click).",
     "links": "Addresses your phone opens (links in notifications, the live browser view), and your language.",
     "approvals": "Who makes the final click: you, or the agent.",
+    "mcp": "For an AI you connected to Browsie (MCP), such as Claude Desktop.",
     "launch": "How many runs and how long they may last when started from the back-office.",
     "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
     "orch": "The tool that reads a task typed as one sentence (new-task form or Telegram).",
@@ -158,6 +164,7 @@ CHECK = {"CLAUDE_MAX_PARALLEL": _INT, "CLAUDE_MAX_MINUTES": _INT,
          "TELEGRAM_BOT_TOKEN": (r"[0-9]+:[A-Za-z0-9_-]+", "the 123456:ABC… format given by @BotFather"),
          "ORCHESTRATOR_HARNESS": (r"api|agy|claude|opencode|pi", "api, agy, claude, opencode or pi"),
          "BYPASS_APPROVALS": (r"[01]", "1 for on, 0 for off"),
+         "MCP_FINISH": (r"[01]", "1 for on, 0 for off"),
          "STEALTH": (r"[01]", "1 for on, 0 for off"), "SIGNUP": (r"[01]", "1 for on, 0 for off"),
          "ORCHESTRATOR_MODEL": (r"[\w.\-/:@~]+(,[\w.\-/:@~]+)*", "a model identifier, or several separated by commas, without spaces"),
          "NTFY_URL": _URL, "TEXT_MODEL_BASE_URL": _URL, "LOCAL_MODEL_URL": _URL, "DECISION_LOCAL_URL": _URL,

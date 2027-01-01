@@ -64,6 +64,9 @@ def _give_back(tid: int) -> None:
 def resume_pilot(con, t, why: str, source: str, note: str = "") -> str:
     """The task's harness takes it up again (its engine, else the instance's default). Returns the line said back
     to the human (no commit)."""
+    from . import connected
+    if connected.drives(t):   # its pilot is the person's own AI: a second one would take its page
+        return connected.leave_note(con, t, note or f"{why}. {GO_ON}")
     from .launcher import engine_entry, resume_engine, local_key
     engine = local_key(t["launch_engine"]) if engine_entry(t["launch_engine"]) else resume_engine()
     entry = engine_entry(engine)
@@ -378,10 +381,13 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
                 (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
     try:
-        request_followup(con, tid, _cannot(t, text) if cant else text, engine, source, files)   # checks the text and the engine
+        given_to = request_followup(con, tid, _cannot(t, text) if cant else text, engine, source, files)   # checks the text and the engine
     except Exception:
         con.rollback()
         raise
+    from . import connected
+    if who := connected.name_of(given_to):
+        return f"{who} goes on with your instruction." if connected.here(con, tid) else f"Kept for {who}: go back to it and tell it to continue."
     return "The AI resumes the task with your instruction."
 
 

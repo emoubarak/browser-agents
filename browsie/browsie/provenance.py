@@ -9,6 +9,7 @@
     run:<task id>       a « Lancer avec » run on that task (BROWSIE_LAUNCHED): the reconciler's unit started it, it is not a timer
     api                 an API client that did not say who it is (the page says `backoffice`; the dashboard should say `dashboard`)
     session:<8 hex>     a Claude session at a terminal (CLAUDE_CODE_SESSION_ID)
+    mcp:<client>        an AI of the user's own connected through MCP (mcp_server.py): `mcp:claude-ai` is Claude Desktop
     terminal            anything else typed or run in a shell
     ''                  not known: every task made before this column existed, except those a schedule or one old timer
                         recorded in their own words
@@ -25,7 +26,7 @@ from pathlib import Path
 ENV = "BROWSIE_CREATED_BY"
 MAX = 64
 # families the back-office offers as a filter (the part before ':'): the value after it is the detail
-FAMILIES = ("backoffice", "telegram", "schedule", "unit", "routine", "run", "session", "api", "watch", "terminal")
+FAMILIES = ("backoffice", "telegram", "schedule", "unit", "routine", "run", "session", "api", "watch", "mcp", "terminal")
 SESSION_RX = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 UNIT_RX = re.compile(r"([^/]+)\.service$")
 SESSION_MANAGER_RX = re.compile(r"^(user@\d+|user-runtime-dir@\d+|session-\w+|init)$")   # the user's own manager, not a unit

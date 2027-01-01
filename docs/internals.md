@@ -197,6 +197,29 @@ The back-office and the reconciler only talk through the database. Claude can on
 | Human actions | The same from the back-office task row, the take-over page and Telegram (`human.py`): “I’m signed in” on a login (the site joins the agent’s sites), “Done” on a captcha, 2FA or blocked page (its pause is lifted), “Skip” (the task goes on without that site, blocked pages included; on a task that only asks for a sign-in it ends the task; on a task to validate the click is not made, nothing is sent, the IA goes on with what is left or ends the task), the final click done by hand on a task to validate (“Done” too: the sentence above it and its question name the site’s own button from `a_valider --click`, never “posted” on a form, a listing or a cart), “Done” again on a result to check, “Hand back to the AI” (“Can’t do it” on the take-over page, with one-tap reasons) with a text on any waiting task (a follow-up, and the task goes back to `en_cours`), “Lift pause” on a paused site (back-office). Every label and question comes from `human.actions`. After “Done” or “Skip” a pilot always goes back on the task, launched from the back-office or driven from a terminal, except “Skip” on a task that only asks for a sign-in, which ends the task instead: Claude is asked again with the task’s engine (else the instance’s default), or, when a run is finishing its turn, told to go on at its end (a follow-up, dropped if it already took the task to its end). A task that only asked for a sign-in ends on “I’m signed in”, with no AI started; what you ask next in the conversation gives it its name. “Done” on a final click or a result only writes `wish = termine`: the host ends the task the normal way (cookies kept, copy released, phone told), with a result saying what you did when it had none. A step run again on a task left in `login`/`captcha`/`2fa`/`bloque` (you signed in through Neko without “Done”) puts it back to `en_cours` by itself. |
 | In the app | The conversation names the AI next to Browsie (“Claude Haiku 5.5”), then says what it is doing, for how long, and at the end the time and the cost. It is not a task status: the [lifecycle](#status-lifecycle) stays the same. |
 
+## The person's own AI (MCP)
+
+`admin mcp` serves sixteen tools over stdio to an AI app of the same machine (`mcp_server.py`, the `mcp` package, imported only there). The app
+starts one process per conversation. The AI is the pilot; Browsie holds the page, the guards and the human steps.
+
+- **A tool is a command.** Page tools run `admin read|page --look|click|type|select|upload|task set` in a subprocess with `BROWSIE_AGENT=1` and
+  `BROWSIE_LAUNCHED=<task>`: every refusal of a launched run applies, from one place. Cancelling the call stops the command.
+- **Whose task.** `created_by` is `mcp:<client>`, the name the app gives of itself. A tool refuses any task of another origin.
+- **Who drives.** `connected.drives(t)`: made by an MCP client and no `launch_engine`. As soon as an AI of Browsie is asked on it (Retry, a reply with
+  one chosen), the connected AI can only wait and read.
+- **Is it there?** Each call, and each second of `wait`, leaves a mark in `meta` (`mcp:<task>`), good for `HERE_S`. The screen says “Running”, or
+  “Waiting for Claude Desktop” once it is gone.
+- **Words for it.** Done on a sign-in, a text sent back, or a reply in the app are written in `tasks.followup` (`connected.leave_note`) and given once,
+  as `message_from_user`, with the next answer of any tool. When the AI is gone and Browsie has one of its own, a reply starts that one as usual.
+- **The end.** `finish_task` writes the result and the wish `termine`: the host closes the browser. Refused while the user has something to do, and
+  held back once when they just wrote something: the answer gives their words first.
+- **Without asking.** `finish_without_asking` is refused unless `MCP_FINISH=1`; the “Finish without asking” a new task starts with does not reach it.
+- **Same app, same tasks.** The client is known by the name it gives: two conversations of one app see and can stop each other's tasks.
+- **Not inside a run.** The server refuses to start in a launched run: that AI may load the user's own MCP servers.
+
+What to paste in each app is built by `mcp_clients.ways()` on the host, since only the host knows its paths, and published in `meta` (`mcp_ways`)
+by the reconciler for the Settings screen.
+
 ## A task in one sentence
 
 On Telegram (any text typed outside a question) or in the “What should Browsie do?” box, you say it all at once: “every Monday at 8:30 on pro, with Sonnet, read the last 10 posts of r/selfhosted”. The PC reads the sentence with the harness and model set in Settings (“One-sentence tasks (optional)”), one JSON answer with no tool at all, then the **code** checks every field with the form’s rules and says what it changed. **On the page, a plain request starts by itself** (one task, now, no doubt and nothing missing, on Browsie or the agent you name). A repeat, several tasks, a doubt or a guessed agent go through the “Is this right?” card: misread, they would cost runs, a confirmation costs one tap. On Telegram the card always shows.
@@ -438,6 +461,17 @@ Every worker goes out through this machine’s IP: a site’s ban hits every ide
 
 `admin exec` runs in a container with no network: its only way out is the browser relay’s socket (the proxy, or public addresses only; the task’s sites only when the user gave it some), which refuses it `/rotate` and `/slot`. A hook checks every Bash command of a “Run with” run: nothing the machine would run around `bin/admin` (`$(…)`, `|`, `;`, `>` outside single quotes). `admin click` and `admin read --click` refuse the final button (one word list: a label such as « Acheter » or « Ajouter au panier », or a button whose text, id or data-testid says it); in a launched run `admin jev` stops before it too (`status: held`). Unless the task finishes without asking.
 
+#### Browsie's own pages: Closed to its browsers
+
+`own_pages.py`: in a task's browser, the app would let an AI approve its own click or read every task. The commands of a launched run or of a
+connected AI refuse the app's address and the take-over port, as an address to open and as the page in use. Chrome refuses them too (`URLBlocklist`
+in `data/worker-policy.json`, mounted in every worker): a link, a redirect or a frame does not get around it. A worker made before this file exists
+gets it when it is made again.
+
+#### Enter: Judged like the button it presses
+
+`admin type --enter` in a launched run: refused in a message box, and in a form whose first submit button is a final one. Searches stay free.
+
 #### Secrets: Gitignored
 
 `.env` at the repo root, chmod 600. Never printed or stored in the DB.
@@ -470,11 +504,13 @@ bin/admin task show N | log N "…"
 bin/admin task result N "<Markdown, @file.md or ->" [--data '{"kind":"list",…}'] [--attach PATH…]   # outputs.py
 bin/admin task set N <status> [--detail "…"]   # termine needs a result first; a_valider needs the kept page (and the typed text in it)
 bin/admin task sync N                                # cookies copy → profile (while the copy exists)
+bin/admin mcp [serve|config|install|uninstall] [--quiet]   # Browsie as a tool of the person's own AI, over stdio (config: what to paste in each app)
 bin/admin guide [topic]                              # the skill's side sheets: site recipes (tiktok, posts, leboncoin), rare commands; no topic: the list
 bin/admin skill install                              # the skill for every harness (~/.claude/skills, ~/.agents/skills) + a browsie command for any folder
 bin/admin page N [--field LABEL]                     # read the kept page back, no model: URL, composer text, dialog, typed text still there?
 bin/admin page N --fields                            # every visible field and native <select> list, numbered (#K for type and select)
 bin/admin page N --text [--links REGEX] [--scroll K]   # the kept page's whole text and links as it stands, no reload: filters set by admin click stay (#37); same format as admin read
+bin/admin page N --look [--shot]                     # text, fields, buttons (final ones marked) and links of the kept page in one answer, with a picture on request
 bin/admin select N "<field>" "<option label>" [--nth K]   # choose an option of a native list on the kept page, no model, read back; --nth for two "Month" lists
 bin/admin drag N "<item>" "<target|#K>" [--after] [--dry-run]   # drag and drop in a list of the kept page, no model, order read back; --dry-run puts the item back
 bin/admin jev N "<url>" "<goal>" [--budget 90] [--links REGEX]   # one jev step, prints JSON
@@ -538,6 +574,8 @@ bin/admin build                                      # rebuild the worker image 
 | `…/doctor.py` | `admin doctor` checks |
 | `…/worker_chrome.py` | The worker image’s Chrome against Google’s stable (for `admin doctor`: caches in the shared folder, nothing is rebuilt) |
 | `worker/` | Containerfile, entrypoint, `gl-flags` (the WebGL mode: Vulkan on an AMD GPU, else SwiftShader), Chromium supervisor conf, CDP forward, managed policies |
+| `…/own_pages.py` | The app's own addresses, closed to the browsers of the tasks |
+| `…/mcp_server.py`, `mcp_clients.py`, `connected.py` | Browsie as a tool of the person's own AI: the tools; what to paste in each app and the folders it may take files from; who drives a task and the words left for it |
 | `.claude/skills/browsie/` | The skill that teaches any agent (Claude Code, Codex, Gemini CLI, Antigravity, opencode, pi) the loop and its rules; `.agents/skills` links to it, `admin skill install` makes it global |
 | `docs/` | `index.html` (the documentation, for users and developers), this file, and one file per subject: `engines.md` (models), `deploy.md`, `policy.md`, `proxy.md`, `operations.md` (full reference) |
 
@@ -561,6 +599,7 @@ sits in the HTML and its French in the `data-fr` attribute of the same element, 
 | a command or one of its options | Commands | Commands |
 | a route of `app.py` | HTTP API | The back-office |
 | models, `config.toml`, `[use]` | Models | The autopilot (and run `admin brain exam` again), `engines.md` |
+| a tool of `mcp_server.py`, `mcp_clients.py`, `connected.py` | Ask from your own AI, Use your own agent | The person's own AI (MCP), and `engines.md` |
 | guard rails, pace, the exit of a page (`egress.py`, `bin/humanize.py`) | Security model | Guard rails, Profiles & task workers |
 | `cmd_jev`, `admin read`, `detect_needs`, `media.py` | none | Inside one jev step, Detecting a hand-off |
 | tabs, clean-up, connection cuts (`net.py`) | none | Profiles & task workers, The reconciler |

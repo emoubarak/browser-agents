@@ -1,6 +1,7 @@
 """« Finish without asking »: off, the final click stays the human's, whatever presses it (the agent or the click model); on,
 nothing is refused for its words, a launched run is told to make the click, and a read-only autopilot run stays read-only. The
 choice belongs to each task; BYPASS_APPROVALS in Settings is what a new one starts with."""
+import json
 import time
 from types import SimpleNamespace
 
@@ -242,6 +243,34 @@ def test_turned_on_during_the_run_it_is_told_once_when_it_stops(tmpdb, agent, mo
     except SystemExit as exc:
         assert "turned on" not in str(exc)
     assert tmpdb.execute("select count(*) from events where task_id=? and message=?", (tid, cli.TOLD_ON)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("form, sends", [
+    ("<form method=post><input aria-label=Name><button>Small</button><button>Submit order</button></form>", False),   # Enter presses the first one
+    ("<form method=post><input aria-label=Name><button type=button>Help</button><button>Submit order</button></form>", True),
+    ("<form><input aria-label=Name><button>Buy now</button></form>", True),
+    ("<form method=post><input aria-label=Name></form>", True),
+    ("<form method=post id=f></form><input form=f aria-label=Name><input type=submit form=f value='Place order'>", True),
+    ("<input aria-label=Name placeholder='Write a message'>", True),
+    ("<form method=get><input aria-label=Name><button>Submit</button></form>", False),
+    ("<form method=post role=search><input aria-label=Name><button>Submit</button></form>", False),
+    ("<input type=search aria-label=Name placeholder='Search messages'>", False)])
+def test_enter_that_presses_a_last_button(chrome, form, sends):
+    port, target = chrome
+    c = CDP(port, timeout=20, target=target)
+    c.call("Runtime.evaluate", expression=f"document.body.innerHTML = {json.dumps(form)}; window.sent = 0;"
+           "document.querySelectorAll('form').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); window.sent++; }))")
+    got = lambda e: c.call("Runtime.evaluate", expression=e, returnByValue=True)["result"]["value"]
+    try:
+        if sends:
+            with pytest.raises(media.MediaError, match="final click"):
+                media.type_text(port, target, "Ada", "Name", enter=True, hold=True)
+            assert got("document.querySelector('input').value") == "" and got("window.sent") == 0
+        else:
+            media.type_text(port, target, "Ada", "Name", enter=True, hold=True)
+            assert got("document.querySelector('input').value") == "Ada"
+    finally:
+        c.close()
 
 
 def test_enter_in_a_message_box_is_the_last_click_too(chrome):

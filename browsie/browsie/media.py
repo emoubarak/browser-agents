@@ -598,9 +598,10 @@ _ENTER_SHIFT = dict(_ENTER, modifiers=8)
 # or aria-label says « message »/« envoyer »/« send »…, or a role=textbox inside a form holding a send button. There a
 # plain Enter sends the message without any click, so its line breaks are typed with Shift+Enter instead.
 _ENTER_SEND = """function () {
-  if (!this.isContentEditable) return false;
+  if (!this.isContentEditable && !/^(INPUT|TEXTAREA)$/.test(this.tagName)) return false;
   const words = [this.getAttribute('placeholder'), this.getAttribute('aria-label'), this.getAttribute('data-placeholder'),
     this.title].join(' ').toLowerCase();
+  if (this.tagName === 'INPUT' && (this.type === 'search' || /search|recherch|filter|filtr/.test(words))) return false;
   if (/message|envoyer|send|reply|r[eé]pondre|chat|discussion|\\bdm\\b/.test(words)) return true;
   const form = this.closest('form');
   if (form && this.getAttribute('role') === 'textbox') {
@@ -610,6 +611,18 @@ _ENTER_SEND = """function () {
   }
   return false;
 }"""
+
+
+# Enter in a one-line field presses the first submit button of its form: the words of that button (WORDS_JS), for the same rule as a
+# click on it. null: no form, a search, or a form that only asks for a page (GET). A POST form with no button: `post`.
+_ENTER_FORM = "function () { const wordsOf = " + WORDS_JS + """;
+  const form = this.form || this.closest('form'); if (!form || this.tagName === 'TEXTAREA') return null;
+  const how = (form.getAttribute('method') || '').toLowerCase();
+  if (this.type === 'search' || /search|recherch/i.test([form.getAttribute('action'), form.getAttribute('role'), this.getAttribute('role')].join(' ')) ||
+    form.closest('search, [role=search]') || how === 'get') return null;
+  const b = [...form.elements, ...form.querySelectorAll('input[type=image]')].find((e) => /^(submit|image)$/.test(e.type));
+  return {words: b ? wordsOf.call(b) : '', label: b ? (b.innerText || b.value || b.getAttribute('aria-label') || '').trim().slice(0, 40) : '',
+    post: how === 'post'}; }"""
 
 
 # Does the field (or a descendant) hold the focus? If not and the focus sits in a dialog that does not contain the field
@@ -696,6 +709,11 @@ def type_text(port: int, target: str, text: str, label: str | None = None, shot:
                 if enter and hold:
                     raise MediaError("Enter sends in this box, and sending is the user's final click: type without --enter, then `a_valider`")
                 enter_key = _ENTER_SHIFT
+        if enter and hold:
+            form = (c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_ENTER_FORM, returnByValue=True).get("result") or {}).get("value")
+            if form and (is_final(control_words(form["words"])) or (form["post"] and not form["words"])):
+                raise MediaError(f"Enter sends this form{f' (“{form["label"]}”)' if form['label'] else ''}, and sending is the user's final click: "
+                                 "type without --enter, then `a_valider`")
         if replace:
             c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_SELECT_ALL, userGesture=True)
             c.call("Input.dispatchKeyEvent", type="keyDown", **_BACKSPACE)
@@ -953,8 +971,8 @@ _NAMES = """const caption = (e) => { for (let box = e, k = 0; k < 4 && up(box); 
   const v = t.nodeValue.trim(); if (v && (a.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_PRECEDING)) last = v; } if (last) return last; }
   else { const t = (box.innerText || '').replace((e.isContentEditable ? e.innerText : e.value) || '', '').trim();
   if (t) return t.split('\\n')[0]; } } return ''; };"""
-_FIELDS = ("(() => { " + _LIST + " " + _NAMES + """ const val = (e) => isSel(e) ? selLabel(e) : (e.isContentEditable ?
-  e.innerText : e.value) || ''; return every.map((e, i) => { const row = {n: i + 1, tag: e.tagName.toLowerCase(),
+_FIELDS = ("(() => { " + _LIST + " " + _NAMES + """ const val = (e) => isSel(e) ? selLabel(e) : e.type === 'password' ? (e.value ? '(a password)' : '') :
+  (e.isContentEditable ? e.innerText : e.value) || ''; return every.map((e, i) => { const row = {n: i + 1, tag: e.tagName.toLowerCase(),
   name: [e.getAttribute('aria-label'), e.placeholder, e.title, ...hostWords(e)].filter(Boolean).join(' | ').slice(0, 80),
   caption: caption(e).slice(0, 80), value: val(e).slice(0, 60)}; if (isSel(e)) { row.options = optionsOf(e).filter((o) =>
   !o.hidden).slice(0, 12).map((o) => text(o).slice(0, 40)); if (optionsOf(e).length > 12)
@@ -967,6 +985,71 @@ def fields(port: int, target: str) -> list:
     c = CDP(port, timeout=20, target=target)
     try:
         return (c.call("Runtime.evaluate", expression=_FIELDS, returnByValue=True).get("result") or {}).get("value") or []
+    finally:
+        c.close()
+
+
+_VALUES = "(() => { " + _LIST + " return every.filter((e) => !isSel(e)).map((e) => (e.isContentEditable ? e.innerText : e.value) || '').filter(Boolean); })()"
+
+
+def holds(port: int, target: str, typed: str) -> bool:
+    """A field of the page still holds this text, whichever has the focus: a form has several."""
+    from .cdp import CDP
+    c = CDP(port, timeout=20, target=target)
+    try:
+        return any(same_text(typed, v) for v in (c.call("Runtime.evaluate", expression=_VALUES, returnByValue=True).get("result") or {}).get("value") or [])
+    finally:
+        c.close()
+
+
+# What can be pressed on the page, by the words `admin click` looks for: a control's own text (its first line), else its aria-label, title,
+# value or name. An open dialog hides the rest, as it does for a click. `n`: how many carry the same words (--near, --nth).
+_CONTROLS = """(() => { const line = (v) => (v || '').split('\\n').map((x) => x.replace(/\\s+/g, ' ').trim()).find(Boolean) || '';
+  const all = []; const walk = (root) => { root.querySelectorAll(`button, [role=button], a[href], summary, [role=tab], [role=menuitem],
+  [role=menuitemradio], [role=option], [role=switch], [role=checkbox], [role=radio], [role=combobox]:not(input), input[type=checkbox],
+  input[type=radio], input[type=submit], input[type=button]`).forEach((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+  if (r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.opacity !== '0') all.push(el); });
+  root.querySelectorAll('*').forEach((el) => el.shadowRoot && walk(el.shadowRoot)); }; walk(document);
+  const dialogs = [...document.querySelectorAll('[role=dialog], dialog[open], [aria-modal=true]')].filter((d) => d.getBoundingClientRect().width > 0);
+  const inside = all.filter((e) => dialogs.some((d) => d.contains(e))); const rows = new Map();
+  for (const el of inside.length ? inside : all) { const box = ['checkbox', 'radio'].includes(el.type) || ['checkbox', 'radio', 'switch'].includes(
+  el.getAttribute('role')); const label = (line(el.innerText) || line(el.getAttribute('aria-label')) || line(el.title) || (box ? line(el.labels &&
+  el.labels[0] && el.labels[0].innerText) : line(el.value)) || el.name || '').slice(0, 80); if (!label) continue;
+  const link = el.tagName === 'A' && el.getAttribute('role') !== 'button'; const key = (link ? 'a ' : 'b ') + label.toLowerCase();
+  const had = rows.get(key); if (had) { had.n += 1; continue; } const row = {label, n: 1, link};
+  if (el.disabled || el.getAttribute('aria-disabled') === 'true') row.disabled = true;
+  if (box) row.on = el.checked === true || el.getAttribute('aria-checked') === 'true'; rows.set(key, row); }
+  return {dialog: inside.length > 0, rows: [...rows.values()]}; })()"""
+
+
+def look(port: int, target: str, shot: Path | None = None, buttons: int = 80, links: int = 40) -> dict:
+    """What can be done on the kept page: its fields (numbered as `--field "#N"`), its buttons (`final`: the click left to the user), its
+    links by their words, and a picture of it in `shot`. Read-only."""
+    from .cdp import CDP
+    c = CDP(port, timeout=20, target=target)
+    try:
+        def value(js):
+            return (c.call("Runtime.evaluate", expression=js, returnByValue=True).get("result") or {}).get("value")
+        got, out = value(_CONTROLS) or {"dialog": False, "rows": []}, {"fields": value(_FIELDS) or []}
+        press, go = ([r for r in got["rows"] if r["link"] is k] for k in (False, True))
+        for r in press:
+            if is_final(r["label"]):
+                r["final"] = True
+        for r in press:
+            del r["link"]
+            if r["n"] == 1:
+                del r["n"]
+        out |= {"buttons": press[:buttons], "links": [r["label"] for r in go[:links]]}
+        for k, rows, cap in (("buttons", press, buttons), ("links", go, links)):
+            if len(rows) > cap:
+                out[f"{k}_total"] = len(rows)
+        if got["dialog"]:
+            out["dialog_open"] = True
+        if shot:
+            shot.parent.mkdir(parents=True, exist_ok=True)
+            shot.write_bytes(base64.b64decode(c.call("Page.captureScreenshot", format="jpeg", quality=70)["data"]))
+            out["shot"] = str(shot)
+        return out
     finally:
         c.close()
 
