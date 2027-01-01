@@ -18,10 +18,10 @@ def test_first_visit_does_not_wait(attach):
 
 
 def test_second_visit_on_same_site_waits_other_site_does_not(attach):
+    t0 = time.monotonic()   # before the first visit: the gap runs from it, and a slow machine spends part of it between the two
     attach.pace("https://www.leboncoin.fr/a", (0.3, 0.4))
-    t0 = time.monotonic()
-    attach.pace("https://m.leboncoin.fr/b", (0.3, 0.4))           # same site, another host
-    assert 0.25 <= time.monotonic() - t0 <= 0.6
+    waited = attach.pace("https://m.leboncoin.fr/b", (0.3, 0.4))           # same site, another host
+    assert 0 < waited <= 0.4 and time.monotonic() - t0 >= 0.29
     t0 = time.monotonic()
     attach.pace("https://books.toscrape.com/", (0.3, 0.4))         # another site: no wait
     assert time.monotonic() - t0 < 0.1
