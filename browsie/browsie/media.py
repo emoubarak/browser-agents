@@ -656,11 +656,12 @@ def x_edit_refusal(state: dict | None) -> str | None:
 
 
 def type_text(port: int, target: str, text: str, label: str | None = None, shot: Path | None = None,
-              replace: bool = False, nth: int | None = None, enter: bool = False, keys: bool = False) -> dict:
+              replace: bool = False, nth: int | None = None, enter: bool = False, keys: bool = False, hold: bool = False) -> dict:
     """Type `text` exactly (no model) into a field of the page `target`, at the end of what it holds (or in its place
     with `replace`): up to TYPE_CHARS_MAX characters typed key by key (bin/humanize.py), the rest pasted, one
     insertText per line. `keys`: every character as a real key press whatever the humanize setting, for fields that
-    ignore inserted text (the hour and minute boxes of Meta Business Suite's scheduler)."""
+    ignore inserted text (the hour and minute boxes of Meta Business Suite's scheduler). `hold`: the last click is the
+    user's, so `enter` is refused, before anything is typed, in a message box where that key sends."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
@@ -687,9 +688,11 @@ def type_text(port: int, target: str, text: str, label: str | None = None, shot:
         if tag == "INPUT" and "\n" in text:   # Enter in a one-line field submits its form
             raise MediaError(f"the field{f' “{label}”' if label else ''} is a single line: use a text without line breaks")
         enter_key = _ENTER
-        if "\n" in text:   # a chat box where Enter sends (#26): its line breaks go as Shift+Enter, never as a send
+        if "\n" in text or (enter and hold):   # a chat box where Enter sends (#26): its line breaks go as Shift+Enter, never as a send
             if (c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_ENTER_SEND,
                        returnByValue=True).get("result") or {}).get("value"):
+                if enter and hold:
+                    raise MediaError("Enter sends in this box, and sending is the user's final click: type without --enter, then `a_valider`")
                 enter_key = _ENTER_SHIFT
         if replace:
             c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_SELECT_ALL, userGesture=True)

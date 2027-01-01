@@ -1031,9 +1031,10 @@ def update_schedule(con, sid: int, enabled: bool | None = None, cron: str | None
         except schedule.BadCron as exc:
             raise Refused(str(exc))
     on = row["enabled"] if enabled is None else int(enabled)
-    if on and not new_cron and (new_at or 0) < time.time() - 60:
+    if (enabled, cron, run_at) != (None, None, None) and on and not new_cron and (new_at or 0) < time.time() - 60:
         raise Refused("this date has passed: pick another one")
-    con.execute("update schedules set cron=?, run_at=?, enabled=?, next_run=NULL, message='' where id=?", (new_cron, new_at, on, sid))
+    if (enabled, cron, run_at) != (None, None, None):   # the choice alone never moves the next time
+        con.execute("update schedules set cron=?, run_at=?, enabled=?, next_run=NULL, message='' where id=?", (new_cron, new_at, on, sid))
     if autofinish is not None:
         con.execute("update schedules set autofinish=? where id=?", (1 if autofinish else 0, sid))
     con.commit()

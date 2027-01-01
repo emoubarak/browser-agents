@@ -26,7 +26,9 @@ FINAL = re.compile(r"\b(re)?(post(er|ez)?|publish|publi(er|ez|e)|partag(er|ez|e)
                    # a cart and an order (#60): the user's own click, like « Acheter ». Verbs only: « Paiement » or
                    # « Livraison et paiement » name a tab that a read opens, and must stay pressable there.
                    r"add to (cart|basket|bag|trolley)|ajouter au (panier|caddie)|mettre (dans|au) (le |mon )?panier|"
-                   r"passer (la )?commande|checkout)\b", re.I)
+                   r"passer (la )?commande|checkout|"
+                   r"mettre en (ligne|vente)|place (a |my |your )?bid|make (an )?offer|faire une offre|enchérir|déposer (mon |l['’])annonce|"
+                   r"finaliser (la |ma |mon |l['’])?(commande|achat|réservation))\b", re.I)
 # « order » is a purchase word (« Place order », « Order now »), but « Reorder portfolio » (Upwork) only opens the window that
 # reorders the portfolio: `(?<!\bre)(?<!\bre-)` keeps « reorder » and « re-order » out, « pre-order » and « Order » stay final (#150).
 # Controls that only add a step to a draft (X's « + », aria-label « Add post » / « Add another post », data-testid
@@ -122,21 +124,25 @@ def control_refusal(label: str, words: str) -> str | None:
 # control: among 378 controls it really pressed (01/01/2027), FINAL would have refused article titles, « Valider » on a
 # postcode and « Submit » on a search. Here the control's own words must START with the act, and the soft words below are
 # judged on what surrounds the control.
-_START = r"^\W*(?:\d+\W+)?"
+_START = (r"^\W*(?:\d+\W+)?(?:(?:yes|oui|ok|save|enregistrer|sauvegarder|accept(?:er)?|agree|confirm(?:er)?|valider|continu(?:e|er))"
+          r"\s*(?:,|&|\+|\band\b|\bet\b)\s*)*")   # « Yes, delete », « Save and publish »: the act comes second
+_OWN = r"(?:(?:your|my|the|this|an?|la|le|les|ma|mon|mes|votre|vos|ta|ton|cette|cet|ce|une?) |l['’])?"
 # the act itself: never pressed, whatever surrounds it
 _ACT = re.compile(_START + r"(?:(re)?post(er|ez)?(?! (text|flair))|publish|publi(er|ez)|partag(er|ez)|share|send|envoy(er|ez)|tweet|republier|reply|répondre|"
                   r"comment(er|ez)?|schedule|programm(er|ez)|planifi(er|ez)|buy|acheter|commander|order(?! (by|date|history|status|details|number|summary))|"
-                  r"pay(er|ez)?|place (your |my |the )?order|(passer|valider|finaliser|confirmer) (et payer|(la |ma |votre )?commande)|"
-                  r"complete (your |my |the )?(order|purchase)|checkout|add to (cart|basket|bag|trolley)|ajouter au (panier|caddie)|"
-                  r"mettre (dans|au) (le |mon )?panier|submit (your |my |the )?(order|application|review|bid|proposal|payment|request|post|comment)|"
-                  r"delete|supprimer|unsubscribe|désabonner|se désabonner|like(?! new)|j'aime|follow|suivre|s'abonner|subscribe|invite|inviter|"
-                  r"accept\w* (the |l['’]|this )?\s*invit\w*|book|réserver|donate|faire un don|transfer|virer|register|sign ?up|s'inscrire|"
-                  r"connect|se connecter|authori[sz]e|autoriser l)\b", re.I)
-# « Post an ad », « Send a message »: opens the form. Pressed, unless it stands in a form that is already written
-_OPENS = re.compile(_START + r"\w+ (an?|your|my|une?|votre|mon|ma|ton|ta)\b", re.I)
+                  r"pay(er|ez)?|place " + _OWN + r"(order|bid|offer)|make " + _OWN + r"(offer|payment|donation)|bid|enchérir|faire une offre|"
+                  r"(passer|valider|finaliser|confirmer|confirm|complete|finish|finalise|finalize) (et payer|" + _OWN
+                  + r"(commande|achat|réservation|paiement|order|purchase|booking|payment|reservation))|"
+                  r"mettre en (ligne|vente)|go live|(déposer|mettre) " + _OWN + r"annonce|checkout|add to (cart|basket|bag|trolley)|ajouter au (panier|caddie)|"
+                  r"mettre (dans|au) (le |mon )?panier|delete|supprimer|unsubscribe|désabonner|se désabonner|like(?! new)|j'aime|follow|suivre|s'abonner|"
+                  r"subscribe|invite|invit(er|ez)|accept\w* (the |l['’]|this )?\s*invit\w*|book|réserver|donate|faire un don|transfer|virer|register|sign ?up|"
+                  r"s'inscrire|connect|authori[sz]e|autoriser l)\b", re.I)
+# « Post an ad », « Send a message »: opens the form. Pressed, unless it stands next to a text already written. Only these
+# verbs, and only « a »: « Publish my ad », « Place your order », « Delete a card » are the act
+_OPENS = re.compile(_START + r"(?:post(er)?|publish|publier|send|envoyer|share|partager|schedule|programmer|planifier|book|réserver|invit(e|er)|déposer) (an?|une?)\b", re.I)
 # an answer to a form: never pressed, except in a search, a filter, a cookie banner, a delivery place, or on a plain link
 _ANSWER = re.compile(_START + r"(?:submit|soumettre|confirm(er|ez)?|accept(er|ez)?|allow|autoriser|remove|retirer)\b", re.I)
-# pressed (a postcode, a filter, a step), unless the form around it holds a message, a file, a password or someone's address
+# pressed (a postcode, a filter, a step), unless a message, a file, a password or someone's address is written next to it
 _STEP = re.compile(_START + r"(?:valid(er|ez)|apply|appliquer|postuler|create|créer)\b", re.I)
 _COOKIES = re.compile(r"cookies?|sans accepter|without accepting", re.I)
 # a control with no word at all (an arrow, a paper plane): its technical name
@@ -150,15 +156,19 @@ STEP_JS = "function () { const words = (" + WORDS_JS + """).call(this);
   const tick = box.matches('input[type=checkbox], input[type=radio], [role=tab], [role=checkbox], [role=radio], [role=switch], label');
   const scope = this.closest('form, search, [role=search], dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
   const wrote = 'textarea, [contenteditable=""], [contenteditable=true], [role=textbox], input[type=password], input[type=file], input[type=email], input[type=tel], [autocomplete^=cc-]';
-  const written = !!scope && !!scope.querySelector(wrote);
+  const search = (e) => e.matches('search, [role=search]') || /search|recherch/i.test([e.getAttribute('action'), e.getAttribute('role')].join(' '));
+  const full = (e) => e.getClientRects().length && (e.isContentEditable ? e.innerText : e.value || '').trim() && !(e.closest('form, search, [role=search]') && search(e.closest('form, search, [role=search]')));
+  const written = scope ? !search(scope) && !!scope.querySelector(wrote) : [...document.querySelectorAll(wrote)].some(full);   // no form around it: what is written on the page
   let quiet = false;
   if (scope && !written) {
     const how = (scope.getAttribute('method') || '').toLowerCase();
-    quiet = scope.matches('search, [role=search]') || (scope.tagName === 'FORM' && (how === 'get' || (!how && scope.hasAttribute('action'))));
+    quiet = search(scope) || (scope.tagName === 'FORM' && (how === 'get' || (!how && scope.hasAttribute('action'))));
   }
-  for (let e = this, n = 0; e && n < 6 && e !== document.body && !quiet && !written; e = e.parentElement, n++)
-    quiet = /filter|filtre|facet|search|recherch|cookie|consent|location|postal|zip/i.test(
-      [e.id, e.getAttribute('class'), e.getAttribute('aria-label'), e.getAttribute('name'), e.getAttribute('action')].join(' '));
+  for (let e = this, n = 0; e && n < 6 && e !== document.body && !quiet && !written; e = e.parentElement, n++) {
+    const at = [e.id, e.getAttribute('class'), e.getAttribute('aria-label'), e.getAttribute('name'), e.getAttribute('action')].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+    if (/(^|[-_\\s])(book|order|checkout|pay|purchase|delete|apply|bid)(ing|ment)?s?([-_\\s]|$)/i.test(at) && !/filter|filtre|facet|cookie|consent/i.test(at)) break;
+    quiet = /(^|[-_\\s])(filter|filtre|facet|search|recherch|cookie|consent|location|postal|zip)/i.test(at);
+  }
   return words + '\\u0003' + [nav, tick, quiet, written].map((v) => v ? 1 : 0).join(''); }"""
 
 

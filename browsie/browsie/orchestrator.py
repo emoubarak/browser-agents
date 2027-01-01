@@ -393,7 +393,7 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         missing = [k for k, v in (("profile", ident), ("goal", goal), ("a proxy in Settings", not no_proxy), (WHICH, not pick.get("choices"))) if not v]
         items.append({"identity": ident, "goal": goal, "sites": sites, "launch": launch,
                       "launch_label": _elabel(con, launch) if launch else "", "decision": decision, "egress": egress,
-                      "depth": level, "autofinish": defaults.get("autofinish"), "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
+                      "depth": level, "autofinish": service.autofinish_default(con) if defaults.get("autofinish") is None else bool(defaults["autofinish"]), "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
                       "account": pick.get("why") or "", "choices": pick.get("choices") or [], "new_account": pick.get("new"),
                       "cron": cron, "run_at": run_at, "when": when_fr(cron, run_at), "notes": notes, "missing": missing})
     return {"items": items, "note": str(raw.get("note") or "").strip()[:400]}

@@ -118,6 +118,7 @@ def _telegram(title: str, message: str, url: str, ignore: int | None = None, tas
 
 # The statuses worth a notification: a human step (with the worker's link), a result to check or a failure. A task that
 # ended well (`termine`) says nothing (the user, 2026-12-10): it goes in Hermes' morning brief.
+TOLD_ON = "The run was told: it now finishes without asking"
 NOTIFY = ("login", "captcha", "2fa", "a_valider", "bloque", "a_verifier", "echec")
 
 
@@ -434,6 +435,13 @@ def cmd_task(a) -> None:
             sys.exit(f"a_valider refused: task #{a.id} already waits for the user ({db.status_label(t['status'])}), and resumes by "
                      "itself after it. Leave that status and stop here. A prepared final click: --click \"<button label>\"; a text to copy, "
                      "without a page: --no-page")
+        if a.status == "a_valider" and os.environ.get("BROWSIE_TOLD_TO_STOP") and runtime.finishes(con, a.id) \
+                and not con.execute("select 1 from events where task_id=? and message=? and ts>=coalesce((select max(ts) from events where task_id=? "
+                                    "and kind='launch' and message like 'Started%'),0)", (a.id, TOLD_ON, a.id)).fetchone():
+            db.add_event(con, a.id, "note", TOLD_ON)   # said once: a purchase the task never asked for still goes to the user
+            con.commit()
+            sys.exit("the user turned on « Finish without asking » while you were working: if the task asks for this last click, press it "
+                     "yourself with `admin click`, check what it led to, and end with the proof. If it does not clearly ask for it, run this a_valider again")
         if a.status == "a_valider" and not kept_page_open(con, a.id):
             if not getattr(a, "no_page", False):
                 sys.exit("a_valider refusé : aucune page de cette tâche n'est ouverte dans son navigateur (prépare-la avec "
@@ -1674,6 +1682,8 @@ def cmd_type(a) -> None:
         extra = {"nth": a.nth} if getattr(a, "nth", None) else {}
         if getattr(a, "enter", False):
             extra["enter"] = True
+            if (os.environ.get("BROWSIE_LAUNCHED") or agent_mode()) and not runtime.finishes(con, a.id):
+                extra["hold"] = True
         if getattr(a, "keys", False):
             extra["keys"] = True
         out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
@@ -2255,7 +2265,8 @@ def cmd_ask(a) -> None:
     text = sys.stdin.read() if a.text == "-" else a.text
     con = db.connect()
     try:   # claimed at insert: the reconciler never reads it a second time
-        aid = orchestrator.add(con, text, "the terminal", {"identity": a.profile or "", "launch": a.launch or "", "quiet": a.quiet},
+        aid = orchestrator.add(con, text, "the terminal", {"identity": a.profile or "", "launch": a.launch or "", "quiet": a.quiet,
+                                                                   "autofinish": getattr(a, "autofinish", None)},
                                status="en_cours")
         orchestrator.process(aid)
         r = orchestrator.get(con, aid)
@@ -2270,7 +2281,7 @@ def cmd_ask(a) -> None:
             print(f"{i}. profil {it['identity'] or '?'} · {it['when']} · {it['launch_label'] or 'pas lancée'}"
                   + (f" · sites {', '.join(it['sites'])}" if it["sites"] else "") + (f" · sortie {it['egress']}" if it["egress"] else "")
                   + (f" · niveau {it['depth']}" if it.get("depth", "normal") != "normal" else "")
-                  + (" · essai" if it["quiet"] else "") + f"\n   {it['goal']}")
+                  + (" · finishes without asking" if it.get("autofinish") else "") + (" · essai" if it["quiet"] else "") + f"\n   {it['goal']}")
             for n in it["notes"] + ([f"à préciser : {', '.join(it['missing'])}"] if it["missing"] else []):
                 print(f"   ! {n}")
         if p.get("note"):
@@ -2657,6 +2668,8 @@ def agent_gate(a) -> None:
     the commands of bash_guard.AGENT_DENIED (Claude Code also denies them by rule; opencode and pi have none), and, in
     an opencode or pi run (BROWSIE_GUARD_REQUIRED), any command its guard plugin or extension did not pass
     (BROWSIE_GUARDED, set by the guard on the commands it checked): a guard that failed to load stops the run."""
+    if os.environ.get("BROWSIE_LAUNCHED") and a.cmd == "task" and (getattr(a, "action", None) == "autofinish" or getattr(a, "autofinish", None)):
+        sys.exit("refused: only the user lets a task finish without asking (“My Claude” runs included)")
     if not agent_mode():
         return
     from .bash_guard import AGENT_DENIED
@@ -3025,6 +3038,8 @@ def main() -> None:
                         '(read by the harness and model of « Réglages »; prints what was understood, --create creates it)')
     pk.add_argument("text", help="the words, or - to read them from stdin"); pk.add_argument("--profile", default="")
     pk.add_argument("--launch", default="", help="engine when the words name none"); pk.add_argument("--quiet", action="store_true")
+    pk.add_argument("--finish-without-asking", dest="autofinish", action=argparse.BooleanOptionalAction, default=None,
+                    help="it makes the last click itself (default: Settings)")
     pk.add_argument("--create", action="store_true"); pk.add_argument("--json", action="store_true")
     pl = sub.add_parser("claude", help="run the task's harness (Claude Code, opencode or pi) on a task, as « Lancer avec » in the back-office does")
     pl.add_argument("id", type=int)

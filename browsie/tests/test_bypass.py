@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from browsie import app, autopilot, cli, db, final_words, launcher, media, orchestrator, runtime, schedule, service, settings
+from browsie import app, autopilot, cli, db, final_words, launcher, media, orchestrator, runtime, schedule, service, settings, telegram
 from browsie.cdp import CDP
 from test_select_dom import chrome  # noqa: F401  (the headless Chrome fixture)
 
@@ -217,13 +217,67 @@ def test_a_run_cannot_give_itself_the_right(monkeypatch):
             cli.agent_gate(SimpleNamespace(**words))
 
 
+def test_my_claude_cannot_either_but_the_terminal_can(monkeypatch):
+    monkeypatch.delenv("BROWSIE_AGENT", raising=False)
+    both = (SimpleNamespace(cmd="task", action="autofinish"), SimpleNamespace(cmd="task", action="add", autofinish=True))
+    monkeypatch.delenv("BROWSIE_LAUNCHED", raising=False)
+    for words in both:
+        cli.agent_gate(words)
+    monkeypatch.setenv("BROWSIE_LAUNCHED", "7")
+    for words in both:
+        with pytest.raises(SystemExit):
+            cli.agent_gate(words)
+    cli.agent_gate(SimpleNamespace(cmd="task", action="add", autofinish=None))
+
+
+def test_turned_on_during_the_run_it_is_told_once_when_it_stops(tmpdb, agent, monkeypatch):
+    tid = agent(True)
+    monkeypatch.setenv("BROWSIE_TOLD_TO_STOP", "1")
+    monkeypatch.setattr(cli, "kept_page_open", lambda *a: True)
+    stop = lambda: cli.cmd_task(SimpleNamespace(action="set", id=tid, status="a_valider", detail="ready", click="Publish", tab=None, no_page=False))
+    with pytest.raises(SystemExit, match="turned on"):
+        stop()
+    try:
+        stop()
+    except SystemExit as exc:
+        assert "turned on" not in str(exc)
+    assert tmpdb.execute("select count(*) from events where task_id=? and message=?", (tid, cli.TOLD_ON)).fetchone()[0] == 1
+
+
+def test_enter_in_a_message_box_is_the_last_click_too(chrome):
+    port, target = chrome
+    c = CDP(port, timeout=20, target=target)
+    c.call("Runtime.evaluate", expression="document.body.innerHTML = '<div contenteditable aria-label=\"Message\">.</div><input id=tag aria-label=Tags>'")
+    read = lambda: c.call("Runtime.evaluate", expression="document.querySelector('div').innerText", returnByValue=True)["result"]["value"]
+    try:
+        with pytest.raises(media.MediaError, match="final click"):
+            media.type_text(port, target, "hello", "Message", enter=True, hold=True)
+        assert read() == "."   # refused before a letter
+        media.type_text(port, target, "car", "Tags", enter=True, hold=True)
+        media.type_text(port, target, "hello", "Message", enter=True)
+        assert "hello" in read()
+    finally:
+        c.close()
+
+
+def test_telegram_says_it_when_the_setting_is_on(tmpdb, agent, env_file):
+    env_file.write_text("BYPASS_APPROVALS=1\n")
+    st = {}
+    telegram._new_draft(st, "Publish the listing", identity="p")
+    assert "finishes without asking" in telegram.draft(tmpdb, st)[0] and st["draft"]["autofinish"] is True
+    env_file.write_text("")   # turned off after the card: the card's word holds
+    assert runtime.finishes(tmpdb, orchestrator.create_item(tmpdb, st["draft"], "Telegram")["id"])
+
+
 def test_a_schedule_gives_it_to_each_of_its_tasks(tmpdb, agent, env_file):
     asks = service.add_schedule(tmpdb, "p", "Post the news", cron="0 9 * * *")
     goes = service.add_schedule(tmpdb, "p", "Post the news", cron="0 9 * * *", autofinish=True)
     env_file.write_text("BYPASS_APPROVALS=1\n")   # turned on later: what was planned does not change
     row = lambda sid: tmpdb.execute("select * from schedules where id=?", (sid,)).fetchone()
     assert [runtime.finishes(tmpdb, schedule.fire(tmpdb, row(s))) for s in (asks, goes)] == [False, True]
+    tmpdb.execute("update schedules set next_run=123")
     service.update_schedule(tmpdb, goes, autofinish=False)
+    assert row(goes)["next_run"] == 123   # one that is due is not skipped
     assert row(goes)["autofinish"] == 0 and row(goes)["cron"] == "0 9 * * *" and row(goes)["enabled"]
 
 
@@ -233,7 +287,7 @@ def test_a_request_in_plain_words_carries_the_box_choice_never_its_words(tmpdb, 
         plan = orchestrator.normalize(tmpdb, words, {"autofinish": picked})
         made = orchestrator.create_item(tmpdb, {**plan["items"][0], "missing": []}, "the back-office")
         assert runtime.finishes(tmpdb, made["id"]) is picked
-    assert orchestrator.normalize(tmpdb, words, {})["items"][0]["autofinish"] is None
+    assert orchestrator.normalize(tmpdb, words, {})["items"][0]["autofinish"] is False   # said on the card: the setting, read then
     aid = orchestrator.add(tmpdb, "publish it", "the back-office", {"autofinish": False})
     assert orchestrator.get(tmpdb, aid)["defaults"] == {"autofinish": False}
 
@@ -254,6 +308,23 @@ PAGE = """
 <form id=steps method=post><input><button>Create a project</button></form>"""
 HELD = {"#post button": "Submit", "#post button + button": "Valider", "#pub": "Publish", "#cart": "Ajouter au panier", "#del": "Delete listing",
         "#plane": "plane send Button", "#nav a:nth-of-type(3)": "Add to cart", "#nav a:nth-of-type(4)": "Send"}
+MORE = {   # an independent check pressed these with the first version of the rule (01/01/2027)
+    "<p>Total</p><button>Place your order</button>": 1, "<form method=post><input type=submit value='Place your order'></form>": 1,
+    "<form method=post><button>Payer ma commande</button></form>": 1, "<button>Valider ma commande</button>": 1, "<button>Publier mon annonce</button>": 1,
+    "<button>Submit your application</button>": 1, "<div role=dialog><button>Delete your account</button></div>": 1,
+    "<div role=dialog><button>Supprimer mon annonce</button></div>": 1, "<textarea>hi</textarea><button>Send a message</button>": 1,
+    "<div contenteditable>hi</div><button aria-label='Envoyer un message'><i></i></button>": 1, "<textarea>x</textarea><button>Create listing</button>": 1,
+    "<textarea>x</textarea><button>Apply</button>": 1, "<textarea>x</textarea><button>Valider</button>": 1,
+    "<div class=jobsearch-Apply><button>Submit</button></div>": 1, "<div class=booking-location><button>Confirm</button></div>": 1,
+    "<div role=dialog><button>Yes, delete</button></div>": 1, "<div role=dialog><button>Oui, supprimer</button></div>": 1,
+    "<button>Save and publish</button>": 1, "<button>Enregistrer et publier</button>": 1, "<button>Mettre en ligne</button>": 1,
+    "<button>Déposer mon annonce</button>": 1, "<button>Place bid</button>": 1, "<button>Make offer</button>": 1, "<button>Finaliser mon achat</button>": 1,
+    "<div class=cookie-box><button>Accept and pay</button></div>": 1, "<button>Confirm order</button>": 1,
+    # and these stay pressed: opening a form, a search written in a text area, signing in, a step
+    "<textarea></textarea><button>Send a message</button>": 0, "<button>Déposer une annonce</button>": 0, "<button>Save</button>": 0,
+    "<form role=search><textarea>used car</textarea><button>Submit</button></form>": 0, "<form action=/search><textarea>x</textarea><button>Valider</button></form>": 0,
+    "<form method=post><input type=password><button>Se connecter</button></form>": 0, "<button>Continue</button>": 0, "<button>Accept and continue</button>": 1,
+    "<div class=searchFilter><button>Confirm</button></div>": 0, "<button>Complete your profile</button>": 0, "<button>Create a listing</button>": 0}
 PRESSED = ["#ad", "[role=search] button", ".location-popover button", ".location-popover button + button", ".price-filter button", "#cookie-box button",
            "#nav a", "#nav a:nth-of-type(2)", "[role=tab]", "label", "label input", "#misc button:nth-of-type(2)", "#misc button:nth-of-type(3)",
            "#misc button:nth-of-type(4)", "#steps button"]
@@ -271,6 +342,11 @@ def test_the_click_model_is_stopped_before_the_last_click_only(chrome):
     try:
         assert {s: word(s) for s in HELD} == HELD
         assert {s: word(s) for s in PRESSED} == dict.fromkeys(PRESSED)
+        got = {}
+        for html in MORE:
+            c.call("Runtime.evaluate", expression=f"document.body.innerHTML = {json.dumps(html)}")
+            got[html] = int(bool(word("button, input[type=submit]")))
+        assert {h for h in MORE if got[h] != MORE[h]} == set()
     finally:
         c.close()
 

@@ -94,7 +94,7 @@ CATALOG = [
      "Empty: 1920x1080 (with stealth on, a screen chosen by the profile's name). E.g. 1920x1080. Picked up when a browser is created."),
     ("SIGNUP", "mail", "Account creation helpers", False,
      "1 or empty, off by default. On: `admin account new` may invent an alias address and store a generated password. "
-     "The final “Create account” click stays with a human unless approvals are bypassed."),
+     "The final “Create account” click stays with a human unless the task finishes without asking."),
     ("MAIL_IMAP_HOST", "mail", "Mailbox server", False, "imap.gmail.com for a Gmail mailbox. Empty: that default."),
     ("MAIL_IMAP_USER", "mail", "Mailbox address", False, "The mailbox the aliases reach, e.g. you@gmail.com."),
     ("MAIL_IMAP_PASSWORD", "mail", "Mailbox app password", True,
@@ -126,7 +126,7 @@ GROUP_HELP = {
              "It keeps your own address from being blocked, and it saves time: many pages are read at the same time instead of one by one. "
              "The provider we recommend is DataImpulse (affiliate link):",
     "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
-    "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you unless approvals are bypassed.",
+    "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you unless the task finishes without asking.",
 }
 # an optional call to action shown under a group's help (only our proxy partner so far)
 GROUP_CTA = {

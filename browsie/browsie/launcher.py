@@ -1818,6 +1818,7 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         env.pop(BYPASS, None)
     # BROWSIE_AGENT: `admin` then refuses every host path a page could talk the agent into (cli.agent_mode); « Mon
     # Claude » reads and writes the host anyway, and uploading a file of this machine is what it is for
+    env["BROWSIE_TOLD_TO_STOP"] = "" if free else "1"   # turned on meanwhile: cli says it when the run stops for the last click
     if full(engine):
         env.pop("BROWSIE_AGENT", None)
         env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "1"   # the profile space's CLAUDE.md (space_args)

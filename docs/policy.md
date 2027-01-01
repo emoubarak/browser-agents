@@ -20,7 +20,7 @@ what it refuses to do; site terms and local law remain your responsibility.
    you asked for, with your logged-in accounts. Choose it in the + menu of the request box, in the task, or on a schedule. A page that
    tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning it off reaches a
    run under way at its next command. The same switch in Settings (`BYPASS_APPROVALS=1`) is only what a new task starts with: each
-   task and schedule keeps its own choice. A launched run cannot turn it on for itself, and words in a request never do.
+   task and schedule keeps its own choice. A launched run cannot turn it on for itself (rule 1’s “My Claude”, with full access to the machine, aside), and words in a request never do.
 3. **Human steps stop and notify.** A login, captcha, 2FA code or blocked page pauses the step: you take over through
    the take-over page (login/captcha/2FA) or decide Skip. Browsie has no captcha solver: it waits a
    few seconds for a check that passes on its own, then hands over to you. Cookies from a hand-off you did may be

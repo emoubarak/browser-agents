@@ -540,6 +540,8 @@ def draft(con, st: dict) -> tuple[str, list]:
     who = _pname(d["identity"])
     engine = d["launch"]
     text = f"📝 <b>{_esc(who)}</b> · {_esc(_when(d))}" + (f" · {_esc(_label(engine))}" if engine else "") + f"\n{_esc(hide(d['goal'])[:1500])}{'…' if len(d['goal']) > 1500 else ''}"
+    if d.get("autofinish") is None:   # said on the card, and kept as it was said
+        d["autofinish"] = service.autofinish_default(con)
     extra = _extras(d)
     go = "🗓 Plan it" if d["cron"] or d["run_at"] else "▶️ Go" if engine else "➕ Add it"
     extra = "\n".join(x for x in (extra, "" if engine else "No AI is set up yet: it waits until you start it in the app.") if x)
