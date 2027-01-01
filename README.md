@@ -15,8 +15,11 @@
 Browsie gives your AI its own browsers, signed in to your accounts, on your own computer. You ask in one sentence. It does the clicking, and comes back to you for two things: a step only you can do (a login, a code, a captcha) and the last click before something is posted, sent or bought. Both work from your phone, after [a short setup](docs/deploy.md).
 
 <p align="center">
-  <img src="docs/assets/demo.webp" alt="Three photos of a desk are dropped in the box with one sentence: sell this desk for 140 EUR. A small ball adds the photos to a listing form and fills it in. The phone shows the exact text, the user approves and confirms, and the listing is online." width="100%">
-  <br><sub>A real run with Claude Haiku, on a marketplace made up for this film: 1 min 14 s, $0.007. The waits are cut.</sub>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/demo-night.webp">
+    <img src="docs/assets/demo.webp" alt="Three photos of a desk are dropped in the box with one sentence: sell this desk for 140 EUR. A small ball adds the photos to a listing form and fills it in. The phone shows the exact text, the user approves and confirms, and the listing is online." width="100%">
+  </picture>
+  <br><sub>A real run with Claude Haiku, on a marketplace made up for this film: about a minute, less than a cent. The waits are cut.</sub>
 </p>
 
 <p align="center"><a href="https://usebrowsie.pages.dev/"><b>Documentation</b></a> · <a href="https://usebrowsie.pages.dev/?lang=fr">En français</a></p>
@@ -65,32 +68,49 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 **It works like a chat.** Your tasks on the left, the conversation in the middle, the live page on the right. What waits for you is always on top.
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/backoffice-phone-night.png">
   <source media="(max-width: 600px)" srcset="docs/assets/backoffice-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/backoffice-night.png">
   <img src="docs/assets/backoffice.png" alt="A task at work: the conversation in the middle, the list of tasks on the left, and on the right the live page, where a small ball fills in a listing" width="100%">
 </picture>
 
 **One Browsie, all your accounts.** Sign in once per account. Two Reddit accounts, three clients? Add them all: two accounts of one site never share a browser, and Browsie asks which one when your words do not say.
 
-<img src="docs/assets/accounts.png" alt="The accounts, one line each, grouped by client" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/accounts-night.png">
+  <img src="docs/assets/accounts.png" alt="The accounts, one line each, grouped by client" width="100%">
+</picture>
 
 **Hand it your files.** A photo to post, a CV to send, a list to go through: drop them in the box with your words. The AI looks at them and puts them on the site.
 
-<img src="docs/assets/files.png" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR on loopmarket.example. Pick-up only." width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/files-night.png">
+  <img src="docs/assets/files.png" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR on loopmarket.example. Pick-up only." width="100%">
+</picture>
 
 **Watch it work.** A ball shows where it clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
 
-<img src="docs/assets/swarm.webp" alt="A black ball reads a page of a design shop, then 90 pages, fifty at a time: nine on screen, each with its own small black ball, the others in a row below" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/swarm-night.webp">
+  <img src="docs/assets/swarm.webp" alt="A black ball reads a page of a design shop, then 90 pages, fifty at a time: nine on screen, each with its own small black ball, the others in a row below" width="100%">
+</picture>
 <sub>A real read of 90 pages, on a shop and a proxy set up for this film. Parts are sped up.</sub>
 
 **You keep the last click.** Before Post, Send, Buy or Delete, it stops and shows you what is about to leave, word for word, and from which account. Tap **Approve** and Browsie presses the button once; with money or a deletion, it asks you to confirm. Or change the text, or take over and press it yourself. This is the default, and it has [limits](#scope).
 
-<img src="docs/assets/approve.png" alt="A listing ready to send: the account, the title, the price and the description, with the buttons Approve and publish, Edit, Take over and Refuse. On the right, the filled form waits." width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/approve-night.png">
+  <img src="docs/assets/approve.png" alt="A listing ready to send: the account, the title, the price and the description, with the buttons Approve and publish, Edit, Take over and Refuse. On the right, the filled form waits." width="100%">
+</picture>
 
 For a task you trust, turn on **Finish without asking** in the + menu: it goes [all the way by itself](docs/policy.md).
 
 **A receipt for every task.** The answer first, then the files, the last page, the time and the cost.
 
-<img src="docs/assets/receipt.png" alt="A finished task: four items under 50 EUR with their links, a picture of the last page, the time and the cost" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/receipt-night.png">
+  <img src="docs/assets/receipt.png" alt="A finished task: four items under 50 EUR with their links, a picture of the last page, the time and the cost" width="100%">
+</picture>
 
 ## How it compares
 

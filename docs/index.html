@@ -136,6 +136,7 @@ td { padding:11px 16px 11px 0; border-bottom:1px solid var(--border); vertical-a
 td:last-child,th:last-child { padding-right:0; }
 figure { margin-top:22px; }
 figure img { width:100%; border-radius:12px; border:1px solid var(--border); }
+[data-theme="light"] figure .night,[data-theme="dark"] figure .day { display:none; }
 figcaption { margin-top:9px; font-size:14px; color:var(--fg-dim); }
 .note { display:flex; gap:12px; margin-top:22px; padding:14px 16px; border-radius:12px; background:var(--bg-surface); font-size:15px; line-height:1.55; }
 .note .i { margin-top:3px; color:var(--warn); }
@@ -251,7 +252,7 @@ details > div > p:first-child { margin-top:0; }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
 @media print { .side,.bar,.pager,.copy { display:none !important; } .shell { display:block; } .page[hidden],.pane[hidden] { display:block !important; } .page { margin-bottom:48px; } .orb,.btn { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
   .tabs { display:none; } .pane { margin-top:20px; } .pane::before { content:attr(data-name); font-weight:600; color:var(--fg); }
-  pre { white-space:pre-wrap; } }
+  pre { white-space:pre-wrap; } [data-theme] figure .day { display:block; } [data-theme] figure .night { display:none; } }
 
 /* the title takes the focus when a page opens, for screen readers: nothing to draw around it */
 .page h1:focus { outline:none; }
@@ -323,8 +324,9 @@ details > div > p:first-child { margin-top:0; }
 <a class="door" href="#dev"><span class="orb cobalt" style="--sz:36px" aria-hidden="true"><i><svg viewBox="0 0 48 48"><g><ellipse cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse cx="33" cy="21" rx="3.4" ry="5.6"/></g></svg></i></span><span data-fr="<strong>Je veux développer avec</strong>Terminal, API, ton propre agent, le code."><strong>I want to build with it</strong>Terminal, API, your own agent, the code.</span></a>
 </div>
 <figure>
-  <img src="assets/demo.webp" width="1400" height="896" alt="Three photos of a desk and one sentence become a listing. A small ball fills in the form, the phone shows the exact text, the user approves." data-alt-fr="Trois photos d’un bureau et une phrase deviennent une annonce. Une petite boule remplit le formulaire, le téléphone montre le texte exact, la personne approuve.">
-  <figcaption data-fr="Un vrai essai, sur un site d’annonces inventé pour ce film : 1 min 14 s, 0,007 $. Les attentes sont coupées.">A real run on a marketplace made up for this film: 1 min 14 s, $0.007. The waits are cut.</figcaption>
+  <img class="day" src="assets/demo.webp" width="1400" height="896" loading="lazy" alt="Three photos of a desk and one sentence become a listing. A small ball fills in the form, the phone shows the exact text, the user approves." data-alt-fr="Trois photos d’un bureau et une phrase deviennent une annonce. Une petite boule remplit le formulaire, le téléphone montre le texte exact, la personne approuve.">
+  <img class="night" src="assets/demo-night.webp" width="1400" height="896" loading="lazy" alt="Three photos of a desk and one sentence become a listing. A small ball fills in the form, the phone shows the exact text, the user approves." data-alt-fr="Trois photos d’un bureau et une phrase deviennent une annonce. Une petite boule remplit le formulaire, le téléphone montre le texte exact, la personne approuve.">
+  <figcaption data-fr="Un vrai essai, sur un site d’annonces inventé pour ce film : une minute environ, moins d’un centime. Les attentes sont coupées.">A real run on a marketplace made up for this film: about a minute, less than a cent. The waits are cut.</figcaption>
 </figure>
 
 <h2 data-fr="Là où il est bon">What it is good at</h2>
@@ -389,24 +391,28 @@ details > div > p:first-child { margin-top:0; }
 <ol class="steps">
 <li><p data-fr="<strong>Demande.</strong> Écris ce que tu veux comme à une personne, et envoie."><strong>Ask.</strong> Write what you want the way you would to a person, and send.</p>
 <figure>
-  <img src="assets/files.png" width="1930" height="736" loading="lazy" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR. Pick-up only." data-alt-fr="La case avec trois photos d’un bureau et les mots : vends ce bureau 140 EUR, à venir chercher.">
+  <img class="day" src="assets/files.png" width="1930" height="736" loading="lazy" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR. Pick-up only." data-alt-fr="La case avec trois photos d’un bureau et les mots : vends ce bureau 140 EUR, à venir chercher.">
+  <img class="night" src="assets/files-night.png" width="1930" height="736" loading="lazy" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR. Pick-up only." data-alt-fr="La case avec trois photos d’un bureau et les mots : vends ce bureau 140 EUR, à venir chercher.">
 </figure>
 </li>
 <li><p data-fr="<strong>Regarde, ou fais autre chose.</strong> La boule montre où il clique, écrit et lit. Tu peux fermer la fenêtre : il continue tant que ton ordinateur est allumé."><strong>Watch, or do something else.</strong> The ball shows where it clicks, types and reads. You can close the window: it carries on while your computer is on.</p>
 <figure>
-  <img src="assets/backoffice.png" width="2400" height="1500" loading="lazy" alt="The conversation in the middle, the tasks on the left, and on the right the live page where a small ball fills in a listing." data-alt-fr="La conversation au milieu, les tâches à gauche, et à droite la page en direct où une petite boule remplit une annonce.">
+  <img class="day" src="assets/backoffice.png" width="2400" height="1500" loading="lazy" alt="The conversation in the middle, the tasks on the left, and on the right the live page where a small ball fills in a listing." data-alt-fr="La conversation au milieu, les tâches à gauche, et à droite la page en direct où une petite boule remplit une annonce.">
+  <img class="night" src="assets/backoffice-night.png" width="2400" height="1500" loading="lazy" alt="The conversation in the middle, the tasks on the left, and on the right the live page where a small ball fills in a listing." data-alt-fr="La conversation au milieu, les tâches à gauche, et à droite la page en direct où une petite boule remplit une annonce.">
 </figure>
 </li>
 <li><p data-fr="<strong>Aide-le quand il demande.</strong> Il s’arrête pour une connexion, un code ou un captcha. Touche <b class=&quot;k&quot;>Sign in</b> ou <b class=&quot;k&quot;>Take over</b>, fais-le toi-même sur la page, puis touche <b class=&quot;k&quot;>I’m signed in</b> ou <b class=&quot;k&quot;>Done</b>."><strong>Help when it asks.</strong> It stops for a sign-in, a code or a captcha. Tap <b class="k">Sign in</b> or <b class="k">Take over</b>, do it yourself on the page, then tap <b class="k">I’m signed in</b> or <b class="k">Done</b>.</p>
 </li>
 <li><p data-fr="<strong>Approuve.</strong> Tu lis exactement ce qui va partir, et depuis quel compte. Ton geste appuie sur le bouton, une seule fois."><strong>Approve.</strong> You read exactly what is about to leave, and from which account. Your tap presses the button, once.</p>
 <figure>
-  <img src="assets/approve.png" width="2400" height="1500" loading="lazy" alt="A listing ready to send, with the account, the title, the price, the description and the buttons Approve and publish, Edit, Take over and Refuse." data-alt-fr="Une annonce prête à partir, avec le compte, le titre, le prix, la description et les boutons pour approuver, modifier, prendre la main ou refuser.">
+  <img class="day" src="assets/approve.png" width="2400" height="1500" loading="lazy" alt="A listing ready to send, with the account, the title, the price, the description and the buttons Approve and publish, Edit, Take over and Refuse." data-alt-fr="Une annonce prête à partir, avec le compte, le titre, le prix, la description et les boutons pour approuver, modifier, prendre la main ou refuser.">
+  <img class="night" src="assets/approve-night.png" width="2400" height="1500" loading="lazy" alt="A listing ready to send, with the account, the title, the price, the description and the buttons Approve and publish, Edit, Take over and Refuse." data-alt-fr="Une annonce prête à partir, avec le compte, le titre, le prix, la description et les boutons pour approuver, modifier, prendre la main ou refuser.">
 </figure>
 </li>
 <li><p data-fr="<strong>Lis le reçu.</strong> La réponse d’abord, puis les fichiers, la dernière page, le temps et le coût. Pour continuer, réponds."><strong>Read the receipt.</strong> The answer first, then the files, the last page, the time and the cost. To go on, just reply.</p>
 <figure>
-  <img src="assets/receipt.png" width="2400" height="1500" loading="lazy" alt="A finished task: four items with their links, a picture of the last page, the time and the cost." data-alt-fr="Une tâche finie : quatre objets avec leurs liens, une image de la dernière page, le temps et le coût.">
+  <img class="day" src="assets/receipt.png" width="2400" height="1500" loading="lazy" alt="A finished task: four items with their links, a picture of the last page, the time and the cost." data-alt-fr="Une tâche finie : quatre objets avec leurs liens, une image de la dernière page, le temps et le coût.">
+  <img class="night" src="assets/receipt-night.png" width="2400" height="1500" loading="lazy" alt="A finished task: four items with their links, a picture of the last page, the time and the cost." data-alt-fr="Une tâche finie : quatre objets avec leurs liens, une image de la dernière page, le temps et le coût.">
 </figure>
 </li>
 </ol>
@@ -455,7 +461,8 @@ details > div > p:first-child { margin-top:0; }
 <h1 tabindex="-1" data-fr="Tes comptes">Your accounts</h1>
 <p class="lead" data-fr="Connecte-toi une fois par compte. Browsie reste connecté pour les tâches suivantes.">Sign in once per account. Browsie stays signed in for the next tasks.</p>
 <figure>
-  <img src="assets/accounts.png" width="2400" height="1500" alt="The accounts, one line each, grouped by client, with their site and their state." data-alt-fr="Les comptes, un par ligne, groupés par client, avec leur site et leur état.">
+  <img class="day" src="assets/accounts.png" width="2400" height="1500" loading="lazy" alt="The accounts, one line each, grouped by client, with their site and their state." data-alt-fr="Les comptes, un par ligne, groupés par client, avec leur site et leur état.">
+  <img class="night" src="assets/accounts-night.png" width="2400" height="1500" loading="lazy" alt="The accounts, one line each, grouped by client, with their site and their state." data-alt-fr="Les comptes, un par ligne, groupés par client, avec leur site et leur état.">
 </figure>
 
 <h2 data-fr="En ajouter un">Add one</h2>
@@ -483,7 +490,8 @@ details > div > p:first-child { margin-top:0; }
 <h1 tabindex="-1" data-fr="Tu gardes le dernier clic">You keep the last click</h1>
 <p class="lead" data-fr="Avant de publier, d’envoyer, d’acheter ou de supprimer, Browsie s’arrête et te montre ce qui va partir, mot pour mot.">Before Post, Send, Buy or Delete, Browsie stops and shows you what is about to leave, word for word.</p>
 <figure>
-  <img src="assets/approve.png" width="2400" height="1500" alt="A listing ready to send: the account, the title, the price and the description, with four buttons. On the right, the filled form waits." data-alt-fr="Une annonce prête à partir : le compte, le titre, le prix et la description, avec quatre boutons. À droite, le formulaire rempli attend.">
+  <img class="day" src="assets/approve.png" width="2400" height="1500" loading="lazy" alt="A listing ready to send: the account, the title, the price and the description, with four buttons. On the right, the filled form waits." data-alt-fr="Une annonce prête à partir : le compte, le titre, le prix et la description, avec quatre boutons. À droite, le formulaire rempli attend.">
+  <img class="night" src="assets/approve-night.png" width="2400" height="1500" loading="lazy" alt="A listing ready to send: the account, the title, the price and the description, with four buttons. On the right, the filled form waits." data-alt-fr="Une annonce prête à partir : le compte, le titre, le prix et la description, avec quatre boutons. À droite, le formulaire rempli attend.">
 </figure>
 <div class="scroll"><table class="rows"><thead><tr><th data-fr="Tu touches">You tap</th><th data-fr="Ce qui se passe">What happens</th></tr></thead><tbody>
 <tr><td><b class="k">Approve and post</b></td><td data-fr="Il relit la page. Si rien n’a changé, il appuie une fois sur le bouton. S’il y a de l’argent ou une suppression, il te demande de confirmer.">It reads the page again. If nothing changed, it presses the button once. With money or a deletion, it asks you to confirm.</td></tr>
