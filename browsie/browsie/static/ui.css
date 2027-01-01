@@ -667,6 +667,7 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .picker-btn:hover { border-color: var(--border-strong); color: var(--fg); }
 .picker-menu { position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 280px; max-width: min(380px, calc(100vw - 32px)); max-height: 320px; overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--bg-surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-popover); z-index: 60; display: none; flex-direction: column; gap: 2px; }
 .picker-menu.down { bottom: auto; top: calc(100% + 6px); }
+.picker-menu.down.up { top: auto; bottom: calc(100% + 6px); }
 .picker-menu.opts-panel { min-width: 330px; max-height: 64dvh; padding: 12px; gap: 12px; }
 .picker.open .picker-menu { display: flex; }
 .picker-opt { width: 100%; border: 0; border-radius: var(--r-sm); background: transparent; padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font-size: 13px; color: var(--fg-2); }
@@ -1397,6 +1398,7 @@ body.in-hub #btn-theme-set { display: none; }
   .out-kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .picker-menu,
   .picker-menu.down { left: 0; right: auto; min-width: 0; width: min(320px, calc(100vw - 28px)); }
+  .acct-sort .picker-menu.down { left: auto; right: 0; width: auto; min-width: 200px; }
   .composer-inline .composer { position: relative; }
   .composer-inline .picker { position: static; }   /* its menu opens under the box, never past the edge of the phone */
   .composer-inline .picker-menu.down { left: 0; right: 0; width: auto; max-width: none; }

@@ -4295,12 +4295,27 @@ function closeAllPickers() {
   setTimeout(flushPendingRender, 0);
 }
 
+// A menu keeps inside the page: past its edge it gave the page a scroll bar, which moved everything. It opens on the side with room.
+function fitPicker(wrap) {
+  const m = $(".picker-menu", wrap);
+  if (!m) return;
+  m.classList.remove("up");
+  m.style.maxHeight = "";
+  const view = (wrap.closest(".new-wrap, .feed-scroll") || $("#stage")).getBoundingClientRect(), box = m.offsetParent.getBoundingClientRect();
+  const below = Math.min(view.bottom, innerHeight) - box.bottom - 18, above = box.top - Math.max(view.top, 0) - 18, tall = m.offsetHeight;
+  const up = !m.classList.contains("down") || (tall > below && below < 240 && above > below);
+  if (m.classList.contains("down")) m.classList.toggle("up", up);
+  const room = up ? above : below;
+  if (tall > room) m.style.maxHeight = `${Math.max(140, Math.floor(room))}px`;
+}
+
 function reopenPickerById(id) {
   if (!id) return;
   const p = $(`#${id}`, $("#stage"));
   if (!p) return;
   p.classList.add("open");
   p.querySelector(".picker-btn")?.setAttribute("aria-expanded", "true");
+  fitPicker(p);
 }
 
 function bindPickerToggles(root) {
@@ -4313,6 +4328,7 @@ function bindPickerToggles(root) {
       if (wrap && !wasOpen) {
         wrap.classList.add("open");
         b.setAttribute("aria-expanded", "true");
+        fitPicker(wrap);
         wrap.querySelector(".picker-search")?.focus();
       }
     });
