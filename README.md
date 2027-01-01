@@ -158,6 +158,7 @@ Alerts go to Telegram or [ntfy](https://ntfy.sh). Everything here is optional: [
 
 - **Linux, and a Mac or Windows through a small Linux inside.** There the browsers draw 3D without the graphics card, which a site can see.
 - **The last-click guard reads the page.** It knows a last click by the words of the button and by what sits around it, in English and French. An unusual label can get past it: it is a guardrail, not a sandbox.
+- **Antigravity may read your own instructions.** A sandboxed run on Claude Code, OpenCode or Pi is set to leave out your personal instruction files, such as `~/.claude/CLAUDE.md`. Antigravity has no such setting here yet.
 - **A site can object.** Automating an account can break its terms. Read [`docs/policy.md`](docs/policy.md), and use the site's own API when it has one.
 
 ## Data sources

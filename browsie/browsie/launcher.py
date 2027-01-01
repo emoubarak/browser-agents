@@ -1558,6 +1558,20 @@ def opencode_model_env(model: str, env: dict) -> dict:
     return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False)}
 
 
+def opencode_config_home() -> Path:
+    """XDG_CONFIG_HOME of a sandboxed opencode run: the user's folder through links, without their global
+    opencode/AGENTS.md (see ABOVE). Their opencode.json, providers and the rest stay."""
+    user = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config").absolute()
+    own = LOGS / "opencode-config"
+    for src, dst, left_out in ((user, own, "opencode"), (user / "opencode", own / "opencode", "AGENTS.md")):
+        dst.mkdir(parents=True, exist_ok=True)
+        for p in src.iterdir() if src.is_dir() else []:
+            if p.name != left_out:
+                with contextlib.suppress(FileExistsError):   # an earlier run, or one starting now, linked it
+                    (dst / p.name).symlink_to(p)
+    return own
+
+
 def read_denied(look: Path) -> list[str]:
     """Rules that close the whole machine to the Read tool, `look` aside: everything beside it and beside each folder above it. A
     deny on this folder alone was not enough: without any rule Claude Code also opens its own folders (the conversations held in
@@ -1616,8 +1630,9 @@ def command(tid: int, engine: str = "", identity: str = "", look: Path | None = 
         # skills (opencode_skills_env) were missing (measured 2026-10-15, opencode 2.0.28; +1.9 s per run)
         return [opencode_bin(), "run", "--standalone", *engine_args(engine)[0], "--auto"]
     if h == "pi":
-        # its guard alone (--no-extensions: the user's rtk rewriter would change a command after the check), no MCP
-        return [pi_bin(), "--mode", "text", "-p", "--no-extensions", "--no-mcp", "-e", str(GUARD_DIR / "pi.ts"),
+        # its guard alone (--no-extensions: the user's rtk rewriter would change a command after the check), no MCP,
+        # and none of the AGENTS.md / CLAUDE.md of the user or of the folders above (_run gives the instance's own)
+        return [pi_bin(), "--mode", "text", "-p", "--no-extensions", "--no-mcp", "--no-context-files", "-e", str(GUARD_DIR / "pi.ts"),
                 "--tools", "bash,write,read",
                 "--skill", str(SKILL if SKILL.is_file() else SKILL.parent), *profile_skill_args(identity),
                 *engine_args(engine)[0]]
@@ -1861,6 +1876,11 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         else:
             env[k] = v
     h = harness(engine)
+    if h == "pi":   # --no-context-files (command) leaves out the instance's own instructions too: they go back in here
+        own = next((HOME / f for f in ("AGENTS.md", "CLAUDE.md") if (HOME / f).is_file()), None)
+        if own:
+            prompt = (f"Instructions of this instance ({own.name}):\n\n"
+                      f"{own.read_text(encoding='utf-8', errors='replace')}\n\n---\n\n{prompt}")
     if h in ("opencode", "pi") and SKILL.is_file():   # they would spend their first turn loading it
         # without its header: a message that starts with « --- » is read as an option of the command
         prompt = re.sub(r"\A---\n.*?\n---\n\s*", "", SKILL.read_text(encoding="utf-8"), flags=re.S) + "\n\n---\n\n" + prompt.replace("Follow the browsie skill (in your system prompt).", SKILL_ABOVE)
@@ -1872,6 +1892,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
                 env[k] = v
     if h == "opencode":
         env["OPENCODE_BRIDGE"] = "0"   # the user's own hooks and MCP servers: a run may use none, and they cost 2 s at each start
+        env["OPENCODE_DISABLE_CLAUDE_CODE_PROMPT"] = "1"   # not the user's ~/.claude/CLAUDE.md
+        env["XDG_CONFIG_HOME"] = str(opencode_config_home())   # nor their ~/.config/opencode/AGENTS.md
         env.update(opencode_skills_env(t["identity"]))
         env.update(opencode_guard_env(tid, env, t["identity"], look))
         if (engine_entry(engine) or {}).get("openrouter"):
