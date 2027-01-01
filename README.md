@@ -16,6 +16,8 @@ Browsie gives your AI its own browsers, signed in to your accounts, on your own 
   <br><sub>A real run with Claude Haiku, on a marketplace made up for this film: 1 min 14 s, $0.007. The waits are cut.</sub>
 </p>
 
+<p align="center"><a href="https://mahdidaemon.github.io/browsie/"><b>Documentation</b></a> · <a href="https://mahdidaemon.github.io/browsie/?lang=fr">En français</a></p>
+
 ## Install
 
 | | Download, then open it |
@@ -178,7 +180,7 @@ They run offline, in about eight minutes.
 
 [Models and agents](docs/engines.md) · [Phone, servers, backups](docs/deploy.md) · [Rules and data](docs/policy.md) · [Reading many pages at once](docs/proxy.md) · [Full reference](docs/operations.md) · [Four real bugs, from symptom to fix](docs/engineering-notes.md) · [Contributing](CONTRIBUTING.md)
 
-The documentation is in the app, in English and French, with a side for everyone and a side for developers: Settings, This computer, « Open docs ». How the pieces work inside: [internals](docs/internals.md).
+**[Read the documentation](https://mahdidaemon.github.io/browsie/)**, in English and French, with a side for everyone and a side for developers. It is in the app too: Settings, This computer, « Open docs ». How the pieces work inside: [internals](docs/internals.md).
 
 ## Code signing policy
 
