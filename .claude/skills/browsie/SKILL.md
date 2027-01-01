@@ -8,7 +8,7 @@ description: "Run an online task on a dedicated logged-in worker browser (browsi
 Commands use `bin/admin` inside the browsie repo or `browsie` from anywhere else (`browsie --help` for full flags). Back-office runs always use `bin/admin`. Run `bin/admin doctor` on setup errors. `admin run` requires an engine the user named (`docs/engines.md`).
 
 ## 1. Autopilot vs manual workflow
-1. `bin/admin task show N`: proceed only if `en_attente`, `en_cours`, `a_verifier`, or human step done. Never double-run when `launch` is `demandee`/`en_cours`.
+1. `bin/admin task show N`: proceed only if `en_attente`, `en_cours`, `a_verifier`, or human step done. Never double-run when `launch` is `demandee`/`en_cours` (`you are this run` = yours: go on).
 2. **Test vs user-facing tasks**: `--quiet` is **only** for silent reads/tests you close yourself (`[test] ...`, end with `termine`, never `annulee`). Any task handed to the user (`a_valider`, final click) MUST be created **without `--quiet`** (otherwise hidden and unnotified, #417). Create one with `bin/admin task add <profile> "<goal>"` (`--shared`: on the profile's own browser).
 3. **Autopilot**: `bin/admin run N --sites <domain>... [--mode act]`. Run in background for multi-page reads. Exit codes:
    - `0` (`a_verifier`): verify `evidence` via `bin/admin read N <url> --cached 60` before `task result` + `termine`. Never trust autopilot blindly.

@@ -553,8 +553,10 @@ def cmd_task(a) -> None:
                      + (f"{len(names)} file(s) attached · " if names else "") + text)   # whole: a later result replaces tasks.result, this stays
         con.commit()
     elif a.action == "show":
-        t = get_task(con, a.id)
-        print(json.dumps(dict(t), ensure_ascii=False, indent=2))
+        t = dict(get_task(con, a.id))
+        if os.environ.get("BROWSIE_LAUNCHED") == str(a.id):   # read by the run itself: it took its own launch for another one, and stopped
+            t["launch"] = "you are this run: go on"
+        print(json.dumps(t, ensure_ascii=False, indent=2))
         for e in con.execute("select * from events where task_id=? order by id", (a.id,)):
             print(time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["kind"], e["message"][:160])
 

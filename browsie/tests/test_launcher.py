@@ -1261,3 +1261,18 @@ def test_your_own_command_runs_a_task(prof, tmp_path, monkeypatch):
     assert "Read the prices" in prompt and "browsie" in prompt
     last = prof.execute("select message from events where kind='launch' order by id desc").fetchone()[0]
     assert "seen by my agent" in last
+
+
+def test_a_run_does_not_take_its_own_launch_for_another_one(prof, monkeypatch, capsys):
+    """3 runs out of 22 stopped at once (2027-01-01): `task show` said `launch: en_cours`, and the rule is never to run a task twice."""
+    from browsie import cli
+    mine, other = (prof.execute("insert into tasks (identity,goal,launch,created_at,updated_at) values ('p','g','en_cours',0,0)").lastrowid for _ in "ab")
+    prof.commit()
+
+    def shown(tid, run):
+        monkeypatch.setenv("BROWSIE_LAUNCHED", run) if run else monkeypatch.delenv("BROWSIE_LAUNCHED", raising=False)
+        monkeypatch.setattr("sys.argv", ["admin", "task", "show", str(tid)])
+        cli.main()
+        return json.loads(capsys.readouterr().out)["launch"]
+    assert shown(mine, str(mine)).startswith("you are this run")
+    assert shown(other, str(mine)) == shown(mine, "") == "en_cours"   # another task's run, or a person at the terminal: still a warning
