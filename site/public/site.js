@@ -79,7 +79,7 @@
     var seen = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { seen.disconnect(); begin(); } }, { threshold: .35 });
     (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { seen.observe(stage); });
   }
-  function firstButton(stage) { var c = $(".card:not([hidden]) button, .card:not([hidden]) .btn", stage) || $(".talk", stage); c.focus({ preventScroll: true }); }
+  function firstButton(stage) { var c = $(".card:not([hidden]) button, .card:not([hidden]) .btn", stage) || $(".who", stage); c.focus({ preventScroll: true }); }
 
   // another tab is open: the scene waits for its turn
   async function onScreen(stage) { while (!stage.offsetParent) await wait(250); }
@@ -154,7 +154,7 @@
       }
       if (me !== run) return; rest(800); await wait(300); if (me === run) step("done");
     }
-    stage.addEventListener("click", function (e) { if (e.target.closest('[data-do="again"]')) { if (!still) play(); $(".talk", stage).focus({ preventScroll: true }); } });
+    stage.addEventListener("click", function (e) { if (e.target.closest('[data-do="again"]')) { if (!still) play(); $(".who", stage).focus({ preventScroll: true }); } });
     stage.addEventListener("shown", ball.again);
     if (!still) step("read"); else rest(0);
     first(stage, still ? function () { rest(0); } : play);
@@ -162,7 +162,7 @@
 
   var acc = $('[data-scene="acc"]');
   if (acc) (function (stage) {
-    var ball = rider($(".view", stage)), left = $("[data-left]", stage), order = ["nora", "paul"];
+    var ball = rider($(".view", stage)), left = $("[data-left]", stage), head = $(".who b", stage), again = $('[data-do="again"]', stage), order = ["nora", "paul"];
     var page = function (k) { return $('[data-w="' + k + '"]', stage); }, button = function (k) { return $('[data-f="' + k + '"]', stage); };
     function idle(ms) { var k = order.filter(function (x) { return !page(x).classList.contains("posted"); })[0]; ball.glad(!k); return k ? ball.to(button(k), .9, .5, small(), ms) : ball.to(page("paul"), .88, .12, 1, ms); }
     stage.addEventListener("click", async function (e) {
@@ -170,9 +170,16 @@
       b.disabled = true; await ball.to(button(k), .9, .5, small(), 600);
       button(k).classList.add("down"); await wait(200); button(k).classList.remove("down"); page(k).classList.add("posted");
       $(".state", card).textContent = "Posted"; $(".state", card).classList.add("good"); $(".acts", card).hidden = true; count();
-      await wait(500); idle(800); var n = $(".card .acts:not([hidden]) .btn", stage); (n || $(".talk", stage)).focus({ preventScroll: true });
+      await wait(500); idle(800); var n = $(".card .acts:not([hidden]) .btn", stage); (n || again).focus({ preventScroll: true });
     });
-    function count() { var n = order.filter(function (x) { return !page(x).classList.contains("posted"); }).length; left.textContent = n ? n + (n > 1 ? " posts" : " post") : "Nothing, all done"; }
+    again.addEventListener("click", function () {
+      order.forEach(function (k) {
+        var c = $('[data-ask="' + k + '"]', stage), s = $(".state", c);
+        page(k).classList.remove("posted"); s.textContent = "Ready to send"; s.classList.remove("good"); $(".acts", c).hidden = false; $(".btn", c).disabled = false;
+      });
+      count(); idle(800); $("[data-post]", stage).focus({ preventScroll: true });
+    });
+    function count() { var n = order.filter(function (x) { return !page(x).classList.contains("posted"); }).length; head.textContent = n ? "Waiting for you" : "All done"; left.textContent = n ? n + (n > 1 ? " posts" : " post") : "2 posts sent"; again.hidden = n > 0; }
     stage.addEventListener("shown", function () { idle(0); });
     first(stage, function () { idle(0); });
   })(acc);
@@ -211,7 +218,7 @@
         box.innerHTML = "<h3>Got it.</h3><p>I read it myself and answer by email, yes or no. Nothing to pay before that.</p>";
         form.replaceWith(box); box.focus();
       } catch (x) {
-        btn.disabled = false; btn.textContent = "Ask if it\u2019s possible";
+        btn.disabled = false; btn.textContent = "Ask if it\u2019s possible"; btn.focus({ preventScroll: true });
         bad("It did not go through. Your text is still here: try again in a moment, or write to elmahdi@moubarak.dev.");
       }
     });
