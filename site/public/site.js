@@ -215,10 +215,10 @@
         var r = await fetch(form.action, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
         var d = await r.json(); if (!r.ok || !d.ok) throw new Error(d.error);
         var box = document.createElement("div"); box.className = "form sent"; box.tabIndex = -1; box.id = "ask";
-        box.innerHTML = "<h3>Got it.</h3><p>I read it myself and answer by email, yes or no. Nothing to pay before that.</p>";
+        box.innerHTML = "<h3>Got it.</h3><p>I read it myself and answer by email. Nothing to pay before you accept a quote.</p>";
         form.replaceWith(box); box.focus();
       } catch (x) {
-        btn.disabled = false; btn.textContent = "Ask if it\u2019s possible"; btn.focus({ preventScroll: true });
+        btn.disabled = false; btn.textContent = "Ask for a quote"; btn.focus({ preventScroll: true });
         bad("It did not go through. Your text is still here: try again in a moment, or write to elmahdi@moubarak.dev.");
       }
     });

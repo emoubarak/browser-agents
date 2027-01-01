@@ -1,4 +1,4 @@
-// Receives the "set it up for me" form. Cloudflare Pages Function, served at /api/setup.
+// Receives the "ask for a quote" form. Cloudflare Pages Function, served at /api/setup.
 // Needs: a KV namespace bound as REQUESTS, and the worker of site/mail bound as MAIL.
 // It answers "received" only for a request that is stored, or whose alert went out.
 const YEAR = 365 * 24 * 3600, HOUR = 3600, PER_HOUR = 5, MAX_BODY = 20000, MAX_JOB = 3000;
@@ -76,7 +76,7 @@ export async function onRequestPost({ request, env }) {
   const suspect = clean(d.ref_2) !== "";
   const at = new Date().toISOString();
   const told = await alert(env, {
-    subject: `Browsie: someone wants a setup${suspect ? " (maybe a robot)" : ""}`,
+    subject: `Browsie: someone wants a quote${suspect ? " (maybe a robot)" : ""}`,
     text: `${job}\n\nWhere: ${PLACES[place]}\nFrom: ${email}\n\nAnswer this email to write to them.`,
     replyTo: email,
   });

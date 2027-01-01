@@ -207,7 +207,7 @@ section header .lead { margin-top:10px; }
 .scene .in { position:absolute; left:0; top:0; bottom:0; display:flex; flex-direction:column; justify-content:center; width:44%; padding-left:5%; color:var(--ink-2); }
 .scene .film::after { content:""; position:absolute; inset:0 38% 0 0; background:linear-gradient(90deg,var(--dusk) 34%,transparent); /* slop-ok: a shade under the text, the film stays whole */ opacity:.86; } .scene .in { z-index:1; } .scene .in > p { margin-top:14px; } .scene .small { margin-top:26px !important; }
 .nums { display:flex; gap:32px; margin-top:28px; } .nums div { display:flex; flex-direction:column-reverse; justify-content:flex-end; }
-.nums dt { font-size:var(--t2); white-space:nowrap; } .nums dd,.cost b { font-size:clamp(40px,4.4vw,56px); line-height:1.1; letter-spacing:-.05em; font-weight:600; color:var(--ink); }
+.nums dt { font-size:var(--t2); white-space:nowrap; } .nums dd { font-size:clamp(40px,4.4vw,56px); line-height:1.1; letter-spacing:-.05em; font-weight:600; color:var(--ink); }
 .hush { position:absolute; z-index:3; right:12px; bottom:12px; width:44px; height:44px; display:grid; place-items:center; border-radius:50%; background:rgba(20,16,12,.62); color:#fbf6f0; /* slop-ok: sits on a film, same in both themes */ opacity:.8; } .hush:hover,.hush:focus-visible { opacity:1; } .hush .i { width:18px; height:18px; }
 .hush .i + .i,.hush.off .i:first-child { display:none; } .hush.off .i + .i { display:block; }
 
@@ -232,7 +232,7 @@ thead th { font-weight:600; color:var(--ink); vertical-align:bottom; } tbody th 
 
 /* set up for you */
 .offer { display:grid; grid-template-columns:1fr 1.16fr; gap:48px; align-items:center; } .offer .lead { margin-top:14px; } .offer .btn { margin-top:24px; }
-.cost { display:flex; align-items:baseline; gap:12px; margin-top:22px; }
+.offer h2 .you { display:block; } .offer .small { margin-top:16px; }
 .ticks { margin-top:12px; } .ticks li { display:flex; gap:12px; padding:5px 0; color:var(--ink); } .ticks .i { margin-top:3px; color:var(--orange); }
 .then { display:grid; gap:18px; margin-top:24px; counter-reset:s; } .then li { position:relative; padding-left:48px; counter-increment:s; } .then li::before { content:counter(s); position:absolute; left:0; top:-3px; display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--peach); color:var(--on-peach); font-size:var(--t2); font-weight:600; } .then p { margin-top:4px; font-size:var(--t2); } .deal .then + .small { margin-top:20px; }
 .form { display:grid; gap:18px; } .form label.q,.form legend { display:block; margin-bottom:8px; font-weight:500; color:var(--ink); padding:0; }
