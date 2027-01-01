@@ -19,6 +19,11 @@
   the made-up shop. `share.jpg` is the first screen without its buttons: make it again when the first screen changes. `pictures/make.py`
   draws the top of the README (day and night) and `docs/assets/social.png` from the same styles: run it then too.
 
+## The AI included
+
+`terms.html` is the contract of the paid AI, `legal.html#ai-included` what happens to the data, and the home page says it twice: under « Then plug in your AI »
+and in « Is it really free? ». Its price, its number of tasks and its privacy are also in the app, the README and the docs: change them together.
+
 ## The pages by job
 
 `facebook-marketplace-search.html`, `ai-for-real-estate-agents.html` and `fsbo-leads.html` answer what people type in Google (Semrush, US, January 2027:

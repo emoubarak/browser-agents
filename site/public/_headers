@@ -9,6 +9,8 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /legal
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/terms
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /thanks
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /notsent
