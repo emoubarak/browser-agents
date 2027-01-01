@@ -69,7 +69,7 @@ def opencode_env(env: dict) -> dict:
     conf["providers"] = {**(conf.get("providers") or {}), "browsie": {
         "name": "Browsie", "package": "@opencode/ai/providers/openai-compatible",
         "settings": {"baseURL": f"{url()}/v1", "apiKey": f"{{env:{VAR}}}"},
-        "models": {"browsie": {"name": "AI included", "limit": {"context": 180000, "output": 8000},
+        "models": {"browsie": {"name": "AI included", "limit": {"context": 130000, "output": 8000},
                                "capabilities": {"tools": True, "input": ["text"], "output": ["text"]}}}}}
     own = DATA / "plus"
     own.mkdir(parents=True, exist_ok=True)
