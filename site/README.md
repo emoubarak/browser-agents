@@ -6,6 +6,8 @@
 - Colours are one warm family taken from the ball, only at the top of `public/site.css`. Orange: Browsie acts, or the offer for organizations. Ink: you act.
   `.night` keeps the text over a film light in both themes. The made-up sites of the demo keep their own green.
 - A section is never taller than one screen on a computer (measured at 1366x660, 1274x727 and 1440x900), and a film is never cut.
+- Order, as on openclaw.ai and browser-use.com: a small orange name above each title, a thin line between two parts, and blocks that go together in one
+  frame cut into cells (`.frame`, `.tiles`, `.scroll`), never loose cards. Sentences have a contrast of 10 to 1 or more, notes 7 to 1 (`--ink-2`, `--ink-3`).
 - Few words: one short sentence under a title, and what needs explaining goes to the questions or the documentation. At least 110 px of air between
   two sections, on a phone too.
 - The demo has three scenes, written in HTML so that they stay readable: selling a desk and finding a deal replay two filmed runs on Loopmarket,
