@@ -199,7 +199,7 @@ The back-office and the reconciler only talk through the database. Claude can on
 
 ## The person's own AI (MCP)
 
-`admin mcp` serves sixteen tools over stdio to an AI app of the same machine (`mcp_server.py`, the `mcp` package, imported only there). The app
+`admin mcp` serves nineteen tools over stdio to an AI app of the same machine (`mcp_server.py`, the `mcp` package, imported only there). The app
 starts one process per conversation. The AI is the pilot; Browsie holds the page, the guards and the human steps.
 
 - **A tool is a command.** Page tools run `admin read|page --look|click|type|select|upload|task set` in a subprocess with `BROWSIE_AGENT=1` and
@@ -214,6 +214,9 @@ starts one process per conversation. The AI is the pilot; Browsie holds the page
 - **The end.** `finish_task` writes the result and the wish `termine`: the host closes the browser. Refused while the user has something to do, and
   held back once when they just wrote something: the answer gives their words first.
 - **Without asking.** `finish_without_asking` is refused unless `MCP_FINISH=1`; the “Finish without asking” a new task starts with does not reach it.
+- **Later, or again.** `schedule_task` writes an ordinary schedule with the default engine of Browsie (refused without one: the connected AI is closed by
+  then) and `schedules.created_by = mcp:<client>`. Its tasks belong to the schedule, so Browsie's AI drives them; `list_schedules` gives the last result,
+  `delete_schedule` removes one. Each sees only the schedules of that client, and never follows “Finish without asking” for new tasks.
 - **Same app, same tasks.** The client is known by the name it gives: two conversations of one app see and can stop each other's tasks.
 - **Not inside a run.** The server refuses to start in a launched run: that AI may load the user's own MCP servers.
 

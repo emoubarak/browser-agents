@@ -782,6 +782,7 @@ def list_schedules():
             d["sites"] = json.loads(d["sites"] or "[]")
             d["given"] = given.of(d)
             d["when"] = schedule.describe(d["cron"]) if d["cron"] else "once"
+            d["by"] = connected.name_of(d["created_by"])   # the person's own AI made it
             out.append(d)
         return out
     finally:

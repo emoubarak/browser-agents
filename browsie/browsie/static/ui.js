@@ -3358,7 +3358,7 @@ function renderPlanRow(r) {
     <div class="flat-row">
       <div class="flat-row-info">
         <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
-        <div class="hc-detail">${esc(r.cron ? r.when : r.run_at ? whenSay(whenOf(r)) : r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${(r.given || []).length ? `, with ${r.given.length === 1 ? esc(r.given[0].name) : `${r.given.length} files`}` : ""}${r.enabled ? "" : ", paused"}</div>
+        <div class="hc-detail">${esc(r.cron ? r.when : r.run_at ? whenSay(whenOf(r)) : r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${(r.given || []).length ? `, with ${r.given.length === 1 ? esc(r.given[0].name) : `${r.given.length} files`}` : ""}${r.by ? `, asked from ${esc(r.by)}` : ""}${r.enabled ? "" : ", paused"}</div>
         <button type="button" class="opt-chip plan-auto${autoOn(asked(r.autofinish)) ? " warn" : ""}" data-auto-sched="${r.id}" aria-pressed="${autoOn(asked(r.autofinish))}" title="${autoOn(asked(r.autofinish)) ? `${AUTO_NOTE} Tap to be asked first.` : "Tap to let it finish without asking."}">${autoOn(asked(r.autofinish)) ? AUTO_ON : "Asks before the last click"}</button>
       </div>
       <div class="acct-acts">

@@ -990,7 +990,8 @@ def leave_sign_in(con, task_id: int) -> bool:
 
 def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | None = None, engine: str = "",
                  sites: list[str] | None = None, shared: bool = False, quiet: bool = False, egress: str = "",
-                 decision: str = "", depth: str = "", autofinish: bool | None = None, files: list | None = None) -> int:
+                 decision: str = "", depth: str = "", autofinish: bool | None = None, files: list | None = None,
+                 created_by: str = "") -> int:
     """A task to create on a cron expression or on one date (schedule.py); the reconciler creates it, and launches it
     with `engine` when given. The task's own settings are checked now, as add_task would: a mistake shows here, not at 3 am."""
     from . import schedule
@@ -1020,9 +1021,9 @@ def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | 
     decision = set_decision_check(decision)
     handed = _handed(files, shared)
     cur = con.execute("insert into schedules (identity, goal, sites, shared, quiet, egress, decision, depth, engine, cron, "
-                      "run_at, created_at, autofinish) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "run_at, created_at, created_by, autofinish) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (identity, goal, json.dumps(sites), 1 if shared else 0, 1 if quiet else 0, egress, decision, depth,
-                       engine, cron, run_at or None, time.time(),
+                       engine, cron, run_at or None, time.time(), created_by,
                        1 if (autofinish_default(con) if autofinish is None else autofinish) else 0))
     given.to_schedule(con, db.db_path().parent, cur.lastrowid, handed)
     con.commit()

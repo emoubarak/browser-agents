@@ -10,7 +10,7 @@ import anyio
 import pytest
 from mcp import Client
 
-from browsie import app, cli, connected, db, human, mcp_clients, mcp_server, own_pages, provenance, runtime, service
+from browsie import app, cli, connected, db, human, mcp_clients, mcp_server, own_pages, provenance, runtime, schedule, service
 
 
 @pytest.fixture
@@ -112,6 +112,46 @@ def test_new_tasks_that_finish_alone_do_not_extend_to_it(box, tmpdb, monkeypatch
     async def steps(call):
         return (await call("start_task", goal="Post it"))[0]["task_id"]
     assert tmpdb.execute("select autofinish from tasks where id=?", (talk(steps),)).fetchone()[0] == 0
+
+
+def test_it_schedules_for_browsies_own_ai(box, tmpdb, monkeypatch):
+    async def add(call, **when):
+        return await call("schedule_task", goal="Find new bikes", sites=["shop.example"], **when)
+
+    async def without_ai(call):
+        return await add(call, cron="0 9 * * 1")
+    assert "no AI of its own" in talk(without_ai)[0]
+    monkeypatch.setattr(service, "_has_ai", lambda con, engine: True)
+    monkeypatch.setattr(service, "_run_default", lambda con, *a: "haiku")
+    monkeypatch.setattr(service, "engine_lookup", lambda con, e: {"label": "Haiku"})
+    monkeypatch.setattr(service, "autofinish_default", lambda con: True)   # for what is asked in Browsie, never for it
+
+    async def steps(call):
+        for bad in ({}, {"cron": "0 9 * * 1", "at": "2099-01-01 09:00"}, {"at": "next week"}, {"at": "2020-01-01 09:00"}, {"cron": "0 99 * * *"}):
+            assert (await add(call, **bad))[1], bad
+        assert "only the user" in (await add(call, cron="@daily", finish_without_asking=True))[0]
+        assert (await add(call, at="2099-01-31 09:00"))[0]["next"].endswith("2099-01-31 09:00")
+        made = (await add(call, cron="0 9 * * 1"))[0]
+        assert made["when"] == "every Monday at 09:00" and made["next"].startswith("Monday") and made["next"].endswith("09:00")
+        return made["schedule_id"]
+    sid = talk(steps)
+    row = tmpdb.execute("select * from schedules where id=?", (sid,)).fetchone()
+    assert (row["engine"], row["autofinish"], row["quiet"], connected.name_of(row["created_by"]) != "") == ("haiku", 0, 1, True)
+    tid = schedule.fire(tmpdb, row)
+    t = tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    assert t["launch_engine"] == "haiku" and not t["autofinish"] and not connected.drives(t)   # Browsie's own AI does it
+    tmpdb.execute("update tasks set status='termine', result='Two bikes' where id=?", (tid,))
+    mine = service.add_schedule(tmpdb, "browsie", "my private search", "@daily")
+    tmpdb.commit()
+
+    async def after(call):
+        rows = (await call("list_schedules"))[0]["schedules"]
+        assert rows[0]["last_run"]["result"] == "Two bikes" and "private" not in json.dumps(rows)
+        assert "not one of yours" in (await call("delete_schedule", schedule_id=mine))[0]
+        assert (await call("delete_schedule", schedule_id=sid))[0]["state"] == "deleted"
+    talk(after)
+    assert [r[0] for r in tmpdb.execute("select goal from schedules order by id")] == ["Find new bikes", "my private search"]
+    assert [s["by"] != "" for s in sorted(app.list_schedules(), key=lambda s: s["id"])] == [True, False]
 
 
 def test_only_web_addresses(box):

@@ -95,7 +95,7 @@ same), `install` writes it for Claude Desktop and Cursor (the file is kept next 
 and Codex, `uninstall` takes it out. On Windows the command goes through `wsl.exe`, on a Mac through the small Linux.
 
 The AI of the app is the pilot: its tools run the same `admin` commands as a launched run, with the same refusals, and no other model is called.
-`delegate_task` is the exception: it starts a run of Browsie's own AI. It sees only the tasks made from that app, no tool approves, and a last click waits for
+`delegate_task` and `schedule_task` (once, or on a cron expression) are the exceptions: they start runs of Browsie's own AI. It sees only the tasks and schedules made from that app, no tool approves, and a last click waits for
 the user in Browsie unless **Let it finish without asking** (`MCP_FINISH=1`) is on and the request asks for it. `upload_files` takes files from
 Downloads, Pictures, Videos and Desktop, or from `MCP_FOLDERS`; on a Mac, files are dropped in the app.
 

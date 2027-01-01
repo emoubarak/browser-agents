@@ -133,6 +133,7 @@ create table if not exists schedules (        -- a task created on a cron expres
   engine text not null default '',            -- launcher.ENGINES key to launch with, '' = the task waits for the terminal
   autofinish integer,                         -- « Finish without asking », as chosen when it was made: each of its tasks gets it
   given text not null default '',             -- JSON: files handed to each of its tasks (given.py)
+  created_by text not null default '',        -- `mcp:<client>` when the person's own AI made it (connected.py), '' otherwise
   cron text not null default '',              -- 5-field expression, in the host's local time; or '' with run_at
   run_at real,                                -- one date (epoch); the schedule is disabled once it has fired
   enabled integer not null default 1, next_run real,   -- next_run is filled by the reconciler (host time zone)
@@ -202,7 +203,8 @@ MIGRATIONS = {
               "followup": "text not null default ''", "typed": "text not null default ''", "schedule": "integer",
               "final_click": "text not null default ''", "depth": "text not null default 'normal'",
               "created_by": "text not null default ''", "autofinish": "integer", "given": "text not null default ''"},
-    "schedules": {"depth": "text not null default 'normal'", "autofinish": "integer", "given": "text not null default ''"},
+    "schedules": {"depth": "text not null default 'normal'", "autofinish": "integer", "given": "text not null default ''",
+                  "created_by": "text not null default ''"},
 }
 
 
