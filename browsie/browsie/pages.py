@@ -15,6 +15,12 @@ def path(tid: int) -> Path:
     return db.db_path().parent / "pages" / f"{tid}.jsonl.gz"
 
 
+def shown(text: str, cap: int) -> dict:
+    """What is given of a kept text, and what is left of it: bin/browser-attach, shown(), says the same of a page just read."""
+    return {"text": text[:cap], **({"cut": f"{len(text) - cap} more characters: read it again with --cached 30 --text-chars {len(text)}"}
+                                   if len(text) > cap else {})}
+
+
 def load(tid: int) -> list[dict]:
     """Every page kept for the task, oldest first. A damaged tail (a write cut by a crash) ends the list."""
     p = path(tid)

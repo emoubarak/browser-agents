@@ -1071,7 +1071,7 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
                    **({"empty": True} if p.get("empty") else {}),
                    **({"wait_for_missed": True} if p.get("wait_for_missed") else {}),
                    **({"refused": p["refused"]} if p.get("refused") else {}), **({"retries": p["retries"]} if p.get("retries") else {}),
-                   **({"print": _print(p["text"])} if p.get("text") else {}),
+                   **({"print": _print(p["text"])} if p.get("text") else {}), **({"cut": True} if p.get("cut") else {}),
                    **({"who": p["signed_in_as"]} if p.get("signed_in_as") else {}),
                    **({"pdf": p["pdf"]} if p.get("pdf") else {}),
                    **({"lane": p.get("lane"), "ip": p.get("ip")} if many else {})}
@@ -1205,6 +1205,8 @@ def same_again(con, tid: int, pages: list[dict]) -> str:
                 seen[(p["url"], p["print"])] = seen.get((p["url"], p["print"]), 0) + 1
     for p in pages:
         n = seen.get((p.get("final_url") or p.get("url"), _print(p.get("text") or "")), 0)
+        if n >= 3 and p.get("cut"):
+            return f"read {n} times with the same beginning: {p['cut']}"
         if n >= 3:
             return (f"read {n} times with the same text: this page has nothing more to give. Write the result with what it says "
                     "(say what is missing, if anything), or go to another page"
@@ -1212,6 +1214,7 @@ def same_again(con, tid: int, pages: list[dict]) -> str:
     return ""
 
 
+FEW, FEW_CHARS, MANY_CHARS = 3, 8000, 3000   # `admin read`: a list of a shop fits in the first, 500 pages stay readable with the second
 SAME_AGAIN_S = 180   # a page read again later may have changed
 
 
@@ -1223,7 +1226,7 @@ def _enough(con, tid: int, urls: list[str]) -> str:
     got = []
     for ts, m in con.execute("select ts, message from events where task_id=? and kind='read' order by id desc limit 3", (tid,)):
         pages = json.loads(m).get("pages") or []
-        if len(pages) != 1 or not pages[0].get("print") or pages[0].get("needs") or time.time() - ts > SAME_AGAIN_S:
+        if len(pages) != 1 or not pages[0].get("print") or pages[0].get("needs") or pages[0].get("cut") or time.time() - ts > SAME_AGAIN_S:
             return ""
         got.append((pages[0]["url"].rstrip("/"), pages[0]["print"]))
     return "" if len(got) < 3 or len(set(got)) > 1 or got[0][0] != urls[0].rstrip("/") else (
@@ -2044,6 +2047,7 @@ def _read(a) -> int:
             sys.exit("--out refusé : la tâche tourne sur le navigateur du profil (--shared), elle n'a pas de /files")
         in_files = a.out
     started = time.monotonic()
+    a.text_chars = a.text_chars or (FEW_CHARS if len(a.urls) <= FEW else MANY_CHARS)
     _links_arg(a)
     _pause_arg(a.pause)
     rotations = _rotations_arg(a)
@@ -2074,7 +2078,7 @@ def _read(a) -> int:
             out.write(json.dumps(rec, ensure_ascii=False) + "\n")
             out.flush()
             rec = {k: rec[k] for k in ("page", "url", "final_url", "needs", "error", "empty", "retries", "ms", "cached", "clicked",
-                                       "click_missed", "wait_for_missed", "pdf")
+                                       "click_missed", "wait_for_missed", "pdf", "cut")
                    if k in rec} | \
                 {"chars": len(rec.get("text") or ""), "links": len(rec.get("links") or [])}
         print(json.dumps(rec, ensure_ascii=False), flush=True)
@@ -2094,7 +2098,7 @@ def _read(a) -> int:
             if rec:
                 urls.remove(u)
                 page = {"page": a.urls.index(u) + 1, "url": u, "final_url": rec.get("final_url") or u,
-                        "title": rec.get("title") or "", "needs": None, "text": (rec.get("text") or "")[:a.text_chars],
+                        "title": rec.get("title") or "", "needs": None, **kept.shown(rec.get("text") or "", a.text_chars),
                         "cached": f"lu il y a {(time.time() - rec['at']) / 60:.0f} min"}
                 if a.links is not None:
                     page["links"] = [{"u": x, "t": ""} for x in rec.get("links") or [] if not rx or rx.search(x)]
@@ -3037,7 +3041,8 @@ def main() -> None:
                          "« Spectateurs ») that the page paints as pressable (pointer cursor, onclick or role around it), pressed "
                          "with a real mouse click, then the text is awaited; repeatable; `clicked` lists what was pressed, "
                          "`click_missed` says why for the others")
-    pr.add_argument("--text-chars", type=int, default=3000, help="cap of each page's text")
+    pr.add_argument("--text-chars", type=int, help=f"cap of each page's text shown ({FEW_CHARS} up to {FEW} pages, {MANY_CHARS} above); "
+                    "`cut` says what is left, and `--cached 30` gives it without loading the page again")
     pr.add_argument("--rotations", type=int, metavar="N",
                     help="on the proxy, how many times a refused page (captcha, « Access Denied ») is loaded again on a new exit "
                          f"IP before it counts as a refusal, 0 to {MAX_ROTATIONS}. Default: none on a test task (--quiet), else "

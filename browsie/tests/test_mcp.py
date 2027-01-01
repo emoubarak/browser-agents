@@ -345,3 +345,10 @@ def test_nothing_of_the_package_in_the_container():
     """The back-office image has no MCP package: what it imports must not need it."""
     code = "import sys; sys.modules['mcp'] = None; import browsie.app, browsie.connected, browsie.human, browsie.mcp_clients, browsie.cli, browsie.reconciler"
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60).returncode == 0
+
+
+def test_a_page_cut_by_max_chars_says_so_in_the_words_of_the_tools():
+    read = mcp_server._page({"url": "u", "text": "abc", "cut": "40 more characters: read it again with --cached 30 --text-chars 43"})
+    look = mcp_server._page({"url": "u", "text": "abc", "chars": 43})
+    assert read["cut"] == look["cut"] and read["cut"].startswith("40 more") and "max_chars" in read["cut"] and "--" not in read["cut"]
+    assert "cut" not in mcp_server._page({"url": "u", "text": "abc", "chars": 3})

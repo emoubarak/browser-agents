@@ -205,3 +205,37 @@ def test_the_blank_tab_asks_in_clear_first_and_falls_back_to_https(attach):
     js = attach.IP_FETCH
     assert js.index('fetch("http://api.ipify.org') < js.index('.catch(') < js.index('fetch("https://api.ipify.org')
     assert js.count("fetch(") == 2 and "no-store" in js
+
+
+def test_a_text_cut_says_so_and_the_rest_comes_without_loading_the_page_again(attach, tmpdb, monkeypatch, capsys):
+    """2027-01-01: a shop's list cut at 3,000 characters without a word was taken for the whole list, and the answer said that the shop
+    did not show its products."""
+    assert attach.shown("short", 10) == pages.shown("short", 10) == {"text": "short"}
+    long = attach.shown("x" * 25, 10)
+    assert long == pages.shown("x" * 25, 10) and long["text"] == "x" * 10 and "15 more" in long["cut"] and "--text-chars 25" in long["cut"]
+    service._insert(tmpdb, "p", "", None)
+    tid = service.add_task(tmpdb, "p", "g", ["leboncoin.fr"])
+    keep(attach, tmpdb, task=tid, text="Golf 6 " + "." * 9000 + " the last one")
+    monkeypatch.setattr(cli, "_prepare", lambda *a, **k: pytest.fail("no worker for a cached page"))
+
+    def read(chars):
+        cli.cmd_read(SimpleNamespace(id=tid, urls=[LBC], links=None, pause="6-11", scroll=0, text_chars=chars, link_cards=False,
+                                     images=False, click=None, page_data=False, cached=10, out=None))
+        return json.loads(capsys.readouterr().out.splitlines()[0])
+    first = read(None)
+    assert len(first["text"]) == cli.FEW_CHARS and "last one" not in first["text"] and first["cut"]
+    rest = read(int(first["cut"].split()[-1]))
+    assert rest["text"].endswith("the last one") and "cut" not in rest
+
+
+def test_a_run_is_never_told_that_a_cut_page_has_nothing_more(tmpdb):
+    service._insert(tmpdb, "p", "", None)
+    tid = service.add_task(tmpdb, "p", "g", ["leboncoin.fr"])
+    page = {"url": LBC, "text": "Golf", "cut": "9 more characters: ..."}
+    for _ in range(3):
+        cli.db.add_event(tmpdb, tid, "read", json.dumps({"pages": [{"url": LBC, "print": cli._print("Golf"), "cut": True}]}))
+    assert "nothing more" not in cli.same_again(tmpdb, tid, [page]) and "9 more" in cli.same_again(tmpdb, tid, [page])
+    assert cli._enough(tmpdb, tid, [LBC]) == ""
+    for _ in range(3):
+        cli.db.add_event(tmpdb, tid, "read", json.dumps({"pages": [{"url": LBC, "print": cli._print("Golf")}]}))
+    assert "nothing more" in cli._enough(tmpdb, tid, [LBC])

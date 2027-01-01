@@ -230,8 +230,10 @@ def _state(con, tid: int) -> dict:
 
 
 def _page(row: dict) -> dict:
-    """A page as read, without what only the timeline needs."""
-    return {k: row[k] for k in ("url", "final_url", "title", "text", "links", "fields", "buttons", "buttons_total", "links_total", "dialog_open", "error",
+    """A page as read, without what only the timeline needs; a text cut by max_chars says so, in the words of these tools."""
+    left = int(row["cut"].split()[0]) if row.get("cut") else (row.get("chars") or 0) - len(row.get("text") or "")
+    more = {"cut": f"{left} more characters: ask again with a larger max_chars (at most {TEXT_MAX})"} if left > 0 else {}
+    return more | {k: row[k] for k in ("url", "final_url", "title", "text", "links", "fields", "buttons", "buttons_total", "links_total", "dialog_open", "error",
                                 "empty", "downloaded", "clicked", "click_missed") if row.get(k) not in (None, "", [])}
 
 

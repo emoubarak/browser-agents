@@ -16,7 +16,7 @@ profile holds the logins), so this script only attaches. Each identity gets its 
 browser-harness daemon (BU_NAME), so parallel identities never share one.
 A goal step ends with one machine-readable JSON line (the last stdout line with --json):
   {"status", "url", "actions", "needs": null|"login"|"captcha"|"2fa"|"blocked", "text", "ms", "model_ms", ...}
-`text` is the page's main text (not only what is on screen), capped by --text-chars; `links` ([{u, t}]) only with
+`text` is the page's main text (not only what is on screen), capped by --text-chars (`--read` says in `cut` what is left of it); `links` ([{u, t}]) only with
 --links (`--links=` for every link of the main region, `--links=REGEX` to keep matching URLs from the whole page).
 `--read` uses no model: one JSON line per page as soon as it is read ({"page", "url", "final_url", "needs", "text",
 "links", "ms"}), then {"end": {...}}. It stops at the first page that needs a human or refused us.
@@ -816,6 +816,16 @@ def page_data(session, cap=6_000_000):
     except Exception:
         return None
     return v[:cap] if isinstance(v, str) else None
+
+
+FULL_TEXT = 60000   # what is read and kept of a page; --text-chars only limits what is shown of it
+
+
+def shown(text, cap):
+    """What is given of a page's text, and how to get the rest. A text cut without a word was taken for the whole page: a list of a
+    shop « did not show » its products, and the answer said so (measured on 2027-01-01)."""
+    return {"text": text[:cap], **({"cut": f"{len(text) - cap} more characters: read it again with --cached 30 --text-chars {len(text)}"}
+                                   if len(text) > cap else {})}
 
 
 def read_page(session, links_rx, text_chars, cards=False, images=False):
@@ -2148,7 +2158,8 @@ def read_once(a, session, url, n, egress=None, rotate=None, budget=None):
             if not wait_for_match(session, a.wait_for):
                 rec["wait_for_missed"] = True   # said, not silent: the page was read without it
             rec["wait_for_ms"] = round((time.monotonic() - t_for) * 1000)
-        page = read_page_again(session, a.links, a.text_chars, a.link_cards, a.images)
+        whole = max(a.text_chars, FULL_TEXT)
+        page = read_page_again(session, a.links, whole, a.link_cards, a.images)
         text, links = page["text"], {x["u"]: x for x in page["links"] or []}
         images = list(page["images"] or [])
         still = 0   # lazy lists: keep the longest text, gather links seen on the way; a page that stopped
@@ -2162,7 +2173,7 @@ def read_once(a, session, url, n, egress=None, rotate=None, budget=None):
                 break
             # after a scroll that brought nothing, wait longer: a slow list must not pass for its end
             time.sleep(random.uniform(1.2, 2.2) + (2.5 if still else 0))
-            more = read_page_again(session, a.links, a.text_chars, a.link_cards, a.images, tries=2)
+            more = read_page_again(session, a.links, whole, a.link_cards, a.images, tries=2)
             grown = len(more["text"]) > len(text) or any(x["u"] not in links for x in more["links"] or []) \
                 or any(u not in images for u in more["images"] or [])
             text = more["text"] if len(more["text"]) > len(text) else text
@@ -2180,7 +2191,7 @@ def read_once(a, session, url, n, egress=None, rotate=None, budget=None):
             rec["consent"] = f"refusé ({refused})"
         needs = detect_needs(visible_text(session), probe(session))
         # a skeleton (#117): HTML with an answer that is not an error page, whose text is only a side bar's labels
-        # (the length is the longest of what was read, cut by --text-chars, and what the probe measured on the whole page)
+        # (the length is the longest of what was read and what the probe measured on the whole page)
         if stale is not None and (page_state(session) or [None] * 8)[4] == stale:
             rec["thin"] = True   # the consent page is all there is: the click led nowhere, nothing was read
         elif MIN_TEXT and text and not doc and "content_type" not in rec \
@@ -2188,10 +2199,10 @@ def read_once(a, session, url, n, egress=None, rotate=None, budget=None):
                 and (not looked or ((looked[0] or "text/html") in HTML and not looked[6] >= 400)):
             rec["thin"] = True
         if doc:   # #57: its text comes from the file, and the record says it is a PDF
-            pdf = read_pdf(session, a.text_chars)
+            pdf = read_pdf(session, whole)
             text = pdf["text"]
             rec["pdf"] = pdf["pdf"]
-        rec.update(final_url=page["url"], title=page["title"], needs=needs, text=text)
+        rec.update(final_url=page["url"], title=page["title"], needs=needs, **shown(text, a.text_chars))
         if not doc and not needs and not egress and (who := signed_in_as(session)):   # undercover has no account to show
             rec["signed_in_as"] = who
         if rotate and needs in ("blocked", "captcha"):   # refused with every allowed swap spent (0: none): said, #70
