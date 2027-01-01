@@ -117,22 +117,21 @@ CATALOG = [
     ("ACCOUNTS_PER_DAY", "mail", "Most accounts created on one site in a day", False, "Empty: 3."),
     ("ALIASES_PER_DAY", "mail", "Most aliases invented on one domain in a day", False, "Empty: 5."),
 ]
-GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links, access and language",
+GROUPS = {"ai": "AI models and keys", "phone": "Phone notifications", "links": "Links and access",
           "approvals": "Approvals", "mcp": "Your own AI", "launch": "Runs from the back-office", "local": "Local models (optional)",
           "orch": "One-sentence tasks (optional)", "proxy": "Undercover (optional)", "stealth": "Stealth (optional)",
           "mail": "Account creation (optional)"}
 GROUP_HELP = {
     "ai": "At least one model provider drives tasks: Jev (TypeSafe) or the model you name picks the clicks, OpenRouter runs the autopilot and the other models.",
     "phone": "Optional. Get a notification on Telegram or ntfy when a task needs you (login, captcha, final click).",
-    "links": "Addresses your phone opens (links in notifications, the live browser view), and your language.",
+    "links": "Addresses your phone opens (links in notifications, the live browser view).",
     "approvals": "Who makes the final click: you, or the agent.",
     "mcp": "For an AI you connected to Browsie (MCP), such as Claude Desktop.",
     "launch": "How many runs and how long they may last when started from the back-office.",
     "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
     "orch": "The tool that reads a task typed as one sentence (new-task form or Telegram).",
     "proxy": "Undercover, pages are opened from another internet address (a proxy, rented from a provider), in a blank browser without your accounts. "
-             "It keeps your own address from being blocked, and it saves time: many pages are read at the same time instead of one by one. "
-             "The provider we recommend is DataImpulse (affiliate link):",
+             "It keeps your own address from being blocked, and it saves time: many pages are read at the same time instead of one by one.",
     "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
     "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you unless the task finishes without asking.",
 }

@@ -1,4 +1,5 @@
 """Server-side task filters, profile appearance persistence, and config.toml wish edits."""
+import json
 import time
 import tomllib
 
@@ -575,10 +576,67 @@ def test_the_app_says_task_and_done_and_keeps_every_setting():
         assert gone not in ui and gone not in page, gone
     card = ui.split("function renderInboxCard(t) {")[1].split("function renderThreadRowList(")[0]
     assert "data-task-act" not in card and "data-task-stop" not in card   # one button: the rest is on the task's page
-    screen = ui.split("function renderSettingsScreen() {")[1]
-    advanced = screen.split('id="btn-toggle-opt-groups"')[1]
-    for kept in ("data-set-click-model", "data-clear-cool", "in-set-filter", "visibleGroups.map", "btn-toggle-add-eng", "data-restore-eng"):
-        assert kept in advanced, kept
+    for kept in ("data-set-click-model", "data-clear-cool", "in-set-filter", "btn-toggle-add-eng", "data-restore-eng", "btn-proxy-cap"):
+        assert kept in ui, kept
+
+
+def _settings_pages(data: dict, more: str = "") -> dict:
+    """Every page of the settings as the page draws it, without a browser: {id: html}."""
+    import shutil, subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = r"""
+    const src = require('fs').readFileSync(process.argv[1], 'utf8').replace(/^export /gm, '').replace(/\ninit\(\);\s*$/, '\n');
+    const noop = () => ({}), none = { getItem: () => null, setItem: noop };
+    const h = new Function('window', 'document', 'localStorage', 'sessionStorage', 'location', 'history', 'navigator', 'EventSource', 'fetch',
+      src + '\nreturn { state, SET_TABS, SET_PAGES, renderSettingsScreen };')({ addEventListener: noop, matchMedia: () => ({ matches: true }) },
+      { querySelector: () => null, querySelectorAll: () => [], documentElement: { dataset: {} }, addEventListener: noop }, none, none, { hash: '' }, {}, {}, function(){}, noop);
+    const given = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+    Object.assign(h.state, given);
+    const out = {};
+    for (const [id] of h.SET_TABS) { h.state.settingsTab = id; out[id] = h.renderSettingsScreen(); }
+    console.log(JSON.stringify(out));
+    """
+    ui = Path(__file__).resolve().parents[1] / "browsie" / "static" / "ui.js"
+    res = subprocess.run([node, "-e", script, str(ui)], input=json.dumps(data), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+@pytest.mark.parametrize("local", ["", "local"])
+def test_every_setting_is_on_one_page_and_only_one(tmpdb, monkeypatch, tmp_path, local):
+    """Nothing is lost between the pages of the settings, whatever the install."""
+    import re
+    monkeypatch.setattr(app, "DATA", tmp_path)
+    monkeypatch.setenv("LAUNCH_ENGINES", local)
+    got = app.get_settings()
+    drawn = [k for html in _settings_pages({"settingsData": got}).values() for k in re.findall(r'data-srow="(\w+)"', html)]
+    assert sorted(drawn) == sorted(i["key"] for i in got["items"])
+
+
+def test_the_plan_says_its_price_before_anything_is_clicked():
+    offer = app.plus_offer()
+    page = _settings_pages({"plus": {"offered": True, "account": None, "offer": offer}, "usage": {"days": 31, "ais": [{"ai": "", "tasks": 3, "seconds": 0}], "proxy_gb": None}})["usage"]
+    assert offer["prices"]["plus"] in page and 'data-incl="trial"' in page and 'data-incl="plus"' in page and "data-incl-more" in page
+    left = {"plan": "plus", "left_percent": 40, "extra": False, "renews_at": "2027-02-01T00:00:00Z", "ends_at": None, **offer}
+    page = _settings_pages({"plus": {"offered": True, "account": left, "offer": offer, "purchases": "https://x.example"}})["usage"]
+    assert "40% left" in page and "Full again on 1 February" in page and 'data-incl="plus"' not in page and "Manage subscription" in page
+    assert 'class="plans"' not in _settings_pages({"plus": {"offered": False}})["usage"]   # a local-only install
+
+
+def test_what_each_ai_did_lately(tmpdb):
+    import time
+    now = time.time()
+    for engine, status, ago in (("haiku", "termine", 0), ("haiku", "echec", 3), ("plus", "termine", 1), ("", "termine", 1), ("", "en_attente", 0), ("sample", "termine", 0), ("haiku", "termine", 40)):
+        at = now - ago * 86400
+        tid = tmpdb.execute("insert into tasks (identity, goal, status, launch_engine, created_at, updated_at) values ('ephemere', 'x', ?, ?, ?, ?)", (status, engine, at, at)).lastrowid
+        if engine:
+            tmpdb.execute("insert into events (task_id, ts, kind, message) values (?, ?, 'launch', 'Claude Haiku 5.5: finished in 79 s, 11 turns, cost $0.017')", (tid, at))
+    tmpdb.commit()
+    got = {a["ai"]: (a["tasks"], a["seconds"]) for a in app.usage()["ais"]}
+    assert got == {"haiku": (2, 158), "plus": (1, 79), "": (1, 0)}
 
 
 def test_ui_js_pure_helpers_consigne_state_and_result_cleanup():

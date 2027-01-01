@@ -319,7 +319,7 @@ def check_timezone() -> None:
         if seen and seen != home:
             rec("WARN", f"browsers' timezone {home} on this PC's IP, but this IP ({state.get('seen_ip')}) is in {seen}: "
                         "a timezone that does not match the IP is a sign of a proxy to sites",
-                f"set WORKER_TZ={seen} in Settings (Stealth, optional) or in .env, or delete {EXIT_TZ_FILE} so that "
+                f"set WORKER_TZ={seen} in Settings, Advanced (Stealth) or in .env, or delete {EXIT_TZ_FILE} so that "
                 "the background service reads it again; each container takes it when it is (re)created")
         elif seen:
             rec("OK", f"browsers' timezone: {home} on this PC's IP (which is in {seen}), {proxy} on the proxy")
@@ -593,7 +593,7 @@ def check_human_hand() -> None:
     import humanize
     if not humanize.enabled():
         return rec("OK", "stealth mode off (default): plain clicks and typing, no cursor path, no action pauses",
-                   "set STEALTH=1 in Settings (Stealth, optional) to turn on human-like gestures and pacing: "
+                   "set STEALTH=1 in Settings, Advanced (Stealth) to turn on human-like gestures and pacing: "
                    "only where you are allowed to")
     rec("OK", f"human gestures on: a cursor path before every press, a text under {humanize.TYPE_CHARS_MAX} characters "
               f"typed key by key, the window scrolled by a wheel, {humanize.ACTION_GAP[0]:.1f} to {humanize.ACTION_GAP[1]:.1f} s "
@@ -647,11 +647,11 @@ def check_mail_pipe() -> None:
     and what each alias domain got through on the sites. The mailbox is read, never written."""
     from . import accounts, mail
     if not mail.configured() and not accounts.alias_domain():
-        return rec("OK", "account creation: not set up (optional, Settings → Mail and accounts)")
+        return rec("OK", "account creation: not set up (optional, Settings → Advanced)")
     if not mail.configured():
         rec("WARN", "no mailbox credentials (MAIL_IMAP_USER, MAIL_IMAP_PASSWORD): a code a site mails cannot be read, "
                     "so an account cannot be verified",
-                    "set an app password in Settings → Mail and accounts")
+                    "set an app password in Settings → Advanced")
     else:
         rec("OK", f"IMAP configured for {mail.user()} on {mail.host()} (read only: the harness never sends mail)")
         try:

@@ -19,7 +19,7 @@ One setting, **Undercover**, with four choices:
 | **Auto** (default) | Your accounts on your own address; public pages undercover, many at the same time. |
 | **Always** | Never your address, never your accounts. If the proxy is missing, fails or reached its limit, the task stops. |
 
-It can be set in three places, and the most precise wins: on a task (+, then More, once an account is picked), else on a browser (Settings, This computer, Browsers), else
+It can be set in three places, and the most precise wins: on a task (+, then More, once an account is picked), else on a browser (Settings, Browsers), else
 for the whole app (Settings, Undercover). *Always* is refused on a browser that has accounts, because undercover never
 uses one.
 

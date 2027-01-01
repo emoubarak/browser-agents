@@ -60,8 +60,8 @@ A fallback list: `models = "fast@engine,deepseek/deepseek-v4.1-flash@together:of
 
 The built-in entries (Claude Code, opencode, pi on a local model, Antigravity) stay as they are; each is picked by
 hand and runs under this project's guard. Hide any built-in you do not want in the UI or Telegram with top-level
-`hidden_engines = ["luna", "deepseek"]` (or click **Remove** / **Restore** in Settings). Add any model from a
-supported harness (`opencode`, `claude`, `agy`, `pi`) either from Settings -> Add engine or directly in `config.toml`:
+`hidden_engines = ["luna", "deepseek"]` (or click **Remove** / **Restore** in Settings, AI). Add any model from a
+supported harness (`opencode`, `claude`, `agy`, `pi`) either from Settings -> AI -> Add an AI or directly in `config.toml`:
 
 ```toml
 [engines.muse-ember]
@@ -94,12 +94,13 @@ For someone who has no AI at all. A free try, then €12 a month ([terms](https:
 without it: nothing is asked of its server before you press the button, `BROWSIE_PLUS_URL=` in `.env` takes the button away,
 and a local-only instance never shows it.
 
-- "Use the AI included" on the first screen asks that server for a code (`BROWSIE_PLUS_KEY`, kept in `.env` like any
+- "Use the AI included" on the first screen ("Try it free" in Settings) asks that server for a code (`BROWSIE_PLUS_KEY`, kept in `.env` like any
   other key), puts OpenCode on the computer when it has none (one version, its SHA-256 checked before it is opened) and
   makes `plus` the default of "Run with". No account, no card.
-- Settings say what is left, in percent. Subscribing, topping up and cancelling happen on the payment company's page,
+- Settings, Plan and usage, puts it next to your own AI: its price before you click anything, which of the two is in use,
+  and what is left, in percent. One click gives your tasks back to your own AI. Subscribing, topping up and cancelling happen on the payment company's page,
   never here. With nothing left the task stops and says so; your own AI keeps working.
-- "Use it on another computer" shows the code, to paste in the same place there: both share what is left. A computer
+- "Use it on another computer" shows the code, to paste on the same page there: both share what is left. A computer
   lost, or a code someone else has: the recovery key, written on every invoice sent by email, gives a new code, and the
   old one stops.
 - The same code answers the small questions (reading a request, picking a click, typing a text) as long as you chose no

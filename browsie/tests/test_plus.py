@@ -89,6 +89,24 @@ def test_the_button_gives_a_code_and_makes_it_the_default(server, tmp_path):
     assert CODE in _wishes(tmp_path) and '"run": "plus"' in _wishes(tmp_path)
 
 
+def test_paying_at_once_gets_the_code_first_then_the_page(monkeypatch, server, tmp_path):
+    server.answers["/v1/trial"] = (201, {"key": CODE, **ACCOUNT})
+    server.answers["/v1/checkout"] = (200, {"url": "https://pay.example/c/1"})
+    plus.work("plus", tmp_path)
+    assert server.asked == [("POST", "/v1/trial", None, {"buy": True})] and not said().get("link")
+    assert CODE in _wishes(tmp_path) and '"run"' not in _wishes(tmp_path)   # not paid yet: the AI they have stays
+    assert json.loads((tmp_path / plus.WISH).read_text())["action"] == "plus" and CODE not in json.dumps(said())
+    monkeypatch.setattr(plus, "_worker", None)
+    plus.tick(tmp_path)   # the code is not in .env yet: no second code, and the wish waits
+    assert (tmp_path / plus.WISH).exists() and len(server.asked) == 1
+    (tmp_path / settings.WISH).unlink()
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)   # the host started again on it
+    plus.tick(tmp_path)
+    plus._worker.join(5)
+    assert said()["link"]["url"] == "https://pay.example/c/1" and said()["busy"] == "" and not (tmp_path / plus.WISH).exists()
+    assert server.asked[1:] == [("POST", "/v1/checkout", f"Bearer {CODE}", {"product": "plus"})]
+
+
 def test_a_second_click_keeps_the_code_it_has(monkeypatch, server, tmp_path):
     monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)
     plus.work("trial", tmp_path)

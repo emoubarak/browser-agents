@@ -27,6 +27,8 @@ WISH = "plus.wish.json"
 SHOWN = "plus.code"                # the code on its way to the page that asked to see it: read once, then gone
 ACTIONS = ("trial", "plus", "topup", "refresh", "recover", "code", "look")   # look: the host's own, after a run or every EVERY
 EVERY = 300                        # s between two looks at what is left
+# What the page says of it before anything is asked from the server: once there is a code, the server's own words replace this.
+OFFER = {"prices": {"plus": "€12 a month", "topup": "€5"}, "tasks": {"trial": 20, "plus": 300, "topup": 120}}
 ENTRY = {"label": "AI included", "harness": "opencode", "opencode": "browsie/browsie", "provider": "browsie",
          "model": "browsie", "plus": True}
 # The program that runs the AI's work, for a computer that has none: one version, checked before it is opened.
@@ -214,6 +216,17 @@ def work(action: str, data: Path = DATA, value: str = "") -> None:
             engines.add_wish(data, {"use": {"run": KEY}})
         elif action == "code":
             _private(data / SHOWN, code())
+        elif action in ("plus", "topup") and not code():
+            # Straight to paying: this computer gets its code first, starts again on it, then opens the page. Never the other way
+            # round: what is paid must already have its code here. Free tries all taken: a code with nothing on it, still good to pay.
+            _say(offered=True, busy="Getting the AI ready...", error="", link=None)
+            ensure_opencode()
+            got = ask("POST", "/v1/trial", {"buy": True})
+            if not CODE_RX.fullmatch(str(got.get("key"))):
+                raise Refused("Browsie's server gave no code. Try again in a moment.")
+            shown["account"] = {k: v for k, v in got.items() if k != "key"}
+            add_wish(data, action)   # before « busy » goes: the page waits for the one or the other
+            settings.add_wish(data, {VAR: got["key"]})
         elif action in ("plus", "topup"):
             _say(offered=True, busy="Opening the page...", error="", link=None)
             got = ask("POST", "/v1/checkout", {"product": action})
@@ -245,6 +258,12 @@ def tick(data: Path = DATA) -> None:
     with contextlib.suppress(OSError, ValueError):
         asked = json.loads(wish.read_text())
         action, value = asked.get("action", ""), str(asked.get("value") or "")
+    if action in ("plus", "topup") and not code():
+        from . import settings
+        if VAR in settings.pending_keys(data):   # the code is on its way into .env: the wish waits for it
+            return
+    if action in ACTIONS and action != "look":
+        _say(offered=True, busy="One moment...")   # before the wish goes: the page waits for the one or the other
     wish.unlink(missing_ok=True)
     if action not in ACTIONS:
         if time.monotonic() - _last < EVERY:

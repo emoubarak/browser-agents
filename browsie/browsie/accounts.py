@@ -125,7 +125,7 @@ def new_account(identity: str, site: str, email: str | None = None, phone: str =
     """Record an account the harness is about to create: the address, the password, the guard rails.
     Refuses when a guard says no, without touching anything else."""
     if not signup_enabled():
-        return {"ok": False, "why": "Account creation is off (opt-in): set SIGNUP=1 in Settings, optional section."}
+        return {"ok": False, "why": "Account creation is off (opt-in): turn on « Account creation helpers » in Settings, Advanced (SIGNUP=1)."}
     site = site.lower().replace("www.", "")
     sh = shared()
     try:

@@ -538,7 +538,7 @@ def health():
     finally:
         c.close()
     beat = (meta.get("reconciler_beat") or {}).get("value")
-    return {"now": time.time(), "undercover": undercover, "reconciler_beat": beat, "public_ip": (meta.get("public_ip") or {}).get("value"),
+    return {"now": time.time(), "page": VERSION, "undercover": undercover, "reconciler_beat": beat, "public_ip": (meta.get("public_ip") or {}).get("value"),
             "doctor": meta.get("doctor"), "workers_running": running, "workers_copies": copies, "tasks_total": total, "tasks_quiet": quiet, "workers_error": errors, "pending": pending,
             "bypass": str((((meta.get("settings") or {}).get("value") or {}).get("BYPASS_APPROVALS") or {}).get("hint") or "").lower()
                       in ("1", "true", "on", "yes")}
@@ -1006,6 +1006,34 @@ def engines():
             for k, e in offered.items()]
 
 
+RAN = re.compile(r"\b(?:in|en) (\d+) s\b")   # « finished in 79 s »: what the launcher writes at the end of a run
+
+
+@app.get("/api/usage")
+def usage(days: int = 31):
+    """What each AI did lately (tasks, time at work), and the gigabytes of proxy: the page « Plan and usage »."""
+    since = time.time() - max(1, min(days, 366)) * 86400
+    c = con()
+    try:
+        ais = {r["ai"]: {"ai": r["ai"], "tasks": r["n"], "seconds": 0} for r in c.execute(
+            "select launch_engine ai, count(*) n from tasks where updated_at >= ? and launch_engine != 'sample' and "
+            "(launch_engine != '' or status != 'en_attente') group by launch_engine", (since,))}
+        for r in c.execute("select t.launch_engine ai, e.message from events e join tasks t on t.id = e.task_id "
+                           "where e.kind = 'launch' and e.ts >= ? and t.updated_at >= ?", (since, since)):
+            if r["ai"] in ais and (m := RAN.search(r["message"].split("\n", 1)[0])):
+                ais[r["ai"]]["seconds"] += int(m.group(1))
+    finally:
+        c.close()
+    proxied = egress.proxy_configured()
+    return {"days": days, "ais": sorted(ais.values(), key=lambda a: -a["tasks"]),
+            "proxy_gb": round(egress.proxy_bytes(days) / 1e9, 2) if proxied else None}
+
+
+def plus_offer() -> dict:
+    from . import plus
+    return plus.OFFER
+
+
 @app.get("/api/plus")
 def get_plus():
     """The AI included (plus.py), as the host last said it: offered or not, what is left, a page to open, an error in words."""
@@ -1015,7 +1043,7 @@ def get_plus():
         said = (db.get_meta(c).get("plus") or {}).get("value") or {}
     finally:
         c.close()
-    return {"offered": False, "account": None, "busy": "", "error": "", "link": None, **said, "pending": (DATA / plus.WISH).exists()}
+    return {"offered": False, "account": None, "busy": "", "error": "", "link": None, **said, "offer": plus_offer(), "pending": (DATA / plus.WISH).exists()}
 
 
 class PlusWish(BaseModel):
@@ -1042,7 +1070,7 @@ def take_plus_code():
 
 @app.get("/api/harnesses")
 def harnesses():
-    """Structured harnesses -> providers -> models catalog published by the host for Settings -> Add engine."""
+    """Structured harnesses -> providers -> models catalog published by the host for Settings -> AI -> Add an AI."""
     c = con()
     try:
         stored = (db.get_meta(c).get("harnesses") or {}).get("value")

@@ -43,6 +43,11 @@ const PATHS = {
   "square": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
   "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   "bell-off": '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><line x1="2" x2="22" y1="2" y2="22"/>',
+  "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  "plug": '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  "eye-off": '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
+  "window": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M2 9h20"/><path d="M6 6.5h.01"/><path d="M9 6.5h.01"/>',
+  "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   "external": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   "panel": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
   "expand": '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
@@ -164,7 +169,7 @@ const state = {
   replyOf: null, drafts: {},    // whose reply is in the box; what was being written to the other tasks
   optimisticFollowup: null,     // { taskId, text, ts } shown immediately on send
   agentTab: "threads",          // "threads" | "sites" | "customize"
-  settingsTab: "general",       // "general" | "host"
+  settingsTab: "",              // one of SET_TABS; "" = none opened yet: General, or the list on a phone
   mobShowSidebar: false,
   sidebarCollapsed: initialSidebarCollapsed(),
   skillSearch: "",
@@ -211,7 +216,7 @@ const state = {
   showAddEngine: false,
   editingEngineName: "",
   showEnvSettings: false,
-  showAllSettingsGroups: false,
+  usage: null,
   settingsDirty: {},
   settingsErase: new Set(),
   lastRenderKey: "",
@@ -992,7 +997,6 @@ function applyTheme(persist = true) {
   const icSm = icon(state.theme === "dark" ? "sun" : "moon", "sm");
   const b1 = $("#btn-theme"); if (b1) b1.innerHTML = ic;
   const mobTheme = $("#btn-theme-mob"); if (mobTheme) mobTheme.innerHTML = icSm;
-  const setTheme = $("#btn-theme-set"); if (setTheme) setTheme.innerHTML = icSm;
 }
 
 // ---------- LIVE DATA FETCHING ----------
@@ -1108,11 +1112,30 @@ async function refreshSchedules() {
 
 async function refreshHealth() {
   state.health = await getJson("/api/health");
+  followVersion();
   state.cooldowns = await getJson("/api/cooldowns").catch(() => []);
 }
 
+// Browsie was updated while this page was open: the page starts again on the new one, as soon as nothing is being written
+const PAGE_V = /[?&]v=(\w+)/.exec(document.querySelector('script[src*="/static/ui.js"]')?.src || "")?.[1] || "";
+function followVersion() {
+  const v = state.health?.page;
+  if (!v || !PAGE_V || v === PAGE_V || sessionStorage.getItem("browsie_page") === v) return;   // once per version, never in a loop
+  const writing = isUserEditingStage() || $("dialog[open]") || state.composer.text.trim() || state.composer.files?.length || state.threadReplyText || state.replyFiles?.length
+    || Object.values(state.drafts).some((d) => d.text || d.files?.length) || Object.keys(state.settingsDirty).length || state.settingsErase.size || state.showAddEngine || plusBusy();
+  if (writing) return;
+  sessionStorage.setItem("browsie_page", v);
+  location.reload();
+}
+
+async function refreshUsage() {
+  if (state.settingsTab !== "usage") return;
+  try { state.usage = await getJson("/api/usage"); } catch { state.usage = state.usage || { failed: true }; }
+}
+
 async function refreshSettings() {
-  state.settingsData = await getJson("/api/settings");
+  const [all] = await Promise.all([getJson("/api/settings"), refreshUsage()]);
+  state.settingsData = all;
 }
 
 // The AI a new task starts with: the one chosen, else one installed here, else none (the composer then says to connect one)
@@ -1334,9 +1357,9 @@ function connectStream() {
     if (document.visibilityState === "hidden") return;
     refreshHealth().then(() => {
       updateHostLed();
-      if (state.screen === "settings" && state.settingsTab === "host" && !isUserEditingStage()) render(false);
+      if (state.screen === "settings" && state.settingsTab === "computer" && !isUserEditingStage()) render(false);
     }).catch(() => { state.online = false; updateHostLed(); });
-    if (state.screen === "settings" && state.settingsTab === "general" && !state.showAddEngine && !Object.keys(state.settingsDirty).length && !state.settingsErase.size) {
+    if (state.screen === "settings" && !state.showAddEngine && !Object.keys(state.settingsDirty).length && !state.settingsErase.size) {
       Promise.all([refreshSettings(), refreshConfig(false)]).then(() => { if (!isUserEditingStage()) render(false); }).catch(() => {});
     }
   }, 15000);
@@ -1354,7 +1377,7 @@ function syncHash(push = false) {
   else if (state.screen === "plans") target = "#scheduled";
   else if (state.screen === "memory") target = "#memory";
   else if (state.screen === "room") target = "#accounts";
-  else if (state.screen === "settings") target = "#settings";
+  else if (state.screen === "settings") target = `#settings${state.settingsTab ? `/${state.settingsTab}` : ""}`;
   else if (state.screen === "agent" && state.selectedAgent) target = `#agent/${encodeURIComponent(state.selectedAgent)}`;
   lastHistHash = target;
   if (location.hash !== target) {
@@ -1413,18 +1436,18 @@ async function applyInitialHash(fromInitial = false) {
   } else if (h === "#accounts" || h === "#profiles") {
     state.screen = "room";
     state.mobShowSidebar = false;
-  } else if (h === "#settings") {
+  } else if (/^#settings(\/|$)/.test(h)) {
     state.screen = "settings";
+    state.settingsTab = SET_TABS.find(([id]) => `#settings/${id}` === h)?.[0] || "";
     state.mobShowSidebar = false;
-    if (!fromInitial) await Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()]).catch(() => {});
+    await (fromInitial ? refreshUsage() : Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()])).catch(() => {});
   } else {
     state.screen = "new";
     state.mobShowSidebar = false;
   }
 }
 
-async function navigateTo(screen) {
-  const push = state.screen !== screen;
+async function navigateTo(screen, push = state.screen !== screen) {
   state.screen = screen;
   state.mobShowSidebar = false;
   syncHash(push);
@@ -4066,7 +4089,7 @@ function renderSettingRow(item, pending) {
     <div class="set-row${isDirty ? " dirty" : ""}${isErase ? " erase" : ""}" data-srow="${esc(item.key)}">
       <div class="set-row-info">
         <div class="set-row-lbl">${esc(item.label)} ${settingStateChip(item, pending)}</div>
-        <div class="set-row-help">${esc(item.help)}${state.showAllSettingsGroups || state.settingsSearch.trim() ? ` <span class="set-key-code">${esc(item.key)}</span>` : ""}</div>
+        <div class="set-row-help">${esc(item.help)}${state.settingsTab === "advanced" || state.settingsSearch.trim() ? ` <span class="set-key-code">${esc(item.key)}</span>` : ""}</div>
       </div>
       <div class="set-row-ctrl">${renderSettingControl(item)}</div>
     </div>
@@ -4079,7 +4102,7 @@ function renderConnectCard(ways, items, pending) {
   const w = ways.find((x) => x.id === state.connectWay) || ways[0];
   return `
     <section class="set-card" id="connect-ai">
-      <div class="set-card-head"><div><h2>Use Browsie from your AI</h2><p>Ask your usual AI, and it does the task in Browsie. You still approve the last click here.</p></div></div>
+      <div class="set-card-head"><div><h3>Use Browsie from your AI</h3><p>Ask your usual AI, and it does the task in Browsie. You still approve the last click here.</p></div></div>
       <div class="connect-ways seg-group" role="radiogroup" aria-label="Your AI">
         ${ways.map((x) => `<button type="button" class="seg-btn${x.id === w.id ? " active" : ""}" role="radio" aria-checked="${x.id === w.id}" data-connect-way="${esc(x.id)}">${esc(x.name)}</button>`).join("")}
       </div>
@@ -4089,337 +4112,366 @@ function renderConnectCard(ways, items, pending) {
     </section>`;
 }
 
-function renderSettingsScreen() {
-  const sd = state.settingsData;
-  const cfg = state.configData || { use: {}, engines: {}, pending: false };
-  const h = state.health;
-  const dirtyCount = Object.keys(state.settingsDirty).length + state.settingsErase.size;
+// One page per subject, listed on the left. On a phone the list comes first. Address: #settings/<id>
+// The last words: what the search also finds there, beside the names of the settings
+const SET_TABS = [["general", "General", "tune", "appearance theme dark light look help docs documentation"],
+  ["usage", "Plan and usage", "gauge", "subscription subscribe price billing payment card invoice cancel refund top up quota limit left free try code recovery key tasks time"],
+  ["ai", "AI", "cpu", "default ai model engine claude opencode clicks provider"], ["alerts", "Notifications", "bell", "phone alerts browser desktop"],
+  ["connect", "Connections", "plug", "mcp claude desktop code cursor codex"], ["undercover", "Undercover", "eye-off", "pause paused sites blocked ip address"],
+  ["browsers", "Browsers", "window", "profiles accounts skills export delete"], ["computer", "This computer", "monitor", "status service checks doctor public ip updates"], ["advanced", "Advanced", "wrench", ""]];
+const SET_OF_GROUP = { phone: "alerts", mcp: "connect", proxy: "undercover", approvals: "general" };
+const setItems = () => state.settingsData?.items || [];
+// The keys of the first block of the page « AI »; with none of them (a local-only instance), the local server
+const mainAiKeys = () => (setItems().some((i) => i.key === "OPENROUTER_API_KEY") ? ["OPENROUTER_API_KEY", "TYPESAFE_API_KEY"] : ["LOCAL_MODEL_URL"]);
+const setTabOf = (i) => (mainAiKeys().includes(i.key) ? "ai" : i.key === "BROWSER_LANG" ? "general" : SET_OF_GROUP[i.group] || "advanced");
+const setRows = (keep) => setItems().filter(keep).map((i) => renderSettingRow(i, state.settingsData?.pending || []) + (i.key === "PROXY_BUDGET_GB" ? renderProxyCap(setItems()) : "")).join("");
+const hostAge = () => { const h = state.health; return h?.reconciler_beat ? Math.max(0, Math.round((h.now || Date.now() / 1000) - h.reconciler_beat)) : null; };
+const isSet = (...keys) => setItems().some((i) => keys.includes(i.key) && i.set);
 
-  const body = state.settingsTab === "host" ? (() => {
-    const age = h?.reconciler_beat ? Math.max(0, Math.round((h.now || Date.now() / 1000) - h.reconciler_beat)) : null;
-    const doc = h?.doctor?.value || null;
-    const docItems = doc?.items || [];
-    const notifPerm = ("Notification" in window) ? Notification.permission : "unsupported";
-    return `
-      <div class="feed-scroll">
-        <div class="feed-inner">
-          <section class="set-card">
-            <div class="set-card-head">
-              <div><h2>Status</h2><p>The background service that opens the browsers.</p></div>
-              <span class="state-chip ${age !== null && age <= 20 ? "ok" : "bad"}">${age !== null && age <= 20 ? "Active" : "Silent"}</span>
-            </div>
-            <div class="out-kv">
-              <div class="out-k">Service</div><div class="out-v">${age !== null ? `Heartbeat ${age}s ago` : "Unknown"}</div>
-              <div class="out-k">Open browsers</div><div class="out-v">${h ? `${h.workers_running} running (${h.workers_copies} task copies)` : "..."}</div>
-              <div class="out-k">Public IP</div>
-              <div class="out-v">
-                ${h?.public_ip
-                  ? (state.revealIp ? `<span>${esc(h.public_ip)}</span><button type="button" class="btn ghost sm" id="btn-toggle-ip">Hide</button>` : `<span>Hidden</span><button type="button" class="btn subtle sm" id="btn-toggle-ip">Reveal IP</button>`)
-                  : "Not reported"}
-              </div>
-              <div class="out-k">All tasks</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} tasks${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
-              <div class="out-k">Pending updates</div><div class="out-v">${h?.pending?.count || 0}</div>
-            </div>
-          </section>
+// Under each name in the list of a phone: how it stands now. The second word: something there needs a look.
+function setTabSays(id) {
+  const a = state.plus?.account, doc = state.health?.doctor?.value, n = state.cooldowns.length;
+  if (id === "usage") return a ? [plusLeft(a), a.plan === "unpaid" || (chosenAi() === "plus" && !a.left_percent && !a.extra)] : [state.plus?.offered ? "Free with your own AI, or with one included" : ""];
+  if (id === "ai") return chosenAi() ? [shortEngineLabel(chosenAi())] : ["None chosen yet", state.loaded && !state.engines.length];
+  if (id === "alerts") return [isSet("TELEGRAM_BOT_TOKEN", "NTFY_URL") ? "On your phone" : "Off"];
+  if (id === "connect") return ["Claude, Cursor and other apps"];
+  if (id === "undercover") return [n ? `${n} ${n === 1 ? "site" : "sites"} paused` : isSet("PROXY_HOST") ? "Ready" : "Off"];
+  if (id === "computer") { const age = hostAge(); return age !== null && age > 20 ? ["Not answering", true] : doc?.fail ? [`${doc.fail} to fix`, true] : [doc ? "All good" : ""]; }
+  return [{ general: "Appearance, language, last click", browsers: "One per group of accounts", advanced: "Everything else" }[id] || ""];
+}
 
-          <section class="set-card">
-            <div class="set-card-head">
-              <div>
-                <h2>System checks</h2>
-                <p>${doc ? `${doc.checks} checks run, ${doc.fail} failed, ${doc.warn} warnings` : "Waiting for doctor report"}</p>
-              </div>
-              <span class="state-chip ${!doc ? "mut" : doc.fail > 0 ? "bad" : doc.warn > 0 ? "warn" : "ok"}">${!doc ? "Pending" : doc.fail > 0 ? `${doc.fail} failed` : doc.warn > 0 ? `${doc.warn} warn` : "All ok"}</span>
-            </div>
-            ${docItems.length ? `<div class="flat-list">${docItems.map((it) => `
-              <div class="flat-row">
-                <div class="flat-row-info">
-                  <div class="set-row-lbl">${esc(it.what)}</div>
-                  ${it.hint ? `<div class="hc-detail">${esc(it.hint)}</div>` : ""}
-                </div>
-                <span class="state-chip ${it.level === "FAIL" ? "bad" : "warn"}">${esc(it.level)}</span>
-              </div>
-            `).join("")}</div>` : `<p class="hc-detail">No warnings or failures reported.</p>`}
-            <div class="cli-row">
-              <code>browsie doctor</code>
-              <button type="button" class="btn ghost sm" data-copy-cli="browsie doctor">${icon("copy", "sm")}</button>
-            </div>
-          </section>
+async function openSettings(tab = "") {
+  const here = state.screen === "settings", push = here && !tab ? false : !here || state.settingsTab !== tab;
+  state.setFromList = Boolean(tab) && here && !state.settingsTab;
+  state.settingsTab = tab;
+  state.settingsSearch = "";
+  await navigateTo("settings", push);
+}
 
-          <section class="set-card">
-            <div class="set-card-head"><div><h2>Browsers</h2><p>Accounts that never mix are in separate browsers. Each has its own Undercover, skills and look.</p></div></div>
-            <div class="flat-list">${state.profiles.filter((p) => p.desired !== "deleted").map((p) => {
-              const by = new Map();   // the same name on three sites is said once: « @paul (instagram.com, x.com) »
-              for (const a of state.accounts) if (a.identity === p.name) by.set(a.handle || a.site, [...(by.get(a.handle || a.site) || []), a.site]);
-              const on = [...by].map(([who, sites]) => (sites.length > 1 ? `${who} (${sites.join(", ")})` : who));
-              return `
-              <div class="flat-row">
-                <div class="flat-row-info">
-                  <div class="set-row-lbl">${esc(on.join(", ") || pname(p.name))}</div>
-                  <div class="hc-detail">${esc([p.client, (PROF_LABELS[p.observed] || PROF_LABELS.stopped).label].filter(Boolean).join(", "))}</div>
-                </div>
-                <button type="button" class="btn subtle sm" data-browser-settings="${esc(p.name)}" aria-label="The settings of the browser of ${esc(on.join(", ") || pname(p.name))}">Settings</button>
-              </div>`;
-            }).join("")}</div>
-          </section>
+const setPage = (title, intro, body) => `<div class="set-title"><h2>${title}</h2>${intro ? `<p>${intro}</p>` : ""}</div>${body}`;
+const setRow = (label, help, ctrl, cls = "") => `<div class="set-row${cls}"><div class="set-row-info"><div class="set-row-lbl">${label}</div>${help ? `<div class="set-row-help">${help}</div>` : ""}</div><div class="set-row-ctrl">${ctrl}</div></div>`;
 
-          <section class="set-card">
-            <div class="set-card-head"><div><h2>Docs and desktop alerts</h2></div></div>
-            <div class="hc-acts">
-              <a class="btn subtle sm" href="/docs/" target="_blank" rel="noopener">${icon("book", "sm")} Open docs</a>
-              ${notifPerm === "default" ? `<button type="button" class="btn subtle sm" id="btn-enable-notif">${icon("bell", "sm")} Enable browser alerts</button>` : `<span class="state-chip ${notifPerm === "granted" ? "ok" : "mut"}">Browser alerts: ${esc(notifPerm)}</span>`}
-            </div>
-          </section>
-        </div>
-      </div>
-    `;
-  })() : (() => {
-    const groups = sd?.groups || [];
-    const items = sd?.items || [];
-    const pending = sd?.pending || [];
-    const q = state.settingsSearch.trim().toLowerCase();
-    const mainAi = new Set(items.some((i) => i.key === "OPENROUTER_API_KEY") ? ["OPENROUTER_API_KEY", "TYPESAFE_API_KEY"] : ["LOCAL_MODEL_URL"]);
-    const inGroup = (i, g) => i.group === g.key && (q
-      ? (i.label.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.help || "").toLowerCase().includes(q))
-      : !["phone", "mcp"].includes(i.group) && !mainAi.has(i.key));
-    const visibleGroups = groups.filter((g) => items.some((i) => inGroup(i, g)))
-      .sort((a, b) => (b.key === "approvals" ? 1 : 0) - (a.key === "approvals" ? 1 : 0));   // who clicks last comes first
+const SET_PAGES = {
+  general: () => setPage("General", "", `
+    <section class="set-card plain">
+      ${setRow("Appearance", "", `<div class="seg-group" role="radiogroup" aria-label="Appearance">${["light", "dark"].map((t) => `<button type="button" class="seg-btn${state.theme === t ? " active" : ""}" role="radio" aria-checked="${state.theme === t}" data-theme-pick="${t}">${t === "dark" ? "Dark" : "Light"}</button>`).join("")}</div>`, " theme-row")}
+      ${setRows((i) => setTabOf(i) === "general" && i.group !== "approvals")}
+      ${setRows((i) => i.group === "approvals")}
+      ${setRow("Help", "How Browsie works, in English and in French.", `<a class="btn subtle sm" href="/docs/" target="_blank" rel="noopener">${icon("book", "sm")} Open docs</a>`)}
+    </section>`),
 
-    const clickUse = cfg.use?.click || "";
-    const runUse = cfg.use?.run || (state.engines.find((e) => !e.full && e.default)?.key || "");
-    const customEngines = Object.entries(cfg.engines || {});
-    const runnable = state.engines.filter((e) => !e.full);
-    const customNames = new Set(customEngines.map(([n]) => n));
-    const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
-    const builtInEngines = [...state.engines.filter((e) => !e.full && !customNames.has(e.key))]
-      .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
-    const hiddenDetails = Array.isArray(cfg.hidden_details) ? cfg.hidden_details : [];
+  usage: renderUsagePage,
 
-    const hasAi = items.some((i) => ["OPENROUTER_API_KEY", "LOCAL_MODEL_URL", "TYPESAFE_API_KEY"].includes(i.key) && i.set);
-    const hasAlert = items.some((i) => ["TELEGRAM_BOT_TOKEN", "NTFY_URL"].includes(i.key) && i.set);
-    const hasProxy = items.some((i) => i.key === "PROXY_HOST" && i.set);
-
-    const cmQ = state.clickModelSearch.trim().toLowerCase();
-    const filteredClickOr = cmQ
-      ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(cmQ) || (m.label || "").toLowerCase().includes(cmQ)).slice(0, 20)
-      : state.orModels.slice(0, 12);
-
-    return `
-      <div class="feed-scroll">
-        <div class="feed-inner padded-bottom">
-          ${q ? "" : `
-            <section class="set-card">
-              <div class="set-card-head">
-                <div><h2>AI</h2><p>The AI that does your tasks. ${SMALL_IS_ENOUGH}</p></div>
-                <span class="state-chip ${runUse ? "ok" : "warn"}">${runUse ? "Ready" : "Not set"}</span>
-              </div>
-              ${runnable.length ? `
-                <div class="set-row">
-                  <div class="set-row-info">
-                    <div class="set-row-lbl">Default AI</div>
-                    <div class="set-row-help">Used when you don't pick another one in a task.</div>
-                  </div>
-                  <div class="set-row-ctrl">
-                    <div class="picker click-picker" id="picker-run-default">
-                      <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-run-default" aria-haspopup="listbox" aria-expanded="false">
-                        <span class="sel-btn-txt">${esc(runUse ? shortEngineLabel(runUse) : "Choose")}</span>${icon("chevron-down", "sm")}
-                      </button>
-                      <div class="picker-menu down sel-menu" role="listbox">
-                        ${runnable.map((e) => `
-                          <button type="button" class="picker-opt${e.key === runUse ? " active" : ""}" role="option" aria-selected="${e.key === runUse}" data-set-run-default="${esc(e.key)}"><span>${esc(compactEngineLabel(e.label))}</span></button>
-                        `).join("")}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ` : ""}
-              ${items.filter((i) => mainAi.has(i.key)).map((i) => renderSettingRow(i, pending)).join("")}
-            </section>
-
-            ${renderPlusCard()}
-
-            <section class="set-card">
-              <div class="set-card-head">
-                <div><h2>Phone alerts</h2><p>Get a message when a task needs you.</p></div>
-                <span class="state-chip ${hasAlert ? "ok" : "mut"}">${hasAlert ? "On" : "Off"}</span>
-              </div>
-              ${items.filter((i) => i.group === "phone").map((i) => renderSettingRow(i, pending)).join("")}
-            </section>
-
-            ${renderConnectCard(sd?.connect || [], items.filter((i) => i.group === "mcp"), pending)}
-
-            <button type="button" class="adv-toggle" id="btn-toggle-opt-groups" aria-expanded="${state.showAllSettingsGroups}">
-              <span>Advanced${state.cooldowns.length ? ` <span class="state-chip warn">${state.cooldowns.length} ${state.cooldowns.length === 1 ? "site" : "sites"} paused</span>` : ""}</span>
-              ${icon(state.showAllSettingsGroups ? "chevron-down" : "chevron-right", "sm")}
-            </button>
-          `}
-
-          ${q || state.showAllSettingsGroups ? `
-          <div class="section-bar">
-            <input class="set-input" id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Search ${items.length} settings">
-            <span class="section-meta">${pending.length ? `Applying ${pending.length} change...` : sd?.applied?.error ? `Error: ${sd.applied.error}` : "Saved"}</span>
+  ai: () => {
+    const runUse = chosenAi(), runnable = state.engines.filter((e) => !e.full), main = mainAiKeys();
+    return setPage("AI", `The AI that does your tasks. ${SMALL_IS_ENOUGH}`, `
+    <section class="set-card plain">
+      ${runnable.length ? `
+        <div class="set-row">
+          <div class="set-row-info">
+            <div class="set-row-lbl">Default AI</div>
+            <div class="set-row-help">Used when you don't pick another one in a task.</div>
           </div>
-
-          ${q ? "" : `
-          ${state.cooldowns.length ? `
-            <section class="set-card">
-              <div class="set-card-head"><div><h2>Active site cooldowns (${state.cooldowns.length})</h2><p>Sites paused after a refusal on this machine IP.</p></div></div>
-              <div class="flat-list">
-                ${state.cooldowns.map((c) => `
-                  <div class="flat-row">
-                    <div class="flat-row-info">
-                      <div class="acct-site">${esc(c.domain)}</div>
-                      <div class="hc-detail">${esc(c.reason || "Paused")}</div>
-                    </div>
-                    <button type="button" class="btn subtle sm" data-clear-cool="${esc(c.domain)}">Lift pause</button>
-                  </div>
+          <div class="set-row-ctrl">
+            <div class="picker click-picker" id="picker-run-default">
+              <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-run-default" aria-haspopup="listbox" aria-expanded="false">
+                <span class="sel-btn-txt">${esc(runUse ? shortEngineLabel(runUse) : "Choose")}</span>${icon("chevron-down", "sm")}
+              </button>
+              <div class="picker-menu down sel-menu" role="listbox">
+                ${runnable.map((e) => `
+                  <button type="button" class="picker-opt${e.key === runUse ? " active" : ""}" role="option" aria-selected="${e.key === runUse}" data-set-run-default="${esc(e.key)}"><span>${esc(compactEngineLabel(e.label))}</span></button>
                 `).join("")}
               </div>
-            </section>
-          ` : ""}
-
-          <section class="set-card">
-            <div class="set-card-head">
-              <div>
-                <h2>AI engines</h2>
-                <p>Every AI that can run a task, and the model that picks the clicks (config.toml).</p>
-              </div>
-              <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add engine</button>
             </div>
+          </div>
+        </div>
+      ` : ""}
+      ${setRows((i) => main.includes(i.key))}
+      ${state.plus?.offered && !state.plus.account ? setRow("No AI of your own?", "Browsie has one included, with a free try.", `<button type="button" class="btn subtle sm" data-settings-tab="usage">See it</button>`) : ""}
+    </section>
+    ${renderEnginesCard(runUse)}`);
+  },
 
-            <div class="status-strip">
-              <span class="status-strip-item"><span class="live-dot ${hasAi ? "ok" : "warn"}"></span>AI provider: ${hasAi ? "ready" : "not set"}</span>
-              <span class="status-strip-item"><span class="live-dot ${state.decisionDefault && state.decisionDefault !== "not configured" ? "ok" : "warn"}"></span>Click picker: ${esc(cleanLabel(state.decisionDefault || "not set"))}</span>
-              <span class="status-strip-item"><span class="live-dot ${hasAlert ? "ok" : "mut"}"></span>Phone alerts: ${hasAlert ? "on" : "off"}</span>
-              <span class="status-strip-item"><span class="live-dot ${hasProxy ? "ok" : "mut"}"></span>Proxy: ${hasProxy ? "configured" : "direct IP"}</span>
-              ${cfg.pending ? `<span class="state-chip warn">Applying config...</span>` : ""}
+  alerts: () => {
+    const on = isSet("TELEGRAM_BOT_TOKEN", "NTFY_URL"), perm = ("Notification" in window) ? Notification.permission : "unsupported";
+    return setPage("Notifications", "Know when a task needs you, or is done.", `
+    <section class="set-card">
+      <div class="set-card-head"><div><h3>On your phone</h3><p>A message on Telegram or ntfy.</p></div><span class="state-chip ${on ? "ok" : "mut"}">${on ? "On" : "Off"}</span></div>
+      ${setRows((i) => i.group === "phone")}
+    </section>
+    <section class="set-card">
+      <div class="set-card-head">
+        <div><h3>On this screen</h3><p>${perm === "denied" ? "Your browser blocks them for this page. Allow them in its own settings." : "While Browsie is open in a tab."}</p></div>
+        ${perm === "default" ? `<button type="button" class="btn subtle sm" id="btn-enable-notif">${icon("bell", "sm")} Turn on</button>` : `<span class="state-chip ${perm === "granted" ? "ok" : "mut"}">${perm === "granted" ? "On" : perm === "denied" ? "Blocked" : "Not available here"}</span>`}
+      </div>
+    </section>`);
+  },
+
+  connect: () => setPage("Connections", "", renderConnectCard(state.settingsData?.connect || [], setItems().filter((i) => i.group === "mcp"), state.settingsData?.pending || [])
+    || `<section class="set-card plain"><p class="hc-detail">What to paste in your AI shows here once the background service has started.</p>${setRows((i) => i.group === "mcp")}</section>`),
+
+  undercover: () => {
+    const g = (state.settingsData?.groups || []).find((x) => x.key === "proxy");
+    return setPage("Undercover", `${esc(g?.help || "")}${g?.cta ? ` <a href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${esc(g.cta.label)}</a>` : ""}`, `
+    ${state.cooldowns.length ? `
+    <section class="set-card">
+      <div class="set-card-head"><div><h3>Paused sites (${state.cooldowns.length})</h3><p>They refused a page: Browsie leaves them alone for a while.</p></div></div>
+      <div class="flat-list">
+        ${state.cooldowns.map((c) => `
+          <div class="flat-row">
+            <div class="flat-row-info">
+              <div class="acct-site">${esc(c.domain)}</div>
+              <div class="hc-detail">${esc(c.reason || "Paused")}</div>
             </div>
+            <button type="button" class="btn subtle sm" data-clear-cool="${esc(c.domain)}">Lift pause</button>
+          </div>
+        `).join("")}
+      </div>
+    </section>` : ""}
+    <section class="set-card${state.cooldowns.length ? "" : " plain"}">${setRows((i) => i.group === "proxy")}</section>`);
+  },
 
-            <!-- Themed Click Decision Model Select ([use] click) -->
-            <div class="set-row">
-              <div class="set-row-info">
-                <div class="set-row-lbl">Model that picks the clicks <span class="set-key-code">[use] click</span></div>
-                <div class="set-row-help">It chooses what to press on each page.</div>
-              </div>
-              <div class="set-row-ctrl">
-                <div class="picker click-picker" id="picker-click-model">
-                  <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-click-model" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="sel-btn-txt">${esc(shortDecisionLabel(clickUse))}</span>
-                    ${icon("chevron-down", "sm")}
+  browsers: () => setPage("Browsers", "Accounts that never mix are in separate browsers. Each has its own Undercover, skills and look.", `
+    <section class="set-card plain">
+      <div class="flat-list">${state.profiles.filter((p) => p.desired !== "deleted").map((p) => {
+        const by = new Map();   // the same name on three sites is said once: « @paul (instagram.com, x.com) »
+        for (const a of state.accounts) if (a.identity === p.name) by.set(a.handle || a.site, [...(by.get(a.handle || a.site) || []), a.site]);
+        const on = [...by].map(([who, sites]) => (sites.length > 1 ? `${who} (${sites.join(", ")})` : who));
+        return `
+        <div class="flat-row">
+          <div class="flat-row-info">
+            <div class="set-row-lbl">${esc(on.join(", ") || pname(p.name))}</div>
+            <div class="hc-detail">${esc([p.client, (PROF_LABELS[p.observed] || PROF_LABELS.stopped).label].filter(Boolean).join(", "))}</div>
+          </div>
+          <button type="button" class="btn subtle sm" data-browser-settings="${esc(p.name)}" aria-label="The settings of the browser of ${esc(on.join(", ") || pname(p.name))}">Settings</button>
+        </div>`;
+      }).join("")}</div>
+    </section>`),
+
+  computer: () => {
+    const h = state.health, age = hostAge(), doc = h?.doctor?.value || null, docItems = doc?.items || [];
+    return setPage("This computer", "", `
+    <section class="set-card">
+      <div class="set-card-head">
+        <div><h3>Status</h3><p>The background service that opens the browsers.</p></div>
+        <span class="state-chip ${age !== null && age <= 20 ? "ok" : "bad"}">${age !== null && age <= 20 ? "Active" : "Silent"}</span>
+      </div>
+      <div class="out-kv">
+        <div class="out-k">Service</div><div class="out-v">${age !== null ? `Heartbeat ${age}s ago` : "Unknown"}</div>
+        <div class="out-k">Open browsers</div><div class="out-v">${h ? `${h.workers_running} running (${h.workers_copies} task copies)` : "..."}</div>
+        <div class="out-k">Public IP</div>
+        <div class="out-v">
+          ${h?.public_ip
+            ? (state.revealIp ? `<span>${esc(h.public_ip)}</span><button type="button" class="btn ghost sm" id="btn-toggle-ip">Hide</button>` : `<span>Hidden</span><button type="button" class="btn subtle sm" id="btn-toggle-ip">Reveal IP</button>`)
+            : "Not reported"}
+        </div>
+        <div class="out-k">All tasks</div><div class="out-v">${h ? `${runCount().toLocaleString("en-US")} tasks${h.tasks_quiet ? `, plus ${Number(h.tasks_quiet).toLocaleString("en-US")} quiet tests` : ""}` : "..."}</div>
+        <div class="out-k">Pending updates</div><div class="out-v">${h?.pending?.count || 0}</div>
+      </div>
+    </section>
+
+    <section class="set-card">
+      <div class="set-card-head">
+        <div>
+          <h3>System checks</h3>
+          <p>${doc ? `${doc.checks} checks run, ${doc.fail} failed, ${doc.warn} warnings` : "Waiting for doctor report"}</p>
+        </div>
+        <span class="state-chip ${!doc ? "mut" : doc.fail > 0 ? "bad" : doc.warn > 0 ? "warn" : "ok"}">${!doc ? "Pending" : doc.fail > 0 ? `${doc.fail} failed` : doc.warn > 0 ? `${doc.warn} warn` : "All ok"}</span>
+      </div>
+      ${docItems.length ? `<div class="flat-list">${docItems.map((it) => `
+        <div class="flat-row">
+          <div class="flat-row-info">
+            <div class="set-row-lbl">${esc(it.what)}</div>
+            ${it.hint ? `<div class="hc-detail">${esc(it.hint)}</div>` : ""}
+          </div>
+          <span class="state-chip ${it.level === "FAIL" ? "bad" : "warn"}">${esc(it.level)}</span>
+        </div>
+      `).join("")}</div>` : `<p class="hc-detail">No warnings or failures reported.</p>`}
+      <div class="cli-row">
+        <code>browsie doctor</code>
+        <button type="button" class="btn ghost sm" data-copy-cli="browsie doctor">${icon("copy", "sm")}</button>
+      </div>
+    </section>`);
+  },
+
+  advanced: () => setPage("Advanced", "You can leave all of this as it is.", renderSetGroups((i) => setTabOf(i) === "advanced")),
+};
+
+function renderSetGroups(keep) {
+  return (state.settingsData?.groups || []).filter((g) => setItems().some((i) => i.group === g.key && keep(i))).map((g) => `
+    <section class="set-card">
+      <div class="set-card-head"><div><h3>${esc(g.label)}</h3>${g.help ? `<p>${esc(g.help)}</p>` : ""}</div></div>
+      ${setRows((i) => i.group === g.key && keep(i))}
+    </section>`).join("");
+}
+
+function renderSetFound(q) {
+  const found = renderSetGroups((i) => [i.label, i.key, i.help || ""].some((t) => t.toLowerCase().includes(q)));
+  const pages = SET_TABS.filter(([, label, , words]) => label.toLowerCase().includes(q) || ` ${words}`.includes(` ${q}`));
+  return setPage("Search", "", `${pages.length ? `<div class="set-found">${pages.map(([id, label, ic]) => `<button type="button" class="btn subtle sm" data-settings-tab="${id}">${icon(ic, "sm")} ${label}</button>`).join("")}</div>` : ""}
+    ${found || (pages.length ? "" : `<p class="hc-detail">No setting matches “${esc(state.settingsSearch)}”.</p>`)}`);
+}
+
+// Every AI that can do a task, and the one that picks the clicks
+function renderEnginesCard(runUse) {
+  const cfg = state.configData || { use: {}, engines: {}, pending: false };
+  const clickUse = cfg.use?.click || "";
+  const customEngines = Object.entries(cfg.engines || {});
+  const customNames = new Set(customEngines.map(([n]) => n));
+  const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
+  const builtInEngines = [...state.engines.filter((e) => !e.full && !customNames.has(e.key))]
+    .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
+  const hiddenDetails = Array.isArray(cfg.hidden_details) ? cfg.hidden_details : [];
+  const cmQ = state.clickModelSearch.trim().toLowerCase();
+  const filteredClickOr = cmQ
+    ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(cmQ) || (m.label || "").toLowerCase().includes(cmQ)).slice(0, 20)
+    : state.orModels.slice(0, 12);
+  return `
+    <section class="set-card">
+      <div class="set-card-head">
+        <div>
+          <h3>All the AIs</h3>
+          <p>Every AI that can do a task, and the one that picks the clicks. They are kept in config.toml.</p>
+        </div>
+        ${cfg.pending ? `<span class="state-chip warn">Saving...</span>` : ""}
+        <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add an AI</button>
+      </div>
+
+      <!-- Themed Click Decision Model Select ([use] click) -->
+      <div class="set-row">
+        <div class="set-row-info">
+          <div class="set-row-lbl">Model that picks the clicks</div>
+          <div class="set-row-help">It chooses what to press on each page.</div>
+        </div>
+        <div class="set-row-ctrl">
+          <div class="picker click-picker" id="picker-click-model">
+            <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-click-model" aria-haspopup="listbox" aria-expanded="false">
+              <span class="sel-btn-txt">${esc(shortDecisionLabel(clickUse))}</span>
+              ${icon("chevron-down", "sm")}
+            </button>
+            <div class="picker-menu down sel-menu" role="listbox" data-keep-open>
+              ${state.orModels.length ? `<input class="picker-search" id="in-click-cat-search" value="${esc(state.clickModelSearch)}" placeholder="Search ${state.orModels.length} OpenRouter models...">` : ""}
+              <button type="button" class="picker-opt${clickUse === "jev" ? " active" : ""}" role="option" data-set-click-model="jev">
+                <span>Jev (TypeSafe)</span><span class="picker-hint">built-in</span>
+              </button>
+              ${openaiCustomNames.map((n) => `
+                <button type="button" class="picker-opt${clickUse === n ? " active" : ""}" role="option" data-set-click-model="${esc(n)}">
+                  <span>${esc(n)}</span><span class="picker-hint">custom API</span>
+                </button>
+              `).join("")}
+              ${filteredClickOr.length ? `
+                <div class="picker-sep"></div>
+                ${filteredClickOr.map((m) => `
+                  <button type="button" class="picker-opt${clickUse === m.id ? " active" : ""}" role="option" data-set-click-model="${esc(m.id)}">
+                    <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
                   </button>
-                  <div class="picker-menu down sel-menu" role="listbox" data-keep-open>
-                    ${state.orModels.length ? `<input class="picker-search" id="in-click-cat-search" value="${esc(state.clickModelSearch)}" placeholder="Search ${state.orModels.length} OpenRouter models...">` : ""}
-                    <button type="button" class="picker-opt${clickUse === "jev" ? " active" : ""}" role="option" data-set-click-model="jev">
-                      <span>Jev (TypeSafe)</span><span class="picker-hint">built-in</span>
-                    </button>
-                    ${openaiCustomNames.map((n) => `
-                      <button type="button" class="picker-opt${clickUse === n ? " active" : ""}" role="option" data-set-click-model="${esc(n)}">
-                        <span>${esc(n)}</span><span class="picker-hint">custom API</span>
-                      </button>
-                    `).join("")}
-                    ${filteredClickOr.length ? `
-                      <div class="picker-sep"></div>
-                      ${filteredClickOr.map((m) => `
-                        <button type="button" class="picker-opt${clickUse === m.id ? " active" : ""}" role="option" data-set-click-model="${esc(m.id)}">
-                          <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
-                        </button>
-                      `).join("")}
-                    ` : ""}
-                  </div>
-                </div>
+                `).join("")}
+              ` : ""}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${state.showAddEngine ? renderAddEngineBuilder() : ""}
+
+      <div class="flat-list">
+        ${customEngines.map(([name, tbl]) => {
+          const isDef = runUse === name;
+          const canRun = tbl.type === "harness" || (tbl.type === "command" && tbl.unguarded);
+          const badge = tbl.type === "harness" ? tbl.harness : tbl.type;
+          const meta = tbl.type === "harness"
+            ? `${tbl.provider ? `${tbl.provider}/` : ""}${tbl.model}${tbl.effort ? ` (${tbl.effort})` : ""}`
+            : tbl.type === "openai"
+              ? `${tbl.base_url} (${tbl.model})`
+              : (tbl.command || []).join(" ");
+          return `
+            <div class="flat-row">
+              <div class="flat-row-info">
+                <div class="set-row-lbl">${esc(tbl.label || name)} <span class="state-chip mut">${esc(badge)}</span></div>
+                <div class="eng-meta">${esc(name)} · ${esc(meta)}</div>
+              </div>
+              <div class="acct-acts">
+                ${canRun ? (isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(name)}">Set default</button>`) : ""}
+                ${tbl.type === "openai" ? `<button type="button" class="btn ghost sm" data-use-click-eng="${esc(name)}">Use for clicks</button>` : ""}
+                ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-edit-custom-eng="${esc(name)}">Edit</button>` : ""}
+                ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-rm-custom-eng="${esc(name)}">Remove</button>` : ""}
               </div>
             </div>
-
-            ${state.showAddEngine ? renderAddEngineBuilder() : ""}
-
-            <div class="flat-list">
-              ${customEngines.map(([name, tbl]) => {
-                const isDef = runUse === name;
-                const canRun = tbl.type === "harness" || (tbl.type === "command" && tbl.unguarded);
-                const badge = tbl.type === "harness" ? tbl.harness : tbl.type;
-                const meta = tbl.type === "harness"
-                  ? `${tbl.provider ? `${tbl.provider}/` : ""}${tbl.model}${tbl.effort ? ` (${tbl.effort})` : ""}`
-                  : tbl.type === "openai"
-                    ? `${tbl.base_url} (${tbl.model})`
-                    : (tbl.command || []).join(" ");
-                return `
-                  <div class="flat-row">
-                    <div class="flat-row-info">
-                      <div class="set-row-lbl">${esc(tbl.label || name)} <span class="state-chip mut">${esc(badge)}</span></div>
-                      <div class="eng-meta">${esc(name)} · ${esc(meta)}</div>
-                    </div>
-                    <div class="acct-acts">
-                      ${canRun ? (isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(name)}">Set default</button>`) : ""}
-                      ${tbl.type === "openai" ? `<button type="button" class="btn ghost sm" data-use-click-eng="${esc(name)}">Use for clicks</button>` : ""}
-                      ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-edit-custom-eng="${esc(name)}">Edit</button>` : ""}
-                      ${tbl.removable !== false ? `<button type="button" class="btn ghost sm" data-rm-custom-eng="${esc(name)}">Remove</button>` : ""}
-                    </div>
-                  </div>
-                `;
-              }).join("")}
-              ${builtInEngines.map((e) => {
-                const isDef = runUse ? e.key === runUse : Boolean(e.default);
-                const shortLbl = compactEngineLabel(e.label);
-                const extraMeta = cleanLabel(e.label) !== shortLbl ? `${e.key} · ${cleanLabel(e.label)}` : e.key;
-                return `
-                  <div class="flat-row">
-                    <div class="flat-row-info">
-                      <div class="set-row-lbl" title="${esc(cleanLabel(e.label))}">${esc(shortLbl)} <span class="state-chip mut">${esc(e.harness)}</span></div>
-                      <div class="eng-meta">${esc(extraMeta)}</div>
-                    </div>
-                    <div class="acct-acts">
-                      ${isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(e.key)}">Set default</button>`}
-                      <button type="button" class="btn ghost sm" data-hide-builtin-eng="${esc(e.key)}" data-eng-lbl="${esc(shortLbl)}">Remove</button>
-                    </div>
-                  </div>
-                `;
-              }).join("")}
-              ${!customEngines.length && !builtInEngines.length ? `<p class="hc-detail">No active engines. Add one above or restore a built-in below.</p>` : ""}
+          `;
+        }).join("")}
+        ${builtInEngines.map((e) => {
+          const isDef = runUse ? e.key === runUse : Boolean(e.default);
+          const shortLbl = compactEngineLabel(e.label);
+          const extraMeta = cleanLabel(e.label) !== shortLbl ? `${e.key} · ${cleanLabel(e.label)}` : e.key;
+          return `
+            <div class="flat-row">
+              <div class="flat-row-info">
+                <div class="set-row-lbl" title="${esc(cleanLabel(e.label))}">${esc(shortLbl)} <span class="state-chip mut">${esc(e.harness)}</span></div>
+                <div class="eng-meta">${esc(extraMeta)}</div>
+              </div>
+              <div class="acct-acts">
+                ${isDef ? `<span class="state-chip ok">Default</span>` : `<button type="button" class="btn subtle sm" data-set-run-default="${esc(e.key)}">Set default</button>`}
+                <button type="button" class="btn ghost sm" data-hide-builtin-eng="${esc(e.key)}" data-eng-lbl="${esc(shortLbl)}">Remove</button>
+              </div>
             </div>
+          `;
+        }).join("")}
+        ${!customEngines.length && !builtInEngines.length ? `<p class="hc-detail">No active engines. Add one above or restore a built-in below.</p>` : ""}
+      </div>
 
-            ${hiddenDetails.length ? `
-              <details class="steps-disclosure" data-det-key="hidden-engs">
-                <summary>
-                  ${icon("chevron-right", "sm")}
-                  <span>Hidden built-in engines (${hiddenDetails.length})</span>
-                </summary>
-                <div class="steps-disclosure-body">
-                  <div class="flat-list">
-                    ${hiddenDetails.map((he) => `
-                      <div class="flat-row">
-                        <div class="flat-row-info">
-                          <div class="set-row-lbl">${esc(compactEngineLabel(he.label))} ${he.harness ? `<span class="state-chip mut">${esc(he.harness)}</span>` : ""}</div>
-                          <div class="eng-meta">${esc(he.key)}</div>
-                        </div>
-                        <button type="button" class="btn subtle sm" data-restore-eng="${esc(he.key)}">Restore</button>
-                      </div>
-                    `).join("")}
+      ${hiddenDetails.length ? `
+        <details class="steps-disclosure" data-det-key="hidden-engs">
+          <summary>
+            ${icon("chevron-right", "sm")}
+            <span>Hidden built-in engines (${hiddenDetails.length})</span>
+          </summary>
+          <div class="steps-disclosure-body">
+            <div class="flat-list">
+              ${hiddenDetails.map((he) => `
+                <div class="flat-row">
+                  <div class="flat-row-info">
+                    <div class="set-row-lbl">${esc(compactEngineLabel(he.label))} ${he.harness ? `<span class="state-chip mut">${esc(he.harness)}</span>` : ""}</div>
+                    <div class="eng-meta">${esc(he.key)}</div>
                   </div>
-                  ${hiddenDetails.length > 1 ? `<div style="margin-top:8px"><button type="button" class="btn ghost sm" id="btn-restore-all-eng">Restore all built-ins</button></div>` : ""}
+                  <button type="button" class="btn subtle sm" data-restore-eng="${esc(he.key)}">Restore</button>
                 </div>
-              </details>
-            ` : ""}
-          </section>
+              `).join("")}
+            </div>
+            ${hiddenDetails.length > 1 ? `<div style="margin-top:8px"><button type="button" class="btn ghost sm" id="btn-restore-all-eng">Restore all built-ins</button></div>` : ""}
+          </div>
+        </details>
+      ` : ""}
+    </section>`;
+}
 
-          `}
-          ${visibleGroups.map((g) => {
-            const gItems = items.filter((i) => inGroup(i, g));
-            return `
-              <section class="set-card">
-                <div class="set-card-head">
-                  <div>
-                    <h2>${esc(g.label)}</h2>
-                    ${g.help ? `<p>${esc(g.help)}</p>` : ""}
-                  </div>
-                  ${g.cta ? `<a class="btn subtle sm" href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${icon("external", "sm")} Provider</a>` : ""}
-                </div>
-                ${gItems.map((item) => renderSettingRow(item, pending) + (item.key === "PROXY_BUDGET_GB" ? renderProxyCap(items) : "")).join("")}
-              </section>
-            `;
+function renderSettingsScreen() {
+  const sd = state.settingsData, q = state.settingsSearch.trim().toLowerCase();
+  const root = !state.settingsTab, tab = state.settingsTab || "general", title = SET_TABS.find(([id]) => id === tab)[1];
+  const dirtyCount = Object.keys(state.settingsDirty).length + state.settingsErase.size;
+  const note = sd?.pending?.length ? "Saving..." : sd?.applied?.error ? `Not saved: ${sd.applied.error}` : "";
+  return `
+    <header class="view-head flat set-head">
+      <div class="vh-row">
+        <div class="vh-left">
+          ${root ? "" : `<button type="button" class="icon-btn vh-back" data-set-back aria-label="All settings">${icon("chevron-left", "sm")}</button>`}
+          <h1 class="vh-title">Settings${root ? "" : `<span class="set-here">${title}</span>`}</h1>
+        </div>
+        ${note ? `<div class="vh-right"><span class="section-meta" role="status">${esc(note)}</span></div>` : ""}
+      </div>
+    </header>
+    <div class="set-layout${q ? " searching" : root ? " at-root" : ""}">
+      <nav class="set-nav" aria-label="Settings">
+        <label class="set-search">${icon("search", "sm")}<input id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Search" aria-label="Search the settings" autocomplete="off" spellcheck="false"></label>
+        <div class="set-nav-list">
+          ${SET_TABS.map(([id, label, ic]) => {
+            const [says, look] = setTabSays(id), here = id === tab && !q;
+            return `<button type="button" class="set-nav-row${here ? " active" : ""}" data-settings-tab="${id}"${here && !root ? ` aria-current="page"` : ""}>${icon(ic, "sm")}<span class="set-nav-txt"><span>${label}</span>${says ? `<small>${esc(says)}</small>` : ""}</span>${look ? `<i class="set-nav-dot" role="img" aria-label="Needs a look"></i>` : ""}${icon("chevron-right", "sm set-nav-go")}</button>`;
           }).join("")}
-
-          ${q && !visibleGroups.length ? `<p class="hc-detail">No setting matches "${esc(state.settingsSearch)}".</p>` : ""}
-          ` : ""}
-
+        </div>
+      </nav>
+      <div class="feed-scroll set-body">
+        <div class="feed-inner padded-bottom">
+          ${q ? renderSetFound(q) : SET_PAGES[tab]()}
           <div class="sticky-save${dirtyCount > 0 ? " show" : ""}" id="sticky-save">
             <span id="sticky-save-txt">${dirtyCount} unsaved change${dirtyCount > 1 ? "s" : ""}</span>
             <div class="hc-acts">
@@ -4429,23 +4481,7 @@ function renderSettingsScreen() {
           </div>
         </div>
       </div>
-    `;
-  })();
-
-  return `
-    <header class="view-head">
-      <div class="vh-row">
-        <div class="vh-left"><div><h1 class="vh-title">Settings</h1></div></div>
-        <div class="vh-right">
-          <button type="button" class="icon-btn" id="btn-theme-set" title="Switch light or dark theme" aria-label="Switch theme">${icon(state.theme === "dark" ? "sun" : "moon", "sm")}</button>
-        </div>
-      </div>
-      <div class="tab-strip" role="tablist" aria-label="Settings sections">
-        <button type="button" class="tab-btn${state.settingsTab === "general" ? " active" : ""}" role="tab" data-settings-tab="general">General</button>
-        <button type="button" class="tab-btn${state.settingsTab === "host" ? " active" : ""}" role="tab" data-settings-tab="host">This computer</button>
-      </div>
-    </header>
-    ${body}
+    </div>
   `;
 }
 
@@ -4478,6 +4514,7 @@ function foundAis() {
 
 // The host writes the choice: a request sent before that would be read by nobody
 async function chooseAi(key) {
+  if (key === "plus") keepOwnAi();
   await apiCall("PUT", "/api/config", { use: { run: key } });
   state.composer.engine = key;
   localStorage.setItem("browsie_engine", key);
@@ -4495,8 +4532,20 @@ const plusBusy = () => Boolean(state.plus?.pending || state.plus?.busy);
 
 // The host asks the server: wait for its word. A page to open gets its tab at the click, or the browser blocks it.
 async function plusDo(action, value = "") {
+  const age = hostAge();
+  if (age !== null && age > 60) {
+    state.plus = { ...(state.plus || {}), error: "Browsie's background service does not answer. Start it again, then try." };
+    render();
+    return false;
+  }
   const pays = action === "plus" || action === "topup", tab = pays ? window.open("about:blank", "_blank") : null;
   const asked = Date.now() / 1000;
+  if (tab) {
+    tab.document.title = "Payment";
+    Object.assign(tab.document.body.style, { font: "16px system-ui, sans-serif", margin: "40vh auto 0", textAlign: "center", colorScheme: "light dark" });
+    tab.document.documentElement.style.colorScheme = "light dark";
+    tab.document.body.textContent = "Opening the payment page...";
+  }
   state.plus = { ...(state.plus || {}), pending: true, error: "" };
   render();
   try {
@@ -4512,7 +4561,10 @@ async function plusDo(action, value = "") {
   if (pays && link && link.at > asked - 60 && !state.plus.error) {
     plusAway();
     if (tab) { tab.opener = null; tab.location = link.url; }
-  } else tab?.close();
+  } else {
+    tab?.close();
+    if (pays && !state.plus.error) state.plus = { ...state.plus, pending: false, error: "The payment page did not open. Try again in a moment." };
+  }
   render();
   return !state.plus?.error;
 }
@@ -4525,7 +4577,13 @@ async function plusLook() {
   if (!p || plusBusy()) return;
   if (Date.now() > p.until) { state.plusPaying = null; return; }
   await plusDo("refresh").catch(() => {});
-  if (plusHas() !== p.had) state.plusPaying = null;
+  if (plusHas() === p.had) return;
+  state.plusPaying = null;
+  const a = state.plus?.account;   // just paid: it does the tasks from now on
+  if (a && (a.plan === "plus" || a.extra) && !a.ends_at && chosenAi() !== "plus") {
+    keepOwnAi();
+    await chooseAi("plus").then(() => toast("Thank you. The AI included does your tasks from now on.")).catch(() => {});
+  }
 }
 window.addEventListener("focus", plusLook);
 // Browsie was closed while they paid (a phone, the same tab): opened again, it looks by itself. Once a page: later, the tab that opens needs the link.
@@ -4535,12 +4593,22 @@ function plusReopened() {
   if (link && Date.now() / 1000 - link.at < 3600) { plusAway(); plusLook(); }
 }
 
-async function startPlus(action = "trial", value = "") {
-  if (!await plusDo(action, value)) return false;
-  for (let i = 0; i < 40 && !(state.configData?.use?.run === "plus" && state.engines.some((e) => e.key === "plus")); i++) {
-    await new Promise((r) => setTimeout(r, 500));   // the host writes the code and starts again on it
+// The host writes the code and starts again on it
+async function plusReady(chosen = false) {
+  for (let i = 0; i < 40 && !((!chosen || state.configData?.use?.run === "plus") && state.engines.some((e) => e.key === "plus")); i++) {
+    await new Promise((r) => setTimeout(r, 500));
     await refreshConfig(false).catch(() => {});
   }
+  render();
+}
+
+// The AI they had: « Plan and usage » gives it back in one click
+const keepOwnAi = () => { const own = chosenAi(); if (own && own !== "plus") localStorage.setItem("browsie_own_ai", own); };
+
+async function startPlus(action = "trial", value = "") {
+  keepOwnAi();
+  if (!await plusDo(action, value)) return false;
+  await plusReady(true);
   state.composer.engine = "plus";
   localStorage.setItem("browsie_engine", "plus");
   render();
@@ -4555,13 +4623,20 @@ const plusUsedUp = (t) => {
 };
 const plusWayOut = () => `<button type="button" class="btn pri sm" data-incl-open>${{ plus: "Top up", unpaid: "Fix the payment" }[state.plus.account.plan] || "Subscribe or top up"}</button>`;
 
+const plusDay = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+// Beside the bar of « Plan and usage »: the bar already says how much
+function plusWhen(a) {
+  if (a.plan === "trial" && a.left_percent) return "Your free try.";
+  if (a.plan !== "plus") return plusLeft(a);
+  return a.ends_at ? `Your subscription stops on ${plusDay(a.ends_at)}.` : `Full again on ${plusDay(a.renews_at)}.`;
+}
+
 function plusLeft(a) {
   if (a.plan === "unpaid") return `Your last payment did not go through.${a.extra ? " You are using your top-up." : ""}`;
   if (a.plan === "ended" || (!a.left_percent && a.plan === "trial")) return a.extra ? "You are using your top-up." : "Nothing left.";
-  const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   const left = a.left_percent ? `${a.left_percent}% left` : a.extra ? "You are using your top-up" : "Nothing left";
   if (a.plan === "trial") return `Free try: ${left}.`;
-  return `${left} this month. ${a.ends_at ? `It stops on ${day(a.ends_at)}.` : `Full again on ${day(a.renews_at)}.`}`;
+  return `${left} this month. ${a.ends_at ? `It stops on ${plusDay(a.ends_at)}.` : `Full again on ${plusDay(a.renews_at)}.`}`;
 }
 
 // The same subscription on another computer, or found again after this one was lost
@@ -4570,44 +4645,75 @@ function renderPlusMore(a, off) {
   const buys = p.purchases ? `<a href="${esc(p.purchases)}" target="_blank" rel="noopener">the invoices page</a>` : "the invoices page";
   const line = (title, help, ctrl) => `<div class="set-row"><div class="set-row-info"><div class="set-row-lbl">${title}</div><div class="set-row-help">${help}</div></div><div class="set-row-ctrl">${ctrl}</div></div>`;
   const ask = (what, label) => `<button type="button" class="btn ghost sm" data-incl-more="${what}"${off}>${label}</button>`;
-  return `${open === "share" && state.plusCode
-    ? line("Your code", "Paste it in Browsie on your other computer, in this same place. Both share what is left. Keep it to yourself: whoever has it can use it, and can see the email you paid with.",
+  return `<section class="plus-more">${open === "share" && state.plusCode
+    ? line("Your code", "Paste it in Browsie on your other computer, on this same page. Both share what is left. Keep it to yourself: whoever has it can use it, and can see the email you paid with.",
       `<input class="set-input" id="plus-code" readonly value="${esc(state.plusCode)}" aria-label="Your code"><button type="button" class="btn subtle sm" data-incl-copy>Copy</button>`)
     : open === "have"
       ? line("Your code, or your recovery key", `The code is in Browsie on your other computer. Lost it? The recovery key is on every invoice you got by email, and on ${buys}. It gives you a new code, and the old one stops.`,
         `<input class="set-input" id="plus-value" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Your code, or your recovery key" value="${esc(state.plusValue || "")}"><button type="button" class="btn pri sm" data-incl-use${off}>Use it</button>`)
       : ""}
-    <div class="plus-acts">${mine && open !== "share" ? ask("share", "Use it on another computer") : ""}${open !== "have" ? ask("have", mine ? "Use another code" : "Already subscribed?") : ""}${open ? ask("", "Close") : ""}</div>`;
+    <div class="plus-acts">${mine && open !== "share" ? ask("share", "Use it on another computer") : ""}${open !== "have" ? ask("have", mine ? "Use another code" : "Already subscribed?") : ""}${open ? ask("", "Close") : ""}</div></section>`;
 }
 
-function renderPlusCard() {
+// The two ways to have an AI, side by side: what each costs, and which one works now
+function renderPlans() {
   const p = state.plus;
   if (!p?.offered) return "";
-  const a = p.account, busy = plusBusy(), prices = a?.prices || {}, off = busy ? " disabled" : "";
-  const empty = a && !a.left_percent && !a.extra, paid = a?.plan === "plus", unpaid = a?.plan === "unpaid";
-  const btn = (act, label, kind) => `<button type="button" class="btn ${kind} sm" data-incl="${act}"${off}>${label}</button>`;
-  const topup = btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle");
+  const a = p.account, busy = plusBusy() || Boolean(state.configData?.pending), run = chosenAi(), off = busy ? " disabled" : "";
+  const { prices = {}, tasks = {} } = a || p.offer || {}, free = p.offer?.tasks?.trial;
+  const paid = a?.plan === "plus", unpaid = a?.plan === "unpaid", empty = a && !a.left_percent && !a.extra, used = run === "plus", mine = run && !used;
+  const back = used && state.engines.find((e) => e.key === localStorage.getItem("browsie_own_ai") && !e.full);
+  const btn = (act, label, kind = "subtle") => `<button type="button" class="btn ${kind} sm" data-incl="${act}"${off}>${label}</button>`;
+  const inUse = `<span class="state-chip ok">In use</span>`, warn = unpaid ? "Payment failed" : empty ? "Used up" : "";
+  const use = a && !used && !empty ? `<button type="button" class="btn pri sm" data-use-ai="plus"${off}>Use it for my tasks</button>` : "";
   return `
-    <section class="set-card" id="ai-included">
-      <div class="set-card-head">
-        <div><h2>AI included</h2><p>For when you have no AI of your own. ${PLUS_PRIVACY}</p></div>
-        ${a ? `<span class="state-chip ${empty || unpaid ? "warn" : "ok"}">${unpaid ? "Payment failed" : empty ? "Used up" : paid ? "Subscribed" : a.extra ? "Top-up" : "Free try"}</span>` : ""}
+    <section class="plans" id="ai-included">
+      <div class="plan">
+        <div class="plan-head"><h3>Your own AI</h3>${mine ? inUse : ""}</div>
+        <div class="plan-price">Free</div>
+        <p>${mine ? `Your tasks are done by ${esc(shortEngineLabel(run))}. Browsie takes nothing.` : "Claude Code, OpenCode, an OpenRouter key, a model on this computer. Browsie takes nothing."}</p>
+        <div class="plus-acts">${back ? `<button type="button" class="btn subtle sm" data-use-ai="${esc(back.key)}"${off}>Use ${esc(shortEngineLabel(back.key))}</button>` : `<button type="button" class="btn subtle sm" data-settings-tab="ai">${mine ? "Change AI" : "Choose it"}</button>`}</div>
       </div>
-      <div class="set-row">
-        <div class="set-row-info">
-          <div class="set-row-lbl" role="status">${esc(p.busy || (a ? plusLeft(a) : "Try it free, with no account and no card."))}</div>
-          ${a ? `<div class="plus-bar" role="img" aria-label="${a.left_percent}% left"><i style="width:${a.left_percent}%"></i></div>` : ""}
-          ${a?.tasks ? `<div class="set-row-help">A month is about ${a.tasks.plus} tasks. A top-up adds about ${a.tasks.topup}, kept until you use them. Long tasks count for more. <a href="https://browsie.dev/terms" target="_blank" rel="noopener">Terms</a></div>` : ""}
-          ${p.error ? `<div class="set-row-help bad" role="alert">${esc(p.error)}</div>` : ""}
-          ${state.plusPaying && p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<div class="set-row-help">The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</div>` : ""}
+      <div class="plan">
+        <div class="plan-head"><h3>AI included</h3>${warn ? `<span class="state-chip warn">${warn}</span>` : used ? inUse : paid ? `<span class="state-chip mut">Subscribed</span>` : ""}</div>
+        <div class="plan-price">${esc(prices.plus || "")}</div>
+        <p>${a ? "" : "For when you have no AI of your own: nothing else to open or set up. "}About ${tasks.plus} tasks a month. Long ones count for more.</p>
+        ${p.busy || p.pending ? `<p role="status">${esc(p.busy || "One moment...")}</p>` : ""}
+        ${p.error ? `<p class="bad" role="alert">${esc(p.error)}</p>` : ""}
+        ${state.plusPaying && p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<p>The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</p>` : ""}
+        <div class="plus-acts">
+          ${a ? "" : btn("trial", "Try it free", "pri")}
+          ${unpaid && p.purchases ? `<a class="btn pri sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Fix the payment</a>` : use}
+          ${paid || unpaid ? "" : btn("plus", "Subscribe", a && !use ? "pri" : "subtle")}
+          ${a ? btn("topup", `Top up, ${esc(prices.topup || "")}`) : ""}
+          ${(paid || a?.plan === "ended") && p.purchases ? `<a class="btn ghost sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Manage subscription</a>` : ""}
         </div>
-        <div class="set-row-ctrl plus-acts">
-          ${!a ? btn("trial", "Try it", "pri") : paid || unpaid ? topup : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${topup}`}
-          ${(paid || unpaid || a?.plan === "ended") && p.purchases ? `<a class="btn ${unpaid ? "pri" : "ghost"} sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>${unpaid ? "Fix the payment" : "Manage subscription"}</a>` : ""}
-        </div>
+        ${a ? "" : `<small>The free try is about ${free} tasks, with no account and no card.</small>`}
       </div>
-      ${renderPlusMore(a, off)}
+      <p class="plans-note">With the AI included, your task and the pages it reads go through Browsie's server to the AI. Neither keeps them. <a href="https://browsie.dev/terms" target="_blank" rel="noopener">Terms</a> <a href="https://browsie.dev/legal" target="_blank" rel="noopener">Privacy</a></p>
     </section>`;
+}
+
+// What is left, then what each AI did lately
+const workTime = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+function renderUsagePage() {
+  const p = state.plus, a = p?.offered ? p.account : null, u = state.usage, cap = Number(settingPreValue(setItems().find((i) => i.key === "PROXY_BUDGET_GB") || {})) || 0;
+  const meter = (label, help, left, text) => `<div class="meter"><div class="set-row-info"><div class="set-row-lbl">${label}</div>${help ? `<div class="set-row-help">${help}</div>` : ""}</div>
+    ${left === null ? "" : `<div class="plus-bar${left < 10 ? " low" : ""}" role="img" aria-label="${left}% left"><i style="width:${left}%"></i></div>`}<div class="meter-n">${text}</div></div>`;
+  const gb = u?.proxy_gb ?? null, left = gb === null ? null : cap ? Math.max(0, Math.round(100 * (1 - gb / cap))) : null;
+  const meters = [a ? meter("AI included", [esc(plusWhen(a)), a.tasks ? `A top-up adds about ${a.tasks.topup} tasks, kept until you use them.` : ""].filter(Boolean).join(" "), a.left_percent, `${a.left_percent}% left`) : "",
+    gb === null ? "" : meter("Undercover", cap ? `${gb} GB used of ${cap}, over ${u.days} days.` : `Over ${u.days} days, with no limit set.`, left, cap ? `${left}% left` : `${gb} GB`)].filter(Boolean);
+  const rows = u?.ais || [], name = (k) => (k === "plus" ? "AI included" : k ? shortEngineLabel(k) : "Asked from a terminal or another app");
+  return setPage("Plan and usage", "", `
+    ${renderPlans()}
+    ${meters.length ? `<section class="set-card"><div class="set-card-head"><div><h3>What is left</h3></div></div>${meters.join("")}</section>` : ""}
+    <section class="set-card">
+      <div class="set-card-head"><div><h3>The last ${u?.days || 31} days</h3></div></div>
+      ${rows.length ? `<table class="use-table"><thead><tr><th scope="col">AI</th><th scope="col">Tasks</th><th scope="col">Time at work</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><th scope="row">${esc(name(r.ai))}</th><td>${r.tasks.toLocaleString("en-US")}</td><td>${r.seconds ? workTime(r.seconds) : ""}</td></tr>`).join("")}</tbody></table>`
+        : `<p class="hc-detail">${u?.failed ? "Browsie could not count them. Open this page again in a moment." : u ? "No task yet." : "Counting..."}</p>`}
+    </section>
+    ${p?.offered ? renderPlusMore(a, plusBusy() ? " disabled" : "") : ""}`);
 }
 
 function sampleTask() {
@@ -5135,10 +5241,9 @@ function bindStageEvents() {
   stage.querySelector("[data-incl-copy]")?.addEventListener("click", () => { navigator.clipboard?.writeText(state.plusCode).catch(() => {}); $("#plus-code")?.select(); toast("Copied to clipboard"); });
   stage.querySelector("[data-incl-away]")?.addEventListener("click", plusAway);
   stage.querySelectorAll("[data-incl-open]").forEach((b) => b.addEventListener("click", async () => {
-    await navigateTo("settings");
-    $("#ai-included")?.scrollIntoView({ block: "center" });
+    await openSettings("usage");
   }));
-  stage.querySelectorAll("[data-ai-settings]").forEach((b) => b.addEventListener("click", () => navigateTo("settings")));
+  stage.querySelectorAll("[data-ai-settings]").forEach((b) => b.addEventListener("click", () => openSettings("ai")));
   stage.querySelectorAll("[data-use-ai]").forEach((b) => b.addEventListener("click", async () => {
     const send = state.askAi && state.composer.text.trim();
     try {
@@ -5149,7 +5254,11 @@ function bindStageEvents() {
     } catch (err) { toast(err.message); }
   }));
   stage.querySelectorAll("[data-incl]").forEach((b) => b.addEventListener("click", async () => {
-    if (b.dataset.incl !== "trial") { await plusDo(b.dataset.incl); return; }
+    if (b.dataset.incl !== "trial") {
+      const had = Boolean(state.plus?.account);
+      if (await plusDo(b.dataset.incl) && !had) await plusReady();
+      return;
+    }
     const send = state.askAi && state.composer.text.trim();
     if (!await startPlus()) return;
     state.askAi = false;
@@ -5175,14 +5284,15 @@ function bindStageEvents() {
     const box = $("#comp-input", $("#stage"));
     if (box) { box.style.height = "auto"; box.style.height = `${Math.min(120, box.scrollHeight)}px`; box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   }));
-  $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
+  stage.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => { state.theme = b.dataset.themePick; applyTheme(); render(); }));
 
   stage.querySelectorAll("[data-browser-settings]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.browserSettings, "customize")));
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
   stage.querySelectorAll("[data-go-accounts]").forEach((b) => b.addEventListener("click", () => $("#nav-room")?.click()));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
   stage.querySelectorAll("[data-connect-way]").forEach((b) => b.addEventListener("click", () => { state.connectWay = b.dataset.connectWay; render(); }));
-  stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
+  stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => openSettings(b.dataset.settingsTab)));
+  stage.querySelector("[data-set-back]")?.addEventListener("click", () => (state.setFromList ? history.back() : openSettings()));   // the phone's own « back » then leaves the settings
   stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 
   // Task actions
@@ -5722,7 +5832,6 @@ function bindStageEvents() {
     const next = $("#in-set-filter", $("#stage"));
     if (next) { next.focus(); next.setSelectionRange(pos, pos); }
   });
-  $("#btn-toggle-opt-groups", stage)?.addEventListener("click", () => { state.showAllSettingsGroups = !state.showAllSettingsGroups; render(); });
   $("#btn-enable-notif", stage)?.addEventListener("click", async () => {
     if (!("Notification" in window)) return;
     const perm = await Notification.requestPermission();
@@ -5830,6 +5939,8 @@ function render(force = true) {
   const scSel = ".feed-scroll, .new-wrap";
   const scEl = sameView ? $(scSel, stage) : null;
   const savedTop = scEl ? scEl.scrollTop : null;
+  const navTop = state.screen === "settings" ? $(".set-nav", stage)?.scrollTop : 0;
+  const navAt = document.activeElement?.closest?.(".set-nav-row")?.dataset.settingsTab;
   let inboxAnchor = null;
   if (sameView && state.screen === "new" && scEl && savedTop > 20) {
     const scRect = scEl.getBoundingClientRect();
@@ -5856,6 +5967,8 @@ function render(force = true) {
   state.lastRenderKey = key;
   lastStageHtml = nextHtml;
   stage.innerHTML = nextHtml;
+  if (navTop) $(".set-nav", stage).scrollTop = navTop;
+  if (navAt) $(`.set-nav-row[data-settings-tab="${navAt}"]`, stage)?.focus({ preventScroll: true });   // the list is drawn again: the keyboard stays where it was
 
   if (openDetKeys && openDetKeys.size) {
     $$("details[data-det-key]", stage).forEach((d) => {
@@ -5908,7 +6021,7 @@ function init() {
   $("#brand-orb").innerHTML = renderOrb({ color: "tangerine", mode: "none" }, 26, "idle", "brand-mark");
   applyTheme();
 
-  $$("[data-nav]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.nav)));
+  $$("[data-nav]").forEach((b) => b.addEventListener("click", () => (b.dataset.nav === "settings" ? openSettings() : navigateTo(b.dataset.nav))));
   $("#btn-sidebar-toggle").addEventListener("click", toggleSidebarCollapsed);
   $("#btn-new-task").addEventListener("click", () => openNewTask(state.screen === "agent" ? state.selectedAgent : null));
   $("#sb-search-input").addEventListener("input", (e) => {
@@ -5946,7 +6059,7 @@ function init() {
       const m = b.dataset.mob;
       if (m === "new") { openNewTask(state.screen === "agent" && !state.mobShowSidebar ? state.selectedAgent : null); return; }
       if (m === "list") { state.mobShowSidebar = true; updateSidebarChrome(); return; }
-      navigateTo(m);
+      if (m === "settings") openSettings(); else navigateTo(m);
     });
   });
 
@@ -6011,7 +6124,7 @@ function init() {
     if (e.key === "2") navigateTo("room");
     if (e.key === "3") navigateTo("plans");
     if (e.key === "4") navigateTo("memory");
-    if (e.key === "5") navigateTo("settings");
+    if (e.key === "5") openSettings();
     if (e.key === "n" || e.key === "N") { e.preventDefault(); openNewTask(state.screen === "agent" ? state.selectedAgent : null); }
     if (e.key === "/") { e.preventDefault(); $("#sb-search-input")?.focus(); }
   });

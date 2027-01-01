@@ -529,7 +529,7 @@ def installed_harnesses() -> dict[str, bool]:
 
 
 def harness_catalog(refresh: bool = False) -> list[dict]:
-    """Structured catalog of harnesses -> providers -> models for Settings -> Add engine.
+    """Structured catalog of harnesses -> providers -> models for Settings -> AI -> Add an AI.
 
     Discovers live providers and models from installed host CLIs (`opencode models --standalone`, `agy models`,
     `pi --list-models`), OpenRouter's public catalog, and llama-swap, plus OpenAI-compatible and Custom CLI presets.

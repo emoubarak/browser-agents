@@ -116,7 +116,7 @@ def test_docs_match_the_labels_the_code_draws():
     page = (ROOT / "browsie/browsie/page.html").read_text(encoding="utf-8")
     app = (ROOT / "browsie/browsie/app.py").read_text(encoding="utf-8")
 
-    assert "Run with" in ui and "Phone alerts" in ui
+    assert "Run with" in ui and all(f'"{page}"' in ui for page in ("AI", "Plan and usage", "Notifications", "Connections", "This computer"))
     assert "Done" in hm and "Skip" in hm
     assert "Hand back to the AI" in hm and "Hand back to the AI" in remote
     assert "Skip this step" in remote and "Take over" in ui
@@ -130,5 +130,5 @@ def test_docs_match_the_labels_the_code_draws():
 
     docs = english_text(ROOT / "docs/index.html") + (ROOT / "README.md").read_text(encoding="utf-8")
     for label in ("Run with", "Done", "Skip", "Settings", "Waiting for you", "Accounts", "Scheduled", "Take over",
-                  "Hand back to the AI", "Full result", "Task details", "Lift pause"):
+                  "Hand back to the AI", "Full result", "Task details", "Lift pause", "Plan and usage", "Notifications", "Connections", "This computer"):
         assert label in docs, f"the docs never mention “{label}”, the label the interface shows"

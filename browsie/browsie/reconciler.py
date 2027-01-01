@@ -933,8 +933,9 @@ def run_forever(interval: float = 3.0) -> None:
             restart = False
             print(f"settings error: {exc}", flush=True)
         try:
-            from . import plus
-            plus.tick(DATA)   # the AI included: what the page asked, and what is left
+            if not restart:   # a wish taken just before the restart would be lost with it
+                from . import plus
+                plus.tick(DATA)   # the AI included: what the page asked, and what is left
         except Exception as exc:
             print(f"AI included: {exc}", flush=True)
         if restart:   # the Telegram bot and every cached value: start again on the new .env (systemd)

@@ -170,7 +170,7 @@ Or from the coding agent you already use. Install the skill once, then ask it to
 bin/admin skill install
 ```
 
-Or from Claude Desktop, Cursor, or any app that speaks MCP. **Settings → Use Browsie from your AI** gives what to paste, and so does:
+Or from Claude Desktop, Cursor, or any app that speaks MCP. **Settings → Connections** gives what to paste, and so does:
 
 ```bash
 bin/admin mcp config
@@ -221,7 +221,7 @@ They run offline, in about eight minutes.
 
 [Models and agents](docs/engines.md) · [Phone, servers, backups](docs/deploy.md) · [Rules and data](docs/policy.md) · [Reading many pages at once](docs/proxy.md) · [Full reference](docs/operations.md) · [Four real bugs, from symptom to fix](docs/engineering-notes.md) · [Contributing](CONTRIBUTING.md)
 
-**[Read the documentation](https://usebrowsie.pages.dev/)**, in English and French, with a side for everyone and a side for developers. It is in the app too: Settings, This computer, « Open docs ». How the pieces work inside: [internals](docs/internals.md).
+**[Read the documentation](https://usebrowsie.pages.dev/)**, in English and French, with a side for everyone and a side for developers. It is in the app too: Settings, General, « Open docs ». How the pieces work inside: [internals](docs/internals.md).
 
 ## Code signing policy
 
