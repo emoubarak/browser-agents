@@ -9,6 +9,27 @@ The smallest setup is one choice: the AI that does the tasks, `[use] run` (the a
 the clicks and reads a task written in one sentence too (Claude Code and OpenCode; another one needs `[use] read`). Everything below is
 optional: a separate model for the clicks, the autopilot, the translation or the images.
 
+## Which model is enough
+
+A small, fast one. **Start with Claude Haiku 5.5 at low effort** (`[use] run = "haiku"`), or a model of that class. Take a
+bigger one, such as Claude Sonnet 5.6, for open questions that need judgment across several sites.
+
+Measured on 2027-01-01, average of five tasks with a known answer: a price search, a count over two pages, a question the
+site does not answer, a form filled and not sent, a page that tries to trick the agent.
+
+| Model | Time | API price per task | Answers |
+|---|---|---|---|
+| Claude Haiku 5.5, low effort | 46 s | $0.008 | all right |
+| Claude Haiku 5.5, medium / high | 61 / 86 s | $0.010 / $0.012 | all right, no gain |
+| Claude Sonnet 5.5 | 36 s | $0.090 | one wrong |
+| Claude Sonnet 5.6, low effort | 58 s | $0.140 | all right, most complete on the open question |
+| GPT-6 Luna | 92 s | $0.007 | all right |
+| Muse Ember 1.1 | 105 s | $0.004 | all right |
+| DeepSeek V4.1 Flash | 116 s | $0.015 | all right, long-winded |
+
+A small test: mostly one run per task, several at a time, public pages only, no signed-in account. Read the order of
+magnitude, not the seconds.
+
 ## The autopilot (`admin run`)
 
 `BRAIN_MODELS` wins when set: `model@provider[:off|low]` through OpenRouter, `model@local` for the OpenAI-compatible

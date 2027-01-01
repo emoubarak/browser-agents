@@ -38,7 +38,7 @@ TEMPLATE = """# browsie configuration (docs/engines.md). Every table is optional
 # click = "jev"                 # or "openrouter/<model>"
 # type = "my-typing-engine"     # an [engines.NAME] of type "openai"
 # image = "<image model id>"
-# run = "<a Run with key>"
+# run = "haiku"                 # a "Run with" key; a small, fast model is enough (docs/engines.md)
 
 # [engines.my-agent]
 # type = "command"

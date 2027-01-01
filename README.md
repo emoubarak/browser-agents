@@ -120,6 +120,8 @@ To use the app from your phone, serve it on your private network with Tailscale,
 | OpenRouter, or any OpenAI-compatible API | With your key |
 | Ollama, vLLM, llama-swap | On your machine: page text stays there |
 
+**A small, fast model is enough.** Claude Haiku 5.5 at low effort is a good first choice: see [what we measured](docs/engines.md#which-model-is-enough).
+
 Alerts go to Telegram or [ntfy](https://ntfy.sh). Everything here is optional: [`docs/engines.md`](docs/engines.md).
 
 ## Scope

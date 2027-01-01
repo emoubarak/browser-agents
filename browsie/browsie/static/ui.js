@@ -1168,6 +1168,11 @@ async function loadInitial() {
     state.ocModels = Array.isArray(ocModels) ? ocModels : [];
 
     const def = defaultEngine();
+    // this device keeps its last pick, until the default AI changes: then it follows the new one
+    if (def && localStorage.getItem("browsie_engine_default") !== def) {
+      localStorage.setItem("browsie_engine_default", def);
+      localStorage.removeItem("browsie_engine");
+    }
     const savedEng = localStorage.getItem("browsie_engine");
     const validDynamic = savedEng && (savedEng.startsWith("openrouter/") || savedEng.startsWith("opencode/") || savedEng.startsWith("opencode-go/"));
     if (savedEng !== null && (savedEng === "" || state.engines.some((e) => !e.full && e.key === savedEng) || validDynamic)) {
@@ -2351,6 +2356,7 @@ function renderAiNote() {
         <span>${found.length
           ? `Found on this computer: ${esc(found.map((f) => `${f.name} (${f.model})`).join(", "))}.`
           : `It uses one you already have, and found none on this computer. Install ${link(AI_LINKS.claude)} or ${link(AI_LINKS.opencode)} and sign in to it once: it shows up here.${state.configData?.wsl ? " On Windows, install it inside Linux: open Ubuntu from the Start menu." : state.configData?.mac ? " On a Mac, install it inside Browsie's own Linux: run ~/.browsie/linux in Terminal." : ""}`}</span>
+        <span>${SMALL_IS_ENOUGH}</span>
       </div>
       <div class="hc-acts">
         ${found.slice(0, 2).map((f, i) => `<button type="button" class="btn ${i ? "subtle" : "pri"} sm" data-use-ai="${esc(f.key)}"${busy ? " disabled" : ""}>Use ${esc(f.name)}</button>`).join("")}
@@ -3971,7 +3977,7 @@ function renderSettingsScreen() {
           ${q ? "" : `
             <section class="set-card">
               <div class="set-card-head">
-                <div><h2>AI</h2><p>The AI that does your tasks.</p></div>
+                <div><h2>AI</h2><p>The AI that does your tasks. ${SMALL_IS_ENOUGH}</p></div>
                 <span class="state-chip ${runUse ? "ok" : "warn"}">${runUse ? "Ready" : "Not set"}</span>
               </div>
               ${runnable.length ? `
@@ -4208,6 +4214,7 @@ function renderSettingsScreen() {
 }
 
 // ---------- THE AI AND THE SAMPLE ----------
+const SMALL_IS_ENOUGH = "A small, fast model is enough, such as Claude Haiku at low effort.";
 const AI_LINKS = { claude: ["Claude Code", "https://claude.com/claude-code"], opencode: ["OpenCode", "https://opencode.ai"] };
 
 function chosenAi() {
@@ -4219,7 +4226,8 @@ function foundAis() {
   const here = (id) => state.harnesses.some((h) => h.id === id && h.kind === "harness" && h.installed);
   const pick = (id) => state.engines.find((e) => !e.full && !e.custom && e.harness === id);
   const out = [];
-  if (here("claude") && pick("claude")) out.push({ key: pick("claude").key, name: "Claude Code", model: shortEngineLabel(pick("claude").key) });
+  const claude = state.engines.find((e) => e.key === "haiku") || pick("claude");   // small and fast is enough (docs/engines.md)
+  if (here("claude") && claude) out.push({ key: claude.key, name: "Claude Code", model: shortEngineLabel(claude.key) });
   if (here("agy") && pick("agy")) out.push({ key: pick("agy").key, name: "Antigravity", model: shortEngineLabel(pick("agy").key).replace(/^Antigravity\W+/, "") });
   if (here("opencode")) {
     const paid = (state.settingsData?.items || []).some((i) => i.key === "OPENROUTER_API_KEY" && i.set) && pick("opencode");
