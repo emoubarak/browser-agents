@@ -33,15 +33,20 @@ end of `site.css`.
 - Each opens on a film of Browsie doing that job (`.reel`): a real run with a small model, in the real app, on sites made up for the film (Loopmarket,
   Porchlight, Yardsign), cut and sped up, and the caption says so. Four moments under the film (`data-at`, in seconds; `data-tall-at` on a phone) light up
   as it plays and jump to it. Nobody has to read to understand the page.
-- Each film exists four times: `assets/<film>-day.mp4`, `-night.mp4`, and `-day-tall.mp4`, `-night-tall.mp4` for phones, each with its `.webp` poster. The
-  close-ups below (`<film>-<what>-day.webp` and `-night.webp`) come from the same runs. Film again when the app changes.
-- The strip « On the real site » keeps the figures of a run on the real one, its mistakes included. Change a figure only after a new run. No address, no
+- Each film exists four times: `assets/<film>-day.mp4`, `-night.mp4`, and `-day-tall.mp4`, `-night-tall.mp4` for phones, each with its `.webp` poster. Film
+  again when the app changes. On a phone the film comes right after the title.
+- **Write the structure before the page**: for each section its job (promise, pain, search intent, proof, objection, quote), its title, its one picture. Then
+  compare the page with the first page, side by side at real size. `slop-check` finds no page that tires the eyes.
+- One left edge from top to bottom (`--wide`). Words on the left and the thing on the right, or the thing over the whole width: never a zigzag. One picture a
+  section, about thirty words beside it, and a different weight each time: the land, a card (`.split`), a wide frame (`.tiles`, `.comps`, `.wall`), the
+  evening (`.scene`), a table, the form. Never two numbered lists, never a list of prompts to copy.
+- The pictures of the sections are written in HTML, with the real content of the run, in text of 15 px or so. No shrunk screenshot. One note under the film says
+  the site was made up; it covers the whole page. `assets/p/` holds the photos, `assets/scene-<film>.webp` the evening of each page, made with local models.
+- The evening scene keeps the figures of a run on the real one, its mistakes included. Change a figure only after a new run. No address, no
   seller's name, no photo of theirs.
 - Say what the terms of these sites say about automated tools, with the link.
 - Each page asks for the quote like the first page: the button « Have it set up for you » at the top and the same form below (`#request`), with an example of
   that job in the box. Change the form in `index.html`, then run `python3 site/pages.py`: it copies it to the other pages.
-- « Up close » is the one section taller than a screen: three pictures, each beside its sentence. Every close-up has a phone cut (`<film>-<what>-tall-day.webp`
-  and `-night`), taken from the app at phone width: a computer's picture shrunk to 350 px cannot be read. On a phone the film comes right after the title.
 - The end of a film shows the state the sentence announces: never « Ready to send » under « Your listing is online ».
 - Address without `.html`.
 - `assets/share-<page>.jpg`: the title and a picture of the film, 1200x630. Make it again when one of them changes.
