@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/hero.jpg" alt="Browsie. Your AI agent, on your logged-in accounts. It asks your phone when it needs you." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-night.webp">
+    <img src="docs/assets/hero.webp" alt="You say it. Browsie does the clicking. The open source app that gives your AI its own browser, signed in to your accounts. By default, it asks before it posts, sends or buys. Below, a small orange ball with two eyes stands on orange dunes." width="100%">
+  </picture>
 </p>
 
 <p align="center">

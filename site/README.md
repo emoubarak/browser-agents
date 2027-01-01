@@ -10,7 +10,8 @@
   a made-up shop; the two accounts are an illustration. Labels of the cards are those of the app: change one with the other.
 - Figures and comparisons come from the README. Change them there first, then here.
 - `assets/night.*`, `assets/away.*`, `hills*.webp`, `loaf.webp` and `mats.webp` were made for this page with local models. The furniture comes from
-  the made-up shop. `share.jpg` is the first screen without its buttons: make it again when the first screen changes.
+  the made-up shop. `share.jpg` is the first screen without its buttons: make it again when the first screen changes. `pictures/make.py`
+  draws the top of the README (day and night) and `docs/assets/social.png` from the same styles: run it then too.
 
 ## Try it with the form
 
