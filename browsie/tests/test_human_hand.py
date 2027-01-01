@@ -258,7 +258,8 @@ def _feed(con, domain, side, n, ok):
                     + " where domain=? and side=?", (time.time(), domain, side))
 
 
-def test_a_site_that_refused_this_exit_is_paced_like_a_watched_one(shared, fast_gaps):
+def test_a_site_that_refused_this_exit_is_paced_like_a_watched_one(shared, fast_gaps, monkeypatch):
+    monkeypatch.setattr(humanize, "ACTION_GAP", (0.5, 0.6))   # longer than a slow machine takes between the two calls below
     con = humanize._con()
     _feed(con, "data-dome-shop.com", "home", 6, ok=False)
     _feed(con, "data-dome-shop.com", "proxy", 6, ok=True)
