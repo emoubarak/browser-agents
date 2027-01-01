@@ -33,9 +33,15 @@ end of `site.css`.
 - The strip « On the real site » keeps the figures of a run on the real one, its mistakes included. Change a figure only after a new run. No address, no
   seller's name, no photo of theirs.
 - Say what the terms of these sites say about automated tools, with the link.
-- Address without `.html`, in `sitemap.xml`, in the foot of every page, and in `_headers` (`no-transform`, or Cloudflare adds its audience script).
+- « Up close » is the one section taller than a screen: three pictures, each beside its sentence. Every close-up has a phone cut (`<film>-<what>-tall-day.webp`
+  and `-night`), taken from the app at phone width: a computer's picture shrunk to 350 px cannot be read. On a phone the film comes right after the title.
+- The end of a film shows the state the sentence announces: never « Ready to send » under « Your listing is online ».
+- Address without `.html`.
 - `assets/share-<page>.jpg`: the title and a picture of the film, 1200x630. Make it again when one of them changes.
 - browsie.dev is a domain property of the Search Console (TXT record at Cloudflare: keep it).
+- **Adding a page**: its `.html`, a 480x300 picture of its film (`assets/menu-<name>.webp`), one line in `USES` in `site/pages.py`, then
+  `python3 site/pages.py`. It writes the « Use cases » menu and the foot of every page, `sitemap.xml` and `_headers` (`no-transform`, or Cloudflare adds its
+  audience script); `--check` says what is late. From seven pages on, the menu turns to small rows by itself. Never edit the menu by hand in a page.
 
 ## Try it with the form
 
