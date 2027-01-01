@@ -909,6 +909,8 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
     cmd = _attach_cmd(con, ident, tid, a) + ["--budget", str(budget), "--pause", pause] + (["--keep-open"] if keep else []) + \
         (["--continue-target", continue_target] if continue_target else []) + ["--", url, goal]
     run_started, since = time.monotonic(), time.time()
+    if keep and not continue_target:
+        db.set_meta(con, f"opened:{tid}", url)
     row = con.execute("select decision_engine from tasks where id=?", (tid,)).fetchone()
     try:
         child_env = decision.env((row and row["decision_engine"]) or "")
@@ -1018,6 +1020,8 @@ def execute_read(con, ident, tid: int, urls: list[str], *, links: str | None = N
     opts = dict(links=links, scroll=scroll, text_chars=text_chars, pause=pause, link_cards=link_cards, images=images,
                 click=click, page_data=page_data, rotations=rotations, wait_for=wait_for, account=account)
     order = order or urls
+    if keep:
+        db.set_meta(con, f"opened:{tid}", urls[0])
     scout = _scout_page(con, tid, ident, urls) if _scout else None
     if scout and len(urls) > 1:
         first, end = execute_read(con, ident, tid, [scout], **opts, prep_ms=prep_ms, echo=False, _scout=False)
@@ -1573,6 +1577,7 @@ def cmd_upload(a) -> None:
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
     db.add_event(con, a.id, "note", f"File dropped into the page: {', '.join(a.files)} ({out['how']})")
+    _filled(con, a.id, target)
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
 
@@ -1600,6 +1605,55 @@ def _kept_in(con, t):
 def kept_page_open(con, tid: int) -> bool:
     """A page this task left open is still in one of its browsers: what a_valider points at."""
     return bool(_kept_in(con, get_task(con, tid))[1])
+
+
+def _filled(con, tid: int, target: str) -> None:
+    """The kept tab `target` holds what was typed, chosen or uploaded there ("" = sent: nothing left to lose)."""
+    db.set_meta(con, f"filled:{tid}", target)
+
+
+ENTER_LOADS_S = 3   # how long a page gets to commit the navigation an Enter started
+
+
+def _left_page(port: int, target: str, before: str) -> bool:
+    """Enter took the tab from `before` to another address (a search), not just committed a tag: polled while the
+    navigation commits. An address that cannot be read counts as not left: the page stays protected."""
+    from . import media
+    end = time.monotonic() + ENTER_LOADS_S
+    while before:
+        try:
+            now = media.tab_url(port, target)
+        except (OSError, ValueError):
+            break
+        if now and now != before:
+            return True
+        if time.monotonic() >= end:
+            break
+        time.sleep(0.25)
+    return False
+
+
+def _would_empty(con, tid: int, url: str) -> str:
+    """Why `admin read --keep URL` is refused: the kept page is this one and holds what was put there, which loading it
+    again would lose (#35). "" = go on."""
+    from . import media
+    meta = db.get_meta(con)
+    filled = meta.get(f"filled:{tid}", {}).get("value")
+    if not filled:
+        return ""
+    ident, target = _kept_in(con, get_task(con, tid))
+    if target != filled:   # that tab is closed, or another one was opened since
+        return ""
+    try:
+        here = media.tab_url(ident["cdp_port"], target)
+    except (OSError, ValueError):
+        return ""
+    opened = meta.get(f"opened:{tid}", {}).get("value") or ""   # the address asked for, before any redirect
+    if url.rstrip("/") not in {u.rstrip("/") for u in (here, opened) if u}:
+        return ""
+    return (f"not loaded again: the page of task {tid} is already open with what was typed or uploaded there, and loading "
+            f"it would empty it. Check it with `bin/admin page {tid}` (the text) and `bin/admin page {tid} --fields` (the "
+            "fields, the attached files, the ticked boxes)")
 
 
 def note_gestures(tid: int, away: bool = False) -> None:
@@ -1690,6 +1744,10 @@ def cmd_click(a) -> None:
                  if final else f"Final click made by the agent (finishes without asking): \"{a.label}\""
                  if bypassed and not getattr(a, "option", False) and says_final(a.label)
                  else f"{'Option chosen' if getattr(a, 'option', False) else 'Click'} in the page: \"{a.label}\"")
+    if getattr(a, "option", False):
+        _filled(con, a.id, target)
+    elif final or (bypassed and says_final(a.label)):   # the form is sent
+        _filled(con, a.id, "")
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
 
@@ -1713,6 +1771,7 @@ def cmd_type(a) -> None:
                 extra["hold"] = True
         if getattr(a, "keys", False):
             extra["keys"] = True
+        before = media.tab_url(ident["cdp_port"], target) if extra.get("enter") else ""
         out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
     except (media.MediaError, OSError, ValueError) as exc:
         db.add_event(con, a.id, "note", f"Typing: failed ({exc})"[:300])
@@ -1722,6 +1781,10 @@ def cmd_type(a) -> None:
     # remembered on the task: a_valider checks this text is still in the composer (an empty text forgets it)
     con.execute("update tasks set typed=?, updated_at=? where id=?", (text, time.time(), a.id))
     db.add_event(con, a.id, "note", f"Text typed into the page ({len(text)} characters, {out['field']})")
+    if _left_page(ident["cdp_port"], target, before):   # a search: the page typed into is gone, nothing left to lose
+        _filled(con, a.id, "")
+    elif text:
+        _filled(con, a.id, target)
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
 
@@ -1753,6 +1816,7 @@ def cmd_select(a) -> None:
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
     db.add_event(con, a.id, "note", f"Option chosen in a list: \"{out['selected']}\" ({a.field})")
+    _filled(con, a.id, target)
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
 
@@ -2064,6 +2128,8 @@ def _read(a) -> int:
         sys.exit(enough)
     if keep and len(urls) != 1:   # #43: the page left open for click and type is one page in one tab
         sys.exit("--keep opens one page for `admin click` and `admin type`: give a single URL (not paused, not ignored)")
+    if keep and (why := _would_empty(con, a.id, urls[0])):
+        sys.exit(why)
     # in a launched run, the lines go first to the task's own copy on this machine (DATA/outs/<id>/, appended as they
     # come: a killed run or a copy dropped by a switch keeps them), mirrored into /files at the end
     out = open(_outs_file(a.id, in_files), "a", encoding="utf-8") if in_files else \
@@ -2984,7 +3050,8 @@ def main() -> None:
     pg.add_argument("--text-chars", type=int, default=4000, help="cap of each text returned")
     pg.add_argument("--fields", action="store_true", help="list every visible editable field and native <select> list, numbered as "
                     "`admin type --field \"#N\"` / `admin select \"#N\"` count them, with its label words, the caption above it and its text "
-                    "(a list: its chosen option as `value`, its options)")
+                    "(a list: its chosen option as `value`, its options); then the attached files (`files`) and the ticked "
+                    "boxes and radios (`checked`)")
     pg.add_argument("--text", action="store_true", help="the page's whole text as it stands now, without reloading it: a "
                     "filter, a tab or a sort set by `admin click` stays (and `--text-chars` caps it); the page keeps its state")
     pg.add_argument("--look", action="store_true", help="what the page shows and what can be done on it, in one answer: its text, its fields, its "

@@ -511,13 +511,15 @@ bin/admin mcp [serve|config|install|uninstall] [--quiet]   # Browsie as a tool o
 bin/admin guide [topic]                              # the skill's side sheets: site recipes (tiktok, posts, leboncoin), rare commands; no topic: the list
 bin/admin skill install                              # the skill for every harness (~/.claude/skills, ~/.agents/skills) + a browsie command for any folder
 bin/admin page N [--field LABEL]                     # read the kept page back, no model: URL, composer text, dialog, typed text still there?
-bin/admin page N --fields                            # every visible field and native <select> list, numbered (#K for type and select)
+bin/admin page N --fields                            # every visible field and native <select> list, numbered (#K for type and select), then the attached files and ticked boxes
 bin/admin page N --text [--links REGEX] [--scroll K]   # the kept page's whole text and links as it stands, no reload: filters set by admin click stay (#37); same format as admin read
 bin/admin page N --look [--shot]                     # text, fields, buttons (final ones marked) and links of the kept page in one answer, with a picture on request
 bin/admin select N "<field>" "<option label>" [--nth K]   # choose an option of a native list on the kept page, no model, read back; --nth for two "Month" lists
 bin/admin drag N "<item>" "<target|#K>" [--after] [--dry-run]   # drag and drop in a list of the kept page, no model, order read back; --dry-run puts the item back
 bin/admin jev N "<url>" "<goal>" [--budget 90] [--links REGEX]   # one jev step, prints JSON
 bin/admin read N <url>... [--links REGEX] [--scroll K] [--no-rotate|--rotations N]   # read pages, no model: one JSON line per page; a refused page is loaded again on new IPs (proxy) unless capped
+                                                     # --keep on the address of a kept page filled by type/select/upload/click --option: refused, loading it would empty it (#35)
+                                                     # not covered: what a jev step typed; lifted when type --enter leaves for another address (a search)
 bin/admin run N [--sites …] [--mode read|act] [--hint "…"]   # the autopilot: a_verifier (0) / human (3) / hands back (2)
 bin/admin ask "<une phrase>" [--profile P] [--launch E] [--quiet] [--create]   # a task in one sentence: prints what was understood; - reads stdin
 bin/admin claude N                                   # claude -p on one task (what “Run with” starts, with the engine chosen: sonnet|haiku|local; capped by CLAUDE_MAX_MINUTES)

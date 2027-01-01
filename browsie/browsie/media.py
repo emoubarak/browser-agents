@@ -1002,12 +1002,26 @@ _FIELDS = ("(() => { " + _LIST + " " + _NAMES + """ const val = (e) => isSel(e) 
   row.options_total = optionsOf(e).length; } return row; }); })()""")
 
 
+# What a filled form holds besides its fields: the files of its file inputs and the ticked boxes and radios, hidden ones
+# too (a drop zone hides its input, a custom box its own). No number: nothing is typed into them (#35).
+_ATTACHED = """(() => { const out = []; const flat = (v) => (v || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+  const walk = (root) => { root.querySelectorAll('input[type=file], input[type=checkbox], input[type=radio], [role=checkbox], [role=radio], [role=switch]')
+  .forEach((e) => { const file = e.type === 'file';
+  if (file ? !e.files.length : !(e.checked === true || e.getAttribute('aria-checked') === 'true')) return;
+  const row = {tag: e.tagName.toLowerCase(), type: e.getAttribute('role') || e.type, name: flat(e.getAttribute('aria-label') ||
+  (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || [e.name, file ? '' : e.value].filter(Boolean).join(' = ') || e.id)};
+  if (file) row.files = [...e.files].map((f) => f.name); else row.checked = true; out.push(row); });
+  root.querySelectorAll('*').forEach((el) => el.shadowRoot && walk(el.shadowRoot)); }; walk(document); return out; })()"""
+
+
 def fields(port: int, target: str) -> list:
-    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them."""
+    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them, then
+    its attached files and ticked boxes (_ATTACHED)."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
-        return (c.call("Runtime.evaluate", expression=_FIELDS, returnByValue=True).get("result") or {}).get("value") or []
+        return [row for js in (_FIELDS, _ATTACHED)
+                for row in (c.call("Runtime.evaluate", expression=js, returnByValue=True).get("result") or {}).get("value") or []]
     finally:
         c.close()
 

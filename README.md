@@ -103,6 +103,8 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
   <img src="docs/assets/approve.png" alt="A listing ready to send: the account, the title, the price and the description, with the buttons Approve and publish, Edit, Take over and Refuse. On the right, the filled form waits." width="100%">
 </picture>
 
+A form filled with `type`, `select`, `upload` or `click --option` is checked on the open page: reading that page again, which would empty it, is refused. What a `jev` step typed is not covered.
+
 For a task you trust, turn on **Finish without asking** in the + menu: it goes [all the way by itself](docs/policy.md).
 
 **A receipt for every task.** The answer first, then the files, the last page, the time and the cost.
