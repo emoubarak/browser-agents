@@ -62,7 +62,8 @@ def test_parallel_processes_share_one_rhythm(tmp_path):
     [p.join(20) for p in ps]
     stamps = sorted(q.get() for _ in range(6))
     gaps = [b - a for a, b in zip(stamps, stamps[1:])]
-    assert min(gaps) >= 0.2, gaps
+    # a turn is stamped after the process wakes up: a slow machine wakes one up late, which shortens the next gap and not the whole
+    assert min(gaps) >= 0.1 and stamps[-1] - stamps[0] >= 1.1, gaps   # two rhythms would give gaps near 0, and 0.5 s in all
 
 
 # ---- our tabs -------------------------------------------------------------------------------------------------------
