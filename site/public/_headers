@@ -13,3 +13,9 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /notsent
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/facebook-marketplace-search
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/ai-for-real-estate-agents
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/fsbo-leads
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

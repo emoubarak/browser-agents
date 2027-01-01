@@ -19,6 +19,18 @@
   the made-up shop. `share.jpg` is the first screen without its buttons: make it again when the first screen changes. `pictures/make.py`
   draws the top of the README (day and night) and `docs/assets/social.png` from the same styles: run it then too.
 
+## The pages by job
+
+`facebook-marketplace-search.html`, `ai-for-real-estate-agents.html` and `fsbo-leads.html` answer what people type in Google (Semrush, US, January 2027:
+« better facebook marketplace search », « claude / chatgpt for real estate agents », « fsbo leads »). Same look, shorter sections: the rules `.use` at the
+end of `site.css`.
+
+- Each starts with a request that was really run, its answer, its time. Change a figure only after a new run. No address, no seller's name, no photo of theirs.
+- Say what the terms of these sites say about automated tools, with the link.
+- Address without `.html`, in `sitemap.xml`, in the foot of every page, and in `_headers` (`no-transform`, or Cloudflare adds its audience script).
+- `assets/share-<page>.jpg`: the first screen at 1200x630, without the top bar and the buttons. Make it again when that screen changes.
+- browsie.dev is a domain property of the Search Console (TXT record at Cloudflare: keep it).
+
 ## Try it with the form
 
 From a copy, because wrangler writes files where it runs:
