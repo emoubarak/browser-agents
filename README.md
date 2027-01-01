@@ -77,7 +77,7 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 <img src="docs/assets/swarm.webp" alt="A black ball reads a page of a design shop, then 90 pages, fifty at a time: nine on screen, each with its own small black ball, the others in a row below" width="100%">
 <sub>A real read of 90 pages, on a shop and a proxy set up for this film. Parts are sped up.</sub>
 
-**You keep the last click.** Before Post, Send, Buy or Delete, it stops and shows you what is about to leave, word for word, and from which account. Tap **Approve** and Browsie presses the button once; with money or a deletion, it asks you to confirm. Or change the text, or take over and press it yourself. This is the default, and it has [limits](#what-to-know-before-you-start).
+**You keep the last click.** Before Post, Send, Buy or Delete, it stops and shows you what is about to leave, word for word, and from which account. Tap **Approve** and Browsie presses the button once; with money or a deletion, it asks you to confirm. Or change the text, or take over and press it yourself. This is the default, and it has [limits](#scope).
 
 <img src="docs/assets/approve.png" alt="A listing ready to send: the account, the title, the price and the description, with the buttons Approve and publish, Edit, Take over and Refuse. On the right, the filled form waits." width="100%">
 
@@ -152,7 +152,7 @@ To use the app from your phone, serve it on your private network with Tailscale,
 
 Alerts go to Telegram or [ntfy](https://ntfy.sh). Everything here is optional: [`docs/engines.md`](docs/engines.md).
 
-## What to know before you start
+## Scope
 
 - **Linux, and a Mac or Windows through a small Linux inside.** There the browsers draw 3D without the graphics card, which a site can see.
 - **The last-click guard reads the page.** It knows a last click by the words of the button and by what sits around it, in English and French. An unusual label can get past it: it is a guardrail, not a sandbox.
