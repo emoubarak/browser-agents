@@ -565,7 +565,9 @@ only, never for accounts.
   exact text into its field over CDP (no model: jev clicks in a loop on a rich editor); `admin image N "prompt"`
   generates an image through OpenRouter with this machine's key (default `openai/gpt-image-2.6-sunburst`, quality
   low: 0.006 $, 16 s measured on 2.5, same per-token price for 2.6 checked 18/11/2026; `--model`, `--quality`; never in the terminal) into the task's files and `/files`; `admin upload N post.png [--click "Media"]` puts it into
-  the page's file input or the chooser a button opens (intercepted: no dialog); `admin click N "Next"` presses a step
+  the page's file input or the chooser a button opens (intercepted: no dialog; when several file inputs take the files,
+  the answer names the one used, `input`, and the `other_inputs`, by their words or those next to them, to aim with
+  `--click`); `admin click N "Next"` presses a step
   of the site's own flow, never the final Post/Send/Buy/Delete (unless the user, at the terminal, asks for it: `--final "<their
   words>"`, refused in a launched run). In a launched run `admin jev` stops before that button too: it answers `status: held` with
   `final_click`, the button's words, and nothing was pressed (`final_words.step_word`: the words the control starts with, and what

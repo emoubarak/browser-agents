@@ -546,7 +546,7 @@ bin/admin build                                      # rebuild the worker image 
 | `bin/admin` | CLI entry point (`uv run` over `browsie/`) |
 | `bin/browser-attach` | Runs one jev goal on a running worker over CDP, or reads pages without a model (`--read`); DOM probe; JSON out |
 | `browsie/browsie/cli.py` | Commands, `cmd_jev` guard rails, notifications |
-| `…/media.py` | Clicks, typing, images and files on the kept page; `--near` refuses a control when the neighbouring text does not isolate one row; several same-label controls without `--near` or `--nth` are refused with their number (#15) |
+| `…/media.py` | Clicks, typing, images and files on the kept page; `--near` refuses a control when the neighbouring text does not isolate one row; several same-label controls without `--near` or `--nth` are refused with their number (#15); an upload on a page where several file inputs take the files names the one used and the others (#53) |
 | `…/db.py` | SQLite schema, statuses, migrations |
 | `…/mail.py`, `bin/mail-code` | Reading the mailbox over IMAP (stdlib): a site’s code pulled by a regex, never the body, never a model; the phone’s SMS arrive through the `sms-relais` and are read by their `SMS from` subject; `mail_seen` (a code read once), `mail_rep` (alias domains a site flagged) |
 | `…/accounts.py` | Creating accounts: the invented address, the generated password (in `data/credentials.json`, the DB keeps only the hash), the guard rails (one account per identity per site, daily caps, a flagged domain), and reading the code (`admin account otp`) |

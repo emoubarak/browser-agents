@@ -81,7 +81,7 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
   <img src="docs/assets/accounts.png" alt="The accounts, one line each, grouped by client" width="100%">
 </picture>
 
-**Hand it your files.** A photo to post, a CV to send, a list to go through: drop them in the box with your words. The AI looks at them and puts them on the site.
+**Hand it your files.** A photo to post, a CV to send, a list to go through: drop them in the box with your words. The AI looks at them and puts them on the site. When a page has several places that take a file (a product picture and an attachments panel), it is told which one got it and what the others are.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/files-night.png">
