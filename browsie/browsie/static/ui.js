@@ -4544,11 +4544,12 @@ async function startPlus(action = "trial", value = "") {
 // (a long page can be refused with a few percent left: then the words of the error say it)
 const plusUsedUp = (t) => {
   const a = state.plus?.account;
-  return Boolean(t.launch_engine === "plus" && a && !a.extra && (!a.left_percent || (a.left_percent < 10 && /AI included is used up/.test(t.launch_error || ""))));
+  return Boolean(t.launch_engine === "plus" && a && !a.extra && (!a.left_percent || (a.left_percent < 10 && /AI included is (used up|stopped)/.test(t.launch_error || ""))));
 };
-const plusWayOut = () => `<button type="button" class="btn pri sm" data-incl-open>${state.plus.account.plan === "plus" ? "Top up" : "Subscribe or top up"}</button>`;
+const plusWayOut = () => `<button type="button" class="btn pri sm" data-incl-open>${{ plus: "Top up", unpaid: "Fix the payment" }[state.plus.account.plan] || "Subscribe or top up"}</button>`;
 
 function plusLeft(a) {
+  if (a.plan === "unpaid") return `Your last payment did not go through.${a.extra ? " You are using your top-up." : ""}`;
   if (a.plan === "ended" || (!a.left_percent && a.plan === "trial")) return a.extra ? "You are using your top-up." : "Nothing left.";
   const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   const left = a.left_percent ? `${a.left_percent}% left` : a.extra ? "You are using your top-up" : "Nothing left";
@@ -4558,12 +4559,12 @@ function plusLeft(a) {
 
 // The same subscription on another computer, or found again after this one was lost
 function renderPlusMore(a, off) {
-  const p = state.plus, open = state.plusMore, mine = a && (a.plan === "plus" || a.extra);
+  const p = state.plus, open = state.plusMore, mine = a && (a.plan === "plus" || a.plan === "unpaid" || a.extra);
   const buys = p.purchases ? `<a href="${esc(p.purchases)}" target="_blank" rel="noopener">the invoices page</a>` : "the invoices page";
   const line = (title, help, ctrl) => `<div class="set-row"><div class="set-row-info"><div class="set-row-lbl">${title}</div><div class="set-row-help">${help}</div></div><div class="set-row-ctrl">${ctrl}</div></div>`;
   const ask = (what, label) => `<button type="button" class="btn ghost sm" data-incl-more="${what}"${off}>${label}</button>`;
   return `${open === "share" && state.plusCode
-    ? line("Your code", "Paste it in Browsie on your other computer, in this same place. Both share what is left. Keep it to yourself.",
+    ? line("Your code", "Paste it in Browsie on your other computer, in this same place. Both share what is left. Keep it to yourself: whoever has it can use it, and can see the email you paid with.",
       `<input class="set-input" id="plus-code" readonly value="${esc(state.plusCode)}" aria-label="Your code"><button type="button" class="btn subtle sm" data-incl-copy>Copy</button>`)
     : open === "have"
       ? line("Your code, or your recovery key", `The code is in Browsie on your other computer. Lost it? The recovery key is on every invoice you got by email, and on ${buys}. It gives you a new code, and the old one stops.`,
@@ -4576,14 +4577,14 @@ function renderPlusCard() {
   const p = state.plus;
   if (!p?.offered) return "";
   const a = p.account, busy = plusBusy(), prices = a?.prices || {}, off = busy ? " disabled" : "";
-  const empty = a && !a.left_percent && !a.extra, paid = a?.plan === "plus";
+  const empty = a && !a.left_percent && !a.extra, paid = a?.plan === "plus", unpaid = a?.plan === "unpaid";
   const btn = (act, label, kind) => `<button type="button" class="btn ${kind} sm" data-incl="${act}"${off}>${label}</button>`;
   const topup = btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle");
   return `
     <section class="set-card" id="ai-included">
       <div class="set-card-head">
         <div><h2>AI included</h2><p>For when you have no AI of your own. ${PLUS_PRIVACY}</p></div>
-        ${a ? `<span class="state-chip ${empty ? "warn" : "ok"}">${empty ? "Used up" : paid ? "Subscribed" : a.extra ? "Top-up" : "Free try"}</span>` : ""}
+        ${a ? `<span class="state-chip ${empty || unpaid ? "warn" : "ok"}">${unpaid ? "Payment failed" : empty ? "Used up" : paid ? "Subscribed" : a.extra ? "Top-up" : "Free try"}</span>` : ""}
       </div>
       <div class="set-row">
         <div class="set-row-info">
@@ -4594,8 +4595,8 @@ function renderPlusCard() {
           ${state.plusPaying && p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<div class="set-row-help">The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</div>` : ""}
         </div>
         <div class="set-row-ctrl plus-acts">
-          ${!a ? btn("trial", "Try it", "pri") : paid ? topup : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${topup}`}
-          ${(paid || a?.plan === "ended") && p.purchases ? `<a class="btn ghost sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Manage subscription</a>` : ""}
+          ${!a ? btn("trial", "Try it", "pri") : paid || unpaid ? topup : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${topup}`}
+          ${(paid || unpaid || a?.plan === "ended") && p.purchases ? `<a class="btn ${unpaid ? "pri" : "ghost"} sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>${unpaid ? "Fix the payment" : "Manage subscription"}</a>` : ""}
         </div>
       </div>
       ${renderPlusMore(a, off)}
