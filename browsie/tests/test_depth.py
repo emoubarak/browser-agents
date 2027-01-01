@@ -133,3 +133,24 @@ def test_a_plan_stored_before_the_level_existed_still_reads(prof):
 
 def test_an_admin_run_stays_inside_its_levels_ceiling():
     assert all(depth.RUN_MINUTES[k] < depth.MINUTES[k] for k in depth.CHOICES)
+
+
+def test_the_answer_is_short_and_in_the_language_of_the_request():
+    """A question in French had 299 words of English back (task 2554, 2027-01-01), and a page that says nothing had become a « no » (2558)."""
+    from browsie import launcher, orchestrator
+    for engine in ("sonnet", "moi"):
+        for lvl in ("rapide", "normal", "fond"):
+            r = launcher.rules_for(engine, lvl)
+            assert "in the language of their request" in r and "in English" not in r
+            assert "its first sentence answers" in r and 'never a "no"' in r
+    assert "in the language of the request" in orchestrator.SYSTEM
+
+
+def test_telegram_cuts_an_answer_where_the_app_folds_it():
+    from browsie.telegram import _lead
+    detail = "\n\n## Detail\n" + "word " * 60
+    lead = "Yes, both are easy to reach on foot from the campsite."
+    assert _lead(lead + detail) == lead and _lead(lead + detail, True).endswith("word")
+    for short in ("Here it is.", "You pressed it. What Browsie wrote just before:"):
+        assert "Detail" in _lead(short + detail)
+    assert "Detail" in _lead(lead + "\n\n## Detail\nshort") and _lead("") == ""

@@ -165,7 +165,7 @@ const src = fs.readFileSync(process.argv[1], 'utf8')
   .replace(/^export /gm, '')
   .replace(/\ninit\(\);\s*$/, '\n');
 const fn = new Function('window', 'document', 'localStorage', 'location', 'history', 'navigator',
-  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen, sayAccount, siteLogo, LOGOS, ACCOUNT_SORTS };');
+  'EventSource', 'fetch', src + '\nreturn { state, renderAskCard, renderNewThreadScreen, renderRoomScreen, renderAnswer, renderOutput, sayAccount, siteLogo, LOGOS, ACCOUNT_SORTS };');
 const noop = () => ({});
 const el = () => ({ dataset: {}, classList: { contains: () => false, toggle: noop }, addEventListener: noop,
   setAttribute: noop, getAttribute: () => null, querySelectorAll: () => [] });
@@ -211,6 +211,21 @@ h.state.activeAsk = { id: 7, status: 'prete', text: 'read the prices', plan: { g
 must(h.renderNewThreadScreen(), ['Reading your request', 'read the prices'], ['Is this right?']);   // it starts by itself: no card in between
 h.state.activeAsk = { id: 7, status: 'erreur', text: 'read the prices', message: '<b>no</b>' };
 must(h.renderNewThreadScreen(), ['Start it as I wrote it', 'Edit it', '&lt;b&gt;no'], ['<b>no</b>']);
+h.state.activeAsk = null;
+// the answer once, its detail folded; the data says only what the words do not
+const long = 'Oui, on y va à pied, et la route est plate.\n\n- U Express : 1,3 km\n\n## Détail\n' + 'mot '.repeat(60);
+must(h.renderAnswer(long, 'k'), ['class="answer lead"', 'U Express', '<details class="more"']);
+must(h.renderAnswer(long, 'k', true), ['Détail'], ['<details']);
+must(h.renderAnswer('Oui, on y va à pied, et la route est plate.\n\n## Détail\ncourt', 'k'), ['court'], ['<details']);
+for (const head of ['Voici.', 'You pressed “Publish”. What Browsie wrote just before:']) must(h.renderAnswer(head + '\n\n## Réponse\n' + 'mot '.repeat(60), 'k'), ['Réponse'], ['<details']);
+const verdict = { kind: 'verdict', answer: 'Oui', reasons: ['à pied'], missing: 'horaires', sources: ['https://www.x.com/a', 'https://x.com/b', 'javascript:alert(1)'] };
+must(h.renderOutput(1, verdict, 'Oui, à pied.'), ['Missing: horaires', '#logo-x.com', 'href="https://www.x.com/a"'], ['out-answer', 'x.com/b', 'javascript:']);
+must(h.renderOutput(1, { ...verdict, answer: 'Trop cher' }, 'Oui, à pied.'), ['Trop cher']);
+must(h.renderOutput(1, verdict), ['out-answer', 'à pied']);
+must(h.renderOutput(1, { kind: 'record', fields: { price: '12 €' } }, 'À 12 €.'), [], ['out-kv']);
+must(h.renderOutput(1, { kind: 'record', fields: { day: '12 mars', room: '2', color: 'Bleue' } }, 'Le 12 mars.'), ['Bleue']);
+must(h.renderOutput(1, { kind: 'action', done: 'Réservé pour 2 à 20h' }, 'Fait.'), ['Réservé pour 2']);
+must(h.renderOutput(1, { kind: 'value', value: 5, label: 'Prix TTC', url: 'https://x.com/p' }, 'Il coûte 5 €.'), ['Prix TTC', 'https://x.com/p']);
 console.log('ASK_OK');
 """
         done = subprocess.run(["node", "-e", script, str(UI)], capture_output=True, text=True, timeout=30)

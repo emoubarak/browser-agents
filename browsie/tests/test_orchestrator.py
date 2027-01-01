@@ -53,7 +53,7 @@ def test_the_same_request_in_english(profiles):
     for words in ("every monday at 8:30", "with sonnet", "avec sonnet", "tous les lundis", "my connection", "ma connexion",
                   "quickly", "vite", "no notification", "sans notification"):
         assert words in orchestrator.SYSTEM.lower()
-    assert "in English" in orchestrator.SYSTEM and "Lancer" not in orchestrator.SYSTEM
+    assert "in the language of the request" in orchestrator.SYSTEM and "Lancer" not in orchestrator.SYSTEM
 
 
 def test_what_the_model_got_wrong_is_said_never_invented(profiles, monkeypatch):

@@ -1617,9 +1617,9 @@ function renderConversations() {
 }
 
 // ---------- STRUCTURED OUTPUTS & CSV ----------
-function fmtOutVal(v) {
+function fmtOutVal(v, lang = "en-US") {
   if (v === null || v === undefined || v === "") return "";
-  if (typeof v === "number") return v.toLocaleString("en-US");
+  if (typeof v === "number") return v.toLocaleString(lang);
   if (typeof v === "boolean") return v ? "yes" : "no";
   return String(v);
 }
@@ -1643,11 +1643,40 @@ function exportCsv(taskId, o) {
 
 const IMG_RX = /\.(png|jpe?g|webp|gif|avif)(\?|#|$)/i;
 
-function renderOutput(taskId, o) {
+// What answers comes first and stays in sight; what a heading opens after it is detail, one tap away. A first line too short to
+// answer (« Here is what I found. »), or that announces what follows, folds nothing. telegram.py `_lead` cuts at the same place.
+function renderAnswer(text, key, whole = false) {
+  const src = String(text || "").replace(/\r/g, "").trim(), at = whole || src.includes("```") ? -1 : src.search(/^#{1,4}\s/m);
+  const lead = at > 0 ? src.slice(0, at).trim() : "", rest = at > 0 ? src.slice(at).trim() : "";
+  const open = (lead || src).split("\n")[0], big = open.replace(/\]\([^)]*\)/g, "]").length <= 220 && !/^(#|[-*+|>]|\d+[.)]|```)/.test(open) ? " lead" : "";
+  if (!lead || lead.split(/\s+/).length < 8 || lead.endsWith(":") || rest.split(/\s+/).length < 40) return `<div class="answer${big}">${renderMarkdown(src)}</div>`;
+  return `<div class="answer${big}">${renderMarkdown(lead)}</div>
+    <details class="more" data-det-key="${esc(key)}"><summary>${icon("chevron-right", "sm")}<span>More details</span></summary>${renderMarkdown(rest)}</details>`;
+}
+
+function renderSources(urls) {
+  const by = new Map();
+  for (const u of urls || []) { try { const h = new URL(u).hostname.replace(/^www\./, ""); if (/^https?:/.test(u) && !by.has(h)) by.set(h, u); } catch { /* not an address */ } }
+  if (!by.size) return "";
+  return `<div class="sources" aria-label="Sources">${[...by].slice(0, 6).map(([h, u]) => `<a class="source" href="${esc(u)}" target="_blank" rel="noopener">${siteLogo(h)}<span>${esc(h)}</span></a>`).join("")}${by.size > 6 ? `<span class="source-more">+${by.size - 6}</span>` : ""}</div>`;
+}
+
+// `said`: the words of the answer are above, so the data adds only what they do not hold. A short text (a date, a price, a name)
+// counts as said when all its words are there, a sentence when most of them are.
+const outWords = (v) => String(v).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+function isTold(v, said) {
+  const has = new Set(outWords(said)), w = outWords(v), hit = w.filter((x) => has.has(x)).length;
+  return hit >= w.length * (w.length > 8 ? 0.6 : 1);
+}
+function renderOutput(taskId, o, said = "") {
   if (!o || !o.kind) return "";
+  const told = (v) => Boolean(said) && isTold(fmtOutVal(v), said);
   const fUrl = (f) => `/api/files/${taskId}/${encodeURIComponent(f)}`;
   let body = "";
-  if (o.kind === "verdict") {
+  if (said && o.kind === "value") body = o.label && !told(o.label) ? `<div class="hc-detail">${esc(o.label)}</div>` : "";   // its figure is above the words
+  else if (o.kind === "record" && Object.values(o.fields || {}).every(told)) body = "";
+  else if (o.kind === "verdict" && told(o.answer) && (o.reasons || []).every(told)) body = "";
+  else if (o.kind === "verdict") {
     body = `
       <div class="out-answer">${esc(o.answer)}${o.confidence ? ` <span class="state-chip mut">${esc(o.confidence)}</span>` : ""}</div>
       ${(o.reasons || []).length ? `<ul class="out-list">${o.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
@@ -1710,18 +1739,15 @@ function renderOutput(taskId, o) {
     `;
   } else if (o.kind === "action") {
     body = `
-      <div class="out-answer">${esc(o.done || "Action completed")}${o.ref ? ` (${esc(o.ref)})` : ""}</div>
+      ${said && told(`${o.done || ""} ${o.ref || ""}`) ? "" : `<div class="out-answer">${esc(o.done || "Action completed")}${o.ref ? ` (${esc(o.ref)})` : ""}</div>`}
       ${o.url ? `<div><a class="btn subtle sm" href="${esc(o.url)}" target="_blank" rel="noopener">${icon("external", "sm")} Open page</a></div>` : ""}
       ${o.file ? `<a href="${esc(fUrl(o.file))}" target="_blank" rel="noopener"><img class="trace-shot" src="${esc(fUrl(o.file))}" alt="Proof"></a>` : ""}
     `;
   }
-  if (!body) return "";
   return `
-    <div class="out-box">
-      ${body}
-      ${o.missing ? `<div class="hc-detail">Not done: ${esc(o.missing)}</div>` : ""}
-      ${(o.sources || []).length ? `<div class="section-meta">${o.sources.length} source${o.sources.length > 1 ? "s" : ""} read</div>` : ""}
-    </div>
+    ${body.trim() ? `<div class="out-box">${body}</div>` : ""}
+    ${o.missing ? `<div class="hc-detail">Missing: ${esc(o.missing)}</div>` : ""}
+    ${renderSources([...(said && o.url && ["value", "record"].includes(o.kind) && !said.includes(o.url) ? [o.url] : []), ...(o.sources || [])])}
   `;
 }
 
@@ -2671,6 +2697,29 @@ function renderThreadScreen() {
           const showShotHere = isLast && shotUrl && (turn.hasShot || turn.isInitial) && (eff.running || waiting || isReceipt || (!turn.results.length && !eff.failed));
           const cleanDetail = isLast && !turn.results.length && t.detail && t.detail !== "resumed: new instruction" && !waiting && !eff.failed && !eff.running && !eff.queued && !isEnded ? t.detail : "";
           const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || showShotHere || (isOutTurn && (state.threadOutput || extraFiles.length)) || Boolean(cleanDetail) || isReceipt;
+          const last = turn.results[turn.results.length - 1], out = isOutTurn ? state.threadOutput : null;
+          const foot = [isReceipt ? `Done${spent.length ? ` in ${spent.join(" · ")}` : ""}` : "", stepRows.length ? `${stepRows.length} ${stepRows.length === 1 ? "step" : "steps"}${turn.results.length || isReceipt || !lastStepMsg ? "" : `, last: ${lastStepMsg}`}` : ""].filter(Boolean).join(" · ");
+          const sideLine = pagesLine && isLast ? `<div class="hc-detail">${esc(pagesLine)}</div>` : "";
+          // how it went: above while it works, under the answer once there is one
+          const steps = !foot ? sideLine : !stepRows.length ? `<div class="run-foot">${isReceipt ? icon("check", "sm") : ""}<span>${esc(foot)}</span></div>` : `
+            <details class="steps-disclosure${turn.results.length || isReceipt ? " run-foot" : ""}" data-det-key="steps-${t.id}-${idx}">
+              <summary>${isReceipt ? icon("check", "sm") : ""}<span>${esc(foot)}</span>${icon("chevron-right", "sm")}</summary>
+              <div class="steps-disclosure-body">
+                ${sideLine}
+                <div class="trace-list">
+                  ${stepRows.slice(-40).map((s) => `
+                    <div class="trace-row">
+                      <span class="trace-ts">${esc(s.ts)}</span>
+                      <div class="trace-msg">
+                        <span>${esc(s.msg)}</span>
+                        ${s.shot ? `<a href="${esc(s.shot)}" target="_blank" rel="noopener"><img class="trace-shot" loading="lazy" src="${esc(s.shot)}" alt="Step screenshot"></a>` : ""}
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            </details>`;
+          const stepsLast = turn.results.length > 0 || isReceipt;
           const agentEngine = turn.engineLabel || (isLast && t.launch_engine ? shortEngineLabel(t.launch_engine) : "");
 
           return `
@@ -2678,7 +2727,7 @@ function renderThreadScreen() {
               <div class="turn-user-bubble">${esc(turn.userText)}</div>
               <div class="turn-user-meta">
                 <span>${turn.pending ? "Sending..." : ago(turn.userTs)}</span>
-                ${turn.isInitial && t.created_by ? `<span>${esc(byLabel(t.created_by))}</span>` : ""}
+                ${turn.isInitial && t.created_by && byLabel(t.created_by) !== "Back-office" ? `<span>${esc(byLabel(t.created_by))}</span>` : ""}
                 ${turn.isInitial && initOpts.length ? `<span>${esc(initOpts.join(", "))}</span>` : ""}
               </div>
             </div>
@@ -2692,29 +2741,7 @@ function renderThreadScreen() {
                   ${turn.results.length && turn.results[turn.results.length - 1].ts ? `<span class="turn-agent-meta">${esc(ago(turn.results[turn.results.length - 1].ts))}</span>` : ""}
                 </div>
                 <div class="turn-agent-body">
-                  ${stepRows.length ? `
-                    <details class="steps-disclosure" data-det-key="steps-${t.id}-${idx}">
-                      <summary>
-                        ${icon("chevron-right", "sm")}
-                        <span>${stepRows.length} ${stepRows.length === 1 ? "step" : "steps"}${lastStepMsg ? `, last: ${esc(lastStepMsg)}` : ""}</span>
-                      </summary>
-                      <div class="steps-disclosure-body">
-                        <div class="trace-list">
-                          ${stepRows.slice(-40).map((s) => `
-                            <div class="trace-row">
-                              <span class="trace-ts">${esc(s.ts)}</span>
-                              <div class="trace-msg">
-                                <span>${esc(s.msg)}</span>
-                                ${s.shot ? `<a href="${esc(s.shot)}" target="_blank" rel="noopener"><img class="trace-shot" loading="lazy" src="${esc(s.shot)}" alt="Step screenshot"></a>` : ""}
-                              </div>
-                            </div>
-                          `).join("")}
-                        </div>
-                      </div>
-                    </details>
-                  ` : ""}
-                  ${pagesLine && idx === turns.length - 1 ? `<div class="hc-detail">${esc(pagesLine)}</div>` : ""}
-
+                  ${stepsLast ? "" : steps}
                   ${turn.results.length > 1 ? `
                     <details class="steps-disclosure" data-det-key="prev-${t.id}-${idx}">
                       <summary>${icon("chevron-right", "sm")}<span>Previous results (${turn.results.length - 1})</span></summary>
@@ -2723,11 +2750,11 @@ function renderThreadScreen() {
                   ` : ""}
                   ${isReceipt ? `
                     <section class="receipt" aria-label="Receipt">
-                      <div class="receipt-head"><span>${icon("check", "sm")} Done</span><span class="section-meta">${esc(spent.join(" · "))}</span></div>
                   ` : ""}
-                  ${turn.results.length ? renderMarkdown(turn.results[turn.results.length - 1].text) : isReceipt ? `<div class="hc-detail">No written result.</div>` : ""}
+                  ${out?.kind === "value" && last ? `<div class="out-val-row"><span class="out-val">${esc(fmtOutVal(out.value, /\d,\d{1,2}(?!\d)/.test(last.text) ? "fr-FR" : "en-US"))}</span>${out.unit ? `<span class="out-unit">${esc(out.unit)}</span>` : ""}</div>` : ""}
+                  ${last ? renderAnswer(last.text, `more-${t.id}-${idx}`, t.depth === "fond") : isReceipt ? `<div class="hc-detail">No written result.</div>` : ""}
                   ${cleanDetail ? `<div class="hc-detail">${esc(cleanDetail)}</div>` : ""}
-                  ${isOutTurn && state.threadOutput ? renderOutput(t.id, state.threadOutput) : ""}
+                  ${out ? renderOutput(t.id, out, last?.text || "") : ""}
                   ${isOutTurn && extraFiles.length ? `
                     <div class="out-files">
                       ${isReceipt ? `<div class="section-title">Files</div>` : ""}
@@ -2735,7 +2762,7 @@ function renderThreadScreen() {
                     </div>
                   ` : ""}
                   ${showShotHere ? `
-                    <figure class="shot-frame${isReceipt ? " proof" : ""}">
+                    <figure class="shot-frame${isReceipt ? ` proof${t.final_click || out?.kind === "action" ? "" : " small"}` : ""}">
                       <a ${eff.running || waiting ? liveLink : `href="${esc(shotBase)}" target="_blank" rel="noopener"`} aria-label="${isReceipt ? "Open the last screenshot" : "Open the page"}">
                         <img loading="lazy" src="${esc(shotUrl)}" ${eff.running ? `data-live-shot="${esc(shotBase)}"` : ""} alt="${isReceipt ? "Page at the end of the task" : "Page this task is on"}">
                       </a>
@@ -2743,6 +2770,7 @@ function renderThreadScreen() {
                     </figure>
                   ` : ""}
                   ${isReceipt ? `</section>` : ""}
+                  ${stepsLast ? steps : ""}
                 </div>
               </div>
             ` : ""}

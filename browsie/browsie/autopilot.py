@@ -385,8 +385,8 @@ def context(st: State, elapsed: float, cost: float) -> dict:
     earlier = earlier_pages(st)
     if earlier:
         ctx["earlier_pages"] = earlier
-    # what the model writes (result, detail, question, why) is shown to the user in the back-office, which is in English
-    ctx["language"] = ("write result, detail, question and why in English, whatever the language of the task or of the pages "
+    # what the model writes (result, detail, question, why) is read by the user: in the language they asked in
+    ctx["language"] = ("write result, detail, question and why in the language of the task, whatever the language of the pages "
                        "(keep titles, names and quotes as the pages show them), unless the task itself asks for a text in another language")
     if st.mode == "read":
         ctx["mode_rules"] = "read-only: no filling, typing, logging in, contacting or posting; jev only to navigate"

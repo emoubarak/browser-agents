@@ -143,6 +143,16 @@ def _esc(s) -> str:
 MD_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
 
 
+def _lead(text: str, whole: bool = False) -> str:
+    """What answers, without the detail a heading opens after it: cut where the app folds it (ui.js `renderAnswer`)."""
+    text = text.strip()
+    m = None if whole or "```" in text else re.search(r"^#{1,4}\s", text, re.M)
+    lead = text[:m.start()].strip() if m else ""
+    if len(lead.split()) < 8 or lead.endswith(":") or len(text[m.start():].split()) < 40:
+        return text
+    return lead
+
+
 def _rich(s) -> str:
     """A result for an HTML message: escaped, its Markdown links made clickable (`[name](url)` shows as « name »)."""
     return MD_LINK.sub(lambda m: f'<a href="{html.escape(html.unescape(m[2]))}">{m[1]}</a>', _esc(s))
@@ -423,9 +433,10 @@ def task(con, tid: int) -> tuple[str, list]:
     note = said(t)
     if note:
         lines.append(_esc(brief(_domains(note), 280)))
-    cut = len(t["result"]) > RESULT_CUT
+    answer = _lead(t["result"] or "", t["depth"] == "fond")
+    cut = len(answer) > RESULT_CUT or len(answer) < len((t["result"] or "").strip())
     if t["result"]:
-        lines.append(f"\n<blockquote>{_rich(t['result'][:RESULT_CUT].rstrip())}{'…' if cut else ''}</blockquote>")
+        lines.append(f"\n<blockquote>{_rich(answer[:RESULT_CUT].rstrip())}{'…' if len(answer) > RESULT_CUT else ''}</blockquote>")
     if t["followup"]:
         lines.append("💬 Your note is waiting for its next turn.")
     if wish:

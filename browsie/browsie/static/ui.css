@@ -761,10 +761,25 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .sign-area:focus-visible { border-color: var(--accent); }
 
 /* What a finished task leaves: result, proof, files, time and cost */
-.receipt { display: flex; flex-direction: column; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 500; color: var(--fg); }
-.receipt-head > span:first-child { display: inline-flex; align-items: center; gap: 7px; }
-.receipt-head .ic { color: var(--ok); }
+.receipt { display: flex; flex-direction: column; gap: 14px; }
+.answer.lead > .md > p:first-child { font-size: 16px; line-height: 1.5; font-weight: 500; color: var(--fg); }
+.answer .md { font-size: 14.5px; gap: 10px; }
+.answer .md ul, .answer .md ol { gap: 6px; }
+.answer .md a, .more .md a { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.answer .md a:hover, .more .md a:hover { text-decoration-color: currentColor; }
+.more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; font-size: 13px; font-weight: 500; color: var(--fg-muted); }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover { color: var(--fg); }
+.more > summary .ic, .run-foot summary .ic:last-child { transition: transform var(--t-fast) var(--ease); }
+.more[open] > summary .ic { transform: rotate(90deg); }
+.more > .md { padding-top: 8px; }
+.sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.source { height: 28px; padding: 0 10px 0 7px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: var(--r-pill); font-size: 12.5px; color: var(--fg-2); text-decoration: none; transition: background-color var(--t-fast) var(--ease); }
+.source:hover { background: var(--bg-raised); color: var(--fg); }
+.source .site-logo { width: 16px; height: 16px; font-size: 10px; border: 0; }
+.source-more { font-size: 12.5px; color: var(--fg-muted); }
+.shot-frame.proof.small { max-width: 200px; }
+.shot-frame.proof.small figcaption { display: none; }
 .receipt .out-box { padding: 0; border: 0; background: transparent; }
 
 .hc-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -891,6 +906,13 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .steps-disclosure summary:hover { color: var(--fg); }
 .steps-disclosure[open] summary { border-bottom: 1px solid var(--border); color: var(--fg); }
 .steps-disclosure-body { padding: 10px 4px; }
+.run-foot, .steps-disclosure.run-foot { border: 0; font-size: 12.5px; color: var(--fg-muted); }
+div.run-foot { display: flex; align-items: center; gap: 6px; }
+.steps-disclosure.run-foot summary { padding: 4px 0; gap: 6px; font-weight: 400; }
+.steps-disclosure.run-foot[open] summary { border-bottom: 0; }
+.steps-disclosure.run-foot[open] summary .ic { transform: none; }
+.steps-disclosure.run-foot[open] summary .ic:last-child { transform: rotate(90deg); }
+.run-foot .ic:first-child:not(:last-child) { color: var(--ok); }
 
 .working-row {
   display: inline-flex;
@@ -1447,7 +1469,7 @@ body.in-hub #btn-theme-set { display: none; }
 }
 
 @media (pointer: coarse) {
-  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .opt-adv summary, .look-details summary, .set-input, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
+  .btn, .btn.sm, .thread-head .vh-right .btn.sm, .icon-btn, .thread-head .icon-btn, .picker-btn, .composer.composer-compact .picker-btn, .picker-opt, .sel-btn, .sel-opt, .seg-btn, .nav-row, .mark-pick, .orb-pick, .send-btn, .composer.composer-compact .send-btn, .hc-who-btn, .hc-open-body, .more > summary, .source, .opt-chip, .tab-btn, .skill-chip, .composer.composer-compact .skill-chip, .hist-row, .opt-adv summary, .look-details summary, .set-input, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), .steps-disclosure summary {
     min-height: 44px;
   }
   .hc-open-body { justify-content: center; }

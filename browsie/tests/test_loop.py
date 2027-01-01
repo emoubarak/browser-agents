@@ -241,10 +241,10 @@ def test_read_mode_rules_are_in_the_context():
     assert "mode_rules" in w.contexts[0] and w.contexts[0]["hint_from_supervisor"] == "focus on Lyon"
 
 
-def test_the_model_is_asked_to_write_what_the_user_reads_in_english():
+def test_the_model_is_asked_to_write_what_the_user_reads_in_the_language_of_the_task():
     w = World([{"action": "ask", "question": "?"}])
     run(state(goal="Trouve des Golf 6 à Brest"), w.hooks())
-    assert "in English" in w.contexts[0]["language"] and "unless the task itself asks" in w.contexts[0]["language"]
+    assert "in the language of the task" in w.contexts[0]["language"] and "unless the task itself asks" in w.contexts[0]["language"]
 
 
 def test_earlier_pages_are_remembered_within_a_budget():
