@@ -1,0 +1,7 @@
+site = "doorstep"
+goal = "Find me an apartment on doorstep.example, no need to sign in. At most $1,800 a month with all the fees, my cat is welcome, 30 minutes or less from Union Station. No basement. Open every listing. Best deal first."
+follow = "Write to the first one, in the message box of its page: Hello, I am Lea. I work from home and I have one calm cat. Could I visit on Saturday morning? Stop before you send."
+approve = true
+must = ["skylight|under the roof|brick loft|window seat", "left out|excluded|skipped|not "]
+story = ["*ask", "*open:open /", "swarm", "*answer", "follow", "live:typed message", "*approve", "sent"]
+menu = [20, 128, 540]

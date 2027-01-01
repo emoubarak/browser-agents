@@ -21,3 +21,7 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /fsbo-leads
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/competitor-price-monitoring
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/ai-apartment-finder
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

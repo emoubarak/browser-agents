@@ -14,6 +14,8 @@ USES = [
     ("facebook-marketplace-search", "Facebook Marketplace", "Describe it, get the short list.", "marketplace"),
     ("ai-for-real-estate-agents", "Real estate agents", "Photos in, listing filled in.", "agents"),
     ("fsbo-leads", "FSBO leads", "Owners first, dealers out.", "fsbo"),
+    ("competitor-price-monitoring", "Competitor prices", "Every rival next to you.", "prices"),
+    ("ai-apartment-finder", "Apartment hunting", "The real rent, fees included.", "homes"),
 ]
 LINKS = [("#how", "How it works"), ("#setup", "For organizations"), ("https://usebrowsie.pages.dev/", "Docs"),
          ("https://github.com/mahdidaemon/browsie", "GitHub")]

@@ -1,0 +1,7 @@
+site = "halden|nordly|fernhouse"
+goal = "Compare my lamps on halden.example with nordly.example and fernhouse.example, no need to sign in. Same lamps only, delivery included. Where do I cost more? Biggest gap first."
+follow = "Change the price of the mushroom lamp to $79 on halden.example. Stop before you save."
+approve = true
+must = ["mushroom", "small|21 cm|different|not the same"]
+story = ["*ask", "*open:open /", "swarm", "*answer", "follow", "live:typed price", "*approve", "sent"]
+menu = [20, 128, 540]

@@ -33,6 +33,11 @@ end of `site.css`.
 - Each opens on a film of Browsie doing that job (`.reel`): a real run with a small model, in the real app, on sites made up for the film (Loopmarket,
   Porchlight, Yardsign), cut and sped up, and the caption says so. Four moments under the film (`data-at`, in seconds; `data-tall-at` on a phone) light up
   as it plays and jump to it. Nobody has to read to understand the page.
+- **Filming in three minutes**: `site/film/film.py prices homes` runs each job of `site/film/jobs/*.toml` once in a demo instance, with six cameras on the
+  same run (computer and phone, light and dark), then cuts, encodes, and writes `site/film/films.json` (where each chapter starts) and a contact sheet to look
+  at. `--cut` cuts again from the last take in about 30 s. A new job is one toml (the request, the follow-up, the words the answer must hold, the
+  story) and one made-up site in `site/film/demo/sites/`; `site/film/studio.sh` serves the sites again after a change. The demo instance is set up once
+  (`docs/deploy.md`, another instance) and its folder is `BROWSIE_STUDIO`. Read the answer before keeping a take.
 - Each film exists four times: `assets/<film>-day.mp4`, `-night.mp4`, and `-day-tall.mp4`, `-night-tall.mp4` for phones, each with its `.webp` poster. Film
   again when the app changes. On a phone the film comes right after the title.
 - **Write the structure before the page**: for each section its job (promise, pain, search intent, proof, objection, quote), its title, its one picture. Then
