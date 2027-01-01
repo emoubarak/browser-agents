@@ -371,25 +371,52 @@ PAGE_READ = """((rx, cards, imgs, stubbed) => {
     }
     return '';
   };
-  const root = main || document.body;
-  const text = root ? root.innerText.replace(/\\n{3,}/g, '\\n\\n').trim() : '';
-  let links = null;
-  if (rx !== null) {
-    const re = rx ? new RegExp(rx) : null, seen = new Map();
-    for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
-      const u = a.href.split('#')[0];
-      if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
-      const t = a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
-      const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
-      if (cards) {
-        item.c = cardText(a);
-        const photo = cardPhoto(a);
-        if (photo) item.i = photo;
-      }
-      seen.set(u, item);
+  // #42: plain text loses the line through an old price, which then reads as a second current one. Struck text is
+  // written « (was …) » in its own text nodes (no element added or moved) while the text is taken, and put back in the
+  // same task, before the page draws. A draft being edited is left alone. Returns what puts the text back.
+  const markStruck = () => {
+    const before = new Map(), done = [];
+    for (const el of document.querySelectorAll('body *')) {
+      if (!(el instanceof HTMLElement) || el.isContentEditable || done.some(d => d.contains(el))) continue;
+      if (!/^(S|DEL|STRIKE)$/.test(el.tagName) && !getComputedStyle(el).textDecorationLine.includes('line-through')) continue;
+      const hidden = n => { for (let p = n.parentElement; p !== el; p = p.parentElement)
+        if (getComputedStyle(p).display === 'none') return true; return false; };
+      const nodes = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode())
+        if (n.data.trim() && !n.parentElement.closest('style,script,noscript,template,textarea,select') && !hidden(n))
+          nodes.push(n);
+      if (!nodes.length) continue;
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      for (const n of [first, last]) if (!before.has(n)) before.set(n, n.data);
+      first.data = ' (was ' + first.data.trimStart();
+      last.data = last.data.trimEnd() + ') ';
+      done.push(el);
     }
-    links = [...seen].map(([u, item]) => ({u, ...item}));
-  }
+    return () => before.forEach((data, n) => { n.data = data; });
+  };
+  const root = main || document.body;
+  const re = rx ? new RegExp(rx) : null;
+  let text = '', links = null;
+  const unmark = markStruck();
+  try {
+    text = root ? root.innerText.replace(/\\n{3,}/g, '\\n\\n').trim() : '';
+    if (rx !== null) {
+      const seen = new Map();
+      for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
+        const u = a.href.split('#')[0];
+        if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
+        const t = a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
+        const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
+        if (cards) {
+          item.c = cardText(a);
+          const photo = cardPhoto(a);
+          if (photo) item.i = photo;
+        }
+        seen.set(u, item);
+      }
+      links = [...seen].map(([u, item]) => ({u, ...item}));
+    }
+  } finally { unmark(); }
   // --images: the page's photos (an ad's gallery), not its icons: no SVG or GIF, no image under 300 px wide;
   // a gallery's next photos are often not loaded yet (lazy): their src, data-src or largest srcset entry is kept
   let images = null;
