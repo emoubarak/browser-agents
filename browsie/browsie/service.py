@@ -1271,6 +1271,23 @@ def _for_connected(con, t, text: str, source: str, files: list | None) -> str:
     return t["created_by"]
 
 
+def keep_for_terminal(con, t, text: str, source: str, files: list | None) -> None:
+    """A reply on a task a terminal drives (human.terminal_drives): kept in its journal, where `admin task show` gives it
+    whole. Nothing is launched."""
+    text = (text or "").strip()
+    if not text:
+        raise Refused("the instruction is empty")
+    if len(text) > FOLLOWUP_MAX:
+        raise Refused(f"instruction too long ({len(text)} characters, {FOLLOWUP_MAX} at most)")
+    handed = _handed(files, t["shared"])
+    db.add_event(con, t["id"], "consigne", f"From {source_label(source)} (your terminal): {text}")
+    if handed:
+        given.to_task(con, db.db_path().parent, t["id"], handed,
+                      con.execute("select max(id) from events where task_id=? and kind='consigne'", (t["id"],)).fetchone()[0])
+    db.add_event(con, t["id"], "note", f"No AI started: this task is driven from a terminal ({source_label(source)})")
+    con.commit()
+
+
 def request_stop(con, task_id: int, source: str = "the back-office") -> None:
     """Ask the host to stop this task: its Claude run and its jev steps are killed, then it ends « annulee » (its browser
     copy goes with it). Only a wish: the host does it within a few seconds (launcher.wishes)."""

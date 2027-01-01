@@ -257,7 +257,7 @@ body.pc #view{cursor:default}
 <dialog id="back" class="sheet" aria-labelledby="backtitle">
   <div class="grab"></div>
   <div class="shead"><strong id="backtitle">What is the problem?</strong><button class="close" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="body"><p>The AI takes the page back and goes on with what you tell it.</p>
+  <div class="body"><p id="backsay">The AI takes the page back and goes on with what you tell it.</p>
     <div id="why" role="group" aria-label="Usual reasons"></div>
     <textarea id="backtext" maxlength="3400" placeholder="{{BACKHINT}}" aria-label="Your own words"></textarea>
     <div class="row"><button class="second" id="backcancel" type="button">Cancel</button><button class="main" id="backsend" type="button">Send to the AI</button></div></div>
@@ -297,6 +297,9 @@ B.classList.add(MODE); B.classList.toggle("embed", !!EMBED); B.classList.toggle(
 // Neko alike; a mouse keeps it in the bar, a narrow PC window's phone view included (audit of 2026-11-22: it jumped between views)
 B.classList.toggle("thumb", matchMedia("(pointer:coarse)").matches);
 $("cant").hidden = $("canttop").hidden = $("i-back").hidden = !BACK; $("ignore").hidden = $("m-skip-sep").hidden = $("i-skip").hidden = !SKIP;
+const TERMINAL = "{{TERMINAL}}";   // a terminal drives this task (human.terminal_drives): no AI is started, nothing here says one is
+if (TERMINAL) { $("backsay").textContent = "Your words are kept for the terminal that drives this task. No AI is started."; $("backsend").textContent = "Keep for the terminal"; }
+const BACK_PILL = TERMINAL ? "Kept for the terminal" : "Handed back to the AI";
 $("pwhelp").hidden = STATUS !== "login" || !TOUCH;
 if (!$("detail").textContent.trim()) $("detail").hidden = $("detailh").hidden = true;
 if (KEEP) { $("detailh").textContent = "What is left to do"; $("gestures").textContent = "The desktop as it is (the draft stays): pinch or double-tap to zoom, one finger to move around, tap to click."; }
@@ -356,13 +359,13 @@ function lostPage(j) {
   const act = (text, cls, run) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = text; b.onclick = () => { b.disabled = true; run(); }; note.append(b); };
   const refused = r => { lostPage(j); toast(r.error || "Not sent: try again.", 6000); };   // the choices stay
   if (j.draft) {   // the browser restarted: what the AI had written went with the page
-    say("The browser was restarted, so the page the AI had prepared is closed." + (BACK ? " The AI can prepare it again." : ""), undefined, j.raw);
+    say("The browser was restarted, so the page " + (TERMINAL ? "prepared from your terminal" : "the AI had prepared") + " is closed." + (BACK && !TERMINAL ? " The AI can prepare it again." : ""), undefined, j.raw);
     if (BACK) act("Prepare it again", "main", async () => { const r = await post("back", {text: "The browser was restarted and the page you had prepared is closed. Prepare it again, then stop at the same point."});
-      if (r.ok) stop((r.message || "Noted.") + " You will be told if it needs you again.", r.office, "Handed back to the AI"); else refused(r); });
+      if (r.ok) stop((r.message || "Noted.") + " You will be told if it needs you again.", r.office, BACK_PILL); else refused(r); });
     act("Open the site", BACK ? "second" : "main", async () => { const r = await post("reopen", {}); if (r.ok) location.reload(); else refused(r); });
   } else {
-    say(j.error + (j.nobrowser ? (BACK ? " The AI can take the task up again." : "") : BACK ? " Hand the task back to the AI, or open the full browser." : " Open the full browser to go on."), undefined, j.nobrowser ? j.raw : "From a terminal: admin task set N <status> --tab <targetId>");
-    if (j.nobrowser && BACK) act("Hand back to the AI", "main", () => { openBack(); note.querySelector("button").disabled = false; });
+    say(j.error + (j.nobrowser ? (BACK && !TERMINAL ? " The AI can take the task up again." : "") : BACK && !TERMINAL ? " Hand the task back to the AI, or open the full browser." : " Open the full browser to go on."), undefined, j.nobrowser ? j.raw : "From a terminal: admin task set N <status> --tab <targetId>");
+    if (j.nobrowser && BACK) act(TERMINAL ? "Leave a note for the terminal" : "Hand back to the AI", "main", () => { openBack(); note.querySelector("button").disabled = false; });
     if (!j.nobrowser) act("Open the full browser", "main", () => location.replace(modeUrl("neko")));
   }
   $("i-back").disabled = $("backsend").disabled = $("backcancel").disabled = false;
@@ -615,7 +618,7 @@ $("backsend").addEventListener("click", async () => {
   await drained();
   const j = await post("back", {text, cant: 1}); if (!j.ok) { $("back").close(); return; }
   $("back").close(); $("backtext").value = "";
-  if (j.ended) stop(j.message, j.office, "Ended"); else stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, "Handed back to the AI");
+  if (j.ended) stop(j.message, j.office, "Ended"); else stop((j.message || "Noted.") + " You will be told if it needs you again.", j.office, BACK_PILL);
 });
 
 // the last click's "Done" and "Skip" ask a second tap within 4 s, then go grey for good

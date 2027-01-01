@@ -170,6 +170,8 @@ Or from the coding agent you already use. Install the skill once, then ask it to
 bin/admin skill install
 ```
 
+When the pages of a task were read or driven from your terminal and no run was ever asked on it, **I'm signed in**, **Done**, **Skip** or a reply to a waiting step start no AI: go on from the terminal (`bin/admin task show N` gives the reply). **Run with** still starts one.
+
 Or from Claude Desktop, Cursor, or any app that speaks MCP. **Settings → Use Browsie from your AI** gives what to paste, and so does:
 
 ```bash

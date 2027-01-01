@@ -778,7 +778,7 @@ function bindSign(root, reload) {
   }));
   root.querySelectorAll("[data-sign-refuse]").forEach((b) => b.addEventListener("click", () => {
     const id = Number(b.dataset.signRefuse), t = findTaskById(id);
-    openSignText({ title: "Refuse", note: "Nothing is sent. Say why and the AI puts it right, or leave it empty to skip this step.", value: "", reasons: t?.human?.reasons || [],
+    openSignText({ title: "Refuse", note: `Nothing is sent. ${t?.terminal ? "Say why: it is kept for your terminal and no AI is started" : "Say why and the AI puts it right"}, or leave it empty to skip this step.`, value: "", reasons: t?.human?.reasons || [],
       ok: "Refuse", tone: "danger", empty: true,
       onSend: async (text) => { const ok = await (text ? post(`/api/tasks/${id}/refuse`, { text }) : post(`/api/tasks/${id}/ignore`)); if (ok) reload(); return ok; } });
   }));
@@ -2486,7 +2486,7 @@ function renderThreadReplyComposer(t) {
   const running = t.launch === "en_cours" && eff.running;
   const effectiveEngine = running ? (t.launch_engine || composerEngine()) : composerEngine();
   const placeholder = waiting
-    ? (t.human?.sign ? "Yes, or a change..." : "Tell it what to do...")
+    ? (t.human?.sign ? "Yes, or a change..." : t.terminal && t.needs_human ? "A note for your terminal..." : "Tell it what to do...")
     : running
       ? "Say what comes next..."
       : eff.failed
@@ -2512,7 +2512,7 @@ function renderThreadReplyComposer(t) {
               </button>
             ` : ""}
           </div>
-          <button type="submit" class="send-btn" aria-label="${waiting ? "Hand back to AI" : "Send follow-up"}">${icon("arrow-up", "sm")}</button>
+          <button type="submit" class="send-btn" aria-label="${waiting ? t.terminal && t.needs_human ? "Keep for the terminal" : "Hand back to AI" : "Send follow-up"}">${icon("arrow-up", "sm")}</button>
         </div>
       </form>
     </div>
@@ -2848,7 +2848,7 @@ function renderThreadScreen() {
   const lastSaid = lastTurnStepRows.filter((r) => !/^Internet exit/.test(r.msg)).pop();   // which way it goes out is a detail: it stays in the steps
   const liveStepLine = lastSaid
     ? lastSaid.msg
-    : (lastTurn && !lastTurn.isInitial ? "Your instruction is waiting for the AI..." : (t.last_step?.text || (eff.running ? startingLine(t) : "")));
+    : (lastTurn && !lastTurn.isInitial ? (t.terminal ? "Your note is kept for your terminal." : "Your instruction is waiting for the AI...") : (t.last_step?.text || (eff.running ? startingLine(t) : "")));
   const workingTitle = eff.queued
     ? (t.launch_waiting_until ? `Paused until ${t.launch_waiting_until}` : "Starting...")
     : "Working...";
@@ -2988,7 +2988,7 @@ function renderThreadScreen() {
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">${esc(t.human?.done || "Done")}</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}`}
             </div>
-            ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">${t.status === "login" ? t.connected?.drives && !t.connected.here ? `Then go back to ${esc(t.connected.name)} and tell it to continue.` : `${t.connected?.drives ? esc(t.connected.name) : "The AI"} is stopped while you type. After that it goes on with your request by itself.` : "Something to change? Write it below."}</div>`}
+            ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">${t.terminal && t.needs_human ? "No AI is started: go on from your terminal. What you write below is kept for it." : t.status === "login" ? t.connected?.drives && !t.connected.here ? `Then go back to ${esc(t.connected.name)} and tell it to continue.` : `${t.connected?.drives ? esc(t.connected.name) : "The AI"} is stopped while you type. After that it goes on with your request by itself.` : "Something to change? Write it below."}</div>`}
           </div>
         ` : eff.failed && !isEnded ? `
           <div class="takeover-card error-card">

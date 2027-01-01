@@ -1339,10 +1339,13 @@ class Handler(BaseHTTPRequestHandler):
                 w = con.execute("select novnc_port from identities where name=?", (worker_of(t),)).fetchone()
                 at = con.execute("select handle from logins where identity=? and site=?", (t["identity"], step_site(t))).fetchone()
                 whose = ", ".join(x for x in (shown_name(con, t["identity"]), at and at["handle"]) if x)
+                from .human import terminal_drives
+                terminal = terminal_drives(con, t)
             finally:
                 con.close()
-            act = actions(t)
+            act = actions({**dict(t), "terminal": terminal})
             page = (page_html().replace("{{TID}}", str(tid)).replace("{{IDENT}}", _esc(whose))
+                    .replace("{{TERMINAL}}", "1" if terminal else "")
                     .replace("{{GOAL}}", _esc(passwords.hide(t["goal"])[:600])).replace("{{SITE_TITLE}}", _esc(step_site(t) or "Task page")).replace("{{NEKO}}", _esc(novnc_url(w["novnc_port"]) if w else ""))
                     .replace("{{STATUS}}", _esc(t["status"])).replace("{{STATUS_FR}}", _esc(STATUS_FR.get(t["status"], t["status"])))
                     .replace("{{STATUS_LABELS}}", json.dumps(STATUS_FR).replace("<", "\\u003c"))
