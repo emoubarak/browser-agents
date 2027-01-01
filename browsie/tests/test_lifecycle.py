@@ -341,6 +341,24 @@ def test_type_remembers_its_text_and_page_reads_it_back(tmpdb, profile, monkeypa
     assert "page" not in [d[10:].split(":")[0] for d in launcher.DENIED]   # the launched Claude may run it
 
 
+def test_an_empty_text_forgets_the_typed_one_even_on_a_page_without_a_field(tmpdb, profile, monkeypatch, capsys):
+    """A form once saved leaves a list and a « Book » button: a_valider advises `admin type ''`, which has no field to type in."""
+    t = task(tmpdb, [], status="en_cours", typed="502.00")
+    monkeypatch.setattr(cli, "_kept_page", lambda con, tid: (cli.get_task(con, tid), {"name": "pro-t1", "cdp_port": 9999}, "TARGET"))
+    why = ["no editable field in the page"]
+    def refuse(*a, **k): raise media.MediaError(why[0])
+    monkeypatch.setattr(media, "type_text", refuse)
+    with pytest.raises(SystemExit):   # a real text that could not be typed stays a failure, and forgets nothing
+        cli.cmd_type(SimpleNamespace(id=t["id"], text="Hello", field=None))
+    why[0] = "the page does not answer"
+    with pytest.raises(SystemExit):   # the page could not be looked at: nothing says its field is gone
+        cli.cmd_type(SimpleNamespace(id=t["id"], text="", field=None))
+    assert cli.get_task(tmpdb, t["id"])["typed"] == "502.00"
+    why[0] = "no editable field in the page"
+    cli.cmd_type(SimpleNamespace(id=t["id"], text="", field=None))
+    assert cli.get_task(tmpdb, t["id"])["typed"] == "" and json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == {"forgotten": True}
+
+
 # ---- D6: take-over tokens of ended tasks ------------------------------------------------------------------------------
 
 def test_the_sweep_removes_tokens_of_ended_or_gone_tasks(tmpdb, profile, monkeypatch, tmp_path):

@@ -1718,6 +1718,11 @@ def cmd_type(a) -> None:
             extra["keys"] = True
         out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
     except (media.MediaError, OSError, ValueError) as exc:
+        if not text and not a.field and t["typed"] and "no editable field" in str(exc):   # « forget the typed text » (a_valider's advice): a form once saved can leave a page with no field
+            con.execute("update tasks set typed='', updated_at=? where id=?", (time.time(), a.id))
+            db.add_event(con, a.id, "note", "Typed text forgotten: the page shown now has no field")
+            con.commit()
+            return print(json.dumps({"forgotten": True}))
         db.add_event(con, a.id, "note", f"Typing: failed ({exc})"[:300])
         con.commit()
         sys.exit(str(exc))
