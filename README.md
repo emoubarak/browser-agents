@@ -132,9 +132,13 @@ All five hand you the browser for a step only you can do, such as a login, then 
 
 **Pick Browsie** when the same jobs come back on accounts that are yours: post for three clients, answer on two Reddit accounts, list what you sell, fetch the invoices every month. **Pick another** if you want nothing to install, a native phone app, or a general assistant. Writing code? Look at [Browser Use](https://github.com/browser-use/browser-use), [Stagehand](https://github.com/browserbase/stagehand) or [Playwright MCP](https://github.com/microsoft/playwright-mcp).
 
-## One real errand
+## Two real errands
 
-I asked for the median used price of every RTX card from the 30 to the 50 series, by memory size, on a second-hand marketplace. 11 minutes later, without touching anything: a table of 29 variants built from 379 listings, cards only (no full PCs, no sold or broken ones). By hand, I'd guess two hours of tabs, copy-paste and one solid headache.
+I gave it a list of 20 products and asked what five other shops charge for each. 9 minutes later: 28 prices, each with its link, for 13 of the 20 products in four shops. The search of the fifth could not be read, and it said so; it leaves a cell empty rather than guess. The same white coffee dripper was 23.99 EUR in one shop and 40 EUR in another.
+
+<sub>1 January 2027, with Claude Haiku 5.5 at low effort: 128 pages read through a proxy, $0.24 at API prices. Each price was then checked against the text of its page.</sub>
+
+Another day, I asked for the median used price of every RTX card from the 30 to the 50 series, by memory size, on a second-hand marketplace. 11 minutes later, without touching anything: a table of 29 variants built from 379 listings, cards only (no full PCs, no sold or broken ones). By hand, I'd guess two hours of tabs, copy-paste and one solid headache.
 
 <sub>14 October 2026, with DeepSeek V4.1 Flash. Asking prices, one page of results per search; three variants had fewer than 5 listings.</sub>
 
@@ -144,6 +148,8 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 2. The AI works in a copy of that account's browser, already signed in.
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
 4. You tap **I'm signed in**, **Approve** or **Done**. It carries on, and ends with a receipt.
+
+It keeps a human pace: 6 to 11 seconds between two pages of a site from one address, also when it reads fifty pages at once, each from its own. On our own install, sites turned away 15 of 5,651 pages read from a home connection, with human gestures turned on (`STEALTH=1`, off by default; counted on 1 January 2027, a captcha or a block page is a refusal). That is about pages, not accounts: a site can still limit one.
 
 By default, each task runs in a throwaway copy of the browser, in its own container. Only sign-ins go back to the original: the ones you did by hand, and the ones a site renewed along the way.
 
