@@ -60,6 +60,17 @@ def page(text, slug):
     return re.sub(r'<nav aria-label="(?:What for|Use cases)"><h3>.*?</nav>', lambda _: foot, text, flags=re.S)
 
 
+def quote(text):
+    """The « Ask for a quote » form of the first page, in every page by job. Only the example in the box differs."""
+    form = re.compile(r'<form class="form" id="ask".*?</form>', re.S)
+    example = re.compile(r'(<textarea[^>]*placeholder=")[^"]*')
+    own = form.search(text)
+    if not own:
+        return text
+    model = form.search((PUBLIC / "index.html").read_text())[0]
+    return text.replace(own[0], example.sub(lambda _: example.search(own[0])[0], model))
+
+
 def sitemap(text):
     for s, *_ in USES:
         day = re.search(r'"dateModified":"([\d-]+)"', (PUBLIC / f"{s}.html").read_text())[1]
@@ -81,7 +92,7 @@ def main(check=False):
     late = []
     for f in [*sorted(PUBLIC.glob("*.html")), PUBLIC / "sitemap.xml", PUBLIC / "_headers"]:
         old = f.read_text()
-        new = page(old, f.stem) if f.suffix == ".html" else sitemap(old) if f.name == "sitemap.xml" else headers(old)
+        new = quote(page(old, f.stem)) if f.suffix == ".html" else sitemap(old) if f.name == "sitemap.xml" else headers(old)
         if new != old:
             late.append(f.name)
             if not check:

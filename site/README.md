@@ -33,6 +33,8 @@ end of `site.css`.
 - The strip « On the real site » keeps the figures of a run on the real one, its mistakes included. Change a figure only after a new run. No address, no
   seller's name, no photo of theirs.
 - Say what the terms of these sites say about automated tools, with the link.
+- Each page asks for the quote like the first page: the button « Have it set up for you » at the top and the same form below (`#request`), with an example of
+  that job in the box. Change the form in `index.html`, then run `python3 site/pages.py`: it copies it to the other pages.
 - « Up close » is the one section taller than a screen: three pictures, each beside its sentence. Every close-up has a phone cut (`<film>-<what>-tall-day.webp`
   and `-night`), taken from the app at phone width: a computer's picture shrunk to 350 px cannot be read. On a phone the film comes right after the title.
 - The end of a film shows the state the sentence announces: never « Ready to send » under « Your listing is online ».
