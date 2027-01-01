@@ -4702,11 +4702,12 @@ function renderUsagePage() {
     ${left === null ? "" : `<div class="plus-bar${left < 10 ? " low" : ""}" role="img" aria-label="${left}% left"><i style="width:${left}%"></i></div>`}<div class="meter-n">${text}</div></div>`;
   const gb = u?.proxy_gb ?? null, left = gb === null ? null : cap ? Math.max(0, Math.round(100 * (1 - gb / cap))) : null;
   const meters = [a ? meter("AI included", [esc(plusWhen(a)), a.tasks ? `A top-up adds about ${a.tasks.topup} tasks, kept until you use them.` : ""].filter(Boolean).join(" "), a.left_percent, `${a.left_percent}% left`) : "",
-    gb === null ? "" : meter("Undercover", cap ? `${gb} GB used of ${cap}, over ${u.days} days.` : `Over ${u.days} days, with no limit set.`, left, cap ? `${left}% left` : `${gb} GB`)].filter(Boolean);
-  const rows = u?.ais || [], name = (k) => (k === "plus" ? "AI included" : k ? shortEngineLabel(k) : "Asked from a terminal or another app");
+    gb === null ? "" : meter("Undercover", cap ? `${gb} GB used of ${cap}, over ${u.days} days.` : `Over ${u.days} days, with no limit set.`, left, cap ? `${left}% left` : `${gb} GB used`)].filter(Boolean);
+  const rows = u?.ais || [], gone = state.configData?.hidden_details || [],   // an AI taken off the list keeps its name
+    name = (k) => (k === "plus" ? "AI included" : k ? shortEngineLabel(gone.find((h) => h.key === k)?.label || k) : "Asked from a terminal or another app");
   return setPage("Plan and usage", "", `
     ${renderPlans()}
-    ${meters.length ? `<section class="set-card"><div class="set-card-head"><div><h3>What is left</h3></div></div>${meters.join("")}</section>` : ""}
+    ${meters.length ? `<section class="set-card"><div class="set-card-head"><div><h3>${a || cap ? "What is left" : "Undercover use"}</h3></div></div>${meters.join("")}</section>` : ""}
     <section class="set-card">
       <div class="set-card-head"><div><h3>The last ${u?.days || 31} days</h3></div></div>
       ${rows.length ? `<table class="use-table"><thead><tr><th scope="col">AI</th><th scope="col">Tasks</th><th scope="col">Time at work</th></tr></thead><tbody>

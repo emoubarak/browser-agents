@@ -623,6 +623,9 @@ def test_the_plan_says_its_price_before_anything_is_clicked():
     left = {"plan": "plus", "left_percent": 40, "extra": False, "renews_at": "2027-02-01T00:00:00Z", "ends_at": None, **offer}
     page = _settings_pages({"plus": {"offered": True, "account": left, "offer": offer, "purchases": "https://x.example"}})["usage"]
     assert "40% left" in page and "Full again on 1 February" in page and 'data-incl="plus"' not in page and "Manage subscription" in page
+    used = {"days": 31, "ais": [{"ai": "sonnet", "tasks": 2, "seconds": 61}], "proxy_gb": 0.84}
+    page = _settings_pages({"plus": {"offered": False}, "usage": used, "configData": {"hidden_details": [{"key": "sonnet", "label": "Claude Sonnet 5.5"}]}})["usage"]
+    assert "0.84 GB used" in page and "What is left" not in page and "Claude Sonnet 5.5" in page   # no limit: nothing is « left »
     assert 'class="plans"' not in _settings_pages({"plus": {"offered": False}})["usage"]   # a local-only install
 
 
