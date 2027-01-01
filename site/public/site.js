@@ -6,9 +6,11 @@
   var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---- light or dark. A film of the app has one cut per theme (`data-day`: the light one): it goes on from where it was
+  // `data-tall`: the same film has an upright cut for phones, same names with « -tall » before the dot
+  function cut(v, src) { return v.hasAttribute("data-tall") && innerWidth < 761 ? src.replace(/\.(\w+)$/, "-tall.$1") : src; }
   function dress(v) {
-    var day = root.dataset.theme === "light", src = day ? v.dataset.day : v.dataset.src, at = v.currentTime, on = !v.paused;
-    v.poster = day ? v.dataset.dayPoster : v.dataset.nightPoster;
+    var day = root.dataset.theme === "light", src = cut(v, day ? v.dataset.day : v.dataset.src), at = v.currentTime, on = !v.paused;
+    v.poster = cut(v, day ? v.dataset.dayPoster : v.dataset.nightPoster);
     if (!v.getAttribute("src") || v.getAttribute("src") === src) return;
     v.src = src; v.currentTime = at; if (on) v.play().catch(function () {});
   }
@@ -33,12 +35,30 @@
 
   // ---- films: loaded and played only on screen
   $$("video[data-src]").forEach(function (v) {
-    var b = v.nextElementSibling, held = still; if (v.dataset.day) dress(v);
+    var reel = v.closest(".reel"), b = reel ? $(".hush", reel) : v.nextElementSibling, held = still; if (v.dataset.day) dress(v);
     function show() { b.classList.toggle("off", v.paused); b.setAttribute("aria-label", v.paused ? "Play the film" : "Pause the film"); }
-    function play() { if (!v.src) v.src = v.dataset.day && root.dataset.theme === "light" ? v.dataset.day : v.dataset.src; v.play().catch(function () {}); }
+    function play() { if (!v.src) v.src = cut(v, v.dataset.day && root.dataset.theme === "light" ? v.dataset.day : v.dataset.src); v.play().catch(function () {}); }
     v.addEventListener("play", show); v.addEventListener("pause", show); show();
     b.addEventListener("click", function () { held = !v.paused; if (held) v.pause(); else play(); });
     new IntersectionObserver(function (e) { if (!e[0].isIntersecting) v.pause(); else if (!held) play(); }, { rootMargin: "120px" }).observe(v);
+  });
+
+  // ---- a film and its moments: the line of each one fills as it plays, a click goes there
+  $$(".reel").forEach(function (r) {
+    var v = $("video", r), all = $$("[data-at]", r), at = function () { return all.map(function (b) { return +(innerWidth < 761 && b.dataset.tallAt || b.dataset.at); }); };
+    function tell() {
+      var t = v.currentTime, s = at(), k = 0; s.forEach(function (x, i) { if (t >= x - .05) k = i; });
+      all.forEach(function (b, i) {
+        var end = s[i + 1] || v.duration || s[i] + 1; b.style.setProperty("--p", i < k ? 1 : i > k ? 0 : Math.min(1, (t - s[i]) / (end - s[i])).toFixed(3));
+        if (i === k) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+      });
+      if (!v.paused) requestAnimationFrame(tell);
+    }
+    all.forEach(function (b, i) { b.addEventListener("click", function () {
+      if (!v.src) dress(v), v.src = v.src || cut(v, root.dataset.theme === "light" ? v.dataset.day : v.dataset.src);
+      var go = function () { v.currentTime = at()[i]; v.play().catch(function () {}); tell(); }; if (v.readyState) go(); else { v.addEventListener("loadedmetadata", go, { once: true }); v.load(); }
+    }); });
+    v.addEventListener("play", tell); v.addEventListener("seeked", tell); tell();
   });
 
   // ---- the computer of the visitor

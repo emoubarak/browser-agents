@@ -25,10 +25,16 @@
 « better facebook marketplace search », « claude / chatgpt for real estate agents », « fsbo leads »). Same look, shorter sections: the rules `.use` at the
 end of `site.css`.
 
-- Each starts with a request that was really run, its answer, its time. Change a figure only after a new run. No address, no seller's name, no photo of theirs.
+- Each opens on a film of Browsie doing that job (`.reel`): a real run with a small model, in the real app, on sites made up for the film (Loopmarket,
+  Porchlight, Yardsign), cut and sped up, and the caption says so. Four moments under the film (`data-at`, in seconds; `data-tall-at` on a phone) light up
+  as it plays and jump to it. Nobody has to read to understand the page.
+- Each film exists four times: `assets/<film>-day.mp4`, `-night.mp4`, and `-day-tall.mp4`, `-night-tall.mp4` for phones, each with its `.webp` poster. The
+  close-ups below (`<film>-<what>-day.webp` and `-night.webp`) come from the same runs. Film again when the app changes.
+- The strip « On the real site » keeps the figures of a run on the real one, its mistakes included. Change a figure only after a new run. No address, no
+  seller's name, no photo of theirs.
 - Say what the terms of these sites say about automated tools, with the link.
 - Address without `.html`, in `sitemap.xml`, in the foot of every page, and in `_headers` (`no-transform`, or Cloudflare adds its audience script).
-- `assets/share-<page>.jpg`: the first screen at 1200x630, without the top bar and the buttons. Make it again when that screen changes.
+- `assets/share-<page>.jpg`: the title and a picture of the film, 1200x630. Make it again when one of them changes.
 - browsie.dev is a domain property of the Search Console (TXT record at Cloudflare: keep it).
 
 ## Try it with the form
