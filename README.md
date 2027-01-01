@@ -93,7 +93,7 @@ For a task you trust, turn on **Finish without asking** in the + menu: it goes [
 
 Several tools give an AI a browser. They differ on whose computer it runs, on how many accounts it can hold, and on who makes the last click.
 
-| | **Browsie** | [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | [ChatGPT cloud browser](https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt) | [OpenBot](https://github.com/CopilotKit/OpenBot) | [OpenClaw](https://docs.openclaw.ai/tools/browser) |
+| | **Browsie** | [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | [ChatGPT](https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt) | [OpenBot](https://github.com/CopilotKit/OpenBot) | [OpenClaw](https://docs.openclaw.ai/tools/browser) |
 |---|---|---|---|---|---|
 | **Made for** | Jobs you repeat on your own accounts | An assistant that is always on | One-off web tasks inside ChatGPT | A team of AI coworkers | A personal assistant in your messaging apps |
 | **Browser and sign-ins live** | On your computer | In their cloud | In their cloud | On your computer or your servers | On your computer |

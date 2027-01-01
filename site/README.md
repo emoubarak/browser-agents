@@ -1,0 +1,40 @@
+# The landing page
+
+`public/` is the site: plain HTML, CSS and JavaScript, no build, nothing loaded from another company. `functions/api/setup.js` receives the
+« set it up for me » form (a Cloudflare Pages Function). The documentation stays where it is, https://usebrowsie.pages.dev.
+
+- Colours are one warm family taken from the ball, only at the top of `public/site.css`. Orange: Browsie acts, or the setup offer. Ink: you act.
+  `.night` keeps the text over a film light in both themes. The made-up sites of the demo keep their own green.
+- A section is never taller than one screen on a computer (measured at 1366x660, 1274x727 and 1440x900), and a film is never cut.
+- The demo has three scenes, written in HTML so that they stay readable: selling a desk and finding a deal replay two filmed runs on Loopmarket,
+  a made-up shop; the two accounts are an illustration. Labels of the cards are those of the app: change one with the other.
+- Figures and comparisons come from the README. Change them there first, then here.
+- `assets/night.*`, `assets/away.*`, `hills*.webp`, `loaf.webp` and `mats.webp` were made for this page with local models. The furniture comes from
+  the made-up shop. `share.jpg` is the first screen without its buttons: make it again when the first screen changes.
+
+## Try it with the form
+
+From a copy, because wrangler writes files where it runs:
+
+```bash
+d=$(mktemp -d) && cp -r site/public site/functions "$d"
+(cd "$d" && npx wrangler pages dev public --kv REQUESTS)
+```
+
+## Put it online
+
+Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, never in this repository.
+
+Done on 1 January 2027: Pages project `browsie-dev`, domain browsie.dev (`www` is redirected to it), store `browsie-site-requests`, worker
+`browsie-site-mail`. To publish a change: step 3. From nothing:
+
+1. Create the project, and a KV namespace bound to it as `REQUESTS`: requests are kept there for a year, then deleted by themselves.
+2. Turn on Email Routing for the domain, then `npx wrangler deploy` and `npx wrangler secret put TO` in a copy of `mail/`: the address that
+   receives the requests, already verified in the Cloudflare account. Bind this worker to the project as `MAIL`. Answering the email writes to
+   the person who asked.
+3. From a copy as above: `npx wrangler pages deploy public --project-name browsie-dev --branch main`.
+4. Another domain? Change it in the head of `public/index.html`, in `mail/` and in the redirect.
+5. Send a real request from the live page, and check that it arrives.
+
+Without the store and without the email, the form says that the request did not go through. It never pretends. With the store alone, requests are
+kept but nobody is told: look at the keys `request-…`, where `told` is false. More than five requests an hour from one address are refused.

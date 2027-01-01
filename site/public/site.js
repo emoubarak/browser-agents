@@ -1,0 +1,219 @@
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var root = document.documentElement;
+  var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- light or dark
+  $$('[data-do="theme"]').forEach(function (b) {
+    b.addEventListener("click", function () {
+      var t = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = t;
+      try { localStorage.setItem("theme", t); } catch (e) {}
+    });
+  });
+
+  // ---- copy
+  function copied(b, text) {
+    navigator.clipboard.writeText(text).then(function () {
+      var use = $("use", b.querySelector(".i:last-child") || b);
+      b.classList.add("did"); use.setAttribute("href", "#i-ok");
+      setTimeout(function () { b.classList.remove("did"); use.setAttribute("href", "#i-copy"); }, 1600);
+    }, function () {});
+  }
+  $$(".job").forEach(function (b) { b.addEventListener("click", function () { copied(b, b.dataset.copy); }); });
+  $$(".copy").forEach(function (b) { b.addEventListener("click", function () { copied(b, $("code", b.parentNode).textContent); }); });
+
+  // ---- films: loaded and played only on screen
+  $$("video[data-src]").forEach(function (v) {
+    var b = v.nextElementSibling, held = still;
+    function show() { b.classList.toggle("off", v.paused); b.setAttribute("aria-label", v.paused ? "Play the film" : "Pause the film"); }
+    function play() { if (!v.src) v.src = v.dataset.src; v.play().catch(function () {}); }
+    v.addEventListener("play", show); v.addEventListener("pause", show); show();
+    b.addEventListener("click", function () { held = !v.paused; if (held) v.pause(); else play(); });
+    new IntersectionObserver(function (e) { if (!e[0].isIntersecting) v.pause(); else if (!held) play(); }, { rootMargin: "120px" }).observe(v);
+  });
+
+  // ---- the computer of the visitor
+  var tabs = $$('[role="tab"]');
+  function open(t, focus) {
+    $$('[role="tab"]', t.parentNode).forEach(function (x) { var on = x === t; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; $("#" + x.getAttribute("aria-controls")).hidden = !on; });
+    var st = $(".stage", $("#" + t.getAttribute("aria-controls"))); if (st) st.dispatchEvent(new Event("shown"));
+    if (focus) t.focus();
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener("click", function () { open(t); });
+    t.addEventListener("keydown", function (e) {
+      var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) { e.preventDefault(); var l = $$('[role="tab"]', t.parentNode); open(l[(l.indexOf(t) + d + l.length) % l.length], true); }
+    });
+  });
+  if ($("#t-win")) {
+    var ua = navigator.userAgent, phone = /Android|iPhone|iPad|Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var os = phone ? null : /Windows/.test(ua) ? ["win", "Windows"] : /Macintosh/.test(ua) ? ["mac", "Mac"] : /Linux|X11/.test(ua) ? ["lin", "Linux"] : null;
+    if (os) { open($("#t-" + os[0])); $("[data-os] span").textContent = "Get it for " + os[1]; }
+  }
+
+  // ---- the demo: three scenes, one ball in each
+  var wait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+  function small() { return .86; }
+  // a ball that moves over the pages of one scene. to(element, x, y, size): x and y in shares of its box, size against its size at rest
+  function rider(view) {
+    var m = $(".mover", view), spot = null;
+    function to(el, x, y, size, ms) {
+      spot = [el, x, y, size]; ms = still ? 0 : ms || 0;
+      var a = view.getBoundingClientRect(), b = el.getBoundingClientRect();
+      if (!a.width) return Promise.resolve();
+      m.style.setProperty("--t", ms + "ms");
+      m.style.transform = "translate(" + (b.left - a.left + b.width * x) + "px," + (b.top - a.top + b.height * y) + "px) scale(" + size * (innerWidth < 761 ? .78 : 1) + ")";
+      return wait(ms);
+    }
+    // pictures arrive, windows change: the ball stays on what it was doing
+    new ResizeObserver(function () { if (spot) to(spot[0], spot[1], spot[2], spot[3], 0); }).observe(view);
+    return { to: to, again: function () { if (spot) to(spot[0], spot[1], spot[2], spot[3], 0); }, glad: function (on) { $(".orb", m).classList.toggle("glad", on); } };
+  }
+  // starts a scene the first time it is on screen, tab open
+  function first(stage, begin) {
+    if (still) return begin();
+    var seen = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { seen.disconnect(); begin(); } }, { threshold: .35 });
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { seen.observe(stage); });
+  }
+  function firstButton(stage) { var c = $(".card:not([hidden]) button, .card:not([hidden]) .btn", stage) || $(".talk", stage); c.focus({ preventScroll: true }); }
+
+  // another tab is open: the scene waits for its turn
+  async function onScreen(stage) { while (!stage.offsetParent) await wait(250); }
+
+  var sell = $('[data-scene="sell"]');
+  if (sell) (function (stage) {
+    var win = $(".win", stage), ball = rider($(".view", stage)), doing = $("[data-doing]", stage), live = $("[data-live]"), shop = $(".shop", stage), run = 0;
+    var full = {}; $$("[data-t]", stage).forEach(function (e) { full[e.dataset.t] = e.textContent; });
+    var t = function (n) { return $('[data-t="' + n + '"]', stage); }, f = function (n) { return $('[data-f="' + n + '"]', stage); };
+    var say = { wait: "Ready to send. Approve or refuse.", sure: "Approve and publish? Confirm.", live: "Approved. The listing is online.", no: "Refused. Nothing was sent." };
+    function step(s) {
+      var busy = s === "ask" || s === "work"; stage.dataset.step = s;
+      $$("[data-card]", stage).forEach(function (c) { c.hidden = c.dataset.card !== s; }); $(".calm", stage).hidden = !busy;
+      ball.glad(s === "live");
+      doing.textContent = busy ? "Working" : s === "live" ? "Done" : s === "no" ? "Waiting for your change" : "Ready to send";
+      live.textContent = say[s] || "";
+    }
+    function texts(on) { Object.keys(full).forEach(function (k) { t(k).textContent = on ? full[k] : ""; t(k).classList.remove("caret"); }); }
+    function rest(ms) { return ball.to(win, .93, .92, 1, ms); }   // out of the way, in a corner of the page
+    async function fill(name, ms, me) {
+      await onScreen(stage);
+      if (!f(name).offsetParent) { t(name).textContent = full[name]; return; }   // not shown on a phone
+      await ball.to(f(name), .92, .62, small(), 700); if (me !== run) return;
+      var e = t(name); f(name).classList.add("on"); e.classList.add("caret");
+      for (var i = 1; i <= full[name].length && me === run; i++) { await onScreen(stage); e.textContent = full[name].slice(0, i); await wait(ms); }
+      e.classList.remove("caret"); f(name).classList.remove("on");
+    }
+    async function play() {
+      var me = ++run; shop.style.minHeight = ""; texts(false); step("ask"); rest(0);
+      await wait(700); if (me !== run) return;
+      await ball.to($(".pics", stage), .5, .3, small(), 900); if (me !== run) return;
+      step("work"); await wait(480);
+      await fill("title", 20, me); if (me !== run) return;
+      await fill("price", 110, me); if (me !== run) return;
+      await fill("text", 13, me); if (me !== run) return;
+      await onScreen(stage); await ball.to(f("pub"), .93, .5, small(), 760); if (me !== run) return;
+      await wait(260); step("wait");   // and it stays there: the visitor has the last click
+    }
+    function end() { run++; texts(true); }
+    function ready() { end(); step("wait"); ball.to(f("pub"), .93, .5, small()); }
+    async function yes() {
+      end(); var me = run; f("pub").classList.add("down"); await wait(200); f("pub").classList.remove("down"); await wait(160);
+      if (me !== run) return;
+      shop.style.minHeight = shop.offsetHeight + "px";   // the published page is shorter: nothing jumps
+      step("live"); rest(1100);
+    }
+    stage.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-do]"); if (!b) return; var d = b.dataset.do;
+      if (d === "yes") { end(); step("sure"); }   // money on the page: the app asks twice
+      if (d === "sure") yes().then(function () { firstButton(stage); });
+      if (d === "back") step("wait");
+      if (d === "no") { end(); step("no"); rest(1100); }
+      if (d === "again") { if (still) ready(); else play(); }
+      if (d !== "sure") firstButton(stage);
+    });
+    stage.addEventListener("shown", ball.again);
+    if (!still) { texts(false); step("ask"); rest(0); }
+    first(stage, still ? ready : play);
+  })(sell);
+
+  var find = $('[data-scene="find"]');
+  if (find) (function (stage) {
+    var ball = rider($(".view", stage)), doing = $("[data-doing]", stage), all = $$(".it", stage), run = 0;
+    function step(s) { stage.dataset.step = s; $("[data-card]", stage).hidden = s !== "done"; $(".calm", stage).hidden = s === "done"; doing.textContent = s === "done" ? "Done" : "Working"; ball.glad(s === "done"); }
+    function rest(ms) { return ball.to($(".win", stage), .93, .93, 1, ms); }
+    async function play() {
+      var me = ++run; all.forEach(function (x) { x.classList.remove("seen"); }); step("read"); rest(0); await wait(500);
+      for (var i = 0; i < all.length; i++) {
+        await onScreen(stage); if (me !== run) return;
+        await ball.to(all[i], .84, .3, small(), 420); if (me !== run) return;
+        all[i].classList.add("seen"); await wait(150);
+      }
+      if (me !== run) return; rest(800); await wait(300); if (me === run) step("done");
+    }
+    stage.addEventListener("click", function (e) { if (e.target.closest('[data-do="again"]')) { if (!still) play(); $(".talk", stage).focus({ preventScroll: true }); } });
+    stage.addEventListener("shown", ball.again);
+    if (!still) step("read"); else rest(0);
+    first(stage, still ? function () { rest(0); } : play);
+  })(find);
+
+  var acc = $('[data-scene="acc"]');
+  if (acc) (function (stage) {
+    var ball = rider($(".view", stage)), left = $("[data-left]", stage), order = ["nora", "paul"];
+    var page = function (k) { return $('[data-w="' + k + '"]', stage); }, button = function (k) { return $('[data-f="' + k + '"]', stage); };
+    function idle(ms) { var k = order.filter(function (x) { return !page(x).classList.contains("posted"); })[0]; ball.glad(!k); return k ? ball.to(button(k), .9, .5, small(), ms) : ball.to(page("paul"), .88, .12, 1, ms); }
+    stage.addEventListener("click", async function (e) {
+      var b = e.target.closest("[data-post]"); if (!b) return; var k = b.dataset.post, card = b.closest(".card");
+      b.disabled = true; await ball.to(button(k), .9, .5, small(), 600);
+      button(k).classList.add("down"); await wait(200); button(k).classList.remove("down"); page(k).classList.add("posted");
+      $(".state", card).textContent = "Posted"; $(".state", card).classList.add("good"); $(".acts", card).hidden = true; count();
+      await wait(500); idle(800); var n = $(".card .acts:not([hidden]) .btn", stage); (n || $(".talk", stage)).focus({ preventScroll: true });
+    });
+    function count() { var n = order.filter(function (x) { return !page(x).classList.contains("posted"); }).length; left.textContent = n ? n + (n > 1 ? " posts" : " post") : "Nothing, all done"; }
+    stage.addEventListener("shown", function () { idle(0); });
+    first(stage, function () { idle(0); });
+  })(acc);
+
+  // ---- next to the others, on a phone: one at a time
+  $$("button[data-vs]").forEach(function (b) {
+    b.addEventListener("click", function () { $$("button[data-vs]").forEach(function (x) { x.setAttribute("aria-pressed", x === b); }); $(".scroll[data-vs]").dataset.vs = b.dataset.vs; });
+  });
+
+  // ---- the ball at the top looks at the pointer
+  var face = $(".mascot g");
+  if (face && !still) addEventListener("pointermove", function (e) {
+    var b = $(".mascot .orb").getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2, d = Math.hypot(x, y) || 1, k = Math.min(1, d / 260);
+    face.style.transform = "translate(" + (x / d * 3.6 * k).toFixed(2) + "px," + (y / d * 2.6 * k).toFixed(2) + "px)";
+  }, { passive: true });
+
+  // ---- the request for a setup
+  var form = $("#ask");
+  if (form) {
+    var job = form.elements.job, mail = form.elements.email, fail = $("[data-fail]", form), btn = $('button[type="submit"]', form);
+    function check(el, id, ok) { el.setAttribute("aria-invalid", !ok); $(id).hidden = ok; return ok; }
+    function bad(t) { fail.textContent = t; fail.hidden = false; }
+    var okJob = function () { return check(job, "#e-job", job.value.trim().length >= 10); };
+    var okMail = function () { return check(mail, "#e-mail", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.value.trim())); };
+    job.addEventListener("input", function () { if (job.getAttribute("aria-invalid") === "true") okJob(); });
+    mail.addEventListener("input", function () { if (mail.getAttribute("aria-invalid") === "true") okMail(); });
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault(); fail.hidden = true;
+      var a = okJob(), b = okMail();
+      if (!a || !b) { (a ? mail : job).focus(); return; }
+      btn.disabled = true; btn.textContent = "Sending";
+      try {
+        var r = await fetch(form.action, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        var d = await r.json(); if (!r.ok || !d.ok) throw new Error(d.error);
+        var box = document.createElement("div"); box.className = "form sent"; box.tabIndex = -1; box.id = "ask";
+        box.innerHTML = "<h3>Got it.</h3><p>I read it myself and answer by email, yes or no. Nothing to pay before that.</p>";
+        form.replaceWith(box); box.focus();
+      } catch (x) {
+        btn.disabled = false; btn.textContent = "Ask if it\u2019s possible";
+        bad("It did not go through. Your text is still here: try again in a moment, or write to elmahdi@moubarak.dev.");
+      }
+    });
+  }
+})();

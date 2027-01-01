@@ -1,0 +1,15 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+/assets/*
+  Cache-Control: public, max-age=604800
+# Cloudflare adds its audience script to pages that allow changes: these do not
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/legal
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/thanks
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/notsent
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
