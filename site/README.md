@@ -37,7 +37,10 @@ end of `site.css`.
   same run (computer and phone, light and dark), then cuts, encodes, and writes `site/film/films.json` (where each chapter starts) and a contact sheet to look
   at. `--cut` cuts again from the last take in about 30 s. A new job is one toml (the request, the follow-up, the words the answer must hold, the
   story) and one made-up site in `site/film/demo/sites/`; `site/film/studio.sh` serves the sites again after a change. The demo instance is set up once
-  (`docs/deploy.md`, another instance) and its folder is `BROWSIE_STUDIO`. Read the answer before keeping a take.
+  (`docs/deploy.md`, another instance) and its folder is `BROWSIE_STUDIO`. Read the answer before keeping a take. `files` in the toml joins papers
+  or photos of `demo/files/` to the request. A site where one signs in must be among the accounts of the demo profile, or Browsie asks which profile to use.
+  In a story, `form:4:threadly` films the form of one site, `form:4:tallybook#2` its second one. `foot` shows the end of an answer, its table. Jobs on sites that are not read through the proxy run one
+  after the other: film them one at a time. A site that remembers something has a `reset()`, called before each take.
 - Each film exists four times: `assets/<film>-day.mp4`, `-night.mp4`, and `-day-tall.mp4`, `-night-tall.mp4` for phones, each with its `.webp` poster. Film
   again when the app changes. On a phone the film comes right after the title.
 - **Write the structure before the page**: for each section its job (promise, pain, search intent, proof, objection, quote), its title, its one picture. Then
@@ -58,7 +61,7 @@ end of `site.css`.
 - browsie.dev is a domain property of the Search Console (TXT record at Cloudflare: keep it).
 - **Adding a page**: its `.html`, a 480x300 picture of its film (`assets/menu-<name>.webp`), one line in `USES` in `site/pages.py`, then
   `python3 site/pages.py`. It writes the « Use cases » menu and the foot of every page, `sitemap.xml` and `_headers` (`no-transform`, or Cloudflare adds its
-  audience script); `--check` says what is late. From seven pages on, the menu turns to small rows by itself. Never edit the menu by hand in a page.
+  audience script); `--check` says what is late. From seven pages on, the menu turns to small rows by itself (look at it). Never edit the menu by hand in a page.
 
 ## Try it with the form
 

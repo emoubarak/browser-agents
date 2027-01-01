@@ -1,0 +1,8 @@
+site = "tallybook"
+files = ["files/bill-1.pdf", "files/bill-2.pdf", "files/bill-3.pdf"]
+goal = "Type these three bills into tallybook.example, I am signed in. Skip one if it is already there. Save each one as a draft. Then book the drafts, but stop before that last click."
+approve = true
+max = 420
+story = ["*ask", "*open:open /", "*form:4.5:tallybook#1", "form:3.5:tallybook#2", "*approve", "sent"]
+close = [0, 0, 1200]
+menu = [20, 62, 620]

@@ -9,7 +9,7 @@ One run gives the day and the night, the computer and the phone: six cameras wat
 what the day page got. The demo site says when a page opens, when a box is filled in and when something is sent (/_ev), so no moment is looked for by
 hand. Out: assets/<job>-{day,night}(-tall).mp4 and .webp, menu picture, films.json (where each chapter starts).
 """
-import argparse, asyncio, base64, glob, json, os, re, subprocess, sys, time, tomllib
+import argparse, asyncio, base64, collections, glob, json, os, re, subprocess, sys, time, tomllib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
@@ -44,7 +44,7 @@ class Take:
         self.dir.mkdir(parents=True, exist_ok=True)
         for f in self.dir.glob("*.*"):
             f.unlink()
-        self.track, self.answers, self.count = [], asyncio.Queue(), {}
+        self.track, self.answers, self.count = [], collections.defaultdict(asyncio.Queue), {}
 
     def now(self): return round(time.time() - self.t0, 3)
 
@@ -74,16 +74,14 @@ class Take:
         if q.method in ("POST", "PUT", "DELETE", "PATCH") and "/api/" in q.url:
             try: body = await r.body()
             except Exception: body = b""
-            await self.answers.put((q.method, q.url.split("?")[0], r.status, r.headers, body))
+            await self.answers[q.method, q.url.split("?")[0]].put((r.status, r.headers, body))
 
     async def echo(self, route):
         q = route.request
-        if q.method not in ("POST", "PUT", "DELETE", "PATCH"):
+        if q.method not in ("POST", "PUT", "DELETE", "PATCH") or "/api/uploads" in q.url:   # its own copy of the files, which no task uses
             return await route.continue_()
-        for _ in range(60):
-            m = await asyncio.wait_for(self.answers.get(), 30)
-            if (m[0], m[1]) == (q.method, q.url.split("?")[0]):
-                return await route.fulfill(status=m[2], headers={"content-type": m[3].get("content-type", "application/json")}, body=m[4])
+        code, heads, body = await asyncio.wait_for(self.answers[q.method, q.url.split("?")[0]].get(), 30)
+        await route.fulfill(status=code, headers={"content-type": heads.get("content-type", "application/json")}, body=body)
 
     async def press(self, s, loc, what):
         b = await loc.bounding_box()
@@ -232,7 +230,7 @@ class Take:
                 ok = True
             except Exception as e:
                 self.log("FAIL", why=repr(e)[:300])
-                await self.pc["day"].screenshot(path=self.dir / "fail.png")
+                await asyncio.gather(*[self.pc[s].screenshot(path=self.dir / f"fail-{s}.png") for s in LIGHTS])
                 print(j["name"], "FAIL", repr(e)[:200], flush=True)
             finally:
                 if eyes: eyes.cancel()
@@ -251,7 +249,9 @@ class Take:
 
 
 def take(name):
-    for n in (1, 2, 3):
+    for n in range(int(os.environ.get('TRIES', 3))):
+        for h in job(name)["site"].split("|"):
+            subprocess.run(["podman", "exec", "browsiefilm_site", "python3", "-c", f"import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1/_reset',b'',{{'Host':'{h}.example'}}))"], capture_output=True)
         if asyncio.run(Take(job(name)).run()):
             return True
     return False

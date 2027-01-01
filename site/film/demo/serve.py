@@ -67,6 +67,10 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         b = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode(errors="replace")
         p = urlparse(self.path).path
+        if p == "/_reset":   # before each take: a site keeps nothing of the one before
+            s = self.site()
+            getattr(s, "reset", lambda: None)()
+            return self.out("", code=204)
         if p == "/_ev":
             self.say(b[:80])
             return self.out("", code=204)

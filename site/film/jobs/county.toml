@@ -1,0 +1,6 @@
+site = "junipercounty"
+goal = "Read the 12 property records of Larkspur Lane on junipercounty.example, no need to sign in. Keep the owners who live in another state and bought over 15 years ago. No companies. Say why the others are out, and draft a short letter to the first one."
+max = 300
+must = ["14 Larkspur", "22 Larkspur", "40 Larkspur", "53 Larkspur", "Dear"]
+story = ["*ask", "*open:open /", "swarm", "*answer", "*foot"]
+menu = [20, 128, 540]

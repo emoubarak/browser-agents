@@ -16,6 +16,9 @@ USES = [
     ("fsbo-leads", "FSBO leads", "Owners first, dealers out.", "fsbo"),
     ("competitor-price-monitoring", "Competitor prices", "Every rival next to you.", "prices"),
     ("ai-apartment-finder", "Apartment hunting", "The real rent, fees included.", "homes"),
+    ("crosslisting-app", "Crosslisting", "One photo, every shop.", "sell"),
+    ("automate-data-entry", "Data entry", "Papers in, forms filled in.", "bills"),
+    ("find-off-market-properties", "Off-market homes", "Public records, read for you.", "county"),
 ]
 LINKS = [("#how", "How it works"), ("#setup", "For organizations"), ("https://usebrowsie.pages.dev/", "Docs"),
          ("https://github.com/mahdidaemon/browsie", "GitHub")]

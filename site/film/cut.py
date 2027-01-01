@@ -114,7 +114,10 @@ def scenes(r, kind):
                 shots.append(["ph", t, t + 1.8, 2.1, {"rect": [0, 40 if files else 0, 390]}])
         elif name == "open":      # from the app into the page it is on, until this page of the site is lit
             t, d = r.lit(r.moment(arg, after=r.t("watch") - 8))
+            end = t + d - .08
             t = max(t, r.t("watch") + 1.6)
+            d = end - t
+            if d < 1.2: t, d = end + .1, .4     # lit for a moment only: its last instants, slowed down (the picture comes and dims half a second after the page says so)
             if wide: m = t + min(d / 2, .6); shots += [["pc", t + .1, m, 1.1, {"zoom": 1, "fade": .3}], ["lv", m, t + min(d, 2), 1.5, {}]]   # never before the page is there: an empty pane tells nothing
             else: shots.append(["lv", t, t + min(d, 1.6), 1.7, {"fade": .3, "follow": 1}])
             last = t
@@ -137,13 +140,21 @@ def scenes(r, kind):
             shots.append(["lv", t, t + min(d, 2.4), 2.7, {"fade": .3, **(o if wide else stack)}])
             last = t
         elif name == "form":      # a form fills in: from its first box to the last, then a look at it
-            a, b = r.moment("typed.*|photos", after=r.t("watch")) - .5, r.moment("typed.*", -1, after=r.t("watch")) + .7
+            arg, _, h = arg.partition(":")   # form:6, or form:6:threadly when several sites have one; form:6:tallybook#2 for its second form
+            h, _, k = h.partition("#")
+            L = [e for e in r.site if h in e["host"] and e["t"] > r.t("watch")]
+            if k: cuts = [0] + [e["t"] for e in L if e["k"].startswith("sent")] + [1e9]; L = [e for e in L if cuts[int(k) - 1] < e["t"] < cuts[int(k)]]
+            L = [e["t"] for e in L if re.match("typed|photos", e["k"])]
+            a, b = L[0] - .5, L[-1] + .7
             shots += [["lv", a, b, float(arg or 6), {"fade": .3, **({} if wide else stack)}], ["lv", b, b + .6, 2.1, {"rect": [0, 0, 1200], "to": r.j.get("close", [520, 20, 680])} if wide else stack]]
         elif name == "answer":
             a = r.at("answer", cam="pc" if wide else "ph")
             t = r.t("read") + .8
             if wide: shots.append(["pc", t, t + 3.6, 3.8, {"rect": [a["x"] - 34, max(0, a["y"] - 16), 860], "fade": .35}])
             else: shots.append(["ph", t, t + 4, 4, {"rect": [0, max(0, a["y"] - 60), 390], "fade": .35}])
+        elif name == "foot":      # the end of the answer: its last lines and the table it can be taken away in, as the page shows it before it is read from the top
+            t = r.t("read") - .5
+            shots.append(["pc", t, t + .6, 3, {"rect": [230, 96, 820] if wide else [252, 62, 430], "fade": .35}])
         elif name == "follow":
             a, b, c = r.t("type", -1), r.t("typed", -1), [e for e in r.ev if e["k"] == "tap" and e["what"] == "send" and e["s"] == r.s][-1]["t"]
             if wide: shots.append(["pc", a + .1, c + .25, 2.6, {"rect": [215, 222, 820], "fade": .2}])

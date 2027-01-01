@@ -1,0 +1,7 @@
+site = "threadly|bidbarn|cornerlot"
+files = ["files/jacket-1.webp", "files/jacket-2.webp", "files/jacket-3.webp"]
+goal = "Sell this jacket on threadly.example, bidbarn.example and cornerlot.example, I am signed in. Rust corduroy, men's M, worn twice, no flaws, $58. Save a draft on all three, then open the one on threadly.example and stop before you publish it."
+approve = true
+max = 480
+story = ["*ask", "*open:open /", "form:4:threadly", "*form:3.5:bidbarn", "form:3.5:cornerlot", "*approve", "sent"]
+menu = [20, 128, 540]

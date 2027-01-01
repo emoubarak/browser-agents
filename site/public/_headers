@@ -25,3 +25,9 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /ai-apartment-finder
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/crosslisting-app
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/automate-data-entry
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/find-off-market-properties
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
