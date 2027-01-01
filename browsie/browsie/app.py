@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.background import BackgroundTask
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import connected, db, egress, given, human, outputs, passwords, remote, schedule, service, signin
 from .runtime import WORKSPACES
@@ -1020,16 +1020,24 @@ def get_plus():
 
 class PlusWish(BaseModel):
     action: str
+    value: str = Field("", max_length=200)   # recover: the code of another computer, or the key of the purchase
 
 
 @app.put("/api/plus", status_code=202)
 def put_plus(body: PlusWish):
     from . import plus
     try:
-        plus.add_wish(DATA, body.action)
+        plus.add_wish(DATA, body.action, body.value)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     return {"pending": True}
+
+
+@app.post("/api/plus/code")
+def take_plus_code():
+    """The code, for another computer: the host leaves it after the wish « code », and it is given once."""
+    from . import plus
+    return {"code": plus.take_code(DATA)}
 
 
 @app.get("/api/harnesses")
@@ -1099,8 +1107,7 @@ def get_settings():
         c.close()
     known = (meta.get("settings") or {}).get("value") or {}
     keys = set(settings.keys_for(local_only()))
-    if not ((meta.get("plus") or {}).get("value") or {}).get("offered"):
-        keys.discard("BROWSIE_PLUS_KEY")
+    keys.discard("BROWSIE_PLUS_KEY")   # the card « AI included » has it
     from .orchestrator import HARNESSES
     harnesses = [h for h in HARNESSES if h == "pi" or not local_only()]
     # the reader of plain-words tasks: a list for its harness, suggestions for its model (any id stays allowed)

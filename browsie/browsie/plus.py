@@ -22,7 +22,8 @@ KEY = "plus"                       # the « Run with » entry
 VAR = "BROWSIE_PLUS_KEY"
 CODE_RX = re.compile(r"brw_[A-Za-z0-9]{32}")
 WISH = "plus.wish.json"
-ACTIONS = ("trial", "plus", "topup", "portal", "refresh", "look")   # look: the host's own, after a run or every EVERY
+SHOWN = "plus.code"                # the code on its way to the page that asked to see it: read once, then gone
+ACTIONS = ("trial", "plus", "topup", "refresh", "recover", "code", "look")   # look: the host's own, after a run or every EVERY
 EVERY = 300                        # s between two looks at what is left
 ENTRY = {"label": "AI included", "harness": "opencode", "opencode": "browsie/browsie", "provider": "browsie",
          "model": "browsie", "plus": True}
@@ -73,16 +74,41 @@ def opencode_env(env: dict) -> dict:
     return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False), "OPENCODE_CONFIG_DIR": str(own)}
 
 
+def why(output: str) -> str:
+    """The server's own words when it stopped a run: opencode prints them last, after everything the run did."""
+    said = re.findall(r"^Error: (.+)$", re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", output), re.M)
+    return said[-1].strip()[:300] if said else ""
+
+
 # ---- the page's side: a wish ------------------------------------------------------------------------------------------
 
-def add_wish(data: Path, action: str) -> None:
+def _private(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def add_wish(data: Path, action: str, value: str = "") -> None:
     if action not in ACTIONS:
         raise ValueError("unknown action")
     if action == "look" and (data / WISH).exists():   # never in place of what the person asked
         return
-    tmp = data / f".{WISH}.{os.getpid()}.{threading.get_ident()}"
-    tmp.write_text(json.dumps({"action": action, "at": time.time()}))
-    os.replace(tmp, data / WISH)
+    value = value.strip()
+    if action == "recover" and not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", value):
+        raise ValueError("Paste the whole code or key.")
+    _private(data / WISH, json.dumps({"action": action, "value": value, "at": time.time()}))
+
+
+def take_code(data: Path) -> str:
+    """The code the host left for the page, once."""
+    try:
+        return (data / SHOWN).read_text()
+    except OSError:
+        return ""
+    finally:
+        (data / SHOWN).unlink(missing_ok=True)
 
 
 # ---- the host's side --------------------------------------------------------------------------------------------------
@@ -91,10 +117,10 @@ class Refused(RuntimeError):
     """What the server said, in words for the page."""
 
 
-def ask(method: str, path: str, body: dict | None = None, timeout: float = 15) -> dict:
+def ask(method: str, path: str, body: dict | None = None, timeout: float = 15, key: str = "") -> dict:
     headers = {"Content-Type": "application/json", "User-Agent": "browsie"}
-    if code():
-        headers["Authorization"] = f"Bearer {code()}"
+    if key := key or code():
+        headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(url() + path, json.dumps(body or {}).encode() if method != "GET" else None, headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -163,25 +189,32 @@ def _say(**changes) -> None:
         con.close()
 
 
-def work(action: str, data: Path = DATA) -> None:
-    """One wish, or a look at what is left (`refresh`). What the page reads is the meta row « plus »."""
+def work(action: str, data: Path = DATA, value: str = "") -> None:
+    """One wish, or a look at what is left. What the page reads is the meta row « plus »: never the code."""
     from . import engines, settings
-    shown = {"offered": True, "busy": "", "error": ""}
+    shown = {"offered": True, "busy": "", "error": "", "purchases": f"{url()}/purchases"}
     try:
-        if action == "trial":
+        if action in ("trial", "recover"):
             _say(offered=True, busy="Getting the AI ready...", error="", link=None)
             ensure_opencode()
-            if not code():
-                got = ask("POST", "/v1/trial")
+            if action == "recover" or not code():
+                if action == "trial":
+                    got = ask("POST", "/v1/trial")
+                elif CODE_RX.fullmatch(value):   # the code of another computer: both share what is left
+                    got = {**ask("GET", "/v1/me", key=value), "key": value}
+                else:                            # the key of the purchase: a new code, and the old one stops
+                    got = ask("POST", "/v1/recover", {"key": value})
                 if not CODE_RX.fullmatch(str(got.get("key"))):
                     raise Refused("Browsie's server gave no code. Try again in a moment.")
                 shown["account"] = {k: v for k, v in got.items() if k != "key"}
                 _say(**shown)   # before the code is written: this process then starts again on it
                 settings.add_wish(data, {VAR: got["key"]})   # into .env, like any other key
             engines.add_wish(data, {"use": {"run": KEY}})
-        elif action in ("plus", "topup", "portal"):
+        elif action == "code":
+            _private(data / SHOWN, code())
+        elif action in ("plus", "topup"):
             _say(offered=True, busy="Opening the page...", error="", link=None)
-            got = ask("POST", "/v1/portal") if action == "portal" else ask("POST", "/v1/checkout", {"product": action})
+            got = ask("POST", "/v1/checkout", {"product": action})
             if not str(got.get("url", "")).startswith("https://"):
                 raise Refused("The page did not open. Try again in a moment.")
             shown["link"] = {"url": got["url"], "at": time.time()}
@@ -206,9 +239,10 @@ def tick(data: Path = DATA) -> None:
         return
     if _worker and _worker.is_alive():
         return
-    action, wish = "", data / WISH
+    action, value, wish = "", "", data / WISH
     with contextlib.suppress(OSError, ValueError):
-        action = json.loads(wish.read_text()).get("action", "")
+        asked = json.loads(wish.read_text())
+        action, value = asked.get("action", ""), str(asked.get("value") or "")
     wish.unlink(missing_ok=True)
     if action not in ACTIONS:
         if time.monotonic() - _last < EVERY:
@@ -217,5 +251,5 @@ def tick(data: Path = DATA) -> None:
     if _last == float("-inf") and action == "look":
         _say(offered=True, busy="")   # a restart in the middle of something: the page does not wait for it forever
     _last = time.monotonic()
-    _worker = threading.Thread(target=work, args=(action, data), daemon=True)
+    _worker = threading.Thread(target=work, args=(action, data, value), daemon=True)
     _worker.start()

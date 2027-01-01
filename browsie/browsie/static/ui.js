@@ -2020,6 +2020,8 @@ function renderInboxCard(t) {
     ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} ${t.status === "login" ? "Sign in" : "Take over"}</a>`
     : eff.waiting
       ? `<button type="button" class="btn pri sm" data-open-thread="${t.id}">See the result</button>`
+      : eff.failed && plusUsedUp(t)
+        ? plusWayOut()
       : canLaunchTask(t, eff)
         ? `<button type="button" class="btn ${eff.failed || eff.paused ? "pri" : "subtle"} sm" data-task-launch="${t.id}">${icon("play", "sm")} ${eff.failed ? "Retry" : eff.key === "paused" ? "Resume" : "Run now"}</button>`
         : eff.running
@@ -2539,11 +2541,11 @@ function renderAiNote() {
           ? `Found on this computer: ${esc(found.map((f) => `${f.name} (${f.model})`).join(", "))}.`
           : plus ? `No AI found on this computer. Try the one included: free, no account, no card. ${PLUS_PRIVACY}`
           : `It uses one you already have, and found none on this computer. Install ${link(AI_LINKS.claude)} or ${link(AI_LINKS.opencode)} and sign in to it once: it shows up here.${state.configData?.wsl ? " On Windows, install it inside Linux: open Ubuntu from the Start menu." : state.configData?.mac ? " On a Mac, install it inside Browsie's own Linux: run ~/.browsie/linux in Terminal." : ""}`}</span>
-        ${plus && (state.plus.busy || state.plus.error) ? `<span role="status">${esc(state.plus.busy || state.plus.error)}</span>` : found.length || !plus ? `<span>${SMALL_IS_ENOUGH}</span>` : ""}
+        ${plus && (state.plus.busy || state.plus.error) ? `<span role="status">${esc(state.plus.busy || state.plus.error)}</span>` : found.length && plus ? `<span>The AI included is a free try. ${PLUS_PRIVACY}</span>` : plus ? "" : `<span>${SMALL_IS_ENOUGH}</span>`}
       </div>
       <div class="hc-acts">
         ${found.slice(0, 2).map((f, i) => `<button type="button" class="btn ${i ? "subtle" : "pri"} sm" data-use-ai="${esc(f.key)}"${busy ? " disabled" : ""}>Use ${esc(f.name)}</button>`).join("")}
-        ${plus ? `<button type="button" class="btn ${found.length ? "subtle" : "pri"} sm" data-plus="trial"${busy ? " disabled" : ""}>Use the AI included</button>` : ""}
+        ${plus ? `<button type="button" class="btn ${found.length ? "subtle" : "pri"} sm" data-incl="trial"${busy ? " disabled" : ""}>Use the AI included</button>` : ""}
         <button type="button" class="btn ghost sm" data-ai-settings>Other choices</button>
       </div>
     </div>
@@ -2993,7 +2995,7 @@ function renderThreadScreen() {
             <p class="takeover-say">It stopped with an error.</p>
             ${errReason ? `<div class="error-reason">${esc(errReason)}</div>` : `<div class="hc-detail">The steps above show how far it went.</div>`}
             <div class="hc-acts">
-              ${plusUsedUp(t) ? `<button type="button" class="btn pri sm" data-plus-open>${state.plus.account.plan === "plus" ? "Top up" : "Subscribe or top up"}</button>` : ""}
+              ${plusUsedUp(t) ? plusWayOut() : ""}
               <button type="button" class="btn ${plusUsedUp(t) ? "subtle" : "pri"} sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button>
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
             </div>
@@ -4492,13 +4494,13 @@ const PLUS_PRIVACY = "Your task and the pages it reads go through Browsie's serv
 const plusBusy = () => Boolean(state.plus?.pending || state.plus?.busy);
 
 // The host asks the server: wait for its word. A page to open gets its tab at the click, or the browser blocks it.
-async function plusDo(action) {
-  const tab = ["plus", "topup", "portal"].includes(action) ? window.open("about:blank", "_blank") : null;
+async function plusDo(action, value = "") {
+  const pays = action === "plus" || action === "topup", tab = pays ? window.open("about:blank", "_blank") : null;
   const asked = Date.now() / 1000;
   state.plus = { ...(state.plus || {}), pending: true, error: "" };
   render();
   try {
-    await apiCall("PUT", "/api/plus", { action });
+    await apiCall("PUT", "/api/plus", { action, value });
     for (let i = 0; i < 600 && plusBusy(); i++) {
       await new Promise((r) => setTimeout(r, 500));
       const was = state.plus?.busy;
@@ -4507,16 +4509,27 @@ async function plusDo(action) {
     }
   } catch (err) { state.plus = { ...(state.plus || {}), pending: false, error: err.message }; }
   const link = state.plus?.link;
-  if (link && link.at > asked - 60 && !state.plus.error && ["plus", "topup", "portal"].includes(action)) {
-    state.plusPaying = true;   // back on this page: what was bought is looked at again
+  if (pays && link && link.at > asked - 60 && !state.plus.error) {
+    plusAway();
     if (tab) { tab.opener = null; tab.location = link.url; }
   } else tab?.close();
   render();
   return !state.plus?.error;
 }
 
-async function startPlus() {
-  if (!await plusDo("trial")) return false;
+// Gone to the payment company: each time this page is back in front, look again, until something changed or an hour has passed.
+const plusHas = () => { const a = state.plus?.account || {}; return [a.plan, a.extra, a.ends_at].join(); };
+function plusAway() { state.plusPaying = { until: Date.now() + 3600e3, had: plusHas() }; }
+window.addEventListener("focus", async () => {
+  const p = state.plusPaying;
+  if (!p || plusBusy()) return;
+  if (Date.now() > p.until) { state.plusPaying = null; return; }
+  await plusDo("refresh").catch(() => {});
+  if (plusHas() !== p.had) state.plusPaying = null;
+});
+
+async function startPlus(action = "trial", value = "") {
+  if (!await plusDo(action, value)) return false;
   for (let i = 0; i < 40 && !(state.configData?.use?.run === "plus" && state.engines.some((e) => e.key === "plus")); i++) {
     await new Promise((r) => setTimeout(r, 500));   // the host writes the code and starts again on it
     await refreshConfig(false).catch(() => {});
@@ -4528,7 +4541,12 @@ async function startPlus() {
 }
 
 // A task stopped because nothing is left of the AI included: the way out is in Settings, not in « Retry »
-const plusUsedUp = (t) => { const a = state.plus?.account; return Boolean(t.launch_engine === "plus" && a && !a.left_percent && !a.extra); };
+// (a long page can be refused with a few percent left: then the words of the error say it)
+const plusUsedUp = (t) => {
+  const a = state.plus?.account;
+  return Boolean(t.launch_engine === "plus" && a && !a.extra && (!a.left_percent || (a.left_percent < 10 && /AI included is used up/.test(t.launch_error || ""))));
+};
+const plusWayOut = () => `<button type="button" class="btn pri sm" data-incl-open>${state.plus.account.plan === "plus" ? "Top up" : "Subscribe or top up"}</button>`;
 
 function plusLeft(a) {
   if (a.plan === "ended" || (!a.left_percent && a.plan === "trial")) return a.extra ? "You are using your top-up." : "Nothing left.";
@@ -4538,35 +4556,51 @@ function plusLeft(a) {
   return `${left} this month. ${a.ends_at ? `It stops on ${day(a.ends_at)}.` : `Full again on ${day(a.renews_at)}.`}`;
 }
 
+// The same subscription on another computer, or found again after this one was lost
+function renderPlusMore(a, off) {
+  const p = state.plus, open = state.plusMore, mine = a && (a.plan === "plus" || a.extra);
+  const buys = p.purchases ? `<a href="${esc(p.purchases)}" target="_blank" rel="noopener">your purchases</a>` : "your purchases";
+  const line = (title, help, ctrl) => `<div class="set-row"><div class="set-row-info"><div class="set-row-lbl">${title}</div><div class="set-row-help">${help}</div></div><div class="set-row-ctrl">${ctrl}</div></div>`;
+  const ask = (what, label) => `<button type="button" class="btn ghost sm" data-incl-more="${what}"${off}>${label}</button>`;
+  return `${open === "share" && state.plusCode
+    ? line("Your code", "Paste it in Browsie on your other computer, in this same place. Both share what is left. Keep it to yourself.",
+      `<input class="set-input" id="plus-code" readonly value="${esc(state.plusCode)}" aria-label="Your code"><button type="button" class="btn subtle sm" data-incl-copy>Copy</button>`)
+    : open === "have"
+      ? line("Your code, or your purchase key", `The code is in Browsie on your other computer. Lost it? The key is in ${buys}, opened with the email you paid with. It gives you a new code, and the old one stops.`,
+        `<input class="set-input" id="plus-value" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Your code, or your purchase key" value="${esc(state.plusValue || "")}"><button type="button" class="btn pri sm" data-incl-use${off}>Use it</button>`)
+      : ""}
+    <div class="plus-acts">${mine && open !== "share" ? ask("share", "Use it on another computer") : ""}${open !== "have" ? ask("have", mine ? "Use another code" : "Already subscribed?") : ""}${open ? ask("", "Close") : ""}</div>`;
+}
+
 function renderPlusCard() {
   const p = state.plus;
   if (!p?.offered) return "";
   const a = p.account, busy = plusBusy(), prices = a?.prices || {}, off = busy ? " disabled" : "";
   const empty = a && !a.left_percent && !a.extra, paid = a?.plan === "plus";
-  const btn = (act, label, kind) => `<button type="button" class="btn ${kind} sm" data-plus="${act}"${off}>${label}</button>`;
+  const btn = (act, label, kind) => `<button type="button" class="btn ${kind} sm" data-incl="${act}"${off}>${label}</button>`;
+  const topup = btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle");
   return `
     <section class="set-card" id="ai-included">
       <div class="set-card-head">
         <div><h2>AI included</h2><p>For when you have no AI of your own. ${PLUS_PRIVACY}</p></div>
-        ${a ? `<span class="state-chip ${empty ? "warn" : "ok"}">${empty ? "Used up" : paid ? "Subscribed" : "Free try"}</span>` : ""}
+        ${a ? `<span class="state-chip ${empty ? "warn" : "ok"}">${empty ? "Used up" : paid ? "Subscribed" : a.extra ? "Top-up" : "Free try"}</span>` : ""}
       </div>
       <div class="set-row">
         <div class="set-row-info">
           <div class="set-row-lbl" role="status">${esc(p.busy || (a ? plusLeft(a) : "Try it free, with no account and no card."))}</div>
           ${a ? `<div class="plus-bar" role="img" aria-label="${a.left_percent}% left"><i style="width:${a.left_percent}%"></i></div>` : ""}
+          ${a?.topup_percent ? `<div class="set-row-help">A top-up adds ${a.topup_percent}% of a subscription month, and stays until you use it.</div>` : ""}
           ${p.error ? `<div class="set-row-help bad" role="alert">${esc(p.error)}</div>` : ""}
-          ${p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<div class="set-row-help">The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</div>` : ""}
+          ${state.plusPaying && p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<div class="set-row-help">The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</div>` : ""}
         </div>
         <div class="set-row-ctrl plus-acts">
-          ${!a ? btn("trial", "Try it", "pri")
-            : paid ? `${btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle")}${btn("portal", "Manage", "ghost")}`
-            : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle")}`}
+          ${!a ? btn("trial", "Try it", "pri") : paid ? topup : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${topup}`}
+          ${paid && p.purchases ? `<a class="btn ghost sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Invoices and cancellation</a>` : ""}
         </div>
       </div>
+      ${renderPlusMore(a, off)}
     </section>`;
 }
-
-window.addEventListener("focus", () => { if (state.plusPaying && !plusBusy()) { state.plusPaying = false; plusDo("refresh").catch(() => {}); } });
 
 function sampleTask() {
   return [...state.activeTasks, ...state.inboxPreview].find((t) => t.launch_engine === "sample") || null;
@@ -5075,7 +5109,24 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-sign-in]").forEach((b) => b.addEventListener("click", () => openReconnect(b.dataset.signIn, b.dataset.site, { screen: state.screen, agent: null })));
   stage.querySelectorAll("[data-sample]").forEach((b) => b.addEventListener("click", startSample));
   stage.querySelectorAll("[data-go-new]").forEach((b) => b.addEventListener("click", () => openNewTask()));
-  stage.querySelectorAll("[data-plus-open]").forEach((b) => b.addEventListener("click", async () => {
+  stage.querySelectorAll("[data-incl-more]").forEach((b) => b.addEventListener("click", async () => {
+    state.plusMore = b.dataset.inclMore;
+    state.plusCode = state.plusValue = "";
+    if (state.plusMore === "share" && await plusDo("code")) state.plusCode = (await apiCall("POST", "/api/plus/code", {}).catch(() => ({}))).code || "";
+    render();
+    $(state.plusMore === "share" ? "#plus-code" : "#plus-value")?.focus();
+  }));
+  stage.querySelector("#plus-value")?.addEventListener("input", (e) => { state.plusValue = e.target.value; });
+  stage.querySelector("#plus-value")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("[data-incl-use]")?.click(); } });
+  stage.querySelector("[data-incl-use]")?.addEventListener("click", async () => {
+    if (!await startPlus("recover", state.plusValue || "")) return;
+    state.plusMore = state.plusValue = "";
+    render();
+    toast("This computer uses your subscription");
+  });
+  stage.querySelector("[data-incl-copy]")?.addEventListener("click", () => { navigator.clipboard?.writeText(state.plusCode).catch(() => {}); $("#plus-code")?.select(); toast("Copied to clipboard"); });
+  stage.querySelector("[data-incl-away]")?.addEventListener("click", plusAway);
+  stage.querySelectorAll("[data-incl-open]").forEach((b) => b.addEventListener("click", async () => {
     await navigateTo("settings");
     $("#ai-included")?.scrollIntoView({ block: "center" });
   }));
@@ -5089,8 +5140,8 @@ function bindStageEvents() {
       if (send) $("#composer-form", $("#stage"))?.requestSubmit();
     } catch (err) { toast(err.message); }
   }));
-  stage.querySelectorAll("[data-plus]").forEach((b) => b.addEventListener("click", async () => {
-    if (b.dataset.plus !== "trial") { await plusDo(b.dataset.plus); return; }
+  stage.querySelectorAll("[data-incl]").forEach((b) => b.addEventListener("click", async () => {
+    if (b.dataset.incl !== "trial") { await plusDo(b.dataset.incl); return; }
     const send = state.askAi && state.composer.text.trim();
     if (!await startPlus()) return;
     state.askAi = false;

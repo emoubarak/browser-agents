@@ -6,6 +6,7 @@ import json
 import tarfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -75,8 +76,7 @@ def test_the_button_gives_a_code_and_makes_it_the_default(server, tmp_path):
     plus.work("trial", tmp_path)
     assert said()["account"] == ACCOUNT and said()["busy"] == "" and said()["error"] == ""
     assert CODE not in json.dumps(said())   # the page never gets the code
-    wishes = "".join(p.read_text() for p in tmp_path.glob("*.json"))
-    assert CODE in wishes and '"run": "plus"' in wishes
+    assert CODE in _wishes(tmp_path) and '"run": "plus"' in _wishes(tmp_path)
 
 
 def test_a_second_click_keeps_the_code_it_has(monkeypatch, server, tmp_path):
@@ -120,6 +120,53 @@ def test_what_is_left_is_read_again(monkeypatch, server, tmp_path):
     assert said()["account"]["plan"] == "plus" and said()["link"] is None
 
 
+def _wishes(d):
+    return "".join(p.read_text() for p in d.glob("*.json"))
+
+
+def test_the_code_of_another_computer_is_checked_then_kept(server, tmp_path):
+    server.answers["/v1/me"] = (200, {**ACCOUNT, "plan": "plus"})
+    plus.work("recover", tmp_path, CODE)
+    assert server.asked == [("GET", "/v1/me", f"Bearer {CODE}", {})]
+    assert said()["account"]["plan"] == "plus" and CODE in _wishes(tmp_path) and CODE not in json.dumps(said())
+
+
+def test_a_lost_code_comes_back_from_the_purchase_key(monkeypatch, server, tmp_path):
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", "brw_" + "0" * 32)   # the one of a free try made in between: replaced
+    server.answers["/v1/recover"] = (200, {"key": CODE, **ACCOUNT, "plan": "plus"})
+    plus.work("recover", tmp_path, "BROWSIE-1111-2222")
+    assert server.asked[0][1] == "/v1/recover" and server.asked[0][3] == {"key": "BROWSIE-1111-2222"}
+    assert CODE in _wishes(tmp_path) and said()["purchases"].endswith("/purchases")
+
+
+def test_a_wrong_key_keeps_the_code_in_place(server, tmp_path):
+    server.answers["/v1/recover"] = (404, {"error": {"message": "This purchase key is not active."}})
+    plus.work("recover", tmp_path, "BROWSIE-9999-9999")
+    assert said()["error"] == "This purchase key is not active." and not list(tmp_path.glob("*.json"))
+
+
+@pytest.mark.parametrize("value", ["", "abc", "a b c d e f g h", "x" * 101, '"; rm -rf /'])
+def test_something_else_than_a_code_is_refused_at_once(tmp_path, value):
+    with pytest.raises(ValueError):
+        plus.add_wish(tmp_path, "recover", value)
+
+
+def test_the_code_is_shown_once_and_only_when_asked(monkeypatch, server, tmp_path):
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)
+    monkeypatch.setattr(app, "DATA", tmp_path)
+    assert app.take_plus_code() == {"code": ""}
+    plus.work("code", tmp_path)
+    assert (tmp_path / plus.SHOWN).stat().st_mode & 0o077 == 0   # nobody else on this computer
+    assert app.take_plus_code() == {"code": CODE} and app.take_plus_code() == {"code": ""}
+    assert CODE not in json.dumps(said()) and CODE not in json.dumps(app.get_settings())
+
+
+def test_the_buttons_of_the_card_are_not_the_plus_of_the_box():
+    """`data-plus` is the « + » of the request box: the card once had the same name, and « + » sent an empty wish."""
+    ui = (Path(app.__file__).parent / "static" / "ui.js").read_text()
+    assert 'data-plus="' not in ui and "b.dataset.plus " not in ui
+
+
 def test_a_look_never_takes_the_place_of_a_click(tmp_path):
     plus.add_wish(tmp_path, "topup")
     plus.add_wish(tmp_path, "look")
@@ -161,6 +208,11 @@ def test_the_agent_gets_the_address_but_never_the_code_in_clear(monkeypatch, ser
     assert conf["permission"] == {"edit": "deny"} and set(conf["providers"]) == {"x", "browsie"}   # the guard stays
     assert CODE not in env["OPENCODE_CONFIG_CONTENT"]
     assert env["OPENCODE_CONFIG_DIR"].startswith(str(tmp_path))
+
+
+def test_a_run_that_used_up_the_rest_says_so():
+    out = 'Opening it.\n$ bin/admin read 3 https://example.com\n{"text": "Error: not this one"}\n\x1b[91mError: \x1b[0mThe AI included is used up. Subscribe.\n'
+    assert plus.why(out) == "The AI included is used up. Subscribe." and plus.why("all good") == ""
 
 
 def test_the_code_is_checked_before_it_is_saved():

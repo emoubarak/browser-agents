@@ -60,6 +60,7 @@ WITHOUT = {   # what the phone does without, and why
     "POST /api/uploads": "handing files to a task: done in the app, on the phone too (its picker opens the gallery or the camera)",
     "DELETE /api/uploads/{uid}": "taking off a file before it is sent: same box of the app",
     "PUT /api/plus": "starting, paying or stopping the AI included: a payment page to open, done in the app (it works on the phone too)",
+    "POST /api/plus/code": "a code that gives what is left of the AI included: never in a chat that keeps it",
     "PUT /api/config": "editing config.toml engines and default click/run models: structured form done in the back-office Settings",
 }
 

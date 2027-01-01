@@ -1977,6 +1977,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
             text = err_summary
         elif err_summary not in text:
             text = f"{text}\n{err_summary}"
+    if not ok and (engine_entry(engine) or {}).get("plus"):
+        text = plus.why(f"{out or ''}\n{err_clean}") or text   # « used up », not the last command before it
     lim = usage_limit((out or "") + ("\n" + err_clean if err_clean else ""), proc.returncode) if h in ("claude", "agy") and not (stopped or timed_out) else None
     if lim:   # the subscription's limit is not an error of the run: the task waits for the reset (_wait_for_limit)
         ok = True

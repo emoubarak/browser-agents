@@ -96,12 +96,15 @@ without it, and a local-only instance never shows it.
 - "Use the AI included" on the first screen asks that server for a code (`BROWSIE_PLUS_KEY`, kept in `.env` like any
   other key), puts OpenCode on the computer when it has none (one version, its SHA-256 checked before it is opened) and
   makes `plus` the default of "Run with". No account, no card.
-- The code says what is left, in percent, in Settings. Subscribing, topping up and cancelling happen on the payment
-  company's page, never here. With nothing left the task stops and says so; your own AI keeps working.
+- Settings say what is left, in percent. Subscribing, topping up and cancelling happen on the payment company's page,
+  never here. With nothing left the task stops and says so; your own AI keeps working.
+- "Use it on another computer" shows the code, to paste in the same place there: both share what is left. A computer
+  lost, or a code someone else has: the key of the purchase, found on the payment company's page with the email that
+  paid, gives a new code, and the old one stops.
 - The same code answers the small questions (reading a request, picking a click, typing a text) as long as you chose no
   other model for them, and `plus@engine` names it for the autopilot.
-- What it costs you in privacy: the task and the pages it reads go through that server, then to the company that runs
-  the model (rule 4 of `policy.md`).
+- What it costs you in privacy: the task and the pages it reads go through that server, then OpenRouter, then the
+  company that runs the model, chosen among those that keep nothing (rule 4 of `policy.md`).
 - It runs with its own OpenCode settings folder (`data/plus/`): yours may allow only some providers.
 
 ## From an app that speaks MCP
