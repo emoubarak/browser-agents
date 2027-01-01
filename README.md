@@ -151,6 +151,8 @@ Another day, I asked for the median used price of every RTX card from the 30 to 
 
 It keeps a human pace: 6 to 11 seconds between two pages of a site from one address, also when it reads fifty pages at once, each from its own. On our own install, sites turned away 15 of 5,651 pages read from a home connection, with human gestures turned on (`STEALTH=1`, off by default; counted on 1 January 2027, a captcha or a block page is a refusal). That is about pages, not accounts: a site can still limit one.
 
+A read includes the text of folded sections (closed "details" and accordions), without clicking them.
+
 By default, each task runs in a throwaway copy of the browser, in its own container. Only sign-ins go back to the original: the ones you did by hand, and the ones a site renewed along the way.
 
 ## Use
