@@ -405,23 +405,49 @@ PAGE_READ = """((rx, cards, imgs, stubbed) => {
     if (unread.length) parts.push('[Folded sections, not read (open one with --click "<title>"): ' + unread.join(' | ') + ']');
     return parts.join('\\n\\n');
   };
-  const text = root ? [root.innerText, folded()].join('\\n\\n').replace(/\\n{3,}/g, '\\n\\n').trim() : '';
-  let links = null;
-  if (rx !== null) {
-    const re = rx ? new RegExp(rx) : null, seen = new Map();
-    for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
-      const u = a.href.split('#')[0];
-      if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
-      const t = a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
-      const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
-      if (cards) {
-        item.c = cardText(a);
-        const photo = cardPhoto(a);
-        if (photo) item.i = photo;
-      }
-      seen.set(u, item);
+  // a crossed-out price reads like the current one in plain text (#42): « (was …) » is written around the text of
+  // <s>, <del> and line-through elements while text and links are read, then the page's own text is put back. Never in
+  // a field the user types in.
+  const strike = () => {
+    const kept = new Map();
+    const write = (n, v) => { if (!kept.has(n)) kept.set(n, n.nodeValue); n.nodeValue = v; };
+    let last = null;   // the outermost crossed-out element met last: what it holds is marked with it
+    for (const e of document.body ? document.body.querySelectorAll('*') : []) {
+      if (last && last.contains(e)) continue;
+      if (!e.matches('s,del') && !getComputedStyle(e).textDecorationLine.includes('line-through')) continue;
+      last = e;
+      const nodes = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode())
+        if (n.nodeValue.trim() && !n.parentElement.closest('style,script,noscript,template,textarea,[contenteditable]:not([contenteditable=false])')) nodes.push(n);
+      if (!nodes.length) continue;
+      const first = nodes[0], end = nodes[nodes.length - 1];
+      write(first, ' (was ' + first.nodeValue.replace(/^\\s+/, ''));
+      write(end, end.nodeValue.replace(/\\s+$/, '') + ') ');
     }
-    links = [...seen].map(([u, item]) => ({u, ...item}));
+    return () => kept.forEach((v, n) => { n.nodeValue = v; });
+  };
+  const unstrike = strike();
+  let text = '', links = null;
+  try {
+    text = root ? [root.innerText, folded()].join('\\n\\n').replace(/\\n{3,}/g, '\\n\\n').trim() : '';
+    if (rx !== null) {
+      const re = rx ? new RegExp(rx) : null, seen = new Map();
+      for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
+        const u = a.href.split('#')[0];
+        if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
+        const t = a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
+        const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
+        if (cards) {
+          item.c = cardText(a);
+          const photo = cardPhoto(a);
+          if (photo) item.i = photo;
+        }
+        seen.set(u, item);
+      }
+      links = [...seen].map(([u, item]) => ({u, ...item}));
+    }
+  } finally {
+    unstrike();
   }
   // --images: the page's photos (an ad's gallery), not its icons: no SVG or GIF, no image under 300 px wide;
   // a gallery's next photos are often not loaded yet (lazy): their src, data-src or largest srcset entry is kept
