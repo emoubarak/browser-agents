@@ -110,7 +110,8 @@ def scenes(r, kind):
                 if files: shots.append(["pc", r.t("files") - .1, r.t("files") + .9, 1, {"rect": [242, y, 760]}])
                 shots += [["pc", a + .05, b + .1, 2.6, {"rect": [242, y, 760], "fade": .1}], ["pc", c - .3, c + .1, .6, {"rect": [242, y, 760], "fade": .1}]]
             else:
-                shots.append(["ph", r.t("task") + .8, r.t("task") + 2.6, 2.1, {"rect": [0, 40 if files else 0, 390]}])
+                t = max(r.t("task") + .8, r.t("watch") - 6)   # once it works: before that, it only says it starts
+                shots.append(["ph", t, t + 1.8, 2.1, {"rect": [0, 40 if files else 0, 390]}])
         elif name == "open":      # from the app into the page it is on, until this page of the site is lit
             t, d = r.lit(r.moment(arg, after=r.t("watch") - 8))
             t = max(t, r.t("watch") + 1.6)
