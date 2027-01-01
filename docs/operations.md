@@ -759,8 +759,10 @@ lot of ports). Lanes are picked once for the whole `admin read`, never page by p
 seconds, and the rotations only rebuild a fingerprint the hand is already building.
 
 **What is billed, and how it is kept.** The relay inside each proxied worker counts every byte up and down; the
-reconciler reads that counter every 10 minutes and adds the difference to `proxy_usage` / `proxy_usage_day` (shared DB,
-billing start 2026-12-01). Chrome's own background traffic (its on-device models `gvt1.com`, components and Safe
+reconciler reads that counter every 10 minutes, and one last time before a worker is stopped or removed (end of a task,
+cleanup, CLI), and adds the difference to `proxy_usage` / `proxy_usage_day` (shared DB, billing start 2026-12-01). A
+relay that does not answer is given up after 5 s; what a worker used since its last read is lost when it dies on its own
+(crash, reboot, `podman rm -f` by hand). Chrome's own background traffic (its on-device models `gvt1.com`, components and Safe
 Browsing updates, the sign-in pings) is **refused by the relay** and never goes through the billed IP: measured 2026-12-01,
 1,04 MB from one `gvt1` host and 433 kB from `www.gstatic.com` for three pages read — 45 % of what that worker billed.
 `admin proxy usage [DAYS]` shows the month in GB against `PROXY_BUDGET_GB`; `admin proxy sites` shows, per domain, how

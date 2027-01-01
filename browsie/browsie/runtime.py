@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -280,6 +281,46 @@ def project_filter(service: str) -> list[str]:
     """`ps` filters for one service of THIS instance: another instance (or another project) on the same engine has
     its own project label."""
     return ["--filter", f"label=com.docker.compose.service={service}", "--filter", f"label=com.docker.compose.project={PROJECT}"]
+
+
+def count_proxy_use(engine_name: str, container: str, worker: str) -> None:
+    """Add what a running worker's relay counted since its last read to the shared DB (proxy_usage, proxy_usage_day).
+    The reconciler's timer and the driver, before it stops or removes a worker, both come here. A worker that is not
+    proxied has nothing on that port. Never raises, and a relay that does not answer costs a few seconds at most."""
+    import fcntl
+    from . import db
+    try:
+        (DATA / "locks").mkdir(parents=True, exist_ok=True)
+        with open(DATA / "locks" / f"{worker}.proxy.lock", "a") as lock:
+            # read and record as one: a total read before another one was recorded would be billed twice. One lock per
+            # worker, so a removal never waits behind the relay of another one
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            os.utime(lock.fileno())   # in use: the sweep drops the lock files untouched for an hour
+            try:
+                out = subprocess.run([engine_name, "exec", container, "curl", "-s", "--max-time", "3",
+                                      "http://127.0.0.1:3128/stats"], capture_output=True, text=True, timeout=5).stdout
+                s = json.loads(out)
+                up, down, since = int(s.get("up", 0)), int(s.get("down", 0)), s.get("since", 0)
+            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, AttributeError):
+                return   # not proxied, the relay is not up yet or does not answer, or curl is not in this image
+            sh = db.shared()
+            try:
+                day = time.strftime("%Y-%m-%d")
+                prev = sh.execute("select up, down, since from proxy_usage where worker=?", (worker,)).fetchone()
+                seen = prev["up"] + prev["down"] if prev and prev["since"] == since else 0
+                total = up + down
+                delta = total - seen if total >= seen else total   # a relay that restarted counts from zero again
+                sh.execute("insert or replace into proxy_usage (worker, up, down, since, updated) values (?,?,?,?,?)",
+                           (worker, up, down, since, time.time()))
+                if delta:
+                    sh.execute("insert or replace into proxy_usage_day (day, worker, bytes) values (?,?,?)",
+                               (day, worker, ((sh.execute("select bytes from proxy_usage_day where day=? and worker=?",
+                                                          (day, worker)).fetchone() or [0])[0]) + delta))
+                sh.commit()
+            finally:
+                sh.close()
+    except (OSError, sqlite3.Error) as exc:   # the count must never keep a worker from being stopped
+        print(f"{worker}: proxy usage not recorded: {exc}", file=sys.stderr, flush=True)
 
 
 def image_knows_proxy() -> bool:
@@ -815,12 +856,20 @@ class ComposeDriver:
                               "--format", label_format("com.docker.compose.service")], capture_output=True, text=True).stdout
         return [s[len("term-"):] for s in out.split() if s.startswith("term-")]
 
+    def _count_proxy_use(self, name: str) -> None:
+        """The last read of the worker's relay counter: it goes with the container."""
+        for cid in subprocess.run([engine(), "ps", "-q", *project_filter(f"worker-{name}")],
+                                  capture_output=True, text=True).stdout.split():   # running ones: no -a
+            count_proxy_use(engine(), cid, name)
+
     def stop(self, name: str) -> None:
+        self._count_proxy_use(name)
         ids = self._ids(name)
         if ids:
             subprocess.run([engine(), "stop", *ids], capture_output=True)
 
     def remove(self, name: str, purge: bool) -> None:
+        self._count_proxy_use(name)
         ids = self._ids(name)
         if ids:
             subprocess.run([engine(), "rm", "-f", *ids], capture_output=True)
