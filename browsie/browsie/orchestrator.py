@@ -89,6 +89,8 @@ def _runner() -> tuple[str, str] | None:
     """(model, harness) of the agent that does the tasks, when it can answer one question without any tool."""
     from .launcher import engine_args, engine_entry, default_engine
     e = engine_entry(default_engine()) or {}
+    if e.get("plus"):   # the AI included: asked directly, faster than through opencode
+        return f"{default_engine()}@engine", "api"
     h = e.get("harness", "")
     if h not in ("claude", "opencode"):
         return None

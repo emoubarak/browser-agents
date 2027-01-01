@@ -88,6 +88,22 @@ It receives the skill and the task on stdin (or as `"{prompt}"`), in the instanc
 shell and files are only as safe as its own sandbox, and it reads untrusted pages. `unguarded = true` says you know;
 without it the entry is not offered. `LAUNCH_ENGINES` filters it like the others.
 
+### The AI included (Browsie Plus)
+
+For someone who has no AI at all. It is offered only where `BROWSIE_PLUS_URL` names a server; the app is complete
+without it, and a local-only instance never shows it.
+
+- "Use the AI included" on the first screen asks that server for a code (`BROWSIE_PLUS_KEY`, kept in `.env` like any
+  other key), puts OpenCode on the computer when it has none (one version, its SHA-256 checked before it is opened) and
+  makes `plus` the default of "Run with". No account, no card.
+- The code says what is left, in percent, in Settings. Subscribing, topping up and cancelling happen on the payment
+  company's page, never here. With nothing left the task stops and says so; your own AI keeps working.
+- The same code answers the small questions (reading a request, picking a click, typing a text) as long as you chose no
+  other model for them, and `plus@engine` names it for the autopilot.
+- What it costs you in privacy: the task and the pages it reads go through that server, then to the company that runs
+  the model (rule 4 of `policy.md`).
+- It runs with its own OpenCode settings folder (`data/plus/`): yours may allow only some providers.
+
 ## From an app that speaks MCP
 
 `bin/admin mcp` is an MCP server over stdio, started by the app itself. `bin/admin mcp config` prints what to paste in each one (Settings shows the

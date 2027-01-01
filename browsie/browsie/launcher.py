@@ -22,7 +22,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import db, given, logins, memory, net, passwords
+from . import db, given, logins, memory, net, passwords, plus
 from . import sample
 from .bash_guard import AGENT_DENIED
 from .runtime import CODE, DATA, HOME
@@ -202,6 +202,8 @@ def engines() -> dict:
         out[LOCAL] = loc
     for key, e in own_engines().items():
         out.setdefault(key, e)   # a built-in entry keeps its name
+    if (included := plus.entry()) and plus.KEY not in hidden:
+        out = {plus.KEY: included, **out}
     allowed = os.environ.get("LAUNCH_ENGINES")
     if allowed:
         keep = {e.strip() for e in allowed.split(",") if e.strip()}
@@ -1874,6 +1876,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         env["OPENCODE_BRIDGE"] = "0"   # the user's own hooks and MCP servers: a run may use none, and they cost 2 s at each start
         env.update(opencode_skills_env(t["identity"]))
         env.update(opencode_guard_env(tid, env, t["identity"], look))
+        if (engine_entry(engine) or {}).get("plus"):
+            env.update(plus.opencode_env(env))
         if (engine_entry(engine) or {}).get("openrouter"):
             env.update(opencode_model_env(engine_entry(engine)["openrouter"], env))
     elif h == "pi":
@@ -1945,6 +1949,9 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         sys.stderr.flush()
     err_clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", err or "").strip()
     secs = round(time.monotonic() - t0)
+    if (engine_entry(engine) or {}).get("plus"):
+        with contextlib.suppress(OSError):   # what is left of the AI included, as soon as the run has used some
+            plus.add_wish(DATA, "look")
     if h == "claude":
         try:
             res = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}

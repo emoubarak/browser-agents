@@ -238,6 +238,7 @@ const state = {
   },
 
   activeAsk: null,
+  plus: null,                   // the AI included (/api/plus): offered or not, what is left
   askAi: false,                 // a request was sent with no AI chosen: the note above the box asks for one
   composer: {
     engine: "",
@@ -1126,9 +1127,10 @@ async function refreshConfig(includeHarnesses = false) {
     getJson("/api/engines").catch(() => []),
     getJson("/api/decisions").catch(() => ({ decisions: [], default: "", openrouter: false })),
   ];
+  jobs.push(getJson("/api/plus").then((p) => { state.plus = p; }).catch(() => {}));
   const wantHar = includeHarnesses || !state.harnesses.length;
   if (wantHar) jobs.push(getJson("/api/harnesses").catch(() => []));
-  const [cfg, eng, decs, har] = await Promise.all(jobs);
+  const [cfg, eng, decs, , har] = await Promise.all(jobs);
   if (cfg) state.configData = cfg;
   if (Array.isArray(eng)) {
     state.engines = eng;
@@ -2528,18 +2530,20 @@ function renderAiNote() {
   if (!state.loaded || chosenAi()) return "";
   const found = foundAis(), link = ([name, url]) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
   if (!found.length && defaultEngine()) return "";
-  const busy = Boolean(state.configData?.pending);
+  const plus = state.plus?.offered, busy = Boolean(state.configData?.pending) || (plus && plusBusy());
   return `
     <div class="ai-note${state.askAi ? " asked" : ""}" role="status">
       <div>
         <strong>${found.length ? state.askAi ? "Which AI should do it?" : "Browsie works with an AI you already have" : state.askAi ? "Your request is kept. It needs an AI first" : "Browsie needs an AI to work"}</strong>
         <span>${found.length
           ? `Found on this computer: ${esc(found.map((f) => `${f.name} (${f.model})`).join(", "))}.`
+          : plus ? `No AI found on this computer. Try the one included: free, no account, no card. ${PLUS_PRIVACY}`
           : `It uses one you already have, and found none on this computer. Install ${link(AI_LINKS.claude)} or ${link(AI_LINKS.opencode)} and sign in to it once: it shows up here.${state.configData?.wsl ? " On Windows, install it inside Linux: open Ubuntu from the Start menu." : state.configData?.mac ? " On a Mac, install it inside Browsie's own Linux: run ~/.browsie/linux in Terminal." : ""}`}</span>
-        <span>${SMALL_IS_ENOUGH}</span>
+        ${plus && (state.plus.busy || state.plus.error) ? `<span role="status">${esc(state.plus.busy || state.plus.error)}</span>` : found.length || !plus ? `<span>${SMALL_IS_ENOUGH}</span>` : ""}
       </div>
       <div class="hc-acts">
         ${found.slice(0, 2).map((f, i) => `<button type="button" class="btn ${i ? "subtle" : "pri"} sm" data-use-ai="${esc(f.key)}"${busy ? " disabled" : ""}>Use ${esc(f.name)}</button>`).join("")}
+        ${plus ? `<button type="button" class="btn ${found.length ? "subtle" : "pri"} sm" data-plus="trial"${busy ? " disabled" : ""}>Use the AI included</button>` : ""}
         <button type="button" class="btn ghost sm" data-ai-settings>Other choices</button>
       </div>
     </div>
@@ -2989,7 +2993,8 @@ function renderThreadScreen() {
             <p class="takeover-say">It stopped with an error.</p>
             ${errReason ? `<div class="error-reason">${esc(errReason)}</div>` : `<div class="hc-detail">The steps above show how far it went.</div>`}
             <div class="hc-acts">
-              <button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button>
+              ${plusUsedUp(t) ? `<button type="button" class="btn pri sm" data-plus-open>${state.plus.account.plan === "plus" ? "Top up" : "Subscribe or top up"}</button>` : ""}
+              <button type="button" class="btn ${plusUsedUp(t) ? "subtle" : "pri"} sm" data-task-launch="${t.id}">${icon("play", "sm")} Retry</button>
               <button type="button" class="btn ghost sm" data-task-stop="${t.id}">${icon("square", "sm")} Close task</button>
             </div>
             ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">You can pick another AI below before you retry, or write a new instruction.</div>`}
@@ -4228,6 +4233,8 @@ function renderSettingsScreen() {
               ${items.filter((i) => mainAi.has(i.key)).map((i) => renderSettingRow(i, pending)).join("")}
             </section>
 
+            ${renderPlusCard()}
+
             <section class="set-card">
               <div class="set-card-head">
                 <div><h2>Phone alerts</h2><p>Get a message when a task needs you.</p></div>
@@ -4479,6 +4486,87 @@ async function chooseAi(key) {
     await refreshConfig(false).catch(() => {});
   }
 }
+
+// ---------- THE AI INCLUDED (plus.py) ----------
+const PLUS_PRIVACY = "Your task and the pages it reads go through Browsie's server to the AI. Neither keeps them.";
+const plusBusy = () => Boolean(state.plus?.pending || state.plus?.busy);
+
+// The host asks the server: wait for its word. A page to open gets its tab at the click, or the browser blocks it.
+async function plusDo(action) {
+  const tab = ["plus", "topup", "portal"].includes(action) ? window.open("about:blank", "_blank") : null;
+  const asked = Date.now() / 1000;
+  state.plus = { ...(state.plus || {}), pending: true, error: "" };
+  render();
+  try {
+    await apiCall("PUT", "/api/plus", { action });
+    for (let i = 0; i < 600 && plusBusy(); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const was = state.plus?.busy;
+      state.plus = await getJson("/api/plus").catch(() => state.plus);
+      if (state.plus?.busy !== was) render();
+    }
+  } catch (err) { state.plus = { ...(state.plus || {}), pending: false, error: err.message }; }
+  const link = state.plus?.link;
+  if (link && link.at > asked - 60 && !state.plus.error && ["plus", "topup", "portal"].includes(action)) {
+    state.plusPaying = true;   // back on this page: what was bought is looked at again
+    if (tab) { tab.opener = null; tab.location = link.url; }
+  } else tab?.close();
+  render();
+  return !state.plus?.error;
+}
+
+async function startPlus() {
+  if (!await plusDo("trial")) return false;
+  for (let i = 0; i < 40 && !(state.configData?.use?.run === "plus" && state.engines.some((e) => e.key === "plus")); i++) {
+    await new Promise((r) => setTimeout(r, 500));   // the host writes the code and starts again on it
+    await refreshConfig(false).catch(() => {});
+  }
+  state.composer.engine = "plus";
+  localStorage.setItem("browsie_engine", "plus");
+  render();
+  return true;
+}
+
+// A task stopped because nothing is left of the AI included: the way out is in Settings, not in « Retry »
+const plusUsedUp = (t) => { const a = state.plus?.account; return Boolean(t.launch_engine === "plus" && a && !a.left_percent && !a.extra); };
+
+function plusLeft(a) {
+  if (a.plan === "ended" || (!a.left_percent && a.plan === "trial")) return a.extra ? "You are using your top-up." : "Nothing left.";
+  const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  const left = a.left_percent ? `${a.left_percent}% left` : a.extra ? "You are using your top-up" : "Nothing left";
+  if (a.plan === "trial") return `Free try: ${left}.`;
+  return `${left} this month. ${a.ends_at ? `It stops on ${day(a.ends_at)}.` : `Full again on ${day(a.renews_at)}.`}`;
+}
+
+function renderPlusCard() {
+  const p = state.plus;
+  if (!p?.offered) return "";
+  const a = p.account, busy = plusBusy(), prices = a?.prices || {}, off = busy ? " disabled" : "";
+  const empty = a && !a.left_percent && !a.extra, paid = a?.plan === "plus";
+  const btn = (act, label, kind) => `<button type="button" class="btn ${kind} sm" data-plus="${act}"${off}>${label}</button>`;
+  return `
+    <section class="set-card" id="ai-included">
+      <div class="set-card-head">
+        <div><h2>AI included</h2><p>For when you have no AI of your own. ${PLUS_PRIVACY}</p></div>
+        ${a ? `<span class="state-chip ${empty ? "warn" : "ok"}">${empty ? "Used up" : paid ? "Subscribed" : "Free try"}</span>` : ""}
+      </div>
+      <div class="set-row">
+        <div class="set-row-info">
+          <div class="set-row-lbl" role="status">${esc(p.busy || (a ? plusLeft(a) : "Try it free, with no account and no card."))}</div>
+          ${a ? `<div class="plus-bar" role="img" aria-label="${a.left_percent}% left"><i style="width:${a.left_percent}%"></i></div>` : ""}
+          ${p.error ? `<div class="set-row-help bad" role="alert">${esc(p.error)}</div>` : ""}
+          ${p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<div class="set-row-help">The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</div>` : ""}
+        </div>
+        <div class="set-row-ctrl plus-acts">
+          ${!a ? btn("trial", "Try it", "pri")
+            : paid ? `${btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle")}${btn("portal", "Manage", "ghost")}`
+            : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${btn("topup", `Top up${prices.topup ? `, ${esc(prices.topup)}` : ""}`, "subtle")}`}
+        </div>
+      </div>
+    </section>`;
+}
+
+window.addEventListener("focus", () => { if (state.plusPaying && !plusBusy()) { state.plusPaying = false; plusDo("refresh").catch(() => {}); } });
 
 function sampleTask() {
   return [...state.activeTasks, ...state.inboxPreview].find((t) => t.launch_engine === "sample") || null;
@@ -4987,6 +5075,10 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-sign-in]").forEach((b) => b.addEventListener("click", () => openReconnect(b.dataset.signIn, b.dataset.site, { screen: state.screen, agent: null })));
   stage.querySelectorAll("[data-sample]").forEach((b) => b.addEventListener("click", startSample));
   stage.querySelectorAll("[data-go-new]").forEach((b) => b.addEventListener("click", () => openNewTask()));
+  stage.querySelectorAll("[data-plus-open]").forEach((b) => b.addEventListener("click", async () => {
+    await navigateTo("settings");
+    $("#ai-included")?.scrollIntoView({ block: "center" });
+  }));
   stage.querySelectorAll("[data-ai-settings]").forEach((b) => b.addEventListener("click", () => navigateTo("settings")));
   stage.querySelectorAll("[data-use-ai]").forEach((b) => b.addEventListener("click", async () => {
     const send = state.askAi && state.composer.text.trim();
@@ -4996,6 +5088,14 @@ function bindStageEvents() {
       render();
       if (send) $("#composer-form", $("#stage"))?.requestSubmit();
     } catch (err) { toast(err.message); }
+  }));
+  stage.querySelectorAll("[data-plus]").forEach((b) => b.addEventListener("click", async () => {
+    if (b.dataset.plus !== "trial") { await plusDo(b.dataset.plus); return; }
+    const send = state.askAi && state.composer.text.trim();
+    if (!await startPlus()) return;
+    state.askAi = false;
+    render();
+    if (send) $("#composer-form", $("#stage"))?.requestSubmit();
   }));
   stage.querySelectorAll("[data-starter]").forEach((b) => b.addEventListener("click", (ev) => {
     ev.stopPropagation();   // the page closes every menu on a click, and this one opens one

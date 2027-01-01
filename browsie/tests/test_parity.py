@@ -59,6 +59,7 @@ WITHOUT = {   # what the phone does without, and why
     "PUT /api/tasks/{task_id}/autofinish": "letting a task finish without asking: chosen in the app; the bot's way is one tap on « Approve and post »",
     "POST /api/uploads": "handing files to a task: done in the app, on the phone too (its picker opens the gallery or the camera)",
     "DELETE /api/uploads/{uid}": "taking off a file before it is sent: same box of the app",
+    "PUT /api/plus": "starting, paying or stopping the AI included: a payment page to open, done in the app (it works on the phone too)",
     "PUT /api/config": "editing config.toml engines and default click/run models: structured form done in the back-office Settings",
 }
 

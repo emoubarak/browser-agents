@@ -1006,6 +1006,32 @@ def engines():
             for k, e in offered.items()]
 
 
+@app.get("/api/plus")
+def get_plus():
+    """The AI included (plus.py), as the host last said it: offered or not, what is left, a page to open, an error in words."""
+    from . import plus
+    c = con()
+    try:
+        said = (db.get_meta(c).get("plus") or {}).get("value") or {}
+    finally:
+        c.close()
+    return {"offered": False, "account": None, "busy": "", "error": "", "link": None, **said, "pending": (DATA / plus.WISH).exists()}
+
+
+class PlusWish(BaseModel):
+    action: str
+
+
+@app.put("/api/plus", status_code=202)
+def put_plus(body: PlusWish):
+    from . import plus
+    try:
+        plus.add_wish(DATA, body.action)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return {"pending": True}
+
+
 @app.get("/api/harnesses")
 def harnesses():
     """Structured harnesses -> providers -> models catalog published by the host for Settings -> Add engine."""
@@ -1073,6 +1099,8 @@ def get_settings():
         c.close()
     known = (meta.get("settings") or {}).get("value") or {}
     keys = set(settings.keys_for(local_only()))
+    if not ((meta.get("plus") or {}).get("value") or {}).get("offered"):
+        keys.discard("BROWSIE_PLUS_KEY")
     from .orchestrator import HARNESSES
     harnesses = [h for h in HARNESSES if h == "pi" or not local_only()]
     # the reader of plain-words tasks: a list for its harness, suggestions for its model (any id stays allowed)

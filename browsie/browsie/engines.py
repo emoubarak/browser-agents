@@ -122,11 +122,14 @@ def missing(name: str) -> str:
 
 def openai_for(name: str) -> dict:
     """The OpenAI-compatible table serving this use: the one [use] NAME names, else [engine]; {} when there is none."""
+    from . import plus
     try:
         tables, wanted = entries(), use(name)
     except ValueError:
         return {}
     entry = tables.get(wanted or DEFAULT_NAME) or {}
+    if not entry and not wanted and use("run") == plus.KEY and name != "image":   # the AI included does the small jobs too
+        entry = plus.table()
     return entry if entry.get("type") == "openai" else {}
 
 

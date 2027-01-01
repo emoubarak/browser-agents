@@ -172,7 +172,8 @@ def local_chat_model_for(name: str) -> str:
 
 def _own_engine(spec: Spec) -> dict:
     from .engines import config_path, entries
-    entry = entries().get(spec.model)
+    from . import plus
+    entry = entries().get(spec.model) or (plus.table() if spec.model == plus.KEY else None)
     if not entry:
         raise BrainError(f"{spec.label}: no usable [engines.{spec.model}] in {config_path()}")
     return entry

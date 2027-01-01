@@ -24,6 +24,8 @@ CATALOG = [
     # core: what a new user needs first
     ("OPENROUTER_API_KEY", "ai", "OpenRouter key", True,
      "Get one at openrouter.ai/settings/keys. It gives access to most AI models, and to image creation."),
+    ("BROWSIE_PLUS_KEY", "ai", "Browsie code", True,
+     "The code of the AI included. Paste the one of your other computer here to share what is left of it."),
     ("TYPESAFE_API_KEY", "ai", "TypeSafe key (Jev)", True, "Runs Jev, the AI that reads pages and picks the clicks."),
     ("BRAIN_MODELS", "ai", "Autopilot models", False,
      "model@provider[:off|low] or NAME@engine, in the order they are tried. Empty: what config.toml says (docs/engines.md)."),
@@ -144,7 +146,7 @@ SECRET = {k for k, _, _, s, _ in CATALOG if s}
 # what compose hands the back-office container at `up` (compose.yaml): a change means recreating it
 BACKOFFICE_KEYS = {"PUBLIC_BASE", "DECISION_LOCAL_URL", "PROXY_HOST"}
 # never offered on a local-only instance (LAUNCH_ENGINES=local): nothing there may reach OpenRouter
-REMOTE_ONLY = {"OPENROUTER_API_KEY", "BRAIN_MODELS", "TEXT_MODEL_API_KEY", "TEXT_MODEL", "TEXT_MODEL_BASE_URL",
+REMOTE_ONLY = {"OPENROUTER_API_KEY", "BROWSIE_PLUS_KEY", "BRAIN_MODELS", "TEXT_MODEL_API_KEY", "TEXT_MODEL", "TEXT_MODEL_BASE_URL",
                "TEXT_MODEL_REASONING"}
 WISH = "settings.wish.json"
 MAX_LEN = 4000
@@ -152,7 +154,7 @@ MAX_LEN = 4000
 _INT = (r"[1-9][0-9]{0,3}", "a whole number, e.g. 3")
 _URL = (r"https?://\S+", "an address starting with http:// or https://")
 _TZ = (r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}", "a time zone name, e.g. Europe/Paris or America/New_York")
-CHECK = {"CLAUDE_MAX_PARALLEL": _INT, "CLAUDE_MAX_MINUTES": _INT,
+CHECK = {"BROWSIE_PLUS_KEY": (r"brw_[A-Za-z0-9]{32}", "a code that starts with brw_"), "CLAUDE_MAX_PARALLEL": _INT, "CLAUDE_MAX_MINUTES": _INT,
          "ACCOUNTS_PER_DAY": _INT, "ALIASES_PER_DAY": _INT,
          "MAIL_IMAP_HOST": (r"[A-Za-z0-9.-]+", "a host name, e.g. imap.gmail.com"),
          "TEXT_MODEL_REASONING": (r"none|low|medium|high", "none, low, medium or high"),

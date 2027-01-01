@@ -1008,6 +1008,10 @@ div.run-foot { display: flex; align-items: center; gap: 6px; }
 .ai-note strong { font-size: 14px; font-weight: 500; color: var(--fg); }
 .ai-note span { color: var(--fg-muted); }
 .ai-note a { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+.plus-bar { width: 100%; max-width: 260px; height: 6px; margin-top: 8px; border-radius: 99px; background: var(--bg-surface); overflow: hidden; }
+.plus-bar i { display: block; height: 100%; border-radius: inherit; background: var(--fg); }
+.plus-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) { .plus-acts .btn, .ai-note .hc-acts .btn { min-height: 44px; } }
 .ai-note.asked { border-color: var(--fg-dim); }
 .new-needs { width: 100%; margin-top: 22px; text-align: left; display: flex; flex-direction: column; gap: 10px; }
 .new-needs .section-title { font-size: 14px; font-weight: 500; }
