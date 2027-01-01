@@ -403,7 +403,7 @@ def stealth_enabled() -> bool:
 
 
 def bypass_enabled() -> bool:
-    """The opt-in « Bypass all approvals » switch (BYPASS_APPROVALS=1): the agent makes the final clicks. Off by default."""
+    """« Finish without asking » in Settings (BYPASS_APPROVALS=1): what a new task starts with. Off by default. For one task: finishes()."""
     from .final_words import bypass
     from .settings import read_env
     global _bypass_ours
@@ -416,6 +416,19 @@ def bypass_enabled() -> bool:
         else:
             os.environ[BYPASS] = _bypass_ours
     return bypass()
+
+
+def finishes(con, task_id: int) -> bool:
+    """« Finish without asking » for one task: may its agent make the final click (publish, send, buy, delete) itself? The
+    task's own choice, read from the database at every call (turned off while it runs, the next command stops before the
+    click); a task older than the choice follows Settings. Also said in the environment, for what reads the rule there
+    (final_words, bin/browser-attach): only for the process that drives this task."""
+    global _bypass_ours
+    row = con.execute("select autofinish from tasks where id=?", (task_id,)).fetchone()
+    if row is None or row["autofinish"] is None:
+        return bypass_enabled()
+    _bypass_ours = os.environ[BYPASS] = "1" if row["autofinish"] else "0"   # ours: bypass_enabled() reads .env again after it
+    return bool(row["autofinish"])
 
 
 def bypass_from_file() -> bool:

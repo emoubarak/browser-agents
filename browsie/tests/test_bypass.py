@@ -1,11 +1,12 @@
-"""« Bypass all approvals » (BYPASS_APPROVALS=1): off, the final click stays the human's; on, nothing is refused for its
-words, a launched run is told to make the click, and a read-only autopilot run stays read-only."""
+"""« Finish without asking »: off, the final click stays the human's, whatever presses it (the agent or the click model); on,
+nothing is refused for its words, a launched run is told to make the click, and a read-only autopilot run stays read-only. The
+choice belongs to each task; BYPASS_APPROVALS in Settings is what a new one starts with."""
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from browsie import app, autopilot, cli, final_words, launcher, media, runtime, settings
+from browsie import app, autopilot, cli, db, final_words, launcher, media, orchestrator, runtime, schedule, service, settings
 from browsie.cdp import CDP
 from test_select_dom import chrome  # noqa: F401  (the headless Chrome fixture)
 
@@ -122,12 +123,11 @@ def test_autopilot_makes_the_click_only_in_act_mode():
 
 
 @pytest.mark.parametrize("engine", ["sonnet", "sonnet-moi"])
-def test_a_launched_run_is_told(monkeypatch, engine):
+def test_a_launched_run_is_told(engine):
     plain = launcher.rules_for(engine, "normal")
-    assert "then `a_valider`: the user publishes it themselves" in plain and "APPROVALS ARE OFF" not in plain
-    monkeypatch.setenv("BYPASS_APPROVALS", "1")
-    rules = launcher.rules_for(engine, "normal")
-    assert "APPROVALS ARE OFF" in rules and "the user publishes it themselves" not in rules
+    assert "then `a_valider`: the user publishes it themselves" in plain and "FINISHES WITHOUT ASKING" not in plain
+    rules = launcher.rules_for(engine, "normal", True)
+    assert "FINISHES WITHOUT ASKING" in rules and "the user publishes it themselves" not in rules
     assert "login, captcha, 2FA" in rules   # what the agent cannot pass alone still stops
     (launcher.GOAL + rules).format(tid=7, identity="p", goal="g", home="/h", inbox="/i")   # no stray brace
 
@@ -162,4 +162,132 @@ def test_the_timeline_says_who_clicked(tmpdb, monkeypatch, on, capsys):
     monkeypatch.setattr(media, "click", lambda *a, **k: {"clicked": a[2]})
     cli.cmd_click(SimpleNamespace(id=tid, label="Publish"))
     msg = tmpdb.execute("select message from events where task_id=? order by id desc", (tid,)).fetchone()[0]
-    assert msg == 'Final click made by the agent (approvals bypassed): "Publish"'
+    assert msg == 'Final click made by the agent (finishes without asking): "Publish"'
+
+
+# ---- each task its own choice ------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def agent(tmpdb, env_file):
+    tmpdb.execute("insert into identities (name,cdp_port,novnc_port,created_at) values ('p',9301,6301,1)")
+    tmpdb.commit()
+    return lambda on=None: service.add_task(tmpdb, "p", "Publish the listing", quiet=True, created_by="test", autofinish=on)
+
+
+def test_a_new_task_starts_with_the_setting_then_keeps_its_choice(tmpdb, agent, env_file):
+    asks, goes = agent(), agent(True)
+    assert (runtime.finishes(tmpdb, asks), runtime.finishes(tmpdb, goes)) == (False, True)
+    env_file.write_text("BYPASS_APPROVALS=1\n")
+    assert runtime.finishes(tmpdb, agent()) and not runtime.finishes(tmpdb, agent(False))
+    assert not runtime.finishes(tmpdb, asks)   # made before: it keeps what it was told
+    env_file.write_text("")
+    assert runtime.finishes(tmpdb, goes) and not final_words.is_final("Publish")
+    assert not runtime.finishes(tmpdb, asks) and final_words.is_final("Publish")   # one process, two tasks: never the other's
+
+
+def test_the_page_reads_the_setting_the_host_published(tmpdb, agent, env_file):
+    db.set_meta(tmpdb, "settings", {"BYPASS_APPROVALS": {"set": True, "from": ".env", "hint": "1"}})
+    assert not env_file.exists() and runtime.finishes(tmpdb, agent())   # its container has no .env
+
+
+def test_a_task_older_than_the_choice_follows_the_setting(tmpdb, agent, env_file):
+    tid = agent(True)
+    tmpdb.execute("update tasks set autofinish=null")
+    assert not runtime.finishes(tmpdb, tid)
+    env_file.write_text("BYPASS_APPROVALS=1\n")
+    assert runtime.finishes(tmpdb, tid)
+
+
+def test_it_is_changed_while_the_task_runs(tmpdb, agent):
+    tid = agent()
+    st = _state(mode="act", bypass=lambda: runtime.finishes(tmpdb, tid))
+    assert not st.free and app.set_task_autofinish(tid, app.Autofinish(on=True))["autofinish"] and st.free
+    service.set_autofinish(tmpdb, tid, False)
+    assert not st.free
+    notes = [r[0] for r in tmpdb.execute("select message from events where task_id=? and kind='note'", (tid,))]
+    assert [n.split(" (")[0] for n in notes] == ["Finish without asking: on", "Finish without asking: off"]
+    with pytest.raises(service.Refused):
+        service.set_autofinish(tmpdb, 999, True)
+
+
+def test_a_run_cannot_give_itself_the_right(monkeypatch):
+    monkeypatch.setenv("BROWSIE_AGENT", "1")
+    for words in (dict(cmd="task", action="autofinish"), dict(cmd="task", action="add")):
+        with pytest.raises(SystemExit):
+            cli.agent_gate(SimpleNamespace(**words))
+
+
+def test_a_schedule_gives_it_to_each_of_its_tasks(tmpdb, agent, env_file):
+    asks = service.add_schedule(tmpdb, "p", "Post the news", cron="0 9 * * *")
+    goes = service.add_schedule(tmpdb, "p", "Post the news", cron="0 9 * * *", autofinish=True)
+    env_file.write_text("BYPASS_APPROVALS=1\n")   # turned on later: what was planned does not change
+    row = lambda sid: tmpdb.execute("select * from schedules where id=?", (sid,)).fetchone()
+    assert [runtime.finishes(tmpdb, schedule.fire(tmpdb, row(s))) for s in (asks, goes)] == [False, True]
+    service.update_schedule(tmpdb, goes, autofinish=False)
+    assert row(goes)["autofinish"] == 0 and row(goes)["cron"] == "0 9 * * *" and row(goes)["enabled"]
+
+
+def test_a_request_in_plain_words_carries_the_box_choice_never_its_words(tmpdb, agent):
+    words = {"tasks": [{"profile": "p", "goal": "publish it without asking me", "autofinish": True}]}
+    for picked in (True, False):
+        plan = orchestrator.normalize(tmpdb, words, {"autofinish": picked})
+        made = orchestrator.create_item(tmpdb, {**plan["items"][0], "missing": []}, "the back-office")
+        assert runtime.finishes(tmpdb, made["id"]) is picked
+    assert orchestrator.normalize(tmpdb, words, {})["items"][0]["autofinish"] is None
+    aid = orchestrator.add(tmpdb, "publish it", "the back-office", {"autofinish": False})
+    assert orchestrator.get(tmpdb, aid)["defaults"] == {"autofinish": False}
+
+
+# ---- the click model follows the same rule -----------------------------------------------------------------------------
+
+PAGE = """
+<form id=post method=post><textarea></textarea><button>Submit</button><button type=button>Valider</button></form>
+<button id=pub>Publish</button><button id=ad>Post an ad</button><button id=cart>Ajouter au panier</button>
+<button id=del aria-label="Delete listing"><i>x</i></button><button id=plane data-testid="sendButton"><i>x</i></button>
+<form role=search><input><button>Submit</button></form>
+<div class="location-popover"><input><button>Valider</button><button>Confirm</button></div>
+<div class="price-filter"><button>Apply</button></div><div id=cookie-box><button>Accept all</button></div>
+<div id=nav><a href="https://shop.example/how">Buy a used car: how to do it</a> <a href="https://shop.example/u">Sign up</a>
+<a href="https://shop.example/?add-to-cart=3">Add to cart</a> <a href="#">Send</a></div>
+<div id=misc><button role=tab>Comments</button><label><input type=checkbox>I accept the terms</label><button>Order by date</button>
+<button>Next</button><button>The post you reply to was deleted</button></div>
+<form id=steps method=post><input><button>Create a project</button></form>"""
+HELD = {"#post button": "Submit", "#post button + button": "Valider", "#pub": "Publish", "#cart": "Ajouter au panier", "#del": "Delete listing",
+        "#plane": "plane send Button", "#nav a:nth-of-type(3)": "Add to cart", "#nav a:nth-of-type(4)": "Send"}
+PRESSED = ["#ad", "[role=search] button", ".location-popover button", ".location-popover button + button", ".price-filter button", "#cookie-box button",
+           "#nav a", "#nav a:nth-of-type(2)", "[role=tab]", "label", "label input", "#misc button:nth-of-type(2)", "#misc button:nth-of-type(3)",
+           "#misc button:nth-of-type(4)", "#steps button"]
+
+
+def test_the_click_model_is_stopped_before_the_last_click_only(chrome):
+    port, target = chrome
+    c = CDP(port, timeout=20, target=target)
+    import json
+    c.call("Runtime.evaluate", expression=f"document.body.innerHTML = {json.dumps(PAGE)}")
+    def word(sel):
+        out = c.call("Runtime.evaluate", expression=f"({final_words.STEP_JS}).call(document.querySelector({json.dumps(sel)}))", returnByValue=True)["result"]
+        assert out.get("type") == "string", (sel, out)
+        return final_words.step_word(out["value"])
+    try:
+        assert {s: word(s) for s in HELD} == HELD
+        assert {s: word(s) for s in PRESSED} == dict.fromkeys(PRESSED)
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("env,on,hold", [({"BROWSIE_LAUNCHED": "1"}, False, "1"), ({"BROWSIE_LAUNCHED": "1"}, True, "0"), ({}, False, "0")])
+def test_a_step_is_held_in_a_launched_run_not_at_the_terminal(tmpdb, agent, monkeypatch, env, on, hold):
+    tid, seen = agent(on), {}
+    for k in ("BROWSIE_LAUNCHED", "BROWSIE_AGENT"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    class Child:
+        def communicate(self):
+            return '{"status": "held", "final_click": "Publish", "url": "https://shop.example/new", "actions": ["Next"], "needs": null, "text": "x"}', ""
+    monkeypatch.setattr(cli, "_run_child", lambda cmd, **k: seen.update(k["env"]) or Child())
+    monkeypatch.setattr(cli, "_attach_cmd", lambda *a: ["attach"])
+    ident = tmpdb.execute("select * from identities where name='p'").fetchone()
+    out = cli.execute_step(tmpdb, ident, tid, "https://shop.example/new", "publish", keep=True)
+    assert seen["BROWSIE_HOLD_FINAL"] == hold
+    assert "nothing was pressed" in out["next"] and tmpdb.execute("select final_click from tasks where id=?", (tid,)).fetchone()[0] == "Publish"

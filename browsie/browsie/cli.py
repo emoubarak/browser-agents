@@ -393,6 +393,7 @@ def cmd_task(a) -> None:
             tid = service.add_task(con, a.identity, a.goal, a.sites, a.shared, getattr(a, "quiet", False),
                                    False, getattr(a, "decision", "") or "",
                                    egress=getattr(a, "egress", "") or "", depth=getattr(a, "depth", "") or "",
+                                   autofinish=getattr(a, "autofinish", None),
                                    created_by=getattr(a, "by", "") or provenance.from_environment())   # --by, the variable, the unit, the session
             print(tid)
         except service.Refused as exc:
@@ -471,6 +472,11 @@ def cmd_task(a) -> None:
     elif a.action == "depth":
         try:
             print(service.set_depth(con, a.id, a.level))
+        except service.Refused as exc:
+            sys.exit(str(exc))
+    elif a.action == "autofinish":
+        try:
+            print("on" if service.set_autofinish(con, a.id, a.value == "on", "the terminal") else "off")
         except service.Refused as exc:
             sys.exit(str(exc))
     elif a.action in ("egress", "undercover"):
@@ -869,10 +875,11 @@ MAX_ROTATIONS = 10   # a page refused on ten IPs is refused: more only burns the
 
 def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 90, links: str | None = None,
                  text_chars: int = 6000, pause: str = "6-11", prep_ms: int = 0, keep: bool = False, _attempt: int = 0,
-                 continue_target: str | None = None, account: bool = False) -> dict:
+                 continue_target: str | None = None, account: bool = False, hold: bool | None = None) -> dict:
     """One jev step on a worker already prepared (`_prepare`: worker up, lock held): run it, record the `jev` event,
     hand off on login/captcha/2fa/blocked. Shared by `admin jev` and `admin run`. `account`: the page needs the profile's
-    account (--account), it is never read undercover."""
+    account (--account), it is never read undercover. `hold`: the step stops before the user's final click; None = in a
+    launched run whose task does not « finish without asking » (at the terminal the user says what they want pressed)."""
     load_env()   # .env reaches browser-attach: TEXT_MODEL_* (jev types text with that model), PROXY_*...
     a = SimpleNamespace(text_chars=text_chars, links=links)
     cmd = _attach_cmd(con, ident, tid, a) + ["--budget", str(budget), "--pause", pause] + (["--keep-open"] if keep else []) + \
@@ -885,6 +892,9 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         child_env, stdout, stderr = None, json.dumps({"status": "error", "needs": None, "url": None, "actions": [],
                                                       "text": "", "error": str(exc)}), ""
     if child_env is not None:
+        if hold is None:
+            hold = (agent_mode() or bool(os.environ.get("BROWSIE_LAUNCHED"))) and not runtime.finishes(con, tid)
+        child_env = {**child_env, "BROWSIE_HOLD_FINAL": "1" if hold else "0"}
         stdout, stderr = _run_child(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                     env=child_env).communicate()
     last = (stdout.strip().splitlines() or [""])[-1]
@@ -902,8 +912,15 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         "actions": out.get("actions") or [], "needs": out.get("needs"), "calls": out.get("model_calls") or 0,
         "ms": out["ms"], "prep_ms": prep_ms, "model_ms": out.get("model_ms"), "waited_ms": out.get("waited_ms"),
         "shot": out.get("shot"), "error": out.get("error"), "seen": out.get("seen"), "decided": out.get("decided"),
-        "ip": out.get("ip"), "side": "proxy" if ident["proxy"] else "home"},
+        "ip": out.get("ip"), "side": "proxy" if ident["proxy"] else "home",
+        **({"held": out["final_click"]} if out.get("final_click") else {})},
         ensure_ascii=False))
+    if out.get("final_click"):   # the human's click, named on a_valider's button
+        con.execute("update tasks set final_click=? where id=?", (out["final_click"], tid))
+        out["next"] = (f"« {out['final_click']} » is the user's final click: nothing was pressed. "
+                       + ("The page is kept: check it (`admin page`), then `admin task set N a_valider --click \"<label>\"`" if keep or continue_target
+                          else "Open it again with --keep to prepare it, then a_valider")
+                       + ". Do not try another way to press it")
     con.commit()
     if out.get("ip") and out.get("ip_home") is not None:   # the IP the browser was seen with: the timeline says it (#67)
         egress.note_measured(con, tid, ident, out["ip"], bool(out["ip_home"]))
@@ -923,7 +940,7 @@ def execute_step(con, ident, tid: int, url: str, goal: str, *, budget: float = 9
         db.add_event(con, tid, "note", f"Connection back after {round(waited)} s: the step is done again")
         con.commit()
         return execute_step(con, ident, tid, url, goal, budget=budget, links=links, text_chars=text_chars, pause=pause,
-                            prep_ms=prep_ms, keep=keep, _attempt=_attempt + 1, continue_target=continue_target, account=account)
+                            prep_ms=prep_ms, keep=keep, _attempt=_attempt + 1, continue_target=continue_target, account=account, hold=hold)
     untouched = not keep and not out.get("actions")   # nothing clicked or typed: the step may be done again on the other side
     if out.get("needs") and _refused_twice(con, tid, ident, url):
         out["needs"] = get_task(con, tid)["status"].replace("bloque", "blocked")   # what the human does, on the profile's browser
@@ -1503,9 +1520,8 @@ def cmd_upload(a) -> None:
     """Put files into the page the task's last `admin jev --keep` step left open: its file input, or the file chooser
     a button opens (--click LABEL; intercepted, no dialog). Files by name, from the task's files or /files."""
     from . import media
-    from .runtime import bypass_enabled
-    bypass_enabled()   # .env loaded: media.py reads the switch
     con = db.connect()
+    runtime.finishes(con, a.id)   # said in the environment: media.py reads it there
     if get_task(con, a.id)["shared"]:   # before looking for its page: the files could never reach that browser
         sys.exit(f"task {a.id} {SHARED_NO_FILES}")
     t, ident, target = _kept_page(con, a.id)
@@ -1596,11 +1612,9 @@ def _kept_page(con, tid: int):
 def cmd_click(a) -> None:
     """Click a button of the page the task's last `admin jev --keep` step left open (« Next » in a site's own media
     editor...). The final click (Post, Send, Buy, Delete...) is refused: it stays the human's (a_valider), unless the
-    user turned approvals off (runtime.bypass_enabled)."""
+    task finishes without asking (runtime.finishes)."""
     from . import media
     from .final_words import says_final
-    from .runtime import bypass_enabled
-    bypassed = bypass_enabled()
     final = (getattr(a, "final", None) or "").strip()
     launched = os.environ.get("BROWSIE_LAUNCHED")
     if launched and launched != str(a.id):   # a launched run drives its own task's page, never another's
@@ -1610,6 +1624,7 @@ def cmd_click(a) -> None:
     if final and getattr(a, "option", False):
         sys.exit("--final ne va pas avec --option (un bouton radio n'est jamais un clic final)")
     con = db.connect()
+    bypassed = runtime.finishes(con, a.id)
     if final:   # while any « Lancer avec » run is live on this instance, no final click: its shell could blank the env
         # (per profile: a run on another profile shares neither its browser nor its env, #172; a copy counts as its parent)
         mine = con.execute("select coalesce(i.parent, i.name) p from tasks t join identities i on i.name=t.identity "
@@ -1637,7 +1652,7 @@ def cmd_click(a) -> None:
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
     db.add_event(con, a.id, "note", f"Final click requested by the user: \"{a.label}\" (they said: \"{final[:200]}\")"
-                 if final else f"Final click made by the agent (approvals bypassed): \"{a.label}\""
+                 if final else f"Final click made by the agent (finishes without asking): \"{a.label}\""
                  if bypassed and not getattr(a, "option", False) and says_final(a.label)
                  else f"{'Option chosen' if getattr(a, 'option', False) else 'Click'} in the page: \"{a.label}\"")
     con.commit()
@@ -1709,12 +1724,11 @@ def cmd_drag(a) -> None:
     """Move an item of a list by drag and drop (drag.py), on the page the task's last `admin jev --keep` step left open: no
     model, the order read back. Many lists save on drop: the JSON says where the item is; not where asked: exit 1."""
     from . import drag, media
-    from .runtime import bypass_enabled
-    bypass_enabled()   # .env loaded: drag.py reads the switch
     launched = os.environ.get("BROWSIE_LAUNCHED")
     if launched and launched != str(a.id):   # a launched run drives its own task's page, never another's
         sys.exit(f"cette exécution pilote la tâche {launched}, pas la tâche {a.id}")
     con = db.connect()
+    runtime.finishes(con, a.id)   # said in the environment: drag.py reads it there
     t, ident, target = _kept_page(con, a.id)
     started = time.monotonic()
     shot = db.db_path().parent / "shots" / str(a.id) / f"{int(time.time() * 1000)}.jpg"
@@ -1918,13 +1932,12 @@ def cmd_jev(a) -> None:
         sys.exit(net.EXIT_OFFLINE)
 
 
-def _refuse_final_clicks(labels: list[str] | None) -> None:
+def _refuse_final_clicks(labels: list[str] | None, task_id: int = 0) -> None:
     """`admin read --click LABEL` opens a tab or unfolds a text; it never presses the user's final click (Acheter,
     Ajouter au panier, Supprimer, Envoyer...: #60). Same list and same rule as `admin click` (final_words.py), refused
     before the task's worker starts or any page loads. bin/browser-attach checks again, element by element."""
     from . import final_words
-    from .runtime import bypass_enabled
-    if not labels or bypass_enabled():
+    if not labels or runtime.finishes(db.connect(), task_id):
         return
     for label in labels:
         why = final_words.label_refusal(label)
@@ -1935,7 +1948,7 @@ def _refuse_final_clicks(labels: list[str] | None) -> None:
 def cmd_read(a) -> None:
     """A read on a task in `echec` reopens it for the read: it ends `termine` when pages were read (#179), back in `echec`
     (no new alert) when nothing was or the read stopped. Any other status: the read, as is."""
-    _refuse_final_clicks(getattr(a, "click", None))   # at the command line, before anything is touched
+    _refuse_final_clicks(getattr(a, "click", None), a.id)   # at the command line, before anything is touched
     con = db.connect()
     try:
         failed = get_task(con, a.id)["status"] == "echec"
@@ -1962,7 +1975,7 @@ def _read(a) -> int:
     """Read pages on the task's worker WITHOUT a model: result lists, detail pages, checking a result. Same guard rails
     as `admin jev` (cooldowns, worker, lock, hand-off), one `read` event. Each page load waits for its site's turn,
     like a person reading. Prints one JSON line per page as it is read, then a summary line."""
-    _refuse_final_clicks(getattr(a, "click", None))
+    _refuse_final_clicks(getattr(a, "click", None), a.id)
     in_files = None   # a « Lancer avec » run: --out is a bare name, written into the task's /files (its terminal reads it)
     if getattr(a, "out", None) and agent_mode():
         from . import media
@@ -2167,14 +2180,13 @@ def cmd_run(a) -> None:
 
     def step(url, goal):
         try:
-            return run_step(browser, url, goal, budget=a.step_budget, links="", pause=a.pause)
+            return run_step(browser, url, goal, budget=a.step_budget, links="", pause=a.pause, hold=not st.free)
         except service.Refused as exc:
             return {"status": "error", "needs": None, "url": url, "actions": [], "text": "", "error": str(exc)}
     if get_task(con, a.id)["status"] != "en_cours":   # a human step done, a proposal to refine, an echec retried
         set_status(con, a.id, "en_cours", "resumed by the pilot")
     run_minutes = a.max_minutes if a.max_minutes is not None else depth.RUN_MINUTES.get(t["depth"], 20)
-    from .runtime import bypass_enabled
-    st = autopilot.State(goal=t["goal"], sites=sites, mode=a.mode, hint=a.hint, bypass=bypass_enabled,
+    st = autopilot.State(goal=t["goal"], sites=sites, mode=a.mode, hint=a.hint, bypass=lambda: runtime.finishes(con, a.id),
                          limits=autopilot.Limits(decisions=a.max_decisions, pages=a.max_pages, steps=a.max_steps,
                                                  seconds=run_minutes * 60, dollars=a.max_cost),
                          notes=earlier["notes"], history=earlier["history"], read_urls=earlier["read_urls"],
@@ -2290,7 +2302,7 @@ def cmd_schedule(a) -> None:
                     sys.exit(f"--at : date illisible {a.at!r} (ex. \"2026-10-20 09:30\", heure de cette machine)")
             try:
                 print(service.add_schedule(con, a.identity, a.goal, a.cron or "", run_at, a.launch or "", a.sites, a.shared,
-                                           a.quiet, a.egress, a.decision or "", a.depth))
+                                           a.quiet, a.egress, a.decision or "", a.depth, a.autofinish))
             except service.Refused as exc:
                 sys.exit(str(exc))
         elif a.action == "list":
@@ -2795,6 +2807,10 @@ def main() -> None:
     x.add_argument("--depth", choices=depth.CHOICES, default=depth.DEFAULT,
                    help="how far a launched run goes: rapide (does what is asked, ~10 min), normal (default, ~20 min), "
                         "fond (every result page, measured values, up to 60 min), see depth.py")
+    x.add_argument("--finish-without-asking", dest="autofinish", action=argparse.BooleanOptionalAction, default=None,
+                   help="it makes the final click itself (publish, send, buy, delete), or stops before it; left out: what Settings says")
+    x = ts.add_parser("autofinish", help="« Finish without asking » of a task: its next command follows it")
+    x.add_argument("id", type=int); x.add_argument("value", choices=("on", "off"))
     x = ts.add_parser("depth", help="change how far the task's next launched run goes")
     x.add_argument("id", type=int); x.add_argument("level", choices=depth.CHOICES)
     x = ts.add_parser("list"); x.add_argument("--limit", type=int, default=30)
@@ -2968,7 +2984,7 @@ def main() -> None:
                                                                  "the saved ones, else the domains written in the goal)")
     pa.add_argument("--mode", choices=["read", "act"], default="read",
                     help="read (default): no filling, login, contact or posting; act: jev may prepare things, an "
-                         "irreversible click still stops at a_valider (unless approvals are bypassed)")
+                         "irreversible click still stops at a_valider (unless the task finishes without asking)")
     pa.add_argument("--hint", help="a word for the model, e.g. after a hand-off: 'the user is logged in now'")
     pa.add_argument("--max-decisions", type=int, default=25); pa.add_argument("--max-pages", type=int, default=60)
     pa.add_argument("--max-steps", type=int, default=10, help="jev steps"); pa.add_argument("--max-minutes", type=float, default=None, help="default: the task's level (depth.RUN_MINUTES: 5, 12 or 20)")
@@ -3000,6 +3016,8 @@ def main() -> None:
     x.add_argument("--quiet", action="store_true", help="never notify the phone (tests)")
     x.add_argument("--egress", "--undercover", choices=WAYS, default=""); x.add_argument("--decision", default="")
     x.add_argument("--depth", choices=depth.CHOICES, default=depth.DEFAULT)
+    x.add_argument("--finish-without-asking", dest="autofinish", action=argparse.BooleanOptionalAction, default=None,
+                   help="each of its tasks makes the final click itself; left out: what Settings says now")
     ss.add_parser("list")
     for name in ("rm", "pause", "resume", "run"):
         x = ss.add_parser(name); x.add_argument("id", type=int)

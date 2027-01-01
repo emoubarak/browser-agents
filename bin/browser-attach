@@ -656,6 +656,25 @@ def attached_browser(base, target):
     return Attached
 
 
+class Held(Exception):
+    """The click model chose the user's final click: nothing was pressed."""
+
+
+def holding_browser(base):
+    """A jev Browser (class `base`) that never presses the user's final click (browsie/final_words.py step_word): the step
+    ends there, with the button's words. Used when the task does not « finish without asking » (BROWSIE_HOLD_FINAL)."""
+    class Holding(base):
+        def act(self, action, page, text=None):
+            if action.get("kind") == "click" and type(action.get("node")) is int:
+                words = self.evaluate(f"(() => {{ const e = window.__jevFast?.nodes.get({action['node']}); "
+                                      f"return e ? ({final_words().STEP_JS}).call(e) : ''; }})()")
+                word = final_words().step_word(words or "")
+                if word:
+                    raise Held(word)
+            return super().act(action, page, text=text)
+    return Holding
+
+
 def daemon_tab():
     """The tab this worker's browser-harness daemon keeps attached (it opens one when it starts), or None if unknown."""
     from browser_harness import _ipc as ipc
@@ -1127,7 +1146,7 @@ def run_goal(a):
     load_key()
     resume = a.continue_target   # `admin jev N -`: no new tab, no navigation, the kept page as it is
     agent = state = error = shot = None
-    needs, page, waited, seen, decided, consent, egress_ip = None, {}, 0.0, None, [], None, None
+    needs, page, waited, seen, decided, consent, egress_ip, held = None, {}, 0.0, None, [], None, None, None
     try:
         start_daemon(a)
         from browser_harness.helpers import cdp
@@ -1142,6 +1161,8 @@ def run_goal(a):
             jev_agent.Browser = attached_browser(jev_agent.Browser, resume)   # agent.py imported the name itself
         else:
             waited = pace(a.url, a.pause)
+        if os.environ.get("BROWSIE_HOLD_FINAL") == "1":
+            jev_agent.Browser = holding_browser(jev_agent.Browser)
         try:
             agent = Agent(a.url, a.goal)
         except BaseException:
@@ -1193,6 +1214,8 @@ def run_goal(a):
             if time.monotonic() > deadline:
                 error = f"budget of {a.budget:g}s exhausted"
                 break
+    except Held as exc:
+        held = str(exc)
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
     finally:
@@ -1248,6 +1271,8 @@ def run_goal(a):
             out["links"] = page["links"]
         if error:
             out["error"] = error
+        if held:
+            out["status"], out["final_click"] = "held", held
         if out["url"] and out["text"] and not needs:
             keep_page(a.task, a.url, out["url"], page.get("title") or "", out["text"], out.get("links"))
         note_exit(out.get("url") or a.url, "proxy" if EGRESS else "home",

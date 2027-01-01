@@ -544,8 +544,12 @@ only, never for accounts.
   low: 0.006 $, 16 s measured on 2.5, same per-token price for 2.6 checked 18/11/2026; `--model`, `--quality`; never in the terminal) into the task's files and `/files`; `admin upload N post.png [--click "Media"]` puts it into
   the page's file input or the chooser a button opens (intercepted: no dialog); `admin click N "Next"` presses a step
   of the site's own flow, never the final Post/Send/Buy/Delete (unless the user, at the terminal, asks for it: `--final "<their
-  words>"`, refused in a launched run). `BYPASS_APPROVALS=1` (Settings, Approvals) removes that rule for `admin click`, `upload`,
-  `drag` and `read --click`: launched runs and `admin run --mode act` then make the final click (a read-only run never does).
+  words>"`, refused in a launched run). In a launched run `admin jev` stops before that button too: it answers `status: held` with
+  `final_click`, the button's words, and nothing was pressed (`final_words.step_word`: the words the control starts with, and what
+  surrounds it, so that a search, a filter or a postcode still goes through). « Finish without asking » removes the rule for one task:
+  the + of the request box, the task, a schedule, `admin task add … --finish-without-asking`, `admin task autofinish N on|off` (refused
+  in a launched run), `autofinish` in the API. Launched runs and `admin run --mode act` then make the final click (a read-only run never
+  does). `BYPASS_APPROVALS=1` (Settings) is what a new task or schedule starts with; each keeps its own choice (`tasks.autofinish`).
   `admin select N "<field>" "<option label>" [--nth K]` chooses an option of a native `<select>` list, or of a web-component
   list in an open shadow root (OVHcloud ODS: an `ods-select` over a tom-select goes through `tomselect.setValue` then `input`, `change`
   and the host's `odsChange`; an `ods-combobox` takes the item by its visible text; `admin page --fields` and `admin click --css` reach

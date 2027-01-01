@@ -71,7 +71,9 @@ def test_read_refuses_before_the_worker_starts(monkeypatch):
     def never(*a, **k):
         raise AssertionError("the worker was prepared for a refused click")
     monkeypatch.setattr(cli, "_prepare", never)
-    monkeypatch.setattr(cli.db, "connect", never)
+    monkeypatch.setattr(cli.db, "connect", lambda: None)
+    monkeypatch.setattr(cli.runtime, "finishes", lambda con, tid: False)   # the task's own choice: it asks first
+    monkeypatch.setattr(cli, "get_task", never)
     a = SimpleNamespace(id=1, urls=["data:text/html,x"], click=["Voir plus", "Acheter"], links=None, pause="6-11", out=None,
                         scroll=0, text_chars=3000, link_cards=False, images=False, page_data=False, cached=0)
     with pytest.raises(SystemExit) as stop:

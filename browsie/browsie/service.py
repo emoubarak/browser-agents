@@ -829,15 +829,38 @@ def set_depth(con, task_id: int, value: str) -> str:
     return value
 
 
+def autofinish_default(con) -> bool:
+    """What « Finish without asking » says in Settings: the choice of a new task when nobody made one. The host reads its
+    .env; the back-office container cannot, it reads what the host published."""
+    from .runtime import ENV_FILE, bypass_enabled
+    if ENV_FILE.is_file():
+        return bypass_enabled()
+    said = ((db.get_meta(con).get("settings") or {}).get("value") or {}).get("BYPASS_APPROVALS") or {}
+    return str(said.get("hint") or "").lower() in ("1", "true", "on", "yes") or bypass_enabled()
+
+
+def set_autofinish(con, task_id: int, on: bool, source: str = "the back-office") -> bool:
+    """Change a task's « Finish without asking ». Read at each of its commands: a run in progress follows it too."""
+    row = con.execute("select autofinish from tasks where id=?", (task_id,)).fetchone()
+    if not row:
+        raise Refused(f"unknown task: {task_id}")
+    if row["autofinish"] is None or bool(row["autofinish"]) != bool(on):
+        con.execute("update tasks set autofinish=? where id=?", (1 if on else 0, task_id))
+        db.add_event(con, task_id, "note", f"Finish without asking: {'on' if on else 'off'} ({source_label(source)})", touch=False)
+        con.commit()
+    return bool(on)
+
+
 def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shared: bool = False,
              quiet: bool = False, proxy: bool = False, decision: str = "", egress: str = "", depth: str = "",
-             created_by: str = "") -> int:
+             created_by: str = "", autofinish: bool | None = None) -> int:
     """A task, waiting for the terminal (the back-office and the CLI both write it; neither ever runs it).
     created_by: who creates it (provenance.py), written down with the task; every caller says it (a test fails on one that does not).
     quiet: never notify the phone about it (a test). Raises Refused for an unknown profile, an empty goal or a bad site:
     the caller shows the message. identity EPHEMERAL: tied to no profile (a blank browser). egress: which way it leaves
     (egress.CHOICES, or as shown: never, if-blocked, auto, always); "" = what its profile says, else Settings. proxy=True is
-    the old spelling of always. depth: how far a launched run goes (depth.CHOICES), '' = normal."""
+    the old spelling of always. depth: how far a launched run goes (depth.CHOICES), '' = normal. autofinish: it makes the
+    final click itself (« Finish without asking »), None = what Settings says now."""
     from .autopilot import normalize_sites
     from . import egress as eg
     depth = _depth(depth)
@@ -875,9 +898,10 @@ def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shar
     if proxy and not eg.proxy_configured():
         raise Refused(eg.NO_PROXY)
     cur = con.execute("insert into tasks (identity, goal, created_at, updated_at, shared, sites, quiet, egress, "
-                      "decision_engine, depth, created_by) values (?,?,?,?,?,?,?,?,?,?,?)",
+                      "decision_engine, depth, created_by, autofinish) values (?,?,?,?,?,?,?,?,?,?,?,?)",
                       (identity, goal, now, now, 1 if shared else 0, json.dumps(sites), 1 if quiet else 0,
-                       egress, decision, depth, created_by))
+                       egress, decision, depth, created_by,
+                       1 if (autofinish_default(con) if autofinish is None else autofinish) else 0))
     db.add_event(con, cur.lastrowid, "status", "en_attente")
     con.commit()
     return cur.lastrowid
@@ -953,7 +977,7 @@ def leave_sign_in(con, task_id: int) -> bool:
 
 def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | None = None, engine: str = "",
                  sites: list[str] | None = None, shared: bool = False, quiet: bool = False, egress: str = "",
-                 decision: str = "", depth: str = "") -> int:
+                 decision: str = "", depth: str = "", autofinish: bool | None = None) -> int:
     """A task to create on a cron expression or on one date (schedule.py); the reconciler creates it, and launches it
     with `engine` when given. The task's own settings are checked now, as add_task would: a mistake shows here, not at 3 am."""
     from . import schedule
@@ -982,15 +1006,17 @@ def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | 
         raise Refused(str(exc))
     decision = set_decision_check(decision)
     cur = con.execute("insert into schedules (identity, goal, sites, shared, quiet, egress, decision, depth, engine, cron, "
-                      "run_at, created_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "run_at, created_at, autofinish) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (identity, goal, json.dumps(sites), 1 if shared else 0, 1 if quiet else 0, egress, decision, depth,
-                       engine, cron, run_at or None, time.time()))
+                       engine, cron, run_at or None, time.time(),
+                       1 if (autofinish_default(con) if autofinish is None else autofinish) else 0))
     con.commit()
     return cur.lastrowid
 
 
-def update_schedule(con, sid: int, enabled: bool | None = None, cron: str | None = None, run_at: float | None = None) -> None:
-    """Pause or resume, or change the time. Resuming recomputes the next time (a pause never makes up missed runs)."""
+def update_schedule(con, sid: int, enabled: bool | None = None, cron: str | None = None, run_at: float | None = None,
+                    autofinish: bool | None = None) -> None:
+    """Pause or resume, or change the time or « Finish without asking » (for its next tasks). Resuming recomputes the next time (a pause never makes up missed runs)."""
     from . import schedule
     row = _schedule_row(con, sid)
     new_cron = row["cron"] if cron is None else cron.strip()
@@ -1008,6 +1034,8 @@ def update_schedule(con, sid: int, enabled: bool | None = None, cron: str | None
     if on and not new_cron and (new_at or 0) < time.time() - 60:
         raise Refused("this date has passed: pick another one")
     con.execute("update schedules set cron=?, run_at=?, enabled=?, next_run=NULL, message='' where id=?", (new_cron, new_at, on, sid))
+    if autofinish is not None:
+        con.execute("update schedules set autofinish=? where id=?", (1 if autofinish else 0, sid))
     con.commit()
 
 

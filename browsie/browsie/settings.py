@@ -74,9 +74,10 @@ CATALOG = [
     ("RELAY_BLOCK_HOSTS", "proxy", "Hosts never sent through the billed proxy", False,
      "Empty: the default (Chrome's own background traffic: gvt1.com, gstatic.com, update.googleapis.com, the "
      "Google sign-in hosts)."),
-    ("BYPASS_APPROVALS", "approvals", "Bypass all approvals", False,
-     "Off by default: the agent stops before the final click and waits for you. On: it publishes, sends, buys and deletes "
-     "without asking, for every agent on every site. It still stops when it cannot go on alone (login, captcha, 2FA)."),
+    ("BYPASS_APPROVALS", "approvals", "Finish without asking", False,
+     "What a new task starts with. Off: it stops before the final click and waits for you. On: it publishes, sends, buys "
+     "and deletes what you asked for, without asking. Each task keeps its own choice: change it from the + of the request box, or "
+     "in the task. It still stops when it cannot go on alone (login, captcha, 2FA)."),
     ("STEALTH", "stealth", "Stealth mode (human-like automation)", False,
      "1 or empty, off by default. On: human-like gestures and pacing, a screen and core count per profile, the exit IP's "
      "time zone, phone browser emulation in the take-over page, and IP rotation on refused pages. Turn on only where "

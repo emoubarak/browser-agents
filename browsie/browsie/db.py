@@ -120,6 +120,8 @@ create table if not exists tasks (
   seal text not null default '',              -- JSON: what « Approve » would approve on its kept page, and its fingerprint (signing.py)
   signing text not null default '',           -- '' | sign | retype (asked by the human) | pressing | unsure (signing.py)
   retype text not null default '',            -- the text the human corrected, until the host has typed it
+  autofinish integer,                          -- « Finish without asking »: 1 = it makes the final click itself, 0 = it stops before it,
+                                               -- NULL = a task older than the choice: what Settings says (runtime.finishes)
   final_click text not null default '',       -- the site's own label of the click left to the human (« Submit », « Post all »): a_valider's button says it
   schedule integer,                            -- the schedule (schedules.id) that created it, NULL = made by hand
   created_by text not null default '');        -- who created it (provenance.py): backoffice | telegram | schedule:N | unit:NAME | routine:ID | session:XXXXXXXX | watch | terminal; '' = not known
@@ -128,6 +130,7 @@ create table if not exists schedules (        -- a task created on a cron expres
   sites text not null default '[]', shared integer not null default 0, quiet integer not null default 0,
   egress text not null default 'auto', decision text not null default '', depth text not null default 'normal',
   engine text not null default '',            -- launcher.ENGINES key to launch with, '' = the task waits for the terminal
+  autofinish integer,                         -- « Finish without asking », as chosen when it was made: each of its tasks gets it
   cron text not null default '',              -- 5-field expression, in the host's local time; or '' with run_at
   run_at real,                                -- one date (epoch); the schedule is disabled once it has fired
   enabled integer not null default 1, next_run real,   -- next_run is filled by the reconciler (host time zone)
@@ -196,8 +199,8 @@ MIGRATIONS = {
               "seal": "text not null default ''", "signing": "text not null default ''", "retype": "text not null default ''",
               "followup": "text not null default ''", "typed": "text not null default ''", "schedule": "integer",
               "final_click": "text not null default ''", "depth": "text not null default 'normal'",
-              "created_by": "text not null default ''"},
-    "schedules": {"depth": "text not null default 'normal'"},
+              "created_by": "text not null default ''", "autofinish": "integer"},
+    "schedules": {"depth": "text not null default 'normal'", "autofinish": "integer"},
 }
 
 

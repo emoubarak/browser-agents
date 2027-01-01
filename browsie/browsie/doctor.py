@@ -86,7 +86,7 @@ def check_secrets() -> None:
         rec("OK", f"clicks: picked by {click}" if click else "clicks: picked by the AI that does the task (no click model chosen)")
     pw = os.environ.get("VNC_PASSWORD")
     from .runtime import bypass_enabled
-    rec("OK", "approvals: " + ("bypassed, the agent makes the final clicks itself (BYPASS_APPROVALS=1)" if bypass_enabled()
+    rec("OK", "new tasks: " + ("finish without asking, the agent makes the final clicks itself (BYPASS_APPROVALS=1)" if bypass_enabled()
                                else "the final click stays with you"))
     rec("OK", "browser screens (Neko): " + ("your own password, asked by each one" if pw else "one random password each"))
     # the autopilot (admin run): config only, never a live call (doctor runs every 5 min inside the reconciler)

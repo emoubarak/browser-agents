@@ -162,7 +162,7 @@ def fire(con, row, now: float | None = None) -> int | None:
     try:
         tid = service.add_task(con, row["identity"], row["goal"], json.loads(row["sites"] or "[]"), bool(row["shared"]),
                                bool(row["quiet"]), False, row["decision"], row["egress"], row["depth"],
-                               created_by=f"schedule:{row['id']}")
+                               created_by=f"schedule:{row['id']}", autofinish=None if row["autofinish"] is None else bool(row["autofinish"]))
     except service.Refused as exc:
         _fail(con, row, str(exc), disable=not row["cron"])
         return None

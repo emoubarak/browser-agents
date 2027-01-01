@@ -1092,6 +1092,12 @@ div.run-foot { display: flex; align-items: center; gap: 6px; }
 .plus-menu > [data-sub] { display: none; flex-direction: column; gap: 2px; }
 .plus-menu[data-panel=""] > [data-sub=""], .plus-menu[data-panel="account"] > [data-sub="account"], .plus-menu[data-panel="when"] > [data-sub="when"], .plus-menu[data-panel="more"] > [data-sub="more"] { display: flex; }
 .plus-opt { min-height: 38px; }
+.plus-note { margin: 0 10px 6px 36px; }
+.auto-say { color: var(--warn-text); }
+.plan-auto { margin-top: 6px; }
+.composer.composer-compact .plus-btn { width: 28px; height: 28px; }
+.composer.composer-compact #picker-reply .picker-menu { left: 0; right: auto; min-width: 270px; }
+.composer.composer-compact .opt-chip { white-space: nowrap; }
 .plus-opt > .ic { color: var(--fg-muted); flex: none; }
 .plus-back { color: var(--fg-muted); justify-content: flex-start; }
 .plus-body { display: flex; flex-direction: column; gap: 14px; padding: 6px 8px 10px; }

@@ -6,8 +6,8 @@ Nothing here trusts the model. Every answer goes through `validate`:
 - several pages at once only from links actually seen on pages (a bulk read of invented URLs is refused);
 - a jev goal that publishes, posts, sends, buys, pays, orders or deletes becomes `a_valider` (the human clicks); in a
   read-only run, a goal that fills, types, logs in or contacts is refused; every goal gets a code-owned suffix that
-  forbids such buttons, and a step whose actions show one anyway stops the run. With approvals bypassed
-  (BYPASS_APPROVALS=1) and `--mode act`, none of that applies: the run makes the click the task asks for;
+  forbids such buttons, the step stops before one (final_words.step_word), and a step whose actions show one anyway stops
+  the run. On a task that finishes without asking and with `--mode act`, none of that applies: the run makes the click;
 - a result must cite pages that were read (evidence), and it is only PROPOSED (`a_verifier`): never `termine`;
 - budgets (decisions, pages, jev steps, wall time, dollars), loop detection, task status re-read every turn.
 After each step the landing page is checked again: a click or a redirect that left the allowed sites stops the run,
@@ -67,7 +67,7 @@ class State:
     sites: list[str]
     mode: str = "read"
     hint: str | None = None
-    bypass: callable = bool  # the user turned approvals off (runtime.bypass_enabled, asked at each step); a read-only run stays read-only
+    bypass: callable = bool  # the task finishes without asking (runtime.finishes, asked at each step); a read-only run stays read-only
     limits: Limits = field(default_factory=Limits)
     notes: str = ""
     history: list = field(default_factory=list)
@@ -546,6 +546,9 @@ def run(st: State, h: Hooks) -> dict:
                     outcome, reason, stop = "offline", out["error"], True
                 elif out.get("needs"):
                     outcome, reason, stop = "human", f"{out['needs']} at {final}", True
+                elif out.get("final_click") and not st.free:
+                    outcome, reason, stop = "escalate", (f"the step stopped before {out['final_click']!r}, the user's final click: prepare "
+                                                         "it with `admin jev --keep`, then a_valider"), True
                 elif clicked and not st.free:
                     outcome, reason, stop = "escalate", f"the agent clicked {clicked[0]!r}: check what it did", True
                 elif final and not allowed(final, st.sites):

@@ -393,7 +393,7 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         missing = [k for k, v in (("profile", ident), ("goal", goal), ("a proxy in Settings", not no_proxy), (WHICH, not pick.get("choices"))) if not v]
         items.append({"identity": ident, "goal": goal, "sites": sites, "launch": launch,
                       "launch_label": _elabel(con, launch) if launch else "", "decision": decision, "egress": egress,
-                      "depth": level, "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
+                      "depth": level, "autofinish": defaults.get("autofinish"), "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
                       "account": pick.get("why") or "", "choices": pick.get("choices") or [], "new_account": pick.get("new"),
                       "cron": cron, "run_at": run_at, "when": when_fr(cron, run_at), "notes": notes, "missing": missing})
     return {"items": items, "note": str(raw.get("note") or "").strip()[:400]}
@@ -583,11 +583,11 @@ def create_item(con, item: dict, source: str) -> dict:
         sid = service.add_schedule(con, item["identity"], item["goal"], item.get("cron") or "", item.get("run_at"),
                                    item.get("launch") or "", item.get("sites") or [], bool(item.get("shared")),
                                    bool(item.get("quiet")), item.get("egress") or "", item.get("decision") or "",
-                                   item.get("depth") or "")
+                                   item.get("depth") or "", item.get("autofinish"))
         return {"kind": "schedule", "id": sid}
     tid = service.add_task(con, item["identity"], item["goal"], item.get("sites") or [], bool(item.get("shared")),
                            bool(item.get("quiet")), decision=item.get("decision") or "", egress=item.get("egress") or "",
-                           depth=item.get("depth") or "", created_by=provenance.of_source(source))
+                           depth=item.get("depth") or "", created_by=provenance.of_source(source), autofinish=item.get("autofinish"))
     db.add_event(con, tid, "note", f"Created from a request in plain words ({source})")
     con.commit()
     out = {"kind": "task", "id": tid}
@@ -637,7 +637,7 @@ def add(con, text: str, source: str, defaults: dict | None = None, parent: int |
             schedule.check(defaults.get("cron") or "", defaults.get("run_at") or None)
         except schedule.BadCron as exc:
             raise Refused(str(exc))
-    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go", "cron", "run_at") and v not in (None, "") and (k != "go" or v)}
+    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go", "cron", "run_at", "autofinish") and v not in (None, "") and (k != "go" or v)}
     now = time.time()
     cur = con.execute("insert into asks (text, source, status, defaults, parent, created_at, updated_at) values (?,?,?,?,?,?,?)",
                       (text, source, status, json.dumps(d), parent, now, now))

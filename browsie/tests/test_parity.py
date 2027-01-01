@@ -56,6 +56,7 @@ WITHOUT = {   # what the phone does without, and why
     "PUT /api/profiles/{name}/appearance": "orb color, badge mode and vector mark: visual back-office customization (works on phone web UI too)",
     "POST /api/sample": "the first minute with the app (the welcome screen's « Try a sample task »): before Telegram is even set up",
     "PUT /api/settings": "API keys and the bot's own token: never typed into a chat that keeps them (and the bot may be what is being set)",
+    "PUT /api/tasks/{task_id}/autofinish": "letting a task finish without asking: chosen in the app; the bot's way is one tap on « Approve and post »",
     "PUT /api/config": "editing config.toml engines and default click/run models: structured form done in the back-office Settings",
 }
 

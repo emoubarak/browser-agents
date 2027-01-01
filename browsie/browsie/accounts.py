@@ -156,10 +156,17 @@ def new_account(identity: str, site: str, email: str | None = None, phone: str =
         sh.commit()
         return {"ok": True, "site": site, "identity": identity, "email": address, "phone": phone,
                "password_file": str(credentials_path()), "password_length": len(password),
-               "note": "approvals are bypassed: the final « Create account » click is the agent's" if bypass_enabled() else
+               "note": "this task finishes without asking: the final « Create account » click is the agent's" if _free() else
                        "the final « Create account » click stays with a human (docs/policy.md)"}
     finally:
         sh.close()
+
+
+def _free() -> bool:
+    """A launched run follows its task's « Finish without asking »; at the terminal, what Settings says."""
+    from . import db, runtime
+    mine = os.environ.get("BROWSIE_LAUNCHED", "")
+    return runtime.finishes(db.connect(), int(mine)) if mine.isdigit() else bypass_enabled()
 
 
 def list_accounts(identity: str | None = None) -> list[dict]:

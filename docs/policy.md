@@ -10,15 +10,17 @@ what it refuses to do; site terms and local law remain your responsibility.
    keys, while it reads untrusted pages, and could change any setting, rule 2's included. Off by default, chosen task by task. This project never reads or stores Claude
    credentials or tokens; it never starts `claude` itself except through the launcher the user requested.
 2. **A final click stays with a human by default.** `admin click` refuses a final Post / Send / Buy / Delete word unless you type
-   it yourself at the terminal; a launched run never presses one and stops at `a_valider` for you to click.
+   it yourself at the terminal; a launched run stops at `a_valider` for you to click. The model that picks the clicks (`admin jev`)
+   stops before that button too in a launched run. Both read the words of the button: a guardrail, not a sandbox.
    “Approve and post” is that same human click, given from the list or from Telegram: Browsie shows the text, the pictures and the button, and
    your tap lets it press that button once, only if the page still says what you read. No `admin` command approves, and
    `admin` is all a launched run has, “My Claude” excepted. That one, or an agent you run yourself with full access to this machine,
    could reach the back-office or its database, as it could reach the site: this rule does not hold against them.
-   `BYPASS_APPROVALS=1` (Settings, “Bypass all approvals”, off by default) turns this rule off: the agent then
-   publishes, sends, buys and deletes without asking, for every agent on every site, with your logged-in accounts. A
-   page that tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning
-   it off reaches a run under way at its next command.
+   **“Finish without asking”** (off by default) turns this rule off for one task: it then publishes, sends, buys and deletes what
+   you asked for, with your logged-in accounts. Choose it in the + menu of the request box, in the task, or on a schedule. A page that
+   tricks the agent can then act in your name, and some actions cannot be undone. Turning it on is your call; turning it off reaches a
+   run under way at its next command. The same switch in Settings (`BYPASS_APPROVALS=1`) is only what a new task starts with: each
+   task and schedule keeps its own choice. A launched run cannot turn it on for itself, and words in a request never do.
 3. **Human steps stop and notify.** A login, captcha, 2FA code or blocked page pauses the step: you take over through
    the take-over page (login/captcha/2FA) or decide Skip. Browsie has no captcha solver: it waits a
    few seconds for a check that passes on its own, then hands over to you. Cookies from a hand-off you did may be
@@ -41,7 +43,7 @@ what it refuses to do; site terms and local law remain your responsibility.
      identity, and loads a refused page once.
    - `SIGNUP=1` turns on the account-creation helpers (alias addresses, generated passwords, mailbox code reading).
      Off, `admin account new` refuses. Nothing sends mail, and the final click stays with you unless
-     approvals are bypassed.
+     the task finishes without asking.
    - A residential proxy is used only when you configure `PROXY_*`, for public pages, in a blank browser. The cookies of
      your accounts never go through it, and what is done with an account stays on your own connection.
 6. **Do not use it to** mass-create accounts, post or engage at scale, bypass a site's access control after it

@@ -532,6 +532,7 @@ class NewTask(BaseModel):
     egress: str = ""       # Undercover (egress.py): never | if-blocked | auto | always; '' = the profile's choice, else Settings
     decision: str = ""     # the decision model of its jev steps (decision.DECISIONS), '' = the configured default
     depth: str = ""        # how far a launched run goes (depth.CHOICES), '' = normal
+    autofinish: bool | None = None   # « Finish without asking »: it makes the final click itself; None = what Settings says
     created_by: str = ""   # who creates it (provenance.py): the page says `backoffice`, a script says who it is; '' = an API client that did not (`api`)
 
 
@@ -549,7 +550,7 @@ def create_task(body: NewTask):
         if why:
             raise HTTPException(422, why)
     tid = refused(service.add_task, body.identity, body.goal, body.sites, body.shared, body.quiet, body.proxy,
-                  body.decision, body.egress, body.depth, body.created_by or "api")
+                  body.decision, body.egress, body.depth, body.created_by or "api", body.autofinish)
     if body.launch:
         refused(service.request_launch, tid, body.launch)
     return {"id": tid}
@@ -582,6 +583,16 @@ def launch_task(task_id: int, body: Launch | None = None):
     finally:
         c.close()
     return {"id": task_id, "launch": "demandee", "engine": engine}
+
+
+class Autofinish(BaseModel):
+    on: bool
+
+
+@app.put("/api/tasks/{task_id}/autofinish")
+def set_task_autofinish(task_id: int, body: Autofinish):
+    """« Finish without asking » on a task, at any moment: its next command follows it."""
+    return {"id": task_id, "autofinish": refused(service.set_autofinish, task_id, body.on)}
 
 
 class Followup(BaseModel):
@@ -707,18 +718,19 @@ def list_schedules():
 @app.post("/api/schedules", status_code=201)
 def create_schedule(body: NewSchedule):
     return {"id": refused(service.add_schedule, body.identity, body.goal, body.cron, body.run_at, body.launch, body.sites,
-                          body.shared, body.quiet, body.egress, body.decision, body.depth)}
+                          body.shared, body.quiet, body.egress, body.decision, body.depth, body.autofinish)}
 
 
 class SchedulePatch(BaseModel):
     enabled: bool | None = None
     cron: str | None = None
     run_at: float | None = None
+    autofinish: bool | None = None
 
 
 @app.patch("/api/schedules/{sid}")
 def patch_schedule(sid: int, body: SchedulePatch):
-    refused(service.update_schedule, sid, body.enabled, body.cron, body.run_at)
+    refused(service.update_schedule, sid, body.enabled, body.cron, body.run_at, body.autofinish)
     return {"id": sid}
 
 
@@ -743,6 +755,7 @@ class NewAsk(BaseModel):
     launch: str = ""
     quiet: bool = False
     depth: str = ""        # the form's level when it is not the default: used when the words say nothing
+    autofinish: bool | None = None   # the box's « Finish without asking »; never read from the words
     go: bool = False       # start it by itself when it is a plain request (orchestrator.plain)
     parent: int | None = None   # a correction of that ask
     cron: str = ""         # the time picked in the menu, for what the words ask
@@ -753,7 +766,7 @@ class NewAsk(BaseModel):
 def create_ask(body: NewAsk):
     from . import orchestrator
     defaults = None if body.parent and not (body.identity or body.launch) else \
-        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "go": body.go, "cron": body.cron, "run_at": body.run_at}
+        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "autofinish": body.autofinish, "go": body.go, "cron": body.cron, "run_at": body.run_at}
     return {"id": refused(orchestrator.add, body.text, "the back-office", defaults, body.parent)}
 
 

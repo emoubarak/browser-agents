@@ -15,7 +15,7 @@ import sys
 PREFIX = "bin/admin"
 # what a launched run never runs (any harness): start a harness again (around the cap and the claim), touch the services,
 # plan tasks of its own or widen what it may reach. launcher.DENIED (Claude Code) and cli.agent_gate (every harness) read it
-AGENT_DENIED = ("claude", "daemon", "start", "open", "serve", "build", "profile", "reconcile", "task add", "task followup", "ask", "schedule",
+AGENT_DENIED = ("claude", "daemon", "start", "open", "serve", "build", "profile", "reconcile", "task add", "task followup", "task autofinish", "ask", "schedule",
                 "cooldown", "egress", "brain", "skill", "install", "uninstall")
 OUTSIDE = set("|;&<>()`$\n\r")   # what the host shell acts on outside quotes
 GLOB = set("*[")                  # expanded into the HOST's file names (a `?` too, except in a URL)

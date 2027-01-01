@@ -244,6 +244,7 @@ const state = {
     egress: "",   // "" = the agent's choice, else the one of Settings (undercoverDefault)
     sites: "",
     quiet: false,
+    autofinish: null,   // « Finish without asking »: null = what Settings says (autoOn)
     shared: false,
     decision: "",
     target: "auto",
@@ -343,6 +344,13 @@ function hasMyClaudeVariant(engineKey) {
 }
 
 // nothing picked by the person: the AI of Settings, even when it was not known yet as the page opened
+// « Finish without asking »: the task's own choice, else what Settings says (health.bypass)
+const autoOn = (v) => v ?? Boolean(state.health?.bypass);
+const asked = (v) => (v === null || v === undefined ? null : Boolean(v));   // the database says 1, 0 or nothing
+const AUTO_ON = "Finishes without asking", AUTO_NOTE = "It makes the last click too: it posts, sends, buys or deletes what you asked for.";
+const autoRow = (on, attr) => `
+  <button type="button" class="picker-opt plus-opt" ${attr} aria-pressed="${on}">${icon("send", "sm")}<span class="picker-name">Finish without asking</span><span class="picker-hint">${on ? "on" : "off"}</span></button>
+  ${on ? `<p class="opt-note plus-note">${AUTO_NOTE}</p>` : ""}`;
 const composerEngine = () => state.composer.engine || (localStorage.getItem("browsie_engine") === null ? defaultEngine() : "");
 
 function effectiveComposerEngine() {
@@ -2111,6 +2119,7 @@ function renderAskCard() {
             ${(it.choices || []).length ? "" : `<strong>${esc([pname(it.identity), taskAccount(it)].filter(Boolean).join(", "))}</strong>`}
             <span>${esc(it.shown ?? it.goal ?? "")}</span>
             ${it.cron || it.run_at ? `<span class="section-meta">${esc(it.when)}</span>` : ""}
+            ${asked(it.autofinish) ? `<span class="section-meta auto-say">${AUTO_ON}</span>` : ""}
             ${(it.notes || []).map((n) => `<span class="hc-detail">${esc(n.charAt(0).toUpperCase() + n.slice(1))}</span>`).join("")}
             ${(it.choices || []).length ? `
               ${items.length > 1 ? `<strong class="ask-which">Which account?</strong>` : ""}
@@ -2246,9 +2255,9 @@ function renderNewTaskComposer(targetProfileName) {
     <div class="composer-inline" data-composer-host>
       ${renderAiNote()}
       <form class="composer composer-home" id="composer-form">
-        ${activeChips.length || state.health?.bypass ? `<div class="comp-chips">
+        ${activeChips.length || autoOn(c.autofinish) ? `<div class="comp-chips">
           ${activeChips.map((x) => `<button type="button" class="opt-chip" data-clear-opt="${x.key}" title="Remove ${esc(x.label)}">${x.pic || ""}<span>${esc(x.label)}</span>${icon("x", "sm")}</button>`).join("")}
-          ${state.health?.bypass ? `<button type="button" class="opt-chip warn" data-open-approvals title="The AI makes final clicks without asking. Open the setting.">Bypass on</button>` : ""}
+          ${autoOn(c.autofinish) ? `<button type="button" class="opt-chip warn" data-clear-opt="autofinish" title="${AUTO_NOTE} Tap to be asked first.">${icon("send", "sm")}<span>${AUTO_ON}</span>${icon("x", "sm")}</button>` : ""}
         </div>` : ""}
         <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}" aria-label="What should Browsie do?">${esc(c.text)}</textarea>
         <div class="picker" id="picker-options">
@@ -2258,6 +2267,7 @@ function renderNewTaskComposer(targetProfileName) {
               ${accountable ? go("account", "user", "Use an account", "or type @") : ""}
               ${go("when", "clock", "Pick a time", c.when.kind === "now" ? "now" : esc(whenSay(c.when)))}
               <button type="button" class="picker-opt plus-opt" data-toggle-quiet-flag aria-pressed="${!c.quiet}">${icon(c.quiet ? "bell-off" : "bell", "sm")}<span class="picker-name">Alert my phone</span><span class="picker-hint">${c.quiet ? "off" : "on"}</span></button>
+              ${autoRow(autoOn(c.autofinish), "data-toggle-auto-flag")}
               ${more ? go("more", "tune", "More", "") : ""}
             </div>
             ${accountable ? `<div data-sub="account" role="listbox" aria-label="Use an account">
@@ -2320,6 +2330,11 @@ function renderThreadReplyComposer(t) {
         <textarea id="thread-reply-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.threadReplyText)}</textarea>
         <div class="comp-bar">
           <div class="comp-opts">
+            <div class="picker" id="picker-reply">
+              <button type="button" class="plus-btn" data-picker-toggle="picker-reply" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More">${icon("plus")}</button>
+              <div class="picker-menu">${autoRow(autoOn(asked(t.autofinish)), `data-task-auto="${t.id}"`)}</div>
+            </div>
+            ${autoOn(asked(t.autofinish)) ? `<button type="button" class="opt-chip warn" data-task-auto="${t.id}" title="${AUTO_NOTE} Tap to be asked first.">${icon("send", "sm")}<span>${AUTO_ON}</span>${icon("x", "sm")}</button>` : ""}
             ${renderEnginePicker(effectiveEngine, running, running ? "Engine locked to running turn" : "Run follow-up with", false, true)}
             ${!running && hasMyClaudeVariant(effectiveEngine) ? `
               <button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag aria-pressed="${state.composer.full ? "true" : "false"}" title="Use your own Claude settings, skills, MCP servers, and host files">
@@ -2405,7 +2420,7 @@ function renderNewThreadScreen() {
       <div class="new-hero">
         ${renderOrb(orb, 64, mood, target ? `new-${target.name}` : isEph ? "new-eph" : "new-auto")}
         <h1>${target?.client ? `Ask ${esc(pname(target.name))}` : isEph ? "Use a throwaway browser" : "What should Browsie do?"}</h1>
-        <p>${target && target.notes ? esc(target.notes) : isEph ? "It starts with no saved login and is deleted once the task is done." : "It uses websites for you, in its own browser. You can watch it, and you make the last click."}</p>
+        <p>${target && target.notes ? esc(target.notes) : isEph ? "It starts with no saved login and is deleted once the task is done." : `It uses websites for you, in its own browser. You can watch it, and ${autoOn(state.composer.autofinish) ? "it goes all the way by itself" : "you make the last click"}.`}</p>
         ${renderNewTaskComposer(null)}
         ${examples ? `
           <div class="examples" aria-label="Examples">
@@ -2545,7 +2560,7 @@ function formatStepEvent(e, taskId) {
       const j = JSON.parse(msg);
       if (j && typeof j === "object") {
         if (j.shot) shot = `/api/shots/${taskId}/${encodeURIComponent(j.shot)}`;
-        msg = j.goal || j.url || j.reason || j.status || msg;
+        msg = j.held ? `Stopped before “${j.held}”: the last click is yours` : j.goal || j.url || j.reason || j.status || msg;
       }
     } catch { /* raw text */ }
   } else if (e.kind === "launch") {
@@ -3168,6 +3183,7 @@ function renderPlanRow(r) {
       <div class="flat-row-info">
         <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
         <div class="hc-detail">${esc(r.cron ? r.when : r.run_at ? whenSay(whenOf(r)) : r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${r.enabled ? "" : ", paused"}</div>
+        <button type="button" class="opt-chip plan-auto${autoOn(asked(r.autofinish)) ? " warn" : ""}" data-auto-sched="${r.id}" aria-pressed="${autoOn(asked(r.autofinish))}" title="${autoOn(asked(r.autofinish)) ? `${AUTO_NOTE} Tap to be asked first.` : "Tap to let it finish without asking."}">${autoOn(asked(r.autofinish)) ? AUTO_ON : "Asks before the last click"}</button>
       </div>
       <div class="acct-acts">
         ${r.last_task ? `<button type="button" class="btn ghost sm" data-open-thread="${r.last_task}">Last one</button>` : ""}
@@ -4495,6 +4511,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pickEgress; state.composer.egress = id === undercoverDefault(targetProfileName || state.composer.target) ? "" : id; redrawPlus(); }));
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
   $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; redrawPlus(); });
+  $("[data-toggle-auto-flag]", root)?.addEventListener("click", () => { state.composer.autofinish = !autoOn(state.composer.autofinish); redrawPlus(); });
   $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; redrawPlus(); });
   $("[data-toggle-full-flag]", root)?.addEventListener("click", () => { state.composer.full = !state.composer.full; redrawPlus(); });
   root.querySelectorAll("[data-clear-opt]").forEach((b) => {
@@ -4507,6 +4524,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       if (k === "decision") state.composer.decision = "";
       if (k === "sites") state.composer.sites = "";
       if (k === "quiet") state.composer.quiet = false;
+      if (k === "autofinish") state.composer.autofinish = false;
       if (k === "shared") state.composer.shared = false;
       render();
     });
@@ -4515,7 +4533,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   const dropAsk = (keepText) => {   // closing it cancels it: a request on its way would start by itself
     const a = state.activeAsk;
     state.activeAsk = null;
-    if (keepText && a) state.composer.text = a.text;
+    if (keepText && a) { state.composer.text = a.text; state.composer.autofinish = a.defaults?.autofinish ?? a.autofinish ?? null; }
     render();
     if (a?.id) apiCall("POST", `/api/asks/${a.id}/cancel`).then(async (r) => {
       const task = r?.status === "creee" && (r.created || []).find((c) => c.kind === "task");
@@ -4602,11 +4620,13 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
           identity: "",
           launch: effectiveComposerEngine(),
           quiet: state.composer.quiet,
+          autofinish: autoOn(state.composer.autofinish),
           go: true,
         });
+        state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null, autofinish: state.composer.autofinish };
         state.composer.text = "";
+        state.composer.autofinish = null;   // chosen for one request, never kept for the next
         state.composer.when = whenNew();
-        state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null };
         render();
         pollAsk(res.id);
         return;
@@ -4622,6 +4642,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         shared: state.composer.shared,
         launch: effectiveComposerEngine(),
         quiet: state.composer.quiet,
+        autofinish: autoOn(state.composer.autofinish),
         egress: state.composer.egress,
         decision: state.composer.decision,
       };
@@ -4629,6 +4650,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         Object.assign(body, whenBody(planned));
         const r = await apiCall("POST", "/api/schedules", body);
         state.composer.text = "";
+        state.composer.autofinish = null;
         state.composer.when = whenNew();
         await refreshSchedules();
         await navigateTo("plans");
@@ -4636,6 +4658,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       } else {
         const r = await apiCall("POST", "/api/tasks", body);
         state.composer.text = "";
+        state.composer.autofinish = null;
         await refreshInboxData();
         // Immediately open the newly created thread so the prompt sits right above the composer
         await openThread(r.id, targetProfileName ? { screen: "agent", agent: identity } : { screen: "new", agent: null });
@@ -4649,6 +4672,12 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
 }
 
 function bindThreadReplyEvents(root, t) {
+  root.querySelectorAll("[data-task-auto]").forEach((b) => b.addEventListener("click", async () => {
+    const on = !autoOn(asked(t.autofinish));
+    closeAllPickers();
+    try { await apiCall("PUT", `/api/tasks/${t.id}/autofinish`, { on }); await refreshThread(t.id, true); render(); toast(on ? AUTO_ON : "It asks you before the last click"); }
+    catch (err) { toast(err.message); }
+  }));
   bindSharedEnginePicker(root);
   $("[data-toggle-full-flag]", root)?.addEventListener("click", () => {
     state.composer.full = !state.composer.full;
@@ -4757,13 +4786,6 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
   stage.querySelectorAll("[data-go-accounts]").forEach((b) => b.addEventListener("click", () => $("#nav-room")?.click()));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
-  stage.querySelectorAll("[data-open-approvals]").forEach((b) => b.addEventListener("click", async () => {
-    state.settingsTab = "general";
-    state.settingsSearch = "";
-    state.showAllSettingsGroups = true;
-    await navigateTo("settings");
-    $('[data-srow="BYPASS_APPROVALS"]')?.scrollIntoView({ block: "center" });
-  }));
   stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => { state.settingsTab = b.dataset.settingsTab; render(); }));
   stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 
@@ -4861,6 +4883,11 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-time-sched]").forEach((b) => b.addEventListener("click", () => {
     const r = state.schedules.find((x) => x.id === Number(b.dataset.timeSched));
     if (r) openWhen(r);
+  }));
+  stage.querySelectorAll("[data-auto-sched]").forEach((b) => b.addEventListener("click", async () => {
+    const on = b.getAttribute("aria-pressed") !== "true";
+    try { await apiCall("PATCH", `/api/schedules/${b.dataset.autoSched}`, { autofinish: on }); await refreshSchedules(); render(); toast(on ? AUTO_ON : "It asks you before the last click"); }
+    catch (err) { toast(err.message); }
   }));
   stage.querySelectorAll("[data-toggle-sched]").forEach((b) => {
     b.addEventListener("click", async () => {
@@ -5387,9 +5414,9 @@ function bindStageEvents() {
       } catch (err) { toast(err.message); }
     };
     const erased = keys.filter((k) => payload[k] === null);
-    if (payload.BYPASS_APPROVALS === "1") confirmAction("Turn on bypass?",
-      "The AI will publish, send, buy and delete without asking, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick it." + (erased.length ? ` This also clears: ${erased.join(", ")}.` : ""),
-      doSave, "Bypass approvals");
+    if (payload.BYPASS_APPROVALS === "1") confirmAction("Let every new task finish without asking?",
+      "The AI will publish, send, buy and delete what you ask for, with your logged-in accounts, on every site. Some of it cannot be undone, and a web page may try to trick it." + (erased.length ? ` This also clears: ${erased.join(", ")}.` : ""),
+      doSave, "Turn on");
     else if (erased.length) confirmAction("Clear these settings?", `Will clear: ${erased.join(", ")}`, doSave, "Clear and save");
     else await doSave();
   });

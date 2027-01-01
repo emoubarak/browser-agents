@@ -556,7 +556,7 @@ def _extras(it: dict) -> str:
     depth = it.get("depth") or "normal"
     return " · ".join(([", ".join(it["sites"])] if it["sites"] else []) + ([f"undercover: {NAMES[it['egress']].lower()}"] if it["egress"] else [])
                       + ([DEPTH_NAME[depth].lower()] if depth != "normal" else []) + (["in its own browser"] if it["shared"] else [])
-                      + (["test, no notification"] if it["quiet"] else []) + ([f"clicks: {it['decision']}"] if it["decision"] else []))
+                      + (["finishes without asking"] if it.get("autofinish") else []) + (["test, no notification"] if it["quiet"] else []) + ([f"clicks: {it['decision']}"] if it["decision"] else []))
 
 
 def pick_profile(con, goal: str = "") -> tuple[str, list]:

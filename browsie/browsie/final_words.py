@@ -9,9 +9,9 @@ import re
 
 
 def bypass() -> bool:
-    """« Bypass all approvals » (BYPASS_APPROVALS=1 in Settings, off by default): the user chose to let the agent make
-    the final clicks itself, on every site. The rule below then refuses nothing. runtime.bypass_enabled() is the same
-    switch with the instance's .env loaded first."""
+    """« Finish without asking »: the user chose to let the agent make the final clicks itself. The rule below then refuses
+    nothing. The choice belongs to each task: runtime.finishes() reads it and says it here, in BYPASS_APPROVALS, for the
+    process that drives the task. The same name in the instance's .env is what a new task starts with (Settings)."""
     return (os.environ.get("BYPASS_APPROVALS") or "").strip().lower() in ("1", "true", "on", "yes")
 
 
@@ -114,4 +114,77 @@ def control_refusal(label: str, words: str) -> str | None:
     if word:
         return (f"« {label} » désigne « {' '.join(dict.fromkeys(words.split()))[:60]} » (« {word} »), un clic final de l'utilisateur : "
                 "rien cliqué, passe la tâche en a_valider")
+    return None
+
+
+# ---- the clicks of the click model (`admin jev`, `admin run`) ------------------------------------------------------------
+# It presses by itself whatever the goal leads to, so the rule cannot be the one of `admin click`, where an agent names one
+# control: among 378 controls it really pressed (01/01/2027), FINAL would have refused article titles, « Valider » on a
+# postcode and « Submit » on a search. Here the control's own words must START with the act, and the soft words below are
+# judged on what surrounds the control.
+_START = r"^\W*(?:\d+\W+)?"
+# the act itself: never pressed, whatever surrounds it
+_ACT = re.compile(_START + r"(?:(re)?post(er|ez)?(?! (text|flair))|publish|publi(er|ez)|partag(er|ez)|share|send|envoy(er|ez)|tweet|republier|reply|répondre|"
+                  r"comment(er|ez)?|schedule|programm(er|ez)|planifi(er|ez)|buy|acheter|commander|order(?! (by|date|history|status|details|number|summary))|"
+                  r"pay(er|ez)?|place (your |my |the )?order|(passer|valider|finaliser|confirmer) (et payer|(la |ma |votre )?commande)|"
+                  r"complete (your |my |the )?(order|purchase)|checkout|add to (cart|basket|bag|trolley)|ajouter au (panier|caddie)|"
+                  r"mettre (dans|au) (le |mon )?panier|submit (your |my |the )?(order|application|review|bid|proposal|payment|request|post|comment)|"
+                  r"delete|supprimer|unsubscribe|désabonner|se désabonner|like(?! new)|j'aime|follow|suivre|s'abonner|subscribe|invite|inviter|"
+                  r"accept\w* (the |l['’]|this )?\s*invit\w*|book|réserver|donate|faire un don|transfer|virer|register|sign ?up|s'inscrire|"
+                  r"connect|se connecter|authori[sz]e|autoriser l)\b", re.I)
+# « Post an ad », « Send a message »: opens the form. Pressed, unless it stands in a form that is already written
+_OPENS = re.compile(_START + r"\w+ (an?|your|my|une?|votre|mon|ma|ton|ta)\b", re.I)
+# an answer to a form: never pressed, except in a search, a filter, a cookie banner, a delivery place, or on a plain link
+_ANSWER = re.compile(_START + r"(?:submit|soumettre|confirm(er|ez)?|accept(er|ez)?|allow|autoriser|remove|retirer)\b", re.I)
+# pressed (a postcode, a filter, a step), unless the form around it holds a message, a file, a password or someone's address
+_STEP = re.compile(_START + r"(?:valid(er|ez)|apply|appliquer|postuler|create|créer)\b", re.I)
+_COOKIES = re.compile(r"cookies?|sans accepter|without accepting", re.I)
+# a control with no word at all (an arrow, a paper plane): its technical name
+_TECH = re.compile(r"\b(send|submit|publish|tweet|buy|pay|checkout|delete|post (button|btn|submit))\b", re.I)
+
+# What surrounds the control, in the order step_word reads it: WORDS_JS, then four yes/no after a \u0003.
+STEP_JS = "function () { const words = (" + WORDS_JS + """).call(this);
+  const box = this.closest('button, [role=button], a, [role=link], input, [role=tab], [role=checkbox], [role=radio], [role=switch], label') || this;
+  const link = this.closest('a[href]'), href = link && (link.getAttribute('href') || '').trim();
+  const nav = !!link && link.getAttribute('role') !== 'button' && /^https?:/.test(link.href) && href !== '' && !href.startsWith('#');
+  const tick = box.matches('input[type=checkbox], input[type=radio], [role=tab], [role=checkbox], [role=radio], [role=switch], label');
+  const scope = this.closest('form, search, [role=search], dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
+  const wrote = 'textarea, [contenteditable=""], [contenteditable=true], [role=textbox], input[type=password], input[type=file], input[type=email], input[type=tel], [autocomplete^=cc-]';
+  const written = !!scope && !!scope.querySelector(wrote);
+  let quiet = false;
+  if (scope && !written) {
+    const how = (scope.getAttribute('method') || '').toLowerCase();
+    quiet = scope.matches('search, [role=search]') || (scope.tagName === 'FORM' && (how === 'get' || (!how && scope.hasAttribute('action'))));
+  }
+  for (let e = this, n = 0; e && n < 6 && e !== document.body && !quiet && !written; e = e.parentElement, n++)
+    quiet = /filter|filtre|facet|search|recherch|cookie|consent|location|postal|zip/i.test(
+      [e.id, e.getAttribute('class'), e.getAttribute('aria-label'), e.getAttribute('name'), e.getAttribute('action')].join(' '));
+  return words + '\\u0003' + [nav, tick, quiet, written].map((v) => v ? 1 : 0).join(''); }"""
+
+
+def step_word(raw: str) -> str | None:
+    """The words of the control the click model is about to press (what STEP_JS returned) when they are the user's final
+    click, else None. Whatever « Finish without asking » says: the caller asks only when it is off."""
+    words, _, around = (raw or "").partition("\u0003")
+    nav, tick, quiet, written = (c == "1" for c in (around + "0000")[:4])
+    if tick:   # a tab, a box to tick: it sends nothing
+        return None
+    seen, _, tech = words.partition("\u0001")
+    said = [re.sub(r"\s+", " ", _DRAFT_STEP.sub(" ", s)).strip() for s in seen.split("\u0002")]
+    said = [s for s in dict.fromkeys(said) if re.search(r"\w\w", s)]   # an « x » or an icon is no word
+    for s in said:
+        if _COOKIES.search(s):
+            continue
+        if _ACT.search(s):
+            if nav and not re.search(r"cart|panier|basket|delete|supprimer|unsubscribe|désabonner", s[:40], re.I):
+                continue   # a link to another page (« Sign up », a title that starts with « Buy »)
+            if _OPENS.search(s) and not written:
+                continue
+            return s[:40]
+        if (_ANSWER.search(s) and not nav and not quiet) or (_STEP.search(s) and not nav and written):
+            return s[:40]
+    if not said and not nav and not quiet:
+        tech = re.sub(r"[-_\s]+", " ", control_words(tech))
+        if _TECH.search(tech) and not _DRAFT_STEP.search(tech):
+            return " ".join(dict.fromkeys(tech.split()))[:40]
     return None

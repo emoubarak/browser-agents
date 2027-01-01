@@ -77,7 +77,7 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 <img src="docs/assets/receipt.png" alt="A finished task: the amount of an invoice, the PDF, a picture of the last page, 4 min 12 s and $0.021" width="100%">
 
-**You keep the last click.** Before Post, Send, Buy or Delete, the AI stops and shows you what is about to leave. Tap **Approve and post** and Browsie presses the button once, or take over and press it yourself. This is the default, it has [limits](#scope), and [you can turn it off](docs/policy.md).
+**You keep the last click.** Before Post, Send, Buy or Delete, the AI stops and shows you what is about to leave. Tap **Approve and post** and Browsie presses the button once, or take over and press it yourself. This is the default, and it has [limits](#scope). For a task you trust, turn on **Finish without asking** in the + menu: it goes [all the way by itself](docs/policy.md).
 
 ## One real errand
 
