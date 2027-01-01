@@ -101,9 +101,12 @@ without that site, blocked pages included; on a sign-in-only task it ends the ta
 ends the task), the final click done by hand on a task to validate (« Done » too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
 « Done » again on a result to check, « Hand back to the AI » (« Can't do it » on the take-over page) with a text on any waiting task (`human.send_back`: an
 instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page), « Lift pause » on
-a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the task, whether it was launched from the back-office or driven from a terminal, except « Skip » on a
+a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » the task goes back to its pilot, except « Skip » on a
 sign-in-only task, which ends the task instead: Claude is asked again with the task's engine (else the instance's default), or, when a
-run is still finishing its turn, told to go on at its end (a follow-up).
+run is still finishing its turn, told to go on at its end (a follow-up). A task driven from a terminal (pages read or steps made on it,
+and no run ever asked) starts no AI: the page is given back and the journal says so. A reply on such a task while it waits for you
+(« Hand back to the AI », « Can't do it ») is kept for the terminal (`admin task show N`, which prints it once). « Run with » (« Resume ») still starts a run,
+once nothing has written on the task for 120 s.
 **Approve** (`browsie/signing.py`; the button reads « Approve and post », after the site's own word): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
 and its fingerprint (`tasks.seal`): button, address, every field, list and box, attached pictures, the words around the button without
 relative times, and the account the site is logged in as when the page says it itself (X's account switcher, GitHub's tag, a button whose

@@ -3,8 +3,8 @@ a login, captcha, 2FA or blocked page done by hand or skipped, a final click don
 
 Every one of them puts a pilot back on the task, so it never stays « en cours » with nobody driving it: its harness is asked
 again (the task's engine, else the instance's default), or, when a run is still finishing its turn, told to go on at
-the end of it (a follow-up). « Skip » on a task that is only a sign-in ends the task instead: no pilot is put
-back on it. Ending a task is a wish (`wish='termine'`): the host ends it the normal way (cookies kept,
+the end of it (a follow-up). A pilot outside Browsie (the person's own AI, a terminal) keeps its task: nothing is
+started. « Skip » on a task that is only a sign-in ends the task instead: no pilot is put back on it. Ending a task is a wish (`wish='termine'`): the host ends it the normal way (cookies kept,
 browser copy released, phone told), so the back-office, which runs nothing, can ask for it too."""
 import re
 import time
@@ -61,12 +61,24 @@ def _give_back(tid: int) -> None:
         pass
 
 
+def from_terminal(con, t) -> bool:
+    """Its steps were made from a terminal (`admin read`, `jev`…) and no run was ever asked on it: the terminal is its
+    pilot, an AI started now would take its page."""
+    from . import connected
+    if t["launch_engine"] or connected.drives(t):
+        return False
+    return bool(con.execute("select 1 from events where task_id=? and kind in ('read','jev')", (t["id"],)).fetchone())
+
+
 def resume_pilot(con, t, why: str, source: str, note: str = "") -> str:
-    """The task's harness takes it up again (its engine, else the instance's default). Returns the line said back
-    to the human (no commit)."""
+    """The task's harness takes it up again (its engine, else the instance's default), unless its pilot is the person's
+    own AI or a terminal. Returns the line said back to the human (no commit)."""
     from . import connected
     if connected.drives(t):   # its pilot is the person's own AI: a second one would take its page
         return connected.leave_note(con, t, note or f"{why}. {GO_ON}")
+    if from_terminal(con, t):
+        db.add_event(con, t["id"], "note", f"Page given back to the terminal, no AI started (from {source_label(source)})")
+        return "The page is back with the terminal: no AI was started."
     from .launcher import engine_entry, resume_engine, local_key
     engine = local_key(t["launch_engine"]) if engine_entry(t["launch_engine"]) else resume_engine()
     entry = engine_entry(engine)
@@ -300,7 +312,7 @@ def actions(t, site: str = "") -> dict:
                        "2fa": f"Enter the code you received (SMS or app) {on}, then tap “Done”.",
                        "bloque": f"{(site or 'The site')[0].upper() + (site or 'The site')[1:]} has blocked the task's browser: "
                                  "pass the check yourself, then tap “Done”; or “Skip” to continue without this site."}[status]
-        out.update(done=SIGNED_IN if status == "login" else "Done", confirm=f"Step “{STEP_FR[status]}” done by hand? The AI resumes the task.")
+        out.update(done=SIGNED_IN if status == "login" else "Done", confirm=f"Step “{STEP_FR[status]}” done by hand? The task goes on.")
     elif status == "a_valider":
         click = final_click(t)
         if (t["detail"] or "").startswith((NO_PAGE, NO_PAGE_FR)):
@@ -327,8 +339,8 @@ def actions(t, site: str = "") -> dict:
             out["confirm"] = "Did it go through on the site? The task ends. This button sends nothing."
         if not out["sign"] and (t["detail"] or "").startswith(("Nothing was sent", "The button was pressed")):
             out["todo"] = t["detail"]   # why the signature did not end it: on the card, not only in the timeline
-        out["skip_confirm"] = ("You will not make this click: nothing is sent. The AI carries on with the task if anything "
-                               "else is left, otherwise it closes it saying what was not done.")
+        out["skip_confirm"] = ("You will not make this click: nothing is sent. The task carries on if anything else is left; "
+                               "if not, it is to be closed saying what was not done.")
         if _is_sample(t):
             out["skip_confirm"] = "You will not make this click: no order is placed, and the sample ends."
             out["back"] = False   # no AI behind it to hand the page back to: « Skip » ends it
@@ -374,6 +386,7 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
         raise Refused("say why first")
     why = f"not done by you ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}" if cant else \
         f"handed back to the AI ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}"
+    terminal = from_terminal(con, t)
     _give_back(tid)
     # one transaction: the status first, then the consigne (request_followup commits both), so a run the launcher
     # starts on it never sees « a_valider » with its consigne; the click label goes (the next a_valider names its own)
@@ -381,10 +394,13 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
                 (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
     try:
-        given_to = request_followup(con, tid, _cannot(t, text) if cant else text, engine, source, files)   # checks the text and the engine
+        given_to = request_followup(con, tid, _cannot(t, text) if cant else text, engine, source, files,   # checks the text and the engine
+                                    for_terminal=terminal)
     except Exception:
         con.rollback()
         raise
+    if terminal:
+        return "Kept for the terminal that drives this task: no AI was started."
     from . import connected
     if who := connected.name_of(given_to):
         return f"{who} goes on with your instruction." if connected.here(con, tid) else f"Kept for {who}: go back to it and tell it to continue."

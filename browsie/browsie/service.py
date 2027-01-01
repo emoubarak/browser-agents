@@ -1184,11 +1184,13 @@ def request_launch(con, task_id: int, engine: str = "", source: str = "the back-
 FOLLOWUP_MAX = 4000   # characters of instructions waiting on one task
 
 
-def request_followup(con, task_id: int, text: str, engine: str = "", source: str = "the back-office", files: list | None = None) -> str:
+def request_followup(con, task_id: int, text: str, engine: str = "", source: str = "the back-office", files: list | None = None,
+                     for_terminal: bool = False) -> str:
     """Add instructions to a task, whatever its status: the host runs its harness on it again, in the task's own session
     when it has one (launcher.py, Claude only). A run in progress gets them when it ends; an ended task is reopened. Only a wish.
     A task the person's own AI drives (connected.py) keeps them for it while it is there, or when Browsie has no AI of its own.
-    Returns the engine (`mcp:<client>` for a connected AI). Raises Refused for an empty text, an unknown task or engine, a stop or delete asked."""
+    `for_terminal` (human.send_back on a task a terminal drives): kept the same way, nothing is launched.
+    Returns the engine (`mcp:<client>` for a connected AI, "" for a terminal). Raises Refused for an empty text, an unknown task or engine, a stop or delete asked."""
     from .launcher import resume_engine
     text = (text or "").strip()
     if not text:
@@ -1204,7 +1206,7 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     if t["launch_engine"] == "sample":
         raise Refused("the sample follows a fixed script and cannot answer: connect your AI, then give it a task of your own")
     from . import connected
-    if connected.drives(t) and t["status"] not in db.DONE and (connected.here(con, task_id) or not _has_ai(con, engine)):
+    if for_terminal or connected.drives(t) and t["status"] not in db.DONE and (connected.here(con, task_id) or not _has_ai(con, engine)):
         return _for_connected(con, t, text, source, files)
     from .launcher import local_key
     engine = local_key(engine or t["launch_engine"] or _run_default(con, "resume"))   # a legacy local id: the `local` entry
@@ -1256,12 +1258,13 @@ def _has_ai(con, engine: str) -> bool:
 
 
 def _for_connected(con, t, text: str, source: str, files: list | None) -> str:
-    """An instruction for the person's own AI (connected.py): its next tool call gives it. Nothing is launched."""
+    """An instruction for the person's own AI (connected.py: its next tool call gives it) or for the terminal that drives
+    the task (`admin task show` prints it). Nothing is launched."""
     from . import connected
     handed = _handed(files, t["shared"])
     if len(t["followup"]) + len(text) > FOLLOWUP_MAX:
         raise Refused(f"instruction too long ({len(t['followup']) + len(text)} characters waiting, {FOLLOWUP_MAX} at most)")
-    db.add_event(con, t["id"], "consigne", f"From {source_label(source)} ({connected.name_of(t['created_by'])}): {text}", touch=False)
+    db.add_event(con, t["id"], "consigne", f"From {source_label(source)} ({connected.name_of(t['created_by']) or 'the terminal'}): {text}", touch=False)
     if handed:
         new = given.to_task(con, db.db_path().parent, t["id"], handed,
                             con.execute("select max(id) from events where task_id=? and kind='consigne'", (t["id"],)).fetchone()[0])

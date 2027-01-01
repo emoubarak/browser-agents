@@ -1051,11 +1051,16 @@ def task_processes(tid: int) -> list[int]:
 
 def taken_up(con) -> None:
     """« Signed in » told while a run was still on the task: that run saw the login itself and went on to the end. Its waiting note
-    is dropped, or the whole task was done a second time (trial of 31/12/2026: 43 s more of « Working... » after the answer)."""
-    from .human import GO_ON
+    is dropped, or the whole task was done a second time (trial of 31/12/2026: 43 s more of « Working... » after the answer).
+    Words kept for a terminal are dropped once its task has ended: no run takes them, and passwords.tick waits for them."""
+    from .human import GO_ON, from_terminal
     for r in con.execute("select id, followup from tasks where followup != '' and wish = '' and status in ('termine', 'a_valider', 'a_verifier')").fetchall():
         if all(p.strip().endswith(GO_ON) for p in r["followup"].split("\n\n")):
             con.execute("update tasks set followup='' where id=? and followup=?", (r["id"], r["followup"]))
+    for r in con.execute(f"select id, followup, launch_engine, created_by from tasks where followup != '' and wish = '' and launch = '' "
+                         f"and status in ({','.join('?' * len(db.DONE))})", db.DONE).fetchall():
+        if from_terminal(con, r):   # a follow-up that asks for a run has its launch and engine set: not this one
+            con.execute("update tasks set followup='' where id=? and followup=? and launch=''", (r["id"], r["followup"]))
     con.commit()
 
 

@@ -170,6 +170,8 @@ Or from the coding agent you already use. Install the skill once, then ask it to
 bin/admin skill install
 ```
 
+When your terminal drives a task and you tap **Done** or **Skip** on it, Browsie gives the page back and starts no AI of its own: your agent goes on.
+
 Or from Claude Desktop, Cursor, or any app that speaks MCP. **Settings → Use Browsie from your AI** gives what to paste, and so does:
 
 ```bash

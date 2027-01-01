@@ -514,7 +514,7 @@ export function effectiveTaskState(t) {
     return { key: "paused", label: `Waiting for ${t.connected.name}`, tone: "mut", mood: "idle", active: false, queued: false, running: false, failed: false, waiting: false, paused: true, ended: false };
   }
   // 2. Launch queued or follow-up waiting to start (including while a previous termine turn winds down)
-  if (t.launch === "demandee" || (hasFollowup && t.launch !== "erreur")) {
+  if (t.launch === "demandee" || (hasFollowup && t.launch && t.launch !== "erreur")) {   // words kept for a terminal start nothing
     if (t.launch_waiting_until) {
       return { key: "paused_limit", label: `Paused until ${t.launch_waiting_until}`, tone: "warn", mood: "needs", active: true, queued: true, running: false, failed: false, waiting: false, paused: true, ended: false };
     }

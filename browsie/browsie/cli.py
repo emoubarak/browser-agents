@@ -559,6 +559,10 @@ def cmd_task(a) -> None:
         print(json.dumps(t, ensure_ascii=False, indent=2))
         for e in con.execute("select * from events where task_id=? order by id", (a.id,)):
             print(time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["kind"], e["message"][:160])
+        from .human import from_terminal
+        if t["followup"] and from_terminal(con, t):   # the terminal has read them: kept, they would pile up to FOLLOWUP_MAX
+            con.execute("update tasks set followup='' where id=? and followup=?", (a.id, t["followup"]))
+            con.commit()
 
 
 def downloaded(con, tid: int, wait: float = 0, finish: float = 20) -> list[str]:
