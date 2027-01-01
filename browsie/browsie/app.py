@@ -1020,7 +1020,7 @@ def get_plus():
 
 class PlusWish(BaseModel):
     action: str
-    value: str = Field("", max_length=200)   # recover: the code of another computer, or the key of the purchase
+    value: str = Field("", max_length=200)   # recover: the code of another computer, or the recovery key of the invoices
 
 
 @app.put("/api/plus", status_code=202)

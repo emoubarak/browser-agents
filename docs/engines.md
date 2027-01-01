@@ -99,8 +99,8 @@ without it, and a local-only instance never shows it.
 - Settings say what is left, in percent. Subscribing, topping up and cancelling happen on the payment company's page,
   never here. With nothing left the task stops and says so; your own AI keeps working.
 - "Use it on another computer" shows the code, to paste in the same place there: both share what is left. A computer
-  lost, or a code someone else has: the key of the purchase, found on the payment company's page with the email that
-  paid, gives a new code, and the old one stops.
+  lost, or a code someone else has: the recovery key, written on every invoice sent by email, gives a new code, and the
+  old one stops.
 - The same code answers the small questions (reading a request, picking a click, typing a text) as long as you chose no
   other model for them, and `plus@engine` names it for the autopilot.
 - What it costs you in privacy: the task and the pages it reads go through that server, then OpenRouter, then the

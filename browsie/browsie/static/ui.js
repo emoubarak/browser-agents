@@ -4559,15 +4559,15 @@ function plusLeft(a) {
 // The same subscription on another computer, or found again after this one was lost
 function renderPlusMore(a, off) {
   const p = state.plus, open = state.plusMore, mine = a && (a.plan === "plus" || a.extra);
-  const buys = p.purchases ? `<a href="${esc(p.purchases)}" target="_blank" rel="noopener">your purchases</a>` : "your purchases";
+  const buys = p.purchases ? `<a href="${esc(p.purchases)}" target="_blank" rel="noopener">the invoices page</a>` : "the invoices page";
   const line = (title, help, ctrl) => `<div class="set-row"><div class="set-row-info"><div class="set-row-lbl">${title}</div><div class="set-row-help">${help}</div></div><div class="set-row-ctrl">${ctrl}</div></div>`;
   const ask = (what, label) => `<button type="button" class="btn ghost sm" data-incl-more="${what}"${off}>${label}</button>`;
   return `${open === "share" && state.plusCode
     ? line("Your code", "Paste it in Browsie on your other computer, in this same place. Both share what is left. Keep it to yourself.",
       `<input class="set-input" id="plus-code" readonly value="${esc(state.plusCode)}" aria-label="Your code"><button type="button" class="btn subtle sm" data-incl-copy>Copy</button>`)
     : open === "have"
-      ? line("Your code, or your purchase key", `The code is in Browsie on your other computer. Lost it? The key is in ${buys}, opened with the email you paid with. It gives you a new code, and the old one stops.`,
-        `<input class="set-input" id="plus-value" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Your code, or your purchase key" value="${esc(state.plusValue || "")}"><button type="button" class="btn pri sm" data-incl-use${off}>Use it</button>`)
+      ? line("Your code, or your recovery key", `The code is in Browsie on your other computer. Lost it? The recovery key is on every invoice you got by email, and on ${buys}. It gives you a new code, and the old one stops.`,
+        `<input class="set-input" id="plus-value" autocomplete="off" spellcheck="false" maxlength="200" aria-label="Your code, or your recovery key" value="${esc(state.plusValue || "")}"><button type="button" class="btn pri sm" data-incl-use${off}>Use it</button>`)
       : ""}
     <div class="plus-acts">${mine && open !== "share" ? ask("share", "Use it on another computer") : ""}${open !== "have" ? ask("have", mine ? "Use another code" : "Already subscribed?") : ""}${open ? ask("", "Close") : ""}</div>`;
 }
@@ -4595,7 +4595,7 @@ function renderPlusCard() {
         </div>
         <div class="set-row-ctrl plus-acts">
           ${!a ? btn("trial", "Try it", "pri") : paid ? topup : `${btn("plus", `Subscribe${prices.plus ? `, ${esc(prices.plus)}` : ""}`, "pri")}${topup}`}
-          ${paid && p.purchases ? `<a class="btn ghost sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Invoices and cancellation</a>` : ""}
+          ${(paid || a?.plan === "ended") && p.purchases ? `<a class="btn ghost sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Manage subscription</a>` : ""}
         </div>
       </div>
       ${renderPlusMore(a, off)}

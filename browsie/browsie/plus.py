@@ -21,6 +21,7 @@ from .runtime import DATA
 KEY = "plus"                       # the « Run with » entry
 VAR = "BROWSIE_PLUS_KEY"
 CODE_RX = re.compile(r"brw_[A-Za-z0-9]{32}")
+RECOVERY_RX = re.compile(r"(?i)BROWSIE(-[0-9A-F]{5}){4}")   # written on every invoice
 WISH = "plus.wish.json"
 SHOWN = "plus.code"                # the code on its way to the page that asked to see it: read once, then gone
 ACTIONS = ("trial", "plus", "topup", "refresh", "recover", "code", "look")   # look: the host's own, after a run or every EVERY
@@ -95,8 +96,8 @@ def add_wish(data: Path, action: str, value: str = "") -> None:
         raise ValueError("unknown action")
     if action == "look" and (data / WISH).exists():   # never in place of what the person asked
         return
-    value = value.strip()
-    if action == "recover" and not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", value):
+    value = re.sub(r"\s+", "", value)   # an invoice breaks the recovery key over two lines
+    if action == "recover" and not (CODE_RX.fullmatch(value) or RECOVERY_RX.fullmatch(value)):
         raise ValueError("Paste the whole code or key.")
     _private(data / WISH, json.dumps({"action": action, "value": value, "at": time.time()}))
 
@@ -202,7 +203,7 @@ def work(action: str, data: Path = DATA, value: str = "") -> None:
                     got = ask("POST", "/v1/trial")
                 elif CODE_RX.fullmatch(value):   # the code of another computer: both share what is left
                     got = {**ask("GET", "/v1/me", key=value), "key": value}
-                else:                            # the key of the purchase: a new code, and the old one stops
+                else:                            # the recovery key of the invoices: a new code, and the old one stops
                     got = ask("POST", "/v1/recover", {"key": value})
                 if not CODE_RX.fullmatch(str(got.get("key"))):
                     raise Refused("Browsie's server gave no code. Try again in a moment.")

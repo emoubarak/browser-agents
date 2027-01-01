@@ -131,21 +131,26 @@ def test_the_code_of_another_computer_is_checked_then_kept(server, tmp_path):
     assert said()["account"]["plan"] == "plus" and CODE in _wishes(tmp_path) and CODE not in json.dumps(said())
 
 
-def test_a_lost_code_comes_back_from_the_purchase_key(monkeypatch, server, tmp_path):
+def test_a_lost_code_comes_back_from_the_recovery_key(monkeypatch, server, tmp_path):
     monkeypatch.setenv("BROWSIE_PLUS_KEY", "brw_" + "0" * 32)   # the one of a free try made in between: replaced
     server.answers["/v1/recover"] = (200, {"key": CODE, **ACCOUNT, "plan": "plus"})
-    plus.work("recover", tmp_path, "BROWSIE-1111-2222")
-    assert server.asked[0][1] == "/v1/recover" and server.asked[0][3] == {"key": "BROWSIE-1111-2222"}
+    plus.work("recover", tmp_path, "BROWSIE-0A1B2-C3D4E-F5061-72839")
+    assert server.asked[0][1] == "/v1/recover" and server.asked[0][3] == {"key": "BROWSIE-0A1B2-C3D4E-F5061-72839"}
     assert CODE in _wishes(tmp_path) and said()["purchases"].endswith("/purchases")
 
 
 def test_a_wrong_key_keeps_the_code_in_place(server, tmp_path):
-    server.answers["/v1/recover"] = (404, {"error": {"message": "This purchase key is not active."}})
-    plus.work("recover", tmp_path, "BROWSIE-9999-9999")
-    assert said()["error"] == "This purchase key is not active." and not list(tmp_path.glob("*.json"))
+    server.answers["/v1/recover"] = (404, {"error": {"message": "This recovery key is not known."}})
+    plus.work("recover", tmp_path, "BROWSIE-00000-00000-00000-00000")
+    assert said()["error"] == "This recovery key is not known." and not list(tmp_path.glob("*.json"))
 
 
-@pytest.mark.parametrize("value", ["", "abc", "a b c d e f g h", "x" * 101, '"; rm -rf /'])
+def test_a_key_copied_from_an_invoice_keeps_working(tmp_path):
+    plus.add_wish(tmp_path, "recover", " browsie-0A1B2-C3D4E-\n F5061-72839 ")
+    assert json.loads(_wishes(tmp_path))["value"] == "browsie-0A1B2-C3D4E-F5061-72839"
+
+
+@pytest.mark.parametrize("value", ["", "abc", "a b c d e f g h", "abcdefgh", "BROWSIE-0A1B2", "x" * 101, '"; rm -rf /'])
 def test_something_else_than_a_code_is_refused_at_once(tmp_path, value):
     with pytest.raises(ValueError):
         plus.add_wish(tmp_path, "recover", value)
