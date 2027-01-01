@@ -122,6 +122,8 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
 4. You tap **I'm signed in**, **Approve** or **Done**. It carries on, and ends with a receipt.
 
+A form the AI filled is checked as it is on screen: reading its address again, which would empty it, is refused.
+
 By default, each task runs in a throwaway copy of the browser, in its own container. Only sign-ins go back to the original: the ones you did by hand, and the ones a site renewed along the way.
 
 ## Use

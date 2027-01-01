@@ -978,13 +978,27 @@ _FIELDS = ("(() => { " + _LIST + " " + _NAMES + """ const val = (e) => isSel(e) 
   !o.hidden).slice(0, 12).map((o) => text(o).slice(0, 40)); if (optionsOf(e).length > 12)
   row.options_total = optionsOf(e).length; } return row; }); })()""")
 
+# What else was filled in, not editable so not numbered (#35): the files a file input holds and the ticked boxes and
+# radios, hidden ones included (sites draw their own over them), open shadow roots too.
+_ATTACHED = """(() => { const out = []; const walk = (root) => { root.querySelectorAll('*').forEach((el) => {
+  const file = el.tagName === 'INPUT' && el.type === 'file';
+  const on = (el.tagName === 'INPUT' && ['checkbox', 'radio'].includes(el.type)) ? el.checked :
+  ['checkbox', 'radio', 'switch'].includes(el.getAttribute('role')) && el.getAttribute('aria-checked') === 'true';
+  if (on || (file && el.files.length)) { const label = (el.labels && el.labels[0] && el.labels[0].innerText) ||
+  el.getAttribute('aria-label') || el.innerText || el.title || el.name || el.id || '';
+  const row = {type: file ? 'file' : el.getAttribute('role') || el.type, name: label.trim().slice(0, 80)};
+  if (file) row.files = [...el.files].map((f) => f.name); else row.checked = true; out.push(row); }
+  if (el.shadowRoot) walk(el.shadowRoot); }); }; walk(document); return out; })()"""
+
 
 def fields(port: int, target: str) -> list:
-    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them."""
+    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them, then
+    the attached files and the ticked boxes and radios (no `n`)."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
-        return (c.call("Runtime.evaluate", expression=_FIELDS, returnByValue=True).get("result") or {}).get("value") or []
+        return [row for js in (_FIELDS, _ATTACHED)
+                for row in (c.call("Runtime.evaluate", expression=js, returnByValue=True).get("result") or {}).get("value") or []]
     finally:
         c.close()
 
