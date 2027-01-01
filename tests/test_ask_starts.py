@@ -21,7 +21,8 @@ class AskStarts(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = {k: os.environ.get(k) for k in
                     ("BROWSIE_DB", "BROWSIE_SHARED_DB", "BROWSIE_HOME", "BROWSIE_CONFIG", "BROWSIE_INSTANCE", "ORCHESTRATOR_HARNESS",
-                     "ORCHESTRATOR_MODEL", "LAUNCH_ENGINES", "LOCAL_ONLY", "OPENROUTER_API_KEY")}
+                     "ORCHESTRATOR_MODEL", "LAUNCH_ENGINES", "LOCAL_ONLY", "OPENROUTER_API_KEY",
+                     *(k for k in os.environ if k.startswith("PROXY_")))}   # this machine's own proxy, once its .env was read
         for k in list(self.env)[5:]:
             os.environ[k] = ""
         tmp = Path(self.tmp.name)

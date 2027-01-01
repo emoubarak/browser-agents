@@ -2357,7 +2357,7 @@ function renderNewTaskComposer(targetProfileName) {
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
     : isAuto
-      ? picks.length ? "Ask anything, or type @ to pick an account" : "Say it in your own words"
+      ? picks.length ? globalThis.innerWidth < 700 ? "Ask anything, or type @" : "Ask anything, or type @ to pick an account" : "Say it in your own words"
       : `What should ${pname(state.composer.target)} do?`;
 
   const decQ = state.decisionCatalogSearch.trim().toLowerCase();
@@ -2477,12 +2477,12 @@ function renderThreadReplyComposer(t) {
   const running = t.launch === "en_cours" && eff.running;
   const effectiveEngine = running ? (t.launch_engine || composerEngine()) : composerEngine();
   const placeholder = waiting
-    ? (t.human?.sign ? "Say “yes, post it”, or what to change..." : "Hand back to the AI with an instruction...")
+    ? (t.human?.sign ? "Yes, or a change..." : "Tell it what to do...")
     : running
-      ? "Queue a follow-up instruction for after this turn..."
+      ? "Say what comes next..."
       : eff.failed
         ? "What should it do differently?"
-        : "Reply to continue this task...";
+        : "Reply to continue...";
 
   return `
     <div class="composer-wrap thread-composer-wrap" data-composer-host>
@@ -3117,6 +3117,8 @@ function renderRoomScreen() {
 }
 
 let accountEdited = null;
+const browserUrl = (p) => (!p ? "" : p.observed === "running" && p.desired !== "sleeping" && p.vnc_url ? p.vnc_url : `/wake/${encodeURIComponent(p.name)}`);   // the wake page starts it, then opens its screen
+const drawWatch = (on) => { $("#ac-watch").classList.toggle("active", on); $("#ac-watch").setAttribute("aria-pressed", on); };
 function openAccount(a = null) {
   accountEdited = a;
   $("#ac-title").textContent = a ? "This account" : "Add an account";
@@ -3129,6 +3131,13 @@ function openAccount(a = null) {
   $("#ac-note").textContent = others.length ? `The client also applies to ${others.join(", ")}: they share a browser.` : "A label to find its tasks. Two clients never share a browser.";
   $("#ac-remove").hidden = !a;
   $("#ac-more").hidden = !a;
+  if (a) {
+    const url = browserUrl(state.profiles.find((p) => p.name === a.identity)), link = $("#ac-screen");
+    link.hidden = !url;
+    Object.assign(link, { href: url, target: "_blank", rel: "noopener" });
+    Object.assign(link.dataset, { live: "screen", liveAgent: a.identity });   // followLive opens it beside the list
+    drawWatch(a.watch);
+  }
   $("#ac-submit").textContent = a ? "Save" : "Add and sign in";
   showModalClean($("#modal-account"));
   $(a ? "#ac-handle" : "#ac-site").focus();
@@ -4109,6 +4118,23 @@ function renderSettingsScreen() {
           </section>
 
           <section class="set-card">
+            <div class="set-card-head"><div><h2>Browsers</h2><p>Accounts that never mix are in separate browsers. Each has its own Undercover, skills and look.</p></div></div>
+            <div class="flat-list">${state.profiles.filter((p) => p.desired !== "deleted").map((p) => {
+              const by = new Map();   // the same name on three sites is said once: « @paul (instagram.com, x.com) »
+              for (const a of state.accounts) if (a.identity === p.name) by.set(a.handle || a.site, [...(by.get(a.handle || a.site) || []), a.site]);
+              const on = [...by].map(([who, sites]) => (sites.length > 1 ? `${who} (${sites.join(", ")})` : who));
+              return `
+              <div class="flat-row">
+                <div class="flat-row-info">
+                  <div class="set-row-lbl">${esc(on.join(", ") || pname(p.name))}</div>
+                  <div class="hc-detail">${esc([p.client, (PROF_LABELS[p.observed] || PROF_LABELS.stopped).label].filter(Boolean).join(", "))}</div>
+                </div>
+                <button type="button" class="btn subtle sm" data-browser-settings="${esc(p.name)}" aria-label="The settings of the browser of ${esc(on.join(", ") || pname(p.name))}">Settings</button>
+              </div>`;
+            }).join("")}</div>
+          </section>
+
+          <section class="set-card">
             <div class="set-card-head"><div><h2>Docs and desktop alerts</h2></div></div>
             <div class="hc-acts">
               <a class="btn subtle sm" href="/docs" target="_blank" rel="noopener">${icon("book", "sm")} Open visual docs</a>
@@ -4969,6 +4995,7 @@ function bindStageEvents() {
   }));
   $("#btn-theme-set", stage)?.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
 
+  stage.querySelectorAll("[data-browser-settings]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.browserSettings, "customize")));
   stage.querySelectorAll("[data-jump-agent]").forEach((b) => b.addEventListener("click", () => openAgent(b.dataset.jumpAgent, "threads")));
   stage.querySelectorAll("[data-go-accounts]").forEach((b) => b.addEventListener("click", () => $("#nav-room")?.click()));
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
@@ -5762,7 +5789,17 @@ function init() {
   $("#form-account").addEventListener("submit", saveAccount);
   $("#ac-remove").addEventListener("click", removeAccount);
   $("#ac-login").addEventListener("click", () => { const a = accountEdited; $("#modal-account").close(); openReconnect(a.identity, a.site, { screen: state.screen, agent: null }); });
-  $("#ac-advanced").addEventListener("click", () => { const a = accountEdited; $("#modal-account").close(); openAgent(a.identity, "sites"); });
+  $("#ac-screen").addEventListener("click", () => $("#modal-account").close());
+  $("#ac-watch").addEventListener("click", async () => {
+    const a = accountEdited, on = !a.watch;
+    try {
+      await apiCall("PUT", `/api/profiles/${encodeURIComponent(a.identity)}/watch`, { site: a.site, on });
+      a.watch = on;
+      drawWatch(on);
+      toast(on ? `You get a message if ${a.handle || a.site} gets signed out` : "No message any more");
+      await refreshProfiles();
+    } catch (err) { toast(err.message); }
+  });
 
   document.addEventListener("click", closeAllPickers);
   document.addEventListener("pointerdown", () => { pointerDown = true; }, true);

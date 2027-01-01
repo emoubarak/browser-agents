@@ -11,7 +11,7 @@ what it refuses to do; site terms and local law remain your responsibility.
    credentials or tokens; it never starts `claude` itself except through the launcher the user requested.
 2. **A final click stays with a human by default.** `admin click` refuses a final Post / Send / Buy / Delete word unless you type
    it yourself at the terminal; a launched run stops at `a_valider` for you to click. The model that picks the clicks (`admin jev`)
-   stops before that button too in a launched run. Both read the words of the button: a guardrail, not a sandbox.
+   stops before that button too in a launched run. Both judge a button by its words and by what it does (a text written beside it, a form, Enter in a message box): a guardrail, not a sandbox.
    “Approve and post” is that same human click, given from the list or from Telegram: Browsie shows the text, the pictures and the button, and
    your tap lets it press that button once, only if the page still says what you read. No `admin` command approves, and
    `admin` is all a launched run has, “My Claude” excepted. That one, or an agent you run yourself with full access to this machine,

@@ -226,3 +226,21 @@ for (const p of {json.dumps([str(look / 'a.txt'), str(look / 'trap.txt'), '/etc/
     env = {**os.environ, **{k: v for k, v in launcher.guard_env(7, "", look).items() if v is not None}, "BROWSIE_GUARD_MARKER": ""}
     out = subprocess.run(["node", str(tmp_path / "t.mjs")], capture_output=True, text=True, env=env)
     assert out.stdout.split() == ["open", "refused", "refused", "refused"], out.stderr
+
+
+def test_a_file_that_did_not_follow_the_others_is_said(tmpdb, box, monkeypatch):
+    monkeypatch.setattr(cli, "kept_page_open", lambda *a: True)
+    tid = service.add_task(tmpdb, "p", "Sell this desk", created_by="test", files=[send(n, b"1")["id"] for n in ("desk.jpg", "drawer.jpg", "top.jpg")])
+    row = lambda: tmpdb.execute("select * from tasks where id=?", (tid,)).fetchone()
+    put = lambda *n: (cli.db.add_event(tmpdb, tid, "note", f"File dropped into the page: {', '.join(n)} (the page's file input)"), tmpdb.commit())
+    assert given.left_out(tmpdb, row()) == []   # none on the page: they may be there to be read
+    put("desk.jpg")
+    assert given.left_out(tmpdb, row()) == ["drawer.jpg", "top.jpg"]
+    def ready(detail):
+        monkeypatch.setattr("sys.argv", ["admin", "task", "set", str(tid), "a_valider", "--click", "Publish", "--detail", detail])
+        cli.main()
+    with pytest.raises(SystemExit, match="drawer.jpg, top.jpg"):
+        ready("ready: the listing")
+    put("top.jpg")
+    ready("ready: the listing. drawer.jpg left out: another desk")
+    assert row()["status"] == "a_valider"

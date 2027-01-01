@@ -15,8 +15,8 @@ h1{font-size:19px;font-weight:600;margin:0 0 8px;letter-spacing:-.02em}p{margin:
 </style>
 <script>document.documentElement.dataset.theme=new URLSearchParams(location.search).get("theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script></head>
 <body><main class="card" aria-live="polite">
-<div class="spin" id="spin"></div><h1 id="t">Waking {{NAME}}…</h1>
-<p id="m">This agent was asleep to free up memory. Its browser is starting again, and the screen opens as soon as it responds (a few seconds).</p>
+<div class="spin" id="spin"></div><h1 id="t">Waking its browser…</h1>
+<p id="m">It was asleep to free up memory. It is starting again, and the screen opens as soon as it responds (a few seconds).</p>
 <div id="act"></div></main>
 <script>
 const ARGS=new URLSearchParams(location.search),BARE=ARGS.has("bare");   /* the panel of the back-office: the browser alone, without a Neko button */
@@ -37,7 +37,7 @@ async function go(start){
     if(p.desired==="stopped"&&!start){say(NAME+" is stopped","You stopped it: it does not start again by itself.",true);retry("Start it and open it");return}
     /* toujours : réveille un profil en veille, et compte l'ouverture comme un usage (son délai de veille repart) */
     const r=await fetch("/api/profiles/"+encodeURIComponent(NAME)+"/start",{method:"POST",headers:H});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||("HTTP "+r.status));
-    say("Waking "+NAME+"…",WAIT);
+    say("Waking its browser…",WAIT);
     for(;;){
       p=await profile();
       if(p&&p.observed==="error"&&Date.now()-T0>8000){   /* l'erreur d'avant ce démarrage reste affichée quelques secondes */say("The browser did not start",p.message||"startup error",true);retry("Retry");return}

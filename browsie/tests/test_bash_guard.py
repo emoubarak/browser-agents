@@ -96,3 +96,14 @@ def test_a_run_writes_only_its_inbox_and_admin_reads_it_once(tmp_path, monkeypat
     (tmp_path / "secret").write_text("x")
     assert cli.arg_text(f"@{tmp_path / 'secret'}") == f"@{tmp_path / 'secret'}"             # outside the inbox: text
     assert cli.arg_text(f"@{box}/../../secret") == f"@{box}/../../secret"
+
+
+def test_a_sandboxed_run_leaves_out_the_instructions_above_its_folder(tmpdb):
+    """~/browsie sits in the home folder: Claude Code read ~/.claude/CLAUDE.md as the project's (an English question was
+    answered in French). « My Claude » keeps them."""
+    cmd = launcher.command(7, "haiku")
+    out = json.loads(cmd[cmd.index("--settings") + 1])["claudeMdExcludes"]
+    home = launcher.HOME.parent
+    assert str(home / ".claude/CLAUDE.md") in out and str(home / "CLAUDE.md") in out
+    assert str(launcher.HOME / "CLAUDE.md") not in out
+    assert "--settings" not in launcher.command(7, "haiku-moi")

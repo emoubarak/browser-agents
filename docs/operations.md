@@ -8,29 +8,27 @@ a captcha or a 2FA code, it stops, notifies you, and you take over through a bro
 you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-attach ──CDP──▶ worker (Chromium + Neko)
                         │                                                  ▲
                         └──▶ state.db (SQLite) ◀──────────── back-office   └── you, via Neko, when a human is needed
-                                 │  « Run with » Sonnet / Haiku / DeepSeek / Luna / Qwen local: launch=demandee
+                                 │  a request sent from the app, with the AI you picked: launch=demandee
                                  └──▶ reconciler (host) ──▶ admin claude N ──▶ harness (same skill, same commands)
 ```
 
-- **Tasks run from the terminal, or from the back-office with « Run with ».** The back-office shows tasks and
-  manages **profiles** (create, start, stop, rename, delete, open the browser). Add a task on a profile there and pick in
-  « run with » which model drives it: **Claude Sonnet 5.5**, **Claude Haiku 5.5** (low effort) or **Qwen 3.6 local**
-  (or click « Run · Sonnet » on a waiting task's row: the remembered model; its arrow picks another). The back-office only records the wish; the reconciler on
-  the PC starts `admin claude N`, which runs the task on that task with the `browsie` skill (one harness per
+- **Tasks run from the app, or from the terminal.** In the app (the back-office) you write the request in the box; the
+  name next to the send button is the AI that does it, and the choice is remembered: **Claude Haiku 5.5** at low effort is
+  enough for most tasks (`docs/engines.md`), Claude Sonnet, an OpenRouter or Opencode model, a local model or your own
+  program are there too. « Run now » starts a task that waits. This choice is called « Run with » in the code and the API. The back-office only records the wish; the reconciler on
+  the PC starts `admin claude N`, which runs that task with the `browsie` skill (one harness per
   model family: **Claude Code** for Anthropic, **opencode** for OpenRouter/Opencode, **pi** for local; every run only drives
   `bin/admin`; at most `CLAUDE_MAX_PARALLEL` runs, default 3, one at a time on the local model, never two on one site
   through this machine's IP: the sites come from `--sites` or from the domains written in the goal, and a task that names
   none runs alone on its profile (a task on the proxy holds none); each capped at `CLAUDE_MAX_MINUTES`, default 60).
   Sonnet and Haiku use your Claude login, never read it: see `docs/policy.md`, rule 2, for that decision and its risk.
-  « DeepSeek V4.1 Flash » and « GPT-6 Luna » run on opencode through OpenRouter (`OPENROUTER_API_KEY`);
-  « Other OpenRouter model… » and « Other Opencode model… » offer every model of each
-  API (published by the host);
-  not offered on a local-only instance.
+  OpenRouter models run on opencode (`OPENROUTER_API_KEY`), Opencode's with its own login: the list offers every model of each
+  API (published by the host), except on a local-only instance.
   The local engine runs on pi against llama-swap's OpenAI-compatible API (`LOCAL_MODEL_URL`,
   `LOCAL_MODEL` in `.env`), so no subscription is used. The timeline shows the run,
   its model, its duration, the model's summary and the `claude --resume` line to continue it in a terminal; log in
-  `data/claude/<id>.log`; its end line carries `coût 0.123 $` when Claude reports the run's cost. « Don't run »: the task waits (`en_attente`) for the terminal. « Test, no notification »
-  (`admin task add --quiet`, API `quiet`): the phone never hears about that task, for tests. The back-office is
+  `data/claude/<id>.log`; its end line carries the cost when Claude reports it. A task added from the terminal waits (`en_attente`) until you run it. « No phone alert »
+  (+ menu, `admin task add --quiet`, API `quiet`): the phone never hears about that task, for tests. The back-office is
   password protected (`BACKOFFICE_PASSWORD`, user: anything). After one good sign-in, a device stays signed in for 180
   days (HttpOnly cookie `browsie_remember_<port>`, an HMAC of the password: changing it signs every device out), since
   Chrome forgets Basic credentials whenever Android closes the installed app on the phone. `BACKOFFICE_AUTH=off` in `.env`
@@ -57,7 +55,8 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
   window it has just used (#71). An OpenRouter decision runs with the model's thinking off (`DECISION_REASONING=model`,
   or an effort, to restore it; `DECISION_MAX_TOKENS`, default 4000): thinking is counted in the answer's tokens and
   filled them before the JSON on 7 runs in 25.
-- **One worker per identity** (a brand, a person): its own Chromium profile, its own IP/timezone,
+- **One browser per set of accounts.** You see one Browsie and a list of accounts; underneath, two accounts of one site, or of
+  two clients, sit in separate browsers (an *identity*, or *profile*, in the code and the commands): its own Chromium profile, its own IP/timezone,
   one visible folder `profiles/<name>/` to back up or move. Different identities run in parallel; one identity is used by one driver at a time.
 
 ## Quick start
@@ -75,7 +74,7 @@ Requirements: `uv`, and `podman` **or** Docker with the compose plugin (`podman-
 Secrets live in `.env` at the instance's root (gitignored, chmod 600; see `.env.example`):
 optional `VNC_PASSWORD` (your own password for the browser screens, below), `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `NTFY_URL` (phone notifications: a
 human step with the worker's link, a result to check, a failed task; a task that ended well says nothing). `TYPESAFE_API_KEY` is read from your environment (jev's model).
-On Telegram a notification says who needs what in one line (« 🔑 pro needs you to log in to ebay.de »), then the words to approve, or the task
+On Telegram a notification says who needs what in one line (« 🔑 Browsie needs you to log in to ebay.de »), then the words to approve, or the task
 and what it says. Its buttons answer it: « Log in » / « Solve it » / « Enter the code » / « Take a look » (the take-over page) and « Skip »
 (asked first: the task goes on without that site), « Read and approve » and « Take over », or « See it » (the task's card, in the chat). The same
 message for the same task goes once a minute, and the terminal's `claude --resume` line never reaches the phone. Test tasks (`--quiet`) send nothing.
@@ -84,12 +83,12 @@ sites, models, deletions left it; `tests/test_parity.py` holds the reason of eac
 work and what got done today; a notification you tap becomes that message, in place; an answer comes at the bottom of the chat. It follows the
 DB by itself every 3 s, never a text to approve, a question or a confirmation. A task's card has « Read and approve », « Take over », « Done », « Skip »,
 « Looks good », « Watch », « Start », « Reply » (hands it back to the AI with your words), « Stop », « Full result », « Open app »: what stops,
-skips or ends asks first. Any other text is a new task said in plain words, « Go » starts it (with no reader set up, the bot asks which agent);
+skips or ends asks first. Any other text is a new task said in plain words, « Go » starts it (with no reader set up, the bot asks which account);
 a text sent as Telegram's reply to a task's message goes to that task. What you type is read, then deleted; `/task`, `/tasks`, and `/clear`
 (deletes every other message, Telegram allows it for 48 h). A task you signed comes back with confetti once the site took it. A silent PC says
 so; a tap or text older than 10 min, left in Telegram while nobody read the bot, runs nothing (« That tap is too old »); a refused text comes back
 to copy, with the question still open; « Cancel » returns to the screen it came from.
-**One more instruction on any task** (opened task row, « Add an instruction to this task », whatever its status; or `admin task
+**One more instruction on any task** (the reply box under the conversation, whatever its status; or `admin task
 followup N "..."`): only `tasks.followup` is written; the launcher resumes the task's session with it (Claude Code:
 `claude -p --resume`; opencode and pi start fresh with the goal), or starts a new one with the goal when that session is not on this machine. An ended task is
 reopened; a running Claude gets it when its turn ends, even a turn that ends in error (retried once per instruction,
@@ -121,7 +120,7 @@ buttons that pay or erase (`signing.CAREFUL`, or an amount next to the button): 
 copy released, phone told), with a result saying what you did when the task had none. A step run again on a task left in
 `login`/`captcha`/`2fa`/`bloque` (you signed in through Neko without pressing « Done ») puts it back to `en_cours`
 by itself.
-**Stop a running task, delete an ended one** (opened task row in the back-office, or Telegram): only `tasks.wish = stop|delete` is written; the
+**Stop a running task, delete an ended one** (the task's page in the app, or Telegram): only `tasks.wish = stop|delete` is written; the
 reconciler (`launcher.wishes()`) kills the task's `admin claude|read|jev|run N`, ends it `annulee` (its browser copy
 goes); a delete (refused while the task runs) removes its rows, screenshots, files, kept pages and Claude log. A thread of the reconciler reads the bot (`browsie/telegram.py`: one
 reader per bot on the machine, long polling, only `TELEGRAM_CHAT_ID`) and, like the back-office, writes only wishes.
@@ -300,11 +299,10 @@ the page says « another internet address, not yours ». « Full browser » stil
 
 ## Back-office
 
-`bin/admin serve` (127.0.0.1:8090). Besides profiles, it lets you add a task (a form above the task list, a "+ tâche"
-button on each profile card; the task waits, `en_attente`, until the terminal runs it). It shows: a health banner (reconciler heartbeat, browsers,
+`bin/admin serve` (127.0.0.1:8090). It looks like a chat: the box for a request, the list of tasks, the conversation with the live page beside it,
+Accounts, Scheduled, Memory and Settings. It shows: the state of this computer (Settings, This computer: reconciler heartbeat, browsers,
 the shared public IP, an `admin doctor` summary), each task as a timeline of jev steps with a screenshot of the
-page at the end of each step, its duration and model-call cost (and the model-free page reads), the sites paused after a refusal, each profile's photo (its card, row, « Edit » and tag: click it, drop or paste an image; initials
-otherwise; `admin profile avatar NAME --file IMAGE` from the terminal), the accounts (one line each: @, site, client, state; `browsie/logins.py`), checked against each site's login cookie (a known list, a generic name such as `__Secure-Login`, or the cookie learned when you sign in during a hand-off: « Signed in », « Signed out », or « Not checked », also when the cookie was learned after a sleeping profile was last read); the bell on an account opens a « Log back in » task when that login goes (its Telegram message leads to the phone take-over page), and `(N)` in the tab title plus a browser notification when a task waits for you. The reconciler
+page at the end of each step, its duration and model-call cost (and the model-free page reads), the sites paused after a refusal, each browser's photo (Settings, This computer, Browsers, « Settings »: drop or paste an image, or pick a ball; `admin profile avatar NAME --file IMAGE` from the terminal), the accounts (one line each: @, site, client, state; `browsie/logins.py`), checked against each site's login cookie (a known list, a generic name such as `__Secure-Login`, or the cookie learned when you sign in during a hand-off: « Signed in », « Signed out », or « Not checked », also when the cookie was learned after a sleeping profile was last read); « Tell me if it gets signed out », in an account's settings, opens a « Log back in » task when that login goes (its Telegram message leads to the phone take-over page), and `(N)` in the tab title plus a browser notification when a task waits for you. The reconciler
 writes the host facts it shows (`meta` table); screenshots live in `data/shots/` (they can show logged-in pages), and the
 text of every page a task read in `data/pages/<task>.jsonl.gz` (logged-in pages too): a resumed `admin run` gets back
 what it read, and `admin read N <url> --cached MIN` serves a page read less than MIN minutes ago without loading the
@@ -312,14 +310,14 @@ site again (to check a read result; an action is always checked on the site; wit
 links is read again, and `--link-cards`, `--images`, `--page-data`, `--click` or `--wait-for` always read the live page). `--wait-for REGEX` waits (20 s at most) until the text or a link's URL matches, for a site that draws its menus first and its list later (X search: `'/status/\d'`); `wait_for_missed` says it never came. `--click` also presses a role-less element the page paints as pressable (pointer cursor, `onclick` or a role around it: a `<div>` tab such as TikTok Studio's « Spectateurs »), by a real mouse click, then waits for the text to change; the final-click rule applies to it as to a button. `--out FILE` writes the full page lines
 to FILE and prints one short line per page. `bin/browser-attach` runs from its lock file (`bin/browser-attach.lock`, `uv lock
 --script bin/browser-attach` after changing its dependencies): it starts with no network access to pypi.
-Full picture: `docs/index.html` (also behind the "Documentation" button).
+Full picture: `docs/index.html` (also at `/docs`, « Open visual docs » in Settings).
 On a phone (the back-office installed as an app): every control is at least 44 px and every field 16 px on a touch screen (`@media (pointer:coarse)` in `static/ui.css`: a mouse at any width sees no change), the sidebar's links (notifications, docs, theme) sit behind « ⋯ » with their names, full-screen dialogs and bars keep clear of the status and gesture bars (`env(safe-area-inset-*)`), and the status bar takes the page's light or dark background instead of the instance colour (kept with a mouse, where it tells the instances' windows apart).
 
 ## A task in one sentence
 
-Type it all at once, on Telegram (any text outside a question) or in the task form (« Understand my sentence »): « chaque
-lundi à 8 h 30 sur pro, avec Sonnet, relève les 10 derniers posts de r/selfhosted ». The PC reads it
-(`browsie/orchestrator.py`, a thread of the reconciler) with the harness and model set in « Settings » (“Tasks typed as one sentence (page and Telegram)”: `ORCHESTRATOR_HARNESS` = `api` (default: one OpenRouter call to DeepSeek V4.1 Flash on Together, about
+Type it all at once, on Telegram (any text outside a question) or in the app's box: « every
+Monday at 8:30, with Sonnet, list the 10 newest posts of r/selfhosted ». The PC reads it
+(`browsie/orchestrator.py`, a thread of the reconciler) with the harness and model set in « Settings » (“One-sentence tasks (optional)”: `ORCHESTRATOR_HARNESS` = `api` (default: one OpenRouter call to DeepSeek V4.1 Flash on Together, about
 1 s and $0.0002), `claude` (Claude Code, Haiku by default, about 4 s, your subscription), `opencode` (3 to 16 s) or `pi`
 (local, 12 to 22 s; the only one on a local-only instance); `ORCHESTRATOR_MODEL`), one JSON answer and no tool. The code
 then checks every field with the form's rules (profile, engine or a model named in words found in the OpenRouter catalog,
@@ -327,10 +325,10 @@ date or cron, sites only when the sentence limits the task, way out, decision mo
 words). **A plain request starts by itself** from the page (`plan.go`: `orchestrator.plain`): one task, now, nothing missing, no
 warning, on Browsie, a fresh browser, or the account the words mean. **Which account** is the code's call, never the model's (`logins.choose`: an @, a client,
 a site; an @ the words write to or talk about is never the account to use); when two could fit, the card asks « Which account? », one button each, here and on Telegram. Anything else (a schedule, several tasks, a doubt, an
-agent the model guessed) is a card, « Is this right? », with « Start » (« Plan it », « Start the N tasks ») and « Edit it »; closing it cancels the
+account the model guessed) is a card, « Is this right? », with « Start » (« Plan it », « Start the N tasks ») and « Edit it »; closing it cancels the
 request. On Telegram the card always shows: « Go » (« Plan it », « Add it »), « Change », « 👤 Account », « Cancel ». The sentence names no
-agent: the task goes to **Browsie** (`service.DEFAULT`), the agent every instance has, never deleted nor renamed (an agent you had called `browsie` before stays yours: `service.is_builtin`). Nobody can read the sentence (no reader set,
-a failure): the card offers its words as the task, started now, and says that a date in them is not planned; « Start it as I wrote it » (`POST /api/asks/{id}/as-written`) does it by hand. One sentence may give several tasks (« et aussi… », one per profile).
+account: the task goes to **Browsie** (`service.DEFAULT`), the browser every instance has, never deleted nor renamed (one you had called `browsie` before stays yours: `service.is_builtin`). Nobody can read the sentence (no reader set,
+a failure): the card offers its words as the task, started now, and says that a date in them is not planned; « Start it as I wrote it » (`POST /api/asks/{id}/as-written`) does it by hand. One sentence may give several tasks (« and also… »).
 `admin ask "…" [--create]` does the same in the terminal (`-` reads stdin). Measured
 2026-10-16: the four harnesses gave the same plans on 5 sentences with several settings; 12 real goals of this
 instance came back word for word, layout included.
@@ -345,7 +343,8 @@ Add them from the “+” menu of the request box or of a reply, drop them on th
   `data/uploads/<id>/`; one that is never sent is removed after three days. When the task is made it joins `data/files/<task>/` and `tasks.given` names it; the page
   shows it under the message it came with. Every task born from one request gets its own copy.
 - A schedule keeps its set in `data/uploads/schedule-<id>/` and hands it to each of its tasks; deleting the schedule deletes it.
-- The run puts one on a site with `admin upload N NAME`, and finds them all in `/files` of the task's terminal. It looks at
+- The run puts one on a site with `admin upload N NAME`, and finds them all in `/files` of the task's terminal. When some of them went on the page and others did
+  not, `a_valider` is refused until they are added or named in the detail with the reason (`given.left_out`). It looks at
   pictures, PDFs and texts (20 MB each at most) in a folder of their own, in memory, emptied when the run ends. Claude Code gets its
   Read tool for such a run only, closed to the rest of the machine (`launcher.read_denied`: the instance, your home, its own past
   conversations, `/tmp`); opencode, pi and Antigravity get that one folder more, checked by their guard. What it hands back never

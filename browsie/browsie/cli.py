@@ -449,6 +449,9 @@ def cmd_task(a) -> None:
             con.commit()
             sys.exit("the user turned on « Finish without asking » while you were working: if the task asks for this last click, press it "
                      "yourself with `admin click`, check what it led to, and end with the proof. If it does not clearly ask for it, run this a_valider again")
+        if a.status == "a_valider" and (left := [n for n in given.left_out(con, t) if n not in (detail or "")]):
+            sys.exit(f"a_valider refused: the user gave {', '.join(left)} too, and the page does not have it. Add it (`admin upload {a.id} NAME`), "
+                     "or name it in --detail with the reason it stays out")
         if a.status == "a_valider" and not kept_page_open(con, a.id):
             if not getattr(a, "no_page", False):
                 sys.exit("a_valider refusé : aucune page de cette tâche n'est ouverte dans son navigateur (prépare-la avec "

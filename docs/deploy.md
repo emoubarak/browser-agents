@@ -46,7 +46,7 @@ Browsie: a new package is needed only when `packaging/` or an install script cha
 - **Windows**: for your account only, no administrator needed except to turn WSL on. The file is not signed yet, so Windows warns about an unknown
   publisher: More info, then Run anyway.
 - **Removing it** stops nothing on Linux (`~/browsie/bin/admin uninstall` does); on Windows it stops Browsie and its start with Windows.
-  Your agents and their logins stay in `~/browsie`, in WSL on Windows: delete that folder to remove them.
+  Your accounts and their logins stay in `~/browsie`, in WSL on Windows: delete that folder to remove them.
 
 ## Windows (WSL 2)
 
@@ -74,7 +74,7 @@ The same `install.sh` on macOS 14 or later sets up a small Ubuntu virtual machin
 - **Memory**: half of the Mac's, 8 GB at most, while it runs.
 - **On the disk**: the virtual machine is in `~/.lima/browsie`, Lima and the two commands in `~/.browsie`, the downloaded Ubuntu in
   `~/Library/Caches/lima`.
-- **Remove everything**, agents and logins included: with `~/.browsie/lima-*/bin/limactl`, run `autostart disable browsie`,
+- **Remove everything**, accounts and logins included: with `~/.browsie/lima-*/bin/limactl`, run `autostart disable browsie`,
   `delete --force browsie`, then `prune`; then delete `~/.browsie`.
 - **What sites see**: Chrome on Linux, from your own connection, drawing 3D without the graphics card; on Apple silicon, also an ARM
   processor, which is rare for a Linux computer.

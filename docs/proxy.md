@@ -19,8 +19,8 @@ One setting, **Undercover**, with four choices:
 | **Auto** (default) | Your accounts on your own address; public pages undercover, many at the same time. |
 | **Always** | Never your address, never your accounts. If the proxy is missing, fails or reached its limit, the task stops. |
 
-It can be set in three places, and the most precise wins: on a task (+, then More, once an account is picked), else on an agent (its Settings tab), else
-for the whole app (Settings, Undercover). *Always* is refused on an agent that has accounts, because undercover never
+It can be set in three places, and the most precise wins: on a task (+, then More, once an account is picked), else on a browser (Settings, This computer, Browsers), else
+for the whole app (Settings, Undercover). *Always* is refused on a browser that has accounts, because undercover never
 uses one.
 
 **The address is chosen page by page, not once per task.** A task can have two browsers: one with your account, on your
@@ -29,10 +29,10 @@ message to the cheapest seller" reads the favourites with your account, the 40 l
 with your account again. The rule of *Auto*, with no model involved:
 
 1. an action, or something about your account (your messages, your listings, your orders): your account, always;
-2. a site where the agent has an account: your account, except when 5 public pages or more are asked at once: undercover,
+2. a site where you have an account: your account, except when 5 public pages or more are asked at once: undercover,
    because reading them one by one would be slow. The first page is read alone, to check the site shows it without a login;
 3. any other site: undercover. If it asks to sign in, that site goes back to your account;
-4. a public page refused on one side is tried once on the other. Refused on both, the agent stops and tells you.
+4. a public page refused on one side is tried once on the other. Refused on both, it stops and tells you.
 
 On the task's page, the ball is black while it works undercover, the timeline has one line per change with its reason, and
 the summary counts the pages: "3 pages with your account, 40 undercover".
@@ -102,7 +102,7 @@ bin/admin task add research "Compare prices for these 40 references" --sites mar
 bin/admin read 42 https://marketplace.example/search?page=1 https://marketplace.example/search?page=2 ... \
   --links '/item/' --out listings.jsonl
 
-# choose for a task, for an agent (the app-wide choice is UNDERCOVER in .env)
+# choose for a task, for a browser (the app-wide choice is UNDERCOVER in .env)
 bin/admin task add research "..." --undercover always
 bin/admin task undercover 42 if-blocked
 bin/admin profile undercover work never              # default = follow Settings

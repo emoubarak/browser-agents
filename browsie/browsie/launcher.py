@@ -1318,7 +1318,12 @@ def _parse_agy_output(out: str) -> dict:
 SKILL = CODE / ".claude" / "skills" / "browsie" / "SKILL.md"
 # a deterministic check on every Bash call, on top of the allow rule: one bin/admin command, nothing the host shell
 # would run around it (bash_guard.py); --settings applies whatever --setting-sources says
-GUARD = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+# Claude Code reads the instructions of every folder above the one it runs in: an instance kept in the home folder
+# (~/browsie, the default) got ~/.claude/CLAUDE.md as if it were its own, the person's private notes and « always answer
+# in French » to a question in English (2027-01-01). A run keeps to its own folder; « My Claude » reads them, on purpose.
+ABOVE = [str(d / f) for d in dict.fromkeys([*HOME.parents, *HOME.resolve().parents])
+         for f in ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules/**")]
+GUARD = json.dumps({"claudeMdExcludes": ABOVE, "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
     {"type": "command", "command": f"python3 -I {Path(__file__).with_name('bash_guard.py')}"}]}]}})
 # what a run must never do from inside: start Claude again (around the cap and the claim) or touch the services
 DENIED = [f"Bash(bin/admin {c}:*)" for c in AGENT_DENIED]

@@ -9,7 +9,7 @@
   <a href="docs/engines.md"><img alt="Works with Claude Code, OpenCode, Antigravity, Pi or any API" src="https://img.shields.io/badge/AI-bring%20your%20own-30d158"></a>
 </p>
 
-Browsie gives your AI its own browsers, signed in to the sites you choose, on your own computer. You ask in one sentence. When a site wants a login, a code or a captcha, you open the page on your phone, do that one step, and the AI carries on. The phone part takes [a short setup](docs/deploy.md).
+Browsie gives your AI its own browsers, signed in to your accounts, on your own computer. You ask in one sentence. It does the clicking, and comes back to you for two things: a step only you can do (a login, a code, a captcha) and the last click before something is posted, sent or bought. Both work from your phone, after [a short setup](docs/deploy.md).
 
 <p align="center">
   <img src="docs/assets/demo.webp" alt="A task typed in one sentence. A small ball shows the agent at work on the page, until a login stops it. The page opens on the phone, the user signs in and taps Done, and the AI finishes with a table of prices." width="100%">
@@ -57,29 +57,55 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 <sub>The screens below show sample data.</sub>
 
-**It works like a chat.** Your tasks on the left, what waits for you on top, the live page on the right.
+**It works like a chat.** Your tasks on the left, the conversation in the middle, the live page on the right. What waits for you is always on top.
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/backoffice-phone.png">
-  <img src="docs/assets/backoffice.png" alt="A task at work: the conversation in the middle, the list of tasks on the left, the live page on the right" width="100%">
+  <img src="docs/assets/backoffice.png" alt="A task at work: the conversation in the middle, the list of tasks on the left, and on the right the live page, where a small ball fills in a listing" width="100%">
 </picture>
 
-**It stays signed in.** Browsie is there from the start, and you sign in once per site. Two Instagram accounts, three clients? Add them all: two accounts of one site never share a browser, and Browsie asks which one when your words do not say.
+**One Browsie, all your accounts.** Sign in once per account. Two Reddit accounts, three clients? Add them all: two accounts of one site never share a browser, and Browsie asks which one when your words do not say.
 
 <img src="docs/assets/accounts.png" alt="The accounts, one line each, grouped by client" width="100%">
 
 **Hand it your files.** A photo to post, a CV to send, a list to go through: drop them in the box with your words. The AI looks at them and puts them on the site.
 
-**Watch it work.** A ball shows where the agent clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
+<img src="docs/assets/files.png" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR on loopmarket.example. Pick-up only." width="100%">
+
+**Watch it work.** A ball shows where it clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
 
 <img src="docs/assets/swarm.webp" alt="A black ball reads a page of a design shop, then 90 pages, fifty at a time: nine on screen, each with its own small black ball, the others in a row below" width="100%">
 <sub>A real read of 90 pages, on a shop and a proxy set up for this film. Parts are sped up.</sub>
 
-**A receipt for every task.** The answer, the files, the last page, the time and the cost.
+**You keep the last click.** Before Post, Send, Buy or Delete, it stops and shows you what is about to leave, word for word, and from which account. Tap **Approve** and Browsie presses the button once; with money or a deletion, it asks you to confirm. Or change the text, or take over and press it yourself. This is the default, and it has [limits](#what-to-know-before-you-start).
 
-<img src="docs/assets/receipt.png" alt="A finished task: the amount of an invoice, the PDF, a picture of the last page, 4 min 12 s and $0.021" width="100%">
+<img src="docs/assets/approve.png" alt="A listing ready to send: the account, the title, the price and the description, with the buttons Approve and publish, Edit, Take over and Refuse. On the right, the filled form waits." width="100%">
 
-**You keep the last click.** Before Post, Send, Buy or Delete, the AI stops and shows you what is about to leave. Tap **Approve and post** and Browsie presses the button once, or take over and press it yourself. This is the default, and it has [limits](#scope). For a task you trust, turn on **Finish without asking** in the + menu: it goes [all the way by itself](docs/policy.md).
+For a task you trust, turn on **Finish without asking** in the + menu: it goes [all the way by itself](docs/policy.md).
+
+**A receipt for every task.** The answer first, then the files, the last page, the time and the cost.
+
+<img src="docs/assets/receipt.png" alt="A finished task: four items under 50 EUR with their links, a picture of the last page, the time and the cost" width="100%">
+
+## How it compares
+
+Several tools give an AI a browser. They differ on whose computer it runs, on how many accounts it can hold, and on who makes the last click.
+
+| | **Browsie** | [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) | [ChatGPT cloud browser](https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt) | [OpenBot](https://github.com/CopilotKit/OpenBot) | [OpenClaw](https://docs.openclaw.ai/tools/browser) |
+|---|---|---|---|---|---|
+| **Made for** | Jobs you repeat on your own accounts | An assistant that is always on | One-off web tasks inside ChatGPT | A team of AI coworkers | A personal assistant in your messaging apps |
+| **Browser and sign-ins live** | On your computer | In their cloud | In their cloud | On your computer or your servers | On your computer |
+| **Two accounts of one site** | Side by side, in one list; each in its own browser | One browser shared by all your Bots | Not documented | One Bot per account | One browser profile per account, set up by you |
+| **The AI** | Yours: Claude, OpenRouter, a local model... | Chosen for you | OpenAI | Yours | Yours |
+| **Before a post or a purchase** | Shows the exact text and the account; you approve (twice when money is involved) and it presses the button once | Asks when its review or your rules say so | Asks in the chat | Asks | Not described in its browser docs |
+| **Phone** | Web app, on your private network | iPhone and Android app | ChatGPT app | iPhone and Android app | iPhone and Android app, or your messaging app |
+| **Price** | Free, MIT; you pay for the AI | Included in X Premium, Super and Ultra | Paid ChatGPT plans | MIT app; production needs a CopilotKit license | Free, MIT; you pay for the AI |
+
+All five hand you the browser for a step only you can do, such as a login, then carry on.
+
+<sub>Read in each project's public documentation on 1 January 2027. Something wrong or out of date? [Tell us](https://github.com/mahdidaemon/browsie/issues).</sub>
+
+**Pick Browsie** when the same jobs come back on accounts that are yours: post for three clients, answer on two Reddit accounts, list what you sell, fetch the invoices every month. **Pick another** if you want nothing to install, a native phone app, or a general assistant. Writing code? Look at [Browser Use](https://github.com/browser-use/browser-use), [Stagehand](https://github.com/browserbase/stagehand) or [Playwright MCP](https://github.com/microsoft/playwright-mcp).
 
 ## One real errand
 
@@ -89,12 +115,12 @@ I asked for the median used price of every RTX card from the 30 to the 50 series
 
 ## How it works
 
-1. You ask, in one sentence.
-2. The AI works in a copy of your agent's browser, already signed in.
+1. You ask, in one sentence. Browsie picks the account your words mean.
+2. The AI works in a copy of that account's browser, already signed in.
 3. A login, a code or a last click? It stops, and the page waits for you on your phone.
-4. You tap **I'm signed in**, or **Done**. It carries on, and ends with a receipt and the files it downloaded. On a task that only asks you to sign in, **Skip** ends that task.
+4. You tap **I'm signed in**, **Approve** or **Done**. It carries on, and ends with a receipt.
 
-By default, each task runs in a throwaway copy of the agent's browser, in its own container. Only sign-ins go back to the agent: the ones you did by hand, and the ones a site renewed along the way.
+By default, each task runs in a throwaway copy of the browser, in its own container. Only sign-ins go back to the original: the ones you did by hand, and the ones a site renewed along the way.
 
 ## Use
 
@@ -126,21 +152,10 @@ To use the app from your phone, serve it on your private network with Tailscale,
 
 Alerts go to Telegram or [ntfy](https://ntfy.sh). Everything here is optional: [`docs/engines.md`](docs/engines.md).
 
-## Scope
-
-Browsie is for tasks you repeat on your own accounts, with you in control of the logins and the last click.
-
-| If you want | Look at |
-|---|---|
-| An agent for one-off web tasks, or hosted browsers | [Browser Use](https://github.com/browser-use/browser-use) |
-| To write browser automation in your own code | [Stagehand](https://github.com/browserbase/stagehand) |
-| A browser tool inside your agent's chat | [Playwright MCP](https://github.com/microsoft/playwright-mcp) |
-| A queue of tasks across your accounts, and your phone for the human steps | Browsie |
-
-What to know before you start:
+## What to know before you start
 
 - **Linux, and a Mac or Windows through a small Linux inside.** There the browsers draw 3D without the graphics card, which a site can see.
-- **The last-click guard is a word list** in English and French. An unusual label or a bare icon can get past it: it is a guardrail, not a sandbox.
+- **The last-click guard reads the page.** It knows a last click by the words of the button and by what sits around it, in English and French. An unusual label can get past it: it is a guardrail, not a sandbox.
 - **A site can object.** Automating an account can break its terms. Read [`docs/policy.md`](docs/policy.md), and use the site's own API when it has one.
 
 ## Data sources
@@ -157,7 +172,7 @@ Most of it is in **Settings**. Keys live in `.env` (never committed) and models 
 cd browsie && uv run pytest -q
 ```
 
-They run offline, in about five minutes.
+They run offline, in about eight minutes.
 
 ## Docs
 
