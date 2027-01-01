@@ -2153,7 +2153,7 @@ function renderNewTaskComposer(targetProfileName) {
   // one line per account, sites together: the person picks an account, never the browser that holds it
   const picks = others.flatMap((p) => (p.accs.length ? p.accs : [{ identity: p.name, site: "", handle: "", client: p.client }])).sort(bySite);
   const chosen = picks.find((a) => a.identity === state.composer.target && a.site === state.composer.account);
-  const targetLabel = isAuto ? "Any account" : chosen ? chosen.handle || chosen.site || chosen.client : pname(state.composer.target);
+  const targetLabel = isAuto ? "Account: auto" : chosen ? chosen.handle || chosen.site || chosen.client : pname(state.composer.target);
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
     : isAuto
@@ -2188,7 +2188,7 @@ function renderNewTaskComposer(targetProfileName) {
                 </button>
                 <div class="picker-menu down" role="listbox">
                   <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
-                    <span>Any account</span><span class="picker-hint">the one your words mean</span>
+                    <span>Auto</span><span class="picker-hint">Browsie picks, and asks if unsure</span>
                   </button>
                   <button type="button" class="picker-opt${state.composer.target === "ephemere" ? " active" : ""}" role="option" data-pick-target="ephemere">
                     <span>No account</span><span class="picker-hint">a fresh browser</span>
