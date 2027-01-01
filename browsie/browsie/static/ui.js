@@ -1127,7 +1127,7 @@ async function refreshConfig(includeHarnesses = false) {
     getJson("/api/engines").catch(() => []),
     getJson("/api/decisions").catch(() => ({ decisions: [], default: "", openrouter: false })),
   ];
-  jobs.push(getJson("/api/plus").then((p) => { state.plus = p; }).catch(() => {}));
+  jobs.push(getJson("/api/plus").then((p) => { state.plus = p; plusReopened(); }).catch(() => {}));
   const wantHar = includeHarnesses || !state.harnesses.length;
   if (wantHar) jobs.push(getJson("/api/harnesses").catch(() => []));
   const [cfg, eng, decs, , har] = await Promise.all(jobs);
@@ -4520,13 +4520,20 @@ async function plusDo(action, value = "") {
 // Gone to the payment company: each time this page is back in front, look again, until something changed or an hour has passed.
 const plusHas = () => { const a = state.plus?.account || {}; return [a.plan, a.extra, a.ends_at].join(); };
 function plusAway() { state.plusPaying = { until: Date.now() + 3600e3, had: plusHas() }; }
-window.addEventListener("focus", async () => {
+async function plusLook() {
   const p = state.plusPaying;
   if (!p || plusBusy()) return;
   if (Date.now() > p.until) { state.plusPaying = null; return; }
   await plusDo("refresh").catch(() => {});
   if (plusHas() !== p.had) state.plusPaying = null;
-});
+}
+window.addEventListener("focus", plusLook);
+// Browsie was closed while they paid (a phone, the same tab): opened again, it looks by itself. Once a page: later, the tab that opens needs the link.
+function plusReopened() {
+  const link = state.plusSeen ? null : state.plus?.link;
+  state.plusSeen = true;
+  if (link && Date.now() / 1000 - link.at < 3600) { plusAway(); plusLook(); }
+}
 
 async function startPlus(action = "trial", value = "") {
   if (!await plusDo(action, value)) return false;
