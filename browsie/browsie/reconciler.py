@@ -30,8 +30,8 @@ def _served_ports() -> set[str] | None:
     return _served[1]
 
 from . import db, decision, engines, launcher, orphans
-from .runtime import (BACKOFFICE_PORT, CODE, DATA, DAEMON_PREFIX, DRIVERS, HOME, PROFILES_DIR, WORKSPACES, engine, exit_tz_state, load_env, refresh_exit_tz, relay_dir,
-                      prune_replaced, workspace, main_skills, sync_skills)
+from .runtime import (BACKOFFICE_PORT, CODE, DATA, DAEMON_PREFIX, DRIVERS, HOME, PROFILES_DIR, PROJECT, WORKSPACES, engine, exit_tz_state, load_env, refresh_exit_tz, relay_dir,
+                      prune_replaced, workspace, main_skills, sync_skills, count_proxy_use)
 
 
 def ROOT_FLAG():
@@ -54,15 +54,17 @@ _use_seen = 0.0
 def proxy_usage_once() -> None:
     """What the residential proxy billed, in bytes. The relay inside each proxied worker counts every byte that goes
     through it (the browser has no other path); the reconciler reads that counter and adds the delta to the shared
-    DB by day, which is what egress.py's budget, `admin proxy-usage` and `admin doctor` read. A worker that is
-    asleep, stopped or not proxied is skipped; nothing is ever asked of the provider for this.
+    DB by day (runtime.count_proxy_use, also called before a worker is stopped or removed), which is what egress.py's
+    budget, `admin proxy usage` and `admin doctor` read. A worker that is asleep, stopped or not proxied is skipped;
+    nothing is ever asked of the provider for this.
     """
     global _use_seen
     if time.monotonic() - _use_seen < PROXY_USE_MIN * 60:
         return
     _use_seen = time.monotonic()
     try:
-        names = subprocess.run([engine(), "ps", "--format", "{{.Names}}"], capture_output=True, text=True, timeout=15).stdout
+        names = subprocess.run([engine(), "ps", "--filter", f"label=com.docker.compose.project={PROJECT}",   # ours only
+                                "--format", "{{.Names}}"], capture_output=True, text=True, timeout=15).stdout
     except (OSError, subprocess.TimeoutExpired):
         return
     running = {n.strip() for n in names.splitlines() if "worker-" in n}
@@ -73,33 +75,10 @@ def proxy_usage_once() -> None:
         proxied = {r[0] for r in con.execute("select name from identities where proxy != '' and desired != 'deleted'")}
     finally:
         con.close()
-    sh = db.shared()
-    try:
-        day = time.strftime("%Y-%m-%d")
-        for container in running:
-            worker = container.split("worker-", 1)[1].rsplit("_", 1)[0]
-            if worker not in proxied:
-                continue
-            try:
-                out = subprocess.run([engine(), "exec", container, "curl", "-s", "http://127.0.0.1:3128/stats"],
-                                     capture_output=True, text=True, timeout=15).stdout
-                s = json.loads(out)
-            except (OSError, subprocess.TimeoutExpired, ValueError):
-                continue   # the relay is not up yet, or curl is not in this image
-            total = int(s.get("up", 0)) + int(s.get("down", 0))
-            prev = sh.execute("select up, down, since from proxy_usage where worker=?", (worker,)).fetchone()
-            delta = max(0, total - ((prev[0] + prev[1]) if prev else 0))
-            if prev and total < prev[0] + prev[1]:   # the worker restarted: its counter starts over
-                delta = total
-            sh.execute("insert or replace into proxy_usage (worker, up, down, since, updated) values (?,?,?,?,?)",
-                       (worker, int(s.get("up", 0)), int(s.get("down", 0)), s.get("since", 0), time.time()))
-            if delta:
-                sh.execute("insert or replace into proxy_usage_day (day, worker, bytes) values (?,?,?)",
-                           (day, worker, ((sh.execute("select bytes from proxy_usage_day where day=? and worker=?",
-                                                      (day, worker)).fetchone() or [0])[0]) + delta))
-            sh.commit()
-    finally:
-        sh.close()
+    for container in running:
+        worker = container.split("worker-", 1)[1].rsplit("_", 1)[0]
+        if worker in proxied:
+            count_proxy_use(engine(), container, worker)
 
 
 @contextmanager

@@ -282,6 +282,39 @@ def project_filter(service: str) -> list[str]:
     return ["--filter", f"label=com.docker.compose.service={service}", "--filter", f"label=com.docker.compose.project={PROJECT}"]
 
 
+def count_proxy_use(exe: str, container: str, worker: str) -> None:
+    """Read the byte counter of a worker's relay and add what is new to the shared DB, by day. A relay that does not
+    answer (a worker on this machine's IP has none on this port) adds nothing, after a few seconds at most. The
+    reconciler's timer and a removal may read one worker at once: an older reading than the recorded one is ignored."""
+    from . import db
+    try:
+        out = subprocess.run([exe, "exec", container, "curl", "-s", "-m", "3", "http://127.0.0.1:3128/stats"],
+                             capture_output=True, text=True, timeout=5).stdout
+        s = json.loads(out)
+        up, down, since = int(s["up"]), int(s["down"]), float(s.get("since", 0))
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return
+    key = worker if MAIN else f"{PROJECT}/{worker}"   # the shared DB: two instances may name a worker alike
+    sh = db.shared()
+    try:
+        sh.execute("begin immediate")   # the previous reading and the new one change together, whoever else reads
+        # this relay's previous reading: same start time (a restarted one counts from zero). The bare name: a row
+        # written before the key named the instance
+        prev = sh.execute("select up + down from proxy_usage where worker in (?, ?) and since=? order by 1 desc",
+                          (key, worker, since)).fetchone()
+        delta = up + down - (prev[0] if prev else 0)
+        if delta >= 0:
+            sh.execute("insert or replace into proxy_usage (worker, up, down, since, updated) values (?,?,?,?,?)",
+                       (key, up, down, since, time.time()))
+        if delta > 0:
+            sh.execute("insert into proxy_usage_day (day, worker, bytes) values (?,?,?) "
+                       "on conflict(day, worker) do update set bytes = bytes + excluded.bytes",
+                       (time.strftime("%Y-%m-%d"), worker, delta))
+        sh.commit()
+    finally:
+        sh.close()
+
+
 def image_knows_proxy() -> bool:
     p = subprocess.run([engine(), "image", "inspect", "--format", '{{index .Config.Labels "jev.proxy"}}', WORKER_IMAGE],
                        capture_output=True, text=True)
@@ -815,14 +848,26 @@ class ComposeDriver:
                               "--format", label_format("com.docker.compose.service")], capture_output=True, text=True).stdout
         return [s[len("term-"):] for s in out.split() if s.startswith("term-")]
 
+    def _last_proxy_read(self, name: str) -> None:
+        """The relay's counter goes with its container: read it before a stop or a removal, which it never prevents."""
+        try:
+            ids = subprocess.run([engine(), "ps", "-q", *project_filter(f"worker-{name}")],
+                                 capture_output=True, text=True, timeout=5).stdout.split()
+            if ids:   # the worker only, and running: its terminal also reaches /stats, direct traffic included
+                count_proxy_use(engine(), ids[0], name)
+        except Exception as exc:
+            print(f"{name}: last proxy usage not counted ({type(exc).__name__})", flush=True)
+
     def stop(self, name: str) -> None:
         ids = self._ids(name)
         if ids:
+            self._last_proxy_read(name)
             subprocess.run([engine(), "stop", *ids], capture_output=True)
 
     def remove(self, name: str, purge: bool) -> None:
         ids = self._ids(name)
         if ids:
+            self._last_proxy_read(name)
             subprocess.run([engine(), "rm", "-f", *ids], capture_output=True)
         if purge:
             shutil.rmtree(PROFILES_DIR / name, ignore_errors=True)
