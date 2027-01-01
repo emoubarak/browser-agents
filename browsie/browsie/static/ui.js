@@ -4137,7 +4137,7 @@ function renderSettingsScreen() {
           <section class="set-card">
             <div class="set-card-head"><div><h2>Docs and desktop alerts</h2></div></div>
             <div class="hc-acts">
-              <a class="btn subtle sm" href="/docs" target="_blank" rel="noopener">${icon("book", "sm")} Open visual docs</a>
+              <a class="btn subtle sm" href="/docs/" target="_blank" rel="noopener">${icon("book", "sm")} Open docs</a>
               ${notifPerm === "default" ? `<button type="button" class="btn subtle sm" id="btn-enable-notif">${icon("bell", "sm")} Enable browser alerts</button>` : `<span class="state-chip ${notifPerm === "granted" ? "ok" : "mut"}">Browser alerts: ${esc(notifPerm)}</span>`}
             </div>
           </section>

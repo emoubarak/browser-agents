@@ -541,11 +541,33 @@ def health():
 DOCS = Path(os.environ.get("BROWSIE_DOCS") or Path(__file__).resolve().parents[2] / "docs" / "index.html")
 
 
-@app.get("/docs", response_class=HTMLResponse)
+@app.get("/docs")
+def docs_address():
+    return RedirectResponse("docs/")   # its pictures and fonts are written relative to docs/
+
+
+@app.get("/docs/", response_class=HTMLResponse)
 def docs():
     if not DOCS.is_file():
         raise HTTPException(404, "documentation missing from this container (docs/index.html)")
-    return DOCS.read_text()
+    hub = html.escape((os.environ.get("HUB_ORIGIN") or "").strip(), quote=True)   # as on the app's own page
+    return DOCS.read_text().replace("{{HUB_ORIGIN}}", hub)
+
+
+DOCS_ASSETS = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2"}
+
+
+@app.get("/docs/assets/{path:path}")
+def docs_asset(path: str):
+    root = (DOCS.parent / "assets").resolve()
+    try:
+        f = (root / path).resolve()
+        ok = f.is_relative_to(root) and f.is_file() and f.suffix in DOCS_ASSETS
+    except (ValueError, OSError):   # a null byte, a name too long
+        ok = False
+    if not ok:
+        raise HTTPException(404, "file not found")
+    return FileResponse(f, media_type=DOCS_ASSETS[f.suffix], headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/api/tasks/{task_id}/events")

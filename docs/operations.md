@@ -310,7 +310,7 @@ site again (to check a read result; an action is always checked on the site; wit
 links is read again, and `--link-cards`, `--images`, `--page-data`, `--click` or `--wait-for` always read the live page). `--wait-for REGEX` waits (20 s at most) until the text or a link's URL matches, for a site that draws its menus first and its list later (X search: `'/status/\d'`); `wait_for_missed` says it never came. `--click` also presses a role-less element the page paints as pressable (pointer cursor, `onclick` or a role around it: a `<div>` tab such as TikTok Studio's « Spectateurs »), by a real mouse click, then waits for the text to change; the final-click rule applies to it as to a button. `--out FILE` writes the full page lines
 to FILE and prints one short line per page. `bin/browser-attach` runs from its lock file (`bin/browser-attach.lock`, `uv lock
 --script bin/browser-attach` after changing its dependencies): it starts with no network access to pypi.
-Full picture: `docs/index.html` (also at `/docs`, « Open visual docs » in Settings).
+Full picture: `docs/index.html` (also at `/docs/`, « Open docs » in Settings, This computer), then `docs/internals.md`.
 On a phone (the back-office installed as an app): every control is at least 44 px and every field 16 px on a touch screen (`@media (pointer:coarse)` in `static/ui.css`: a mouse at any width sees no change), the sidebar's links (notifications, docs, theme) sit behind « ⋯ » with their names, full-screen dialogs and bars keep clear of the status and gesture bars (`env(safe-area-inset-*)`), and the status bar takes the page's light or dark background instead of the instance colour (kept with a mouse, where it tells the instances' windows apart).
 
 ## A task in one sentence

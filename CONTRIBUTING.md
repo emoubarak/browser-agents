@@ -25,8 +25,9 @@ real instance; tests never read it.
 - Anything that looks like a stealth or account-creation feature is opt-in, off by default, and documented as such.
 - Never commit real secrets, cookies, profiles or personal data; use `example.com` addresses and documentation IPs
   (203.0.113.0/24, 100.64.0.0/10) in tests and docs.
-- The visual documentation `docs/index.html` is part of the product: update it in the same change as any edit to
-  what it draws, English text and its `data-fr` French twin together.
+- The documentation is part of the product: update `docs/index.html` (English text and its `data-fr` French twin
+  together) and `docs/internals.md` in the same change as any edit to what they describe. The last section of
+  `docs/internals.md` lists what maps to what.
 - Run the suite before opening a pull request. A new behaviour gets a test; a bug fix gets a test that fails without
   the fix.
 
