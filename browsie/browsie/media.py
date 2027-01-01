@@ -491,6 +491,27 @@ def _press(c, label: str, near: str | None = None, nth: int | None = None) -> No
     _mouse_click(c, oid, f"“{label}”")
 
 
+# Where a field is on the screen, for « Watch live »: towards its right end, off the words. A file input is often hidden: the first
+# block around it that shows stands for it.
+_SEAT = """function () { let e = this, r = e.getBoundingClientRect();
+  while (r.width < 8 || r.height < 8) { e = e.parentElement || (e.getRootNode().host ?? null); if (!e) return null; r = e.getBoundingClientRect(); }
+  return [r.left + r.width * .8, r.top + r.height / 2]; }"""
+
+
+def _show_hand(c, oid: str) -> None:
+    """« Watch live »: a field filled, a list set or a file dropped without a mouse press says where it is too, or the ball stays
+    where the last click left it. Best effort: a page that does not answer changes nothing to the gesture."""
+    from . import cdp
+    if not cdp.FEED:
+        return
+    try:
+        at = (c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_SEAT, returnByValue=True).get("result") or {}).get("value")
+    except OSError:
+        return
+    if at:
+        cdp.FEED.say("at", c.target, x=at[0], y=at[1])
+
+
 def upload(port: int, target: str, paths: list[str], click: str | None = None, shot: Path | None = None,
            near: str | None = None, nth: int | None = None) -> dict:
     """Put files (paths as the BROWSER sees them: /files/...) into the page `target`. With `click`, click the control
@@ -515,6 +536,7 @@ def upload(port: int, target: str, paths: list[str], click: str | None = None, s
             oid = (r.get("result") or {}).get("objectId")
             if not oid:
                 raise MediaError("no file input in the page: give --click with the label of the button that adds a file")
+            _show_hand(c, oid)
             c.call("DOM.setFileInputFiles", files=paths, objectId=oid)
             how = "the page's file input"
         time.sleep(1.5)   # the site reads the file and draws its preview
@@ -714,6 +736,7 @@ def type_text(port: int, target: str, text: str, label: str | None = None, shot:
             if form and (is_final(control_words(form["words"])) or (form["post"] and not form["words"])):
                 raise MediaError(f"Enter sends this form{f' (“{form["label"]}”)' if form['label'] else ''}, and sending is the user's final click: "
                                  "type without --enter, then `a_valider`")
+        _show_hand(c, oid)
         if replace:
             c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_SELECT_ALL, userGesture=True)
             c.call("Input.dispatchKeyEvent", type="keyDown", **_BACKSPACE)
@@ -1159,6 +1182,7 @@ def select_option(port: int, target: str, label: str, option: str, shot: Path | 
                 raise MediaError(f"the list failed in the page: {str(r['exceptionDetails'].get('text'))[:200]}")
             return (r.get("result") or {}).get("value") or {}
 
+        _show_hand(c, oid)
         done = on(_SET_OPTION, arguments=[{"value": option}], userGesture=True)
         out = {"field": label, "n": done.get("n"), "name": done.get("name"), "caption": done.get("caption")}
         if not done.get("ok"):

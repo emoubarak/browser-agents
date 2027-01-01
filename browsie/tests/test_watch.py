@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from browsie import cdp, db, remote, watch
+from browsie import cdp, db, media, remote, watch
 from browsie.runtime import livefeed
 
 
@@ -109,6 +109,22 @@ def test_the_agents_own_page_connection_notes_its_presses(tmp_path, monkeypatch)
     with pytest.raises(OSError, match="sent"):
         c.call("Input.dispatchMouseEvent", type="mousePressed", x=3, y=4)
     assert lines(tmp_path / "1.jsonl")[0]["tab"] == "T9"
+
+
+def test_a_field_used_without_a_press_says_where_it_is(tmp_path, monkeypatch):
+    """`admin type`, `admin select` and `admin upload` press nothing: the ball stayed where the last click had left it."""
+    page = SimpleNamespace(target="T9", call=lambda method, **p: {"result": {"value": [840.0, 226.0]}})
+    media._show_hand(page, "oid")   # nobody watches this process: nothing is asked of the page
+    monkeypatch.setattr(cdp, "FEED", livefeed.Feed(tmp_path / "1.jsonl"))
+    media._show_hand(page, "oid")
+    media._show_hand(SimpleNamespace(target="T9", call=lambda method, **p: {"result": {"value": None}}), "oid")   # nothing of it shows
+
+    def gone(method, **p):
+        raise OSError("the page is changing")
+    media._show_hand(SimpleNamespace(target="T9", call=gone), "oid")   # never stops the gesture itself
+    assert [(g["k"], g["tab"], g["x"], g["y"]) for g in lines(tmp_path / "1.jsonl")] == [("at", "T9", 840.0, 226.0)]
+    src = watch.PAGE_FILE.read_text(encoding="utf-8")
+    assert 'g.k === "at"' in src
 
 
 def test_the_gestures_are_read_as_they_come(tmp_path, monkeypatch):

@@ -107,7 +107,7 @@ def _look_js() -> str:
   const flat = (v) => (v || '').replace(/\s+/g, ' ').trim(); const btn = this;
   const before = (e) => { const p = e.previousElementSibling; return p && !p.matches('input, textarea, select, button, script, style') &&
     !p.querySelector('input, textarea, select, button') && flat(p.innerText).length < 60 ? p.innerText : ''; };
-  const cap = (e) => flat(e.getAttribute('aria-label') || [...(e.labels || [])].map((l) => l.innerText)[0] || e.placeholder ||
+  const cap = (e) => flat(e.getAttribute('aria-label') || [...(e.labels || [])].map((l) => isSel(e) && l.contains(e) ? l.innerText.replace(e.innerText, '') : l.innerText)[0] || e.placeholder ||
     e.getAttribute('data-placeholder') || e.getAttribute('aria-placeholder') || e.title || before(e) || e.name || '').slice(0, 60);
   const secret = (e) => e.type === 'password' || /^cc-|one-time-code/.test(e.autocomplete || '');
   const value = (e) => { const v = isSel(e) ? selLabel(e) : e.isContentEditable ? e.innerText : e.value;

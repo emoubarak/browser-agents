@@ -5,6 +5,7 @@ A line is {"t": time, "k": kind, "tab": target id, ...}:
   go     a page is being opened (`site`, `away` when it leaves through the proxy)
   read   that page answered: the agent has it in front of it
   press  a mouse press (`x`, `y` in the page's CSS pixels)
+  at     a field is used without a press: typed into, a list set, a file dropped (`x`, `y`)
   type   text is being typed: never which text
   scroll the page is scrolled
   close  the tab is closed
