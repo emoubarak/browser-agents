@@ -2669,11 +2669,17 @@ def arg_text(v: str) -> str:
         f = Path(v[1:]).resolve() if v.startswith("@") and "\n" not in v else None
         launched = os.environ.get("BROWSIE_LAUNCHED", "")   # its own task's inbox, not another task's
         root = (DATA / "inbox" / launched).resolve() if launched.isdigit() else (DATA / "inbox").resolve()
-        if f and f.is_relative_to(root) and f.is_file() and not Path(v[1:]).is_symlink():
-            text = f.read_text()
-            f.unlink()   # read once: the next text goes in a new file (Write cannot overwrite a file it never read)
-            return text
-        return v
+        if not f or not f.is_relative_to(root) or Path(v[1:]).is_symlink():
+            return v
+        # read once: the next text goes in a new file (Write cannot overwrite a file it never read). Its text is kept
+        # aside: a command refused after this line (`--data` not valid) is run again as it was, and the answer became
+        # « @/…/result-1.md » (4 runs of 45 in the model bench of 2027-01-01)
+        kept = f.with_name(f".{f.name}.read")
+        if f.is_file():
+            f.replace(kept)
+        elif kept.is_symlink() or not kept.is_file():
+            sys.exit(f"no such file: {f} (write the text in a new file there, then run the command again)")
+        return kept.read_text()
     if v.startswith("@") and "\n" not in v and (Path(v[1:]).is_file() or re.search(r"[/.]\w+$", v)):
         if not Path(v[1:]).is_file():
             sys.exit(f"no such file: {v[1:]}")

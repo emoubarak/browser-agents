@@ -293,3 +293,11 @@ def test_opencode_refuses_the_injection_and_runs_the_task(instance, tmp_path):
         if model.requests:
             break
     _check(model, home, calls, tmp_path)
+
+
+def test_an_openrouter_model_hidden_in_opencode_is_switched_on_for_the_run():
+    had = json.dumps({"skills": {"paths": ["/s"]}, "providers": {"openrouter": {"models": {"a/b": {"name": "B"}}}}})
+    conf = json.loads(launcher.opencode_model_env("a/b", {"OPENCODE_CONFIG_CONTENT": had})["OPENCODE_CONFIG_CONTENT"])
+    assert conf == {"skills": {"paths": ["/s"]}, "providers": {"openrouter": {"models": {"a/b": {"name": "B", "disabled": False}}}}}
+    conf = json.loads(launcher.opencode_model_env("a/b", {})["OPENCODE_CONFIG_CONTENT"])
+    assert conf["providers"]["openrouter"]["models"] == {"a/b": {"disabled": False}}

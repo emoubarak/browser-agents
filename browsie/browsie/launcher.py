@@ -1532,6 +1532,25 @@ def opencode_guard_env(tid: int, env: dict, identity: str = "") -> dict:
     return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False)}
 
 
+def opencode_model_env(model: str, env: dict) -> dict:
+    """The OpenRouter model of this run switched on in opencode's inline config, for this run only. A model the owner
+    hid from opencode's own picker (`"disabled": true`) is still offered by « Run with », and the run ended at once with
+    « Model unavailable » (GPT-6 Luna and DeepSeek, 2027-01-01). Their opencode.json is never touched."""
+    try:
+        conf = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    except ValueError:
+        conf = {}
+    if not isinstance(conf, dict):
+        conf = {}
+    at = conf
+    for key in ("providers", "openrouter", "models", model):
+        if not isinstance(at.get(key), dict):
+            at[key] = {}
+        at = at[key]
+    at["disabled"] = False
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False)}
+
+
 def command(tid: int, engine: str = "", identity: str = "") -> list[str]:
     """One harness per family, all with the browsie skill:
     - claude (Anthropic): `claude -p`, prompt on stdin, skill via --append-system-prompt-file. Sandbox:
@@ -1821,6 +1840,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         env["OPENCODE_BRIDGE"] = "0"   # the user's own hooks and MCP servers: a run may use none, and they cost 2 s at each start
         env.update(opencode_skills_env(t["identity"]))
         env.update(opencode_guard_env(tid, env, t["identity"]))
+        if (engine_entry(engine) or {}).get("openrouter"):
+            env.update(opencode_model_env(engine_entry(engine)["openrouter"], env))
     elif h == "pi":
         env["PATH"] = pi_path(env.get("PATH", ""))   # pi's launcher execs a Node file (`#!/usr/bin/env node`)
         if not _has_node(env["PATH"]):
@@ -2112,6 +2133,8 @@ def one_shot(harness_name: str, model: str, system: str, prompt: str, timeout: f
             model = f"openrouter/{model}"
         conf = {**json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}"), **ONE_SHOT_AGENT}
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(conf)
+        if model.startswith("openrouter/"):
+            env.update(opencode_model_env(model.removeprefix("openrouter/"), env))
         cmd = [opencode_bin(), "run", "--standalone", "--format", "json", "--agent", "jev-lecture", "-m", model]
     elif harness_name == "pi":
         ensure_pi_provider()

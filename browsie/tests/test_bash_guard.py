@@ -88,6 +88,11 @@ def test_a_run_writes_only_its_inbox_and_admin_reads_it_once(tmp_path, monkeypat
     box.mkdir(parents=True)
     (box / "r.md").write_text("# Titre\n\n## Les meilleures\nrien d'utile")
     assert cli.arg_text(f"@{box / 'r.md'}") == "# Titre\n\n## Les meilleures\nrien d'utile" and not (box / "r.md").exists()
+    assert cli.arg_text(f"@{box / 'r.md'}").startswith("# Titre")   # the same command again, after a refusal: the same text
+    (box / "r.md").write_text("new")                                # the name written again: the new text
+    assert cli.arg_text(f"@{box / 'r.md'}") == "new" == cli.arg_text(f"@{box / 'r.md'}")
+    with pytest.raises(SystemExit, match="no such file"):           # never written: said, not stored as the answer
+        cli.arg_text(f"@{box / 'absent.md'}")
     (tmp_path / "secret").write_text("x")
     assert cli.arg_text(f"@{tmp_path / 'secret'}") == f"@{tmp_path / 'secret'}"             # outside the inbox: text
     assert cli.arg_text(f"@{box}/../../secret") == f"@{box}/../../secret"
