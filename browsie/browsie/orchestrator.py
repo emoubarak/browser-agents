@@ -477,6 +477,12 @@ _ACTS = re.compile(r"\b(?:post|publish|send|share|tweet|repl(?:y|ies)|answer|com
 _AND = re.compile(r"\b(?:and|et)\s+(?!(?:tell|read|give|show|list|find|the|its|their|my|his|her|how|what|dis|donne|lis|liste|montre|trouve|le|la|les|son|sa|ses|leur|mon|ma|mes)\b)", re.I)   # « read it and archive it »
 
 
+def whose(con, plan: dict, text: str) -> bool:
+    """« read my work mail »: something of theirs, no account found for it, and other browsers than Browsie's own that may hold it."""
+    return bool(re.search(r"\b(?:my|our|mon|ma|mes|nos|notre)\b", text, re.I)) and not plan["items"][0].get("account") and any(
+        p["name"] not in (service.DEFAULT, service.EPHEMERAL) for p in service.list_profiles(con))
+
+
 def obvious(con, text: str) -> bool:
     """One thing to look at, now, with nothing else in the words: no model needs to read it, and it starts 6 s earlier. In English or
     French only, short, on one line."""
@@ -732,7 +738,7 @@ def process(aid: int, completer=None) -> None:
             prev = get(con, a["parent"]) if a["parent"] else None   # gone (purged): an error, never « en lecture »
             go, said = bool(a["defaults"].get("go")), f"{prev['text']}\n{a['text']}" if prev else a["text"]
             clear = as_written(con, a["text"], a["defaults"]) if go and not prev and obvious(con, a["text"]) else None
-            if clear and plain(clear, said):   # else (two accounts of that site, for one) the reader says which
+            if clear and plain(clear, said) and not whose(con, clear, said):   # else (two accounts of that site, for one) the reader says which
                 plan = clear
             elif prev and prev.get("plan"):
                 plan = read(con, prev["text"], a["defaults"], prev["plan"], a["text"], completer=completer)

@@ -103,7 +103,7 @@ class AskStarts(unittest.TestCase):
             self.assertEqual(self.orchestrator.names_agent(text, name), want, text)
 
     def test_no_reader_means_a_card_with_the_words_and_no_start_by_itself(self):
-        for text in ("find a bike", "lundi matin, find a bike", "in two hours, find a bike"):
+        for text in ("post my bike ad", "lundi matin, find a bike", "in two hours, find a bike"):
             a = self.send(text)
             self.assertEqual((a["status"], a["plan"]["go"], a["plan"]["items"][0]["goal"]), ("prete", False, text))
             self.assertIn("is not planned", a["plan"]["note"])
@@ -111,10 +111,15 @@ class AskStarts(unittest.TestCase):
         self.orchestrator.create(self.con, a["id"], "the back-office")
         self.assertEqual(self.tasks()[0][:2], ("browsie", text))
 
+    def test_looking_something_up_needs_no_reader(self):
+        a = self.send("find a bike")   # nothing to send, no date, one thing: it starts even when nothing can read it
+        self.assertEqual((a["status"], self.tasks()[0][:2]), ("creee", ("browsie", "find a bike")))
+        self.assertEqual(self.send("read my work mail")["status"], "prete")   # « pro » may hold it: never guessed
+
     def test_start_it_as_i_wrote_it_starts_once(self):
         def broken(*a):
             raise RuntimeError("usage limit reached")
-        aid = self.orchestrator.add(self.con, "find a bike", "the back-office", {"go": True}, status="en_cours")
+        aid = self.orchestrator.add(self.con, "post my bike ad", "the back-office", {"go": True}, status="en_cours")
         self.orchestrator.process(aid, completer=broken)
         a = self.orchestrator.get(self.con, aid)
         self.assertEqual((a["status"], self.tasks()), ("erreur", []))
