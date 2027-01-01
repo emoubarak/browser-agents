@@ -30,7 +30,8 @@ what it refuses to do; site terms and local law remain your responsibility.
    text of the pages it read (including logged-in pages) to the model provider you configured. `admin read` sends
    nothing to an LLM: it only loads the pages through the browser. The take-over page's translator sends the visible
    text of the tab you hold to the translation model, only while you hold it; the agent's reads always see the
-   original page. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
+   original page. Files you add to a task stay on this machine; the AI that runs it opens the pictures, PDFs and texts among them, so
+   their content goes to its provider, and the model that reads your request gets their names only. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
    another decision model. A local model keeps the content on your machine
    when every one of these uses is local. Outside services also see this machine's (or the proxy's) public IP address, with
    no page content: api.ipify.org for the address and, with `STEALTH=1`, ipinfo.io or ipwho.is for the time zone.

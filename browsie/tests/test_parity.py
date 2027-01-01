@@ -57,6 +57,8 @@ WITHOUT = {   # what the phone does without, and why
     "POST /api/sample": "the first minute with the app (the welcome screen's « Try a sample task »): before Telegram is even set up",
     "PUT /api/settings": "API keys and the bot's own token: never typed into a chat that keeps them (and the bot may be what is being set)",
     "PUT /api/tasks/{task_id}/autofinish": "letting a task finish without asking: chosen in the app; the bot's way is one tap on « Approve and post »",
+    "POST /api/uploads": "handing files to a task: done in the app, on the phone too (its picker opens the gallery or the camera)",
+    "DELETE /api/uploads/{uid}": "taking off a file before it is sent: same box of the app",
     "PUT /api/config": "editing config.toml engines and default click/run models: structured form done in the back-office Settings",
 }
 

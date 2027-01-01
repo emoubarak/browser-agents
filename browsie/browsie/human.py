@@ -354,7 +354,7 @@ def _cannot(t, text: str) -> str:
             "task saying what was not done.")
 
 
-def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: bool = False) -> str:
+def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: bool = False, files: list | None = None) -> str:
     """« Renvoyer à l'IA » on a waiting task: what the human says goes to the IA (a consigne) and the task is
     « en cours » again, so the page stops offering « C'est fait » while the IA works on it (task 114 was sent back
     four times while still « à valider »). `cant`: the human answers « Can't do it », `text` is why. Returns the line said back."""
@@ -378,7 +378,7 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
                 (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
     try:
-        request_followup(con, tid, _cannot(t, text) if cant else text, engine, source)   # checks the text and the engine
+        request_followup(con, tid, _cannot(t, text) if cant else text, engine, source, files)   # checks the text and the engine
     except Exception:
         con.rollback()
         raise

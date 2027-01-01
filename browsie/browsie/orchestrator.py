@@ -21,7 +21,7 @@ import re
 import threading
 import time
 
-from . import db, depth, logins, provenance, service
+from . import db, depth, given, logins, provenance, service
 from .passwords import hide
 from .service import Refused
 
@@ -178,8 +178,11 @@ def _engines(con) -> dict:
     return {k: e for k, e in offer.items() if not e.get("full")}
 
 
-def prompt(con, text: str, previous: dict | None = None, correction: str = "") -> str:
+def prompt(con, text: str, previous: dict | None = None, correction: str = "", files: list | None = None) -> str:
     ctx = json.dumps(context(con), ensure_ascii=False)
+    names = [p.name for p in (given.staged(db.db_path().parent, f) for f in files or []) if p]
+    if names:
+        ctx += f"\nFiles sent with the request, which every task of it receives by itself: {', '.join(names)}"
     if previous is not None:
         plan = json.dumps({"tasks": [_raw_of(i) for i in previous.get("items", [])]}, ensure_ascii=False)
         return (f"Context: {ctx}\n\nOriginal request: \"{text}\"\nWhat you understood: {plan}\n"
@@ -385,7 +388,7 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
         except ValueError as exc:
             notes.append(f"sites ignored ({exc})")
             sites = []
-        shared = bool(t.get("shared")) and ident != service.EPHEMERAL
+        shared = bool(t.get("shared")) and ident != service.EPHEMERAL and not defaults.get("files")
         if shared and egress == "proxy":
             shared = False
             notes.append("the profile's own browser cannot be used undercover: a blank one is used")
@@ -395,7 +398,8 @@ def normalize(con, raw: dict, defaults: dict | None = None, text: str = "") -> d
                       "launch_label": _elabel(con, launch) if launch else "", "decision": decision, "egress": egress,
                       "depth": level, "autofinish": service.autofinish_default(con) if defaults.get("autofinish") is None else bool(defaults["autofinish"]), "quiet": bool(t.get("quiet")) or bool(defaults.get("quiet")), "shared": shared,
                       "account": pick.get("why") or "", "choices": pick.get("choices") or [], "new_account": pick.get("new"),
-                      "cron": cron, "run_at": run_at, "when": when_fr(cron, run_at), "notes": notes, "missing": missing})
+                      "cron": cron, "run_at": run_at, "when": when_fr(cron, run_at), "notes": notes, "missing": missing,
+                      **({"files": list(defaults["files"])} if defaults.get("files") else {})})
     return {"items": items, "note": str(raw.get("note") or "").strip()[:400]}
 
 
@@ -545,7 +549,7 @@ def read(con, text: str, defaults: dict | None = None, previous: dict | None = N
     RuntimeError (no usable answer). `completer(harness, model, user_prompt)` replaces the model (tests)."""
     h, m = config() if completer is None else ("test", "test")
     t0 = time.monotonic()
-    text_out, meta = (completer or _complete)(h, m, prompt(con, text, previous, correction))
+    text_out, meta = (completer or _complete)(h, m, prompt(con, text, previous, correction, (defaults or {}).get("files")))
     from .brain import parse_json
     try:
         raw = parse_json(text_out)
@@ -583,11 +587,12 @@ def create_item(con, item: dict, source: str) -> dict:
         sid = service.add_schedule(con, item["identity"], item["goal"], item.get("cron") or "", item.get("run_at"),
                                    item.get("launch") or "", item.get("sites") or [], bool(item.get("shared")),
                                    bool(item.get("quiet")), item.get("egress") or "", item.get("decision") or "",
-                                   item.get("depth") or "", item.get("autofinish"))
+                                   item.get("depth") or "", item.get("autofinish"), item.get("files"))
         return {"kind": "schedule", "id": sid}
     tid = service.add_task(con, item["identity"], item["goal"], item.get("sites") or [], bool(item.get("shared")),
                            bool(item.get("quiet")), decision=item.get("decision") or "", egress=item.get("egress") or "",
-                           depth=item.get("depth") or "", created_by=provenance.of_source(source), autofinish=item.get("autofinish"))
+                           depth=item.get("depth") or "", created_by=provenance.of_source(source), autofinish=item.get("autofinish"),
+                           files=item.get("files"))
     db.add_event(con, tid, "note", f"Created from a request in plain words ({source})")
     con.commit()
     out = {"kind": "task", "id": tid}
@@ -631,13 +636,17 @@ def add(con, text: str, source: str, defaults: dict | None = None, parent: int |
         raise Refused(f"request too long ({len(text)} characters, {TEXT_MAX} at most)")
     if parent is not None and defaults is None:   # a correction keeps what the first ask's form had chosen
         defaults = get(con, parent)["defaults"]
+    try:   # said now, not once the words are read
+        given.resolve(db.db_path().parent, (defaults or {}).get("files"))
+    except given.Bad as exc:
+        raise Refused(str(exc))
     if (defaults or {}).get("cron") or (defaults or {}).get("run_at"):   # picked in the menu: data, never words a model could miss
         from . import schedule
         try:
             schedule.check(defaults.get("cron") or "", defaults.get("run_at") or None)
         except schedule.BadCron as exc:
             raise Refused(str(exc))
-    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go", "cron", "run_at", "autofinish") and v not in (None, "") and (k != "go" or v)}
+    d = {k: v for k, v in (defaults or {}).items() if k in ("identity", "launch", "quiet", "depth", "go", "cron", "run_at", "autofinish", "files") and v not in (None, "", []) and (k != "go" or v)}
     now = time.time()
     cur = con.execute("insert into asks (text, source, status, defaults, parent, created_at, updated_at) values (?,?,?,?,?,?,?)",
                       (text, source, status, json.dumps(d), parent, now, now))
@@ -690,7 +699,10 @@ def create(con, aid: int, source: str, now: bool = False) -> list[dict]:
                     ("creee" if created else "prete", json.dumps(created),
                      f"{created_fr(created)}. Stopped: {why}" if created else why, time.time(), aid))
         con.commit()
+        if created:   # no second try: the request is over
+            given.used(db.db_path().parent, a["defaults"].get("files"))
         raise
+    given.used(db.db_path().parent, a["defaults"].get("files"))
     tell_planned(con, created)
     con.execute("update asks set created=?, message=?, updated_at=? where id=?",
                 (json.dumps(created), created_fr(created), time.time(), aid))

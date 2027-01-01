@@ -30,7 +30,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import db, egress, human, outputs, passwords, remote, schedule, service, signin
+from . import db, egress, given, human, outputs, passwords, remote, schedule, service, signin
 from .runtime import WORKSPACES
 
 basic = HTTPBasic(realm="browsie", auto_error=False)
@@ -190,7 +190,8 @@ def _enrich_tasks(c, rows) -> list[dict]:
         kind, n = t.pop("output_kind", None), t.pop("output_n", None)
         t["output"] = {"kind": kind, "n": n} if kind else None
         unreadable = []
-        t["files"] = sorted(outputs.attached(DATA, t["id"], unreadable))
+        t["given"] = given.of(t)   # shown under the person's words; `files` is what the task brought back
+        t["files"] = sorted(outputs.attached(DATA, t["id"], unreadable) - {g["name"] for g in t["given"]})
         t["files_unreadable"] = sorted(unreadable)
         i = idents.get(t["identity"] if t["shared"] else t["worker"])
         live = bool(i) and t["status"] in service.ACTIVE and i["observed"] == "running"
@@ -455,6 +456,43 @@ def task_output(task_id: int):
     return json.loads(r["output"]) if r["output"] else None
 
 
+@app.post("/api/uploads", status_code=201)
+async def upload(request: Request, name: str):
+    """One file, as it is (the body), before the request or the instruction it goes with: answers the id to send with it. Written as it
+    comes, never held in memory. Nothing else happens here: a file nobody sends is removed after three days (given.sweep)."""
+    try:
+        uid, path = given.new_place(DATA, name)
+    except given.Bad as exc:
+        raise HTTPException(422, str(exc))
+    part, size = path.with_name(".part"), 0
+    try:
+        with open(part, "xb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > given.MAX_BYTES:
+                    raise HTTPException(413, f"{path.name} is too large: {given.MAX_BYTES // 1_000_000} MB at most")
+                if size // 16_000_000 != (size - len(chunk)) // 16_000_000:
+                    given.room(part.parent)
+                f.write(chunk)
+        if not size:
+            raise HTTPException(422, f"{path.name} is empty")
+        part.replace(path)
+    except given.Bad as exc:
+        given.drop(DATA, uid)
+        raise HTTPException(507, str(exc))
+    except BaseException:   # the person left in the middle too
+        given.drop(DATA, uid)
+        raise
+    return {"id": uid, "name": path.name, "size": size}
+
+
+@app.delete("/api/uploads/{uid}")
+def drop_upload(uid: str):
+    """Taken off the message before it was sent."""
+    given.drop(DATA, uid)
+    return {"id": uid}
+
+
 @app.get("/api/files/{task_id}/{name}")
 def task_file(task_id: int, name: str):
     """A file attached to a task's result (`admin task result N ... --attach`): a capture, a download."""
@@ -516,7 +554,7 @@ def events(task_id: int):
     try:
         goal = (c.execute("select goal from tasks where id=?", (task_id,)).fetchone() or [""])[0]
         return [{**dict(r), "message": passwords.hide(r["message"], goal) if r["message"][:1] != "{" else r["message"]}
-                for r in c.execute("select ts, kind, message from events where task_id=? order by id", (task_id,))]
+                for r in c.execute("select id, ts, kind, message from events where task_id=? order by id", (task_id,))]
     finally:
         c.close()
 
@@ -533,6 +571,7 @@ class NewTask(BaseModel):
     decision: str = ""     # the decision model of its jev steps (decision.DECISIONS), '' = the configured default
     depth: str = ""        # how far a launched run goes (depth.CHOICES), '' = normal
     autofinish: bool | None = None   # « Finish without asking »: it makes the final click itself; None = what Settings says
+    files: list[str] = []   # what the person hands to it: ids given by POST /api/uploads
     created_by: str = ""   # who creates it (provenance.py): the page says `backoffice`, a script says who it is; '' = an API client that did not (`api`)
 
 
@@ -550,9 +589,10 @@ def create_task(body: NewTask):
         if why:
             raise HTTPException(422, why)
     tid = refused(service.add_task, body.identity, body.goal, body.sites, body.shared, body.quiet, body.proxy,
-                  body.decision, body.egress, body.depth, body.created_by or "api", body.autofinish)
+                  body.decision, body.egress, body.depth, body.created_by or "api", body.autofinish, body.files)
     if body.launch:
         refused(service.request_launch, tid, body.launch)
+    given.used(DATA, body.files)
     return {"id": tid}
 
 
@@ -598,6 +638,7 @@ def set_task_autofinish(task_id: int, body: Autofinish):
 class Followup(BaseModel):
     text: str
     engine: str = ""   # '' = the engine of the task's last run
+    files: list[str] = []   # handed with it (POST /api/uploads)
     seen: str = ""     # the fingerprint of the text to approve that is on the screen: « yes, post it » means that one
 
 
@@ -605,7 +646,8 @@ class Followup(BaseModel):
 def followup_task(task_id: int, body: Followup):
     """Add instructions to a task, whatever its status: the host runs Claude on it again, in its own session when it
     has one (service.request_followup, launcher.py)."""
-    engine = refused(service.request_followup, task_id, body.text, body.engine)
+    engine = refused(service.request_followup, task_id, body.text, body.engine, "the back-office", body.files)
+    given.used(DATA, body.files)
     return {"id": task_id, "engine": engine}
 
 
@@ -615,10 +657,12 @@ def send_back_task(task_id: int, body: Followup):
     (human.send_back). A plain « yes, post it » to the text on the screen is no instruction: nothing is done here, the page
     goes on as if its button was pressed (`sure` false: it asks once more)."""
     from . import human, signing
-    yes = body.seen and signing.said_yes(body.text)
+    yes = body.seen and not body.files and signing.said_yes(body.text)
     if yes:
         return {"id": task_id, "approve": body.seen, "sure": yes == "yes"}
-    return {"id": task_id, "message": refused(human.send_back, task_id, body.text, "the back-office", body.engine)}
+    said = refused(human.send_back, task_id, body.text, "the back-office", body.engine, files=body.files)
+    given.used(DATA, body.files)
+    return {"id": task_id, "message": said}
 
 
 @app.post("/api/tasks/{task_id}/ignore")
@@ -708,6 +752,7 @@ def list_schedules():
             d = dict(r)
             d["goal"] = passwords.hide(d["goal"])
             d["sites"] = json.loads(d["sites"] or "[]")
+            d["given"] = given.of(d)
             d["when"] = schedule.describe(d["cron"]) if d["cron"] else "once"
             out.append(d)
         return out
@@ -717,8 +762,10 @@ def list_schedules():
 
 @app.post("/api/schedules", status_code=201)
 def create_schedule(body: NewSchedule):
-    return {"id": refused(service.add_schedule, body.identity, body.goal, body.cron, body.run_at, body.launch, body.sites,
-                          body.shared, body.quiet, body.egress, body.decision, body.depth, body.autofinish)}
+    sid = refused(service.add_schedule, body.identity, body.goal, body.cron, body.run_at, body.launch, body.sites,
+                  body.shared, body.quiet, body.egress, body.decision, body.depth, body.autofinish, body.files)
+    given.used(DATA, body.files)
+    return {"id": sid}
 
 
 class SchedulePatch(BaseModel):
@@ -756,6 +803,7 @@ class NewAsk(BaseModel):
     quiet: bool = False
     depth: str = ""        # the form's level when it is not the default: used when the words say nothing
     autofinish: bool | None = None   # the box's « Finish without asking »; never read from the words
+    files: list[str] = []   # handed with it (POST /api/uploads)
     go: bool = False       # start it by itself when it is a plain request (orchestrator.plain)
     parent: int | None = None   # a correction of that ask
     cron: str = ""         # the time picked in the menu, for what the words ask
@@ -766,7 +814,7 @@ class NewAsk(BaseModel):
 def create_ask(body: NewAsk):
     from . import orchestrator
     defaults = None if body.parent and not (body.identity or body.launch) else \
-        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "autofinish": body.autofinish, "go": body.go, "cron": body.cron, "run_at": body.run_at}
+        {"identity": body.identity, "launch": body.launch, "quiet": body.quiet, "depth": body.depth, "autofinish": body.autofinish, "files": body.files, "go": body.go, "cron": body.cron, "run_at": body.run_at}
     return {"id": refused(orchestrator.add, body.text, "the back-office", defaults, body.parent)}
 
 

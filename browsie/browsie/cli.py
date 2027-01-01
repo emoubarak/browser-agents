@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import db, decision, depth, egress, lanes, net, outputs, provenance, reconciler, runtime, service
+from . import db, decision, depth, egress, given, lanes, net, outputs, provenance, reconciler, runtime, service
 from .runtime import (BACKOFFICE_IMAGE, BACKOFFICE_PORT, CODE, DATA, DRIVERS, HOME, INSTANCE, PROFILES_DIR, RECONCILER_UNIT,
                       SHARED, WORKER_IMAGE, build_worker, compose_cmd, compose_files, engine, image_id, load_env, own_scope, pod_args, project_filter,
                       prune_replaced, relay_dir, remember_replaced)
@@ -387,6 +387,13 @@ def set_status(con, tid: int, status: str, detail: str = "") -> None:
         reconciler.reconcile_once()
 
 
+def _own_files(names) -> list[Path]:
+    """`admin task add --file PATH`: files of this machine, which only a person names."""
+    if names and agent_mode():
+        sys.exit("refused: a launched run cannot hand files of this machine to a task")
+    return [Path(n).expanduser().resolve() for n in names or []]
+
+
 def cmd_task(a) -> None:
     con = db.connect()
     if a.action == "add":
@@ -394,7 +401,7 @@ def cmd_task(a) -> None:
             tid = service.add_task(con, a.identity, a.goal, a.sites, a.shared, getattr(a, "quiet", False),
                                    False, getattr(a, "decision", "") or "",
                                    egress=getattr(a, "egress", "") or "", depth=getattr(a, "depth", "") or "",
-                                   autofinish=getattr(a, "autofinish", None),
+                                   autofinish=getattr(a, "autofinish", None), files=_own_files(getattr(a, "file", None)),
                                    created_by=getattr(a, "by", "") or provenance.from_environment())   # --by, the variable, the unit, the session
             print(tid)
         except service.Refused as exc:
@@ -522,6 +529,10 @@ def cmd_task(a) -> None:
                 sys.exit(str(exc))
             d = outputs.files_dir(db.db_path().parent, a.id)
             d.mkdir(parents=True, exist_ok=True)
+            own = {g["name"] for g in given.of(t)}
+            for n, b in got.items():
+                if n in own and (d / n).is_file() and (d / n).read_bytes() != b:
+                    sys.exit(f"{n} is the user's own file, which stays as it is: give yours another name in /files, then attach that one")
             for n, b in got.items():
                 (d / n).write_bytes(b)   # the task's own folder: the terminal cannot reach it
             a.attach = []
@@ -1398,6 +1409,11 @@ def cmd_exec(a) -> None:
         sys.exit(f"task {a.id} asked for the proxy but runs on this machine's IP ({ident['name']}): refused")
     from . import media
     media.share_files(ident["name"], egress.browsers_of(con, t))
+    for g in given.of(t):   # what the user handed to the task is in its terminal too
+        try:
+            media.place(ident["name"], g["name"], outputs.files_dir(db.db_path().parent, a.id))
+        except media.MediaError as exc:
+            print(f"{g['name']}: {exc}", file=sys.stderr)
     cid = drv.terminal_id(ident["name"])
     if not cid:
         try:
@@ -1501,6 +1517,8 @@ def cmd_image(a) -> None:
     try:
         if a.name:
             media.check_name(a.name)   # before the paid call
+            if a.name in {g["name"] for g in given.of(t)}:
+                sys.exit(f"{a.name} is the user's own file: give the picture another name")
         refs = [media.place(ident["name"], r, outputs.files_dir(data_dir, a.id)) for r in a.ref or []]
     except media.MediaError as exc:
         sys.exit(str(exc))
@@ -2693,8 +2711,8 @@ def arg_text(v: str) -> str:
     if agent_mode():   # « @… » names no file of this machine, except one the run wrote in its inbox (launcher.INBOX)
         f = Path(v[1:]).resolve() if v.startswith("@") and "\n" not in v else None
         launched = os.environ.get("BROWSIE_LAUNCHED", "")   # its own task's inbox, not another task's
-        root = (DATA / "inbox" / launched).resolve() if launched.isdigit() else (DATA / "inbox").resolve()
-        if not f or not f.is_relative_to(root) or Path(v[1:]).is_symlink():
+        roots = [(DATA / "inbox" / launched).resolve(), given.notes_dir(int(launched)).resolve()] if launched.isdigit() else [(DATA / "inbox").resolve()]
+        if not f or not any(f.is_relative_to(r) for r in roots) or Path(v[1:]).is_symlink():
             return v
         # read once: the next text goes in a new file (Write cannot overwrite a file it never read). Its text is kept
         # aside: a command refused after this line (`--data` not valid) is run again as it was, and the answer became
@@ -2807,6 +2825,7 @@ def main() -> None:
     x.add_argument("--sites", nargs="+", metavar="SITE", help="the only sites the autopilot (admin run) may visit")
     x.add_argument("--shared", action="store_true", help="run on the profile's own browser instead of a private copy (no parallelism)")
     x.add_argument("--quiet", action="store_true", help="never notify the phone about this task (tests)")
+    x.add_argument("--file", nargs="+", metavar="PATH", help="files handed to the task: to look at, or to put on a site")
     x.add_argument("--by", default="", metavar="SOURCE", help="who creates it, for the back-office's source filter (provenance.py): "
                    "routine:<id>, unit:<name>... Left out: BROWSIE_CREATED_BY, else the systemd service this runs in, "
                    "else the Claude session, else terminal")

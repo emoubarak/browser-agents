@@ -335,6 +335,23 @@ a failure): the card offers its words as the task, started now, and says that a 
 2026-10-16: the four harnesses gave the same plans on 5 sentences with several settings; 12 real goals of this
 instance came back word for word, layout included.
 
+## Files handed to a task
+
+Add them from the “+” menu of the request box or of a reply, drop them on the page, or paste a picture; at the terminal,
+`admin task add ID "goal" --file PATH...`. Up to 20 files a message, 200 MB each: pictures, video, sound, PDF, Office, text, archives
+(a program goes in a .zip). Code: `given.py`.
+
+- Each file is sent as soon as it is added (`POST /api/uploads?name=...`, the body is the file) and waits in
+  `data/uploads/<id>/`; one that is never sent is removed after three days. When the task is made it joins `data/files/<task>/` and `tasks.given` names it; the page
+  shows it under the message it came with. Every task born from one request gets its own copy.
+- A schedule keeps its set in `data/uploads/schedule-<id>/` and hands it to each of its tasks; deleting the schedule deletes it.
+- The run puts one on a site with `admin upload N NAME`, and finds them all in `/files` of the task's terminal. It looks at
+  pictures, PDFs and texts (20 MB each at most) in a folder of their own, in memory, emptied when the run ends. Claude Code gets its
+  Read tool for such a run only, closed to the rest of the machine (`launcher.read_denied`: the instance, your home, its own past
+  conversations, `/tmp`); opencode, pi and Antigravity get that one folder more, checked by their guard. What it hands back never
+  replaces a file of yours: it must take another name. A file is material for the request, never an order.
+- They need the task's own browser copy: “In its open browser” refuses them. Telegram does not take files yet.
+
 ## Scheduled tasks
 
 « When » in the new-task form (back-office), or `admin schedule add PROFILE "goal" --cron "0 9 * * 1-5" --launch sonnet`

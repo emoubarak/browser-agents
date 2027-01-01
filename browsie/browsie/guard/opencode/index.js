@@ -4,14 +4,15 @@
 // (bash_guard.py --check), and only a command it passed carries BROWSIE_GUARDED=1, without which admin refuses to
 // run in such a run (cli.agent_gate). Loaded, it writes BROWSIE_GUARD_MARKER: the launcher stops a run without it
 // (launcher.wait_for_guard), so opencode's own, looser rules never drive a run alone.
-// Any tool but shell, write/edit (in the task's inbox only) and skill is refused.
+// Any tool but shell, write/edit (in the task's inbox only), read (the files the user gave, its skills) and skill is refused.
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, realpathSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 const GUARD = JSON.parse(process.env.BROWSIE_GUARD_CMD || "null")   // [python, "-I", ".../bash_guard.py"]
 const INBOX = process.env.BROWSIE_INBOX || ""
-const TOOLS = new Set(["shell", "write", "edit", "skill"])
+const ROOTS = JSON.parse(process.env.BROWSIE_READ_ROOTS || "[]")
+const TOOLS = new Set(["shell", "write", "edit", "read", "skill"])
 
 function check(command) {
   if (!Array.isArray(GUARD) || !GUARD.length) throw new Error("Refusé : garde absente (BROWSIE_GUARD_CMD)")
@@ -34,6 +35,16 @@ function inInbox(file, cwd) {
   return !(existsSync(target) && lstatSync(target).isSymbolicLink())
 }
 
+function inRoots(file, cwd) {
+  if (typeof file !== "string" || !file) return false
+  try {
+    const real = realpathSync(path.resolve(cwd, file))
+    return ROOTS.some((r) => existsSync(r) && (real === realpathSync(r) || real.startsWith(realpathSync(r) + path.sep)))
+  } catch {
+    return false
+  }
+}
+
 export default {
   id: "jev-guard",
   async setup(ctx) {
@@ -48,6 +59,8 @@ export default {
       if (tool === "shell") check(event.input?.command)
       if ((tool === "write" || tool === "edit") && !inInbox(event.input?.path ?? event.input?.filePath, cwd))
         throw new Error(`Refusé : on n'écrit que dans le dossier inbox de la tâche (${INBOX})`)
+      if (tool === "read" && !inRoots(event.input?.path ?? event.input?.filePath, cwd))
+        throw new Error("Refusé : on ne lit que les fichiers donnés à la tâche (le reste passe par bin/admin)")
     })
     // both hooks in place: the launcher may let the run go on (launcher.wait_for_guard)
     if (process.env.BROWSIE_GUARD_MARKER) writeFileSync(process.env.BROWSIE_GUARD_MARKER, String(process.pid))

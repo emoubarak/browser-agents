@@ -22,7 +22,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import db, logins, memory, net, passwords
+from . import db, given, logins, memory, net, passwords
 from . import sample
 from .bash_guard import AGENT_DENIED
 from .runtime import CODE, DATA, HOME
@@ -1077,7 +1077,7 @@ def end_talk(con) -> list[int]:
 def _task_files(tid: int) -> list[Path]:
     from .outputs import files_dir
     return [DATA / "shots" / str(tid), files_dir(DATA, tid), DATA / "pages" / f"{tid}.jsonl.gz",
-            DATA / "live" / f"{tid}.jsonl", LOGS / f"{tid}.log", LOGS / f"{tid}.pid", inbox(tid)]
+            DATA / "live" / f"{tid}.jsonl", LOGS / f"{tid}.log", LOGS / f"{tid}.pid", inbox(tid), given.view_dir(tid)]
 
 
 def wishes(con) -> list[str]:
@@ -1466,12 +1466,13 @@ def opencode_skills_env(identity: str) -> dict:
 GUARD_DIR = Path(__file__).with_name("guard")   # opencode's plugin and pi's extension (issue #3)
 
 
-def guard_env(tid: int, identity: str = "") -> dict:
+def guard_env(tid: int, identity: str = "", look: Path | None = None) -> dict:
     """What the guards of opencode and pi read, and the flag that makes admin refuse a command they did not pass
     (cli.agent_gate): a run whose plugin or extension failed to load runs nothing instead of running unchecked.
     BROWSIE_READ_ROOTS: the skills pi may read (its read tool, for their SKILL.md), nothing else."""
     d = profile_skills_dir(identity)
     roots = [str(SKILL.parent), *(str(p) for p in sorted(d.iterdir()) if (p / "SKILL.md").is_file())] if d else [str(SKILL.parent)]
+    roots += [str(look)] if look else []   # the files the user gave (given.py)
     return {"BROWSIE_GUARD_CMD": json.dumps([sys.executable, "-I", str(Path(__file__).with_name("bash_guard.py"))]),
             "BROWSIE_INBOX": str(inbox(tid)), "BROWSIE_READ_ROOTS": json.dumps(roots),
             "BROWSIE_GUARD_MARKER": str(guard_marker(tid)), "BROWSIE_GUARD_REQUIRED": "1", "BROWSIE_GUARDED": None}
@@ -1505,7 +1506,7 @@ def skill_names(identity: str = "") -> list[str]:
     return [SKILL.parent.name, *(p.name for p in sorted(d.iterdir()) if (p / "SKILL.md").is_file())] if d else [SKILL.parent.name]
 
 
-def opencode_guard_env(tid: int, env: dict, identity: str = "") -> dict:
+def opencode_guard_env(tid: int, env: dict, identity: str = "", look: Path | None = None) -> dict:
     """opencode's inline config for a launched run, merged with what is there (the profile's skills): its guard plugin
     and permissions that deny every tool but `bin/admin` in the shell, writes in the task's inbox and skills. `--auto`
     approves whatever is not denied (opencode's default only *asks* before reading .env): everything else is denied
@@ -1528,6 +1529,7 @@ def opencode_guard_env(tid: int, env: dict, identity: str = "") -> dict:
         {"action": "edit", "resource": f"{box}/*", "effect": "allow"},
         *rel,
         {"action": "external_directory", "resource": f"{box}/*", "effect": "allow"},
+        *({"action": act, "resource": f"{look}/*", "effect": "allow"} for act in ("read", "external_directory") if look),
         *({"action": "skill", "resource": name, "effect": "allow"} for name in skill_names(identity))]
     return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False)}
 
@@ -1551,7 +1553,23 @@ def opencode_model_env(model: str, env: dict) -> dict:
     return {"OPENCODE_CONFIG_CONTENT": json.dumps(conf, ensure_ascii=False)}
 
 
-def command(tid: int, engine: str = "", identity: str = "") -> list[str]:
+def read_denied(look: Path) -> list[str]:
+    """Rules that close the whole machine to the Read tool, `look` aside: everything beside it and beside each folder above it. A
+    deny on this folder alone was not enough: without any rule Claude Code also opens its own folders (the conversations held in
+    this repo under ~/.claude, its scratch files in /tmp). A rule on a parent of `look` would close `look` too."""
+    look, rules = look.resolve(), {}
+    for up in look.parents:
+        for p in sorted(up.iterdir()) if os.access(up, os.R_OK) else []:
+            if p != look and p not in look.parents:
+                name = re.sub(r"[()\[\]{}*?!,]", "?", str(p))   # a character a rule would read as its own
+                rules[f"Read(/{name}/**)" if p.is_dir() else f"Read(/{name})"] = None
+    for p in (HOME, CODE, DATA, Path.home()):
+        if not look.is_relative_to(p):
+            rules[f"Read(/{p}/**)"] = None
+    return list(rules)
+
+
+def command(tid: int, engine: str = "", identity: str = "", look: Path | None = None) -> list[str]:
     """One harness per family, all with the browsie skill:
     - claude (Anthropic): `claude -p`, prompt on stdin, skill via --append-system-prompt-file. Sandbox:
       Bash and Write only, `bin/admin` only, inbox only, no user settings, no MCP. « Mon Claude » (full):
@@ -1580,7 +1598,7 @@ def command(tid: int, engine: str = "", identity: str = "") -> list[str]:
         settings = json.dumps({
             "trustedWorkspaces": [str(HOME), str(box)],
             "permissions": {
-                "allow": ["command(bin/admin)", f"write_file({box})", f"read_file({HOME})"],
+                "allow": ["command(bin/admin)", f"write_file({box})", f"read_file({HOME})", *([f"read_file({look})"] if look else [])],
                 "deny": deny,
             },
         })
@@ -1603,10 +1621,13 @@ def command(tid: int, engine: str = "", identity: str = "") -> list[str]:
                 "--setting-sources", "user,project,local", "--append-system-prompt-file", str(SKILL), *space_args(identity),
                 *engine_args(engine)[0], "--disallowedTools", *FULL_DENIED]
     return [claude_bin(), "-p", "--output-format", "json", "--permission-mode", "dontAsk", "--name", f"jev task {tid}",
-            "--setting-sources", "project", "--strict-mcp-config", "--tools", "Bash,Write",
+            "--setting-sources", "project", "--strict-mcp-config", "--tools", "Bash,Write,Read" if look else "Bash,Write",
             "--append-system-prompt-file", str(SKILL), "--settings", GUARD,
-            *engine_args(engine)[0], "--disallowedTools", *DENIED, "--allowedTools", "Bash(bin/admin:*)",
-            f"Edit(/{inbox(tid)}/**)"]   # Write in the task's inbox only (an Edit rule covers Write; `//` = absolute)
+            *engine_args(engine)[0], "--disallowedTools", *DENIED,
+            # the files the user gave: its Read tool opens their folder and nothing else of this machine. A
+            # folder it may not read is one it may not write either, so its long texts go beside them (given.notes_dir)
+            *(read_denied(look) if look else ()), "--allowedTools", "Bash(bin/admin:*)",
+            *([f"Read(/{look}/**)", f"Edit(/{look / 'notes'}/**)"] if look else [f"Edit(/{inbox(tid)}/**)"])]   # Write in the task's inbox only (an Edit rule covers Write; `//` = absolute)
 
 
 def _egpu():
@@ -1795,17 +1816,22 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         free = finishes(c, tid)
     rules = rules_for(engine, level, free)
     minutes = max_minutes(level)
+    gave = given.of(t)
+    look = given.show(DATA, tid, gave) if gave else None
+    box = given.notes_dir(tid) if look and harness(engine) == "claude" and not full(engine) else inbox(tid)
     if followup:
         detail = f", {t['detail']}" if t["detail"] else ""
         with contextlib.closing(db.connect()) as c:
             kept = ("\n" + memory.told(c, t["identity"], sent=False)).rstrip("\n") + "\n"   # « make it shorter » is a rewrite: the notes hold there too
         prompt = ((FOLLOW if sid else FOLLOW_FRESH) + kept + rules).format(tid=tid, identity=t["identity"], goal=t["goal"],
                                                                     home=HOME, status=t["status"], detail=detail,
-                                                                    text=followup, inbox=inbox(tid))
+                                                                    text=followup, inbox=box)
     else:
         with contextlib.closing(db.connect()) as c:
             whose = logins.told(c, t["identity"]) + memory.told(c, t["identity"], again=str(t["created_by"] or "").startswith("schedule:")) + standing(c, t)
-        prompt = (GOAL + whose + rules).format(tid=tid, identity=t["identity"], goal=t["goal"], home=HOME, inbox=inbox(tid))
+        prompt = (GOAL + whose + rules).format(tid=tid, identity=t["identity"], goal=t["goal"], home=HOME, inbox=box)
+    if gave:
+        prompt += given.told(tid, gave, look)
     if passwords.HIDDEN in t["goal"]:
         prompt = NO_PASSWORD + prompt
     inbox(tid).mkdir(parents=True, exist_ok=True)
@@ -1834,7 +1860,7 @@ def _run(t, followup: str = "", sid: str = "") -> int:
         # without its header: a message that starts with « --- » is read as an option of the command
         prompt = re.sub(r"\A---\n.*?\n---\n\s*", "", SKILL.read_text(encoding="utf-8"), flags=re.S) + "\n\n---\n\n" + prompt.replace("Follow the browsie skill (in your system prompt).", SKILL_ABOVE)
     if h in ("opencode", "pi", "agy"):   # their own shell and file tools on this machine: guarded like Claude Code's (#3)
-        for k, v in guard_env(tid, t["identity"]).items():
+        for k, v in guard_env(tid, t["identity"], look).items():
             if v is None:
                 env.pop(k, None)
             else:
@@ -1842,7 +1868,7 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     if h == "opencode":
         env["OPENCODE_BRIDGE"] = "0"   # the user's own hooks and MCP servers: a run may use none, and they cost 2 s at each start
         env.update(opencode_skills_env(t["identity"]))
-        env.update(opencode_guard_env(tid, env, t["identity"]))
+        env.update(opencode_guard_env(tid, env, t["identity"], look))
         if (engine_entry(engine) or {}).get("openrouter"):
             env.update(opencode_model_env(engine_entry(engine)["openrouter"], env))
     elif h == "pi":
@@ -1853,7 +1879,7 @@ def _run(t, followup: str = "", sid: str = "") -> int:
     t0 = time.monotonic()
     if h != sample.ENGINE and not t["worker"]:
         warm(t)
-    base = command(tid, engine, t["identity"])
+    base = command(tid, engine, t["identity"], look)
     if h == "claude" and sid:
         base = base + ["--resume", sid]
     elif h == "agy" and sid:
@@ -1907,6 +1933,8 @@ def _run(t, followup: str = "", sid: str = "") -> int:
             timed_out = True
     finally:
         signal.signal(signal.SIGTERM, previous)   # the caller's handler back (a test process would keep ours)
+        if look:
+            shutil.rmtree(look, ignore_errors=True)
     if err:
         sys.stderr.write(err)
         sys.stderr.flush()

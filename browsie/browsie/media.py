@@ -25,7 +25,9 @@ API_BASE = "https://openrouter.ai/api/v1"   # where a bare model id is asked; an
 QUALITY = "low"
 QUALITIES = ("low", "medium", "high")
 ASPECTS = ("1:1", "4:5", "16:9", "9:16", "3:2", "2:3")
-NAME = re.compile(r"^[\w][\w.-]{0,80}\.(png|jpe?g|webp|gif|pdf|mp4|txt|csv|json|jsonl|zip|srt)$", re.I)  # zip: a digital product's file; srt: YouTube subtitles
+NAME = re.compile(r"^[\w][\w.-]{0,80}\.(png|jpe?g|webp|gif|pdf|mp4|txt|csv|json|jsonl|zip|srt|"
+                  r"avif|heic|heif|svg|bmp|tiff?|psd|ai|mov|m4v|webm|mkv|avi|mp3|wav|m4a|ogg|flac|docx?|xlsx?|pptx?|odt|ods|odp|rtf|"
+                  r"md|tsv|xml|html?|ya?ml|log|eml|ics|vcf|epub|7z|rar|gz)$", re.I)  # zip: a digital product's file; srt: YouTube subtitles
 
 
 class MediaError(Exception):
@@ -284,12 +286,12 @@ def keep_file(n: str, data: bytes, worker: str, task_files: Path) -> str | None:
 
 def place(worker: str, name: str, task_files: Path) -> Path:
     """The file `name` in the worker's /files (a real file, never a link), copied there from the task's attachments
-    if it is only there."""
+    if it is only there, or newer there (the user handed one of that name after the terminal made its own)."""
     check_name(name)
     dst = files_dir(worker) / name
-    if _regular(dst):
-        return dst
     src = task_files / name
+    if _regular(dst) and not (_regular(src) and os.lstat(src).st_mtime > os.lstat(dst).st_mtime):
+        return dst
     if not _regular(src):
         raise MediaError(f"no file {name!r} in the task's files nor in /files")
     write_new(dst, read_nofollow(src))
@@ -305,7 +307,7 @@ _INPUTS = """((names) => { const out = []; const walk = (root) => { root.querySe
   walk(document); const dialogs = [...document.querySelectorAll('[role=dialog], dialog[open], [aria-modal=true]')]
   .filter((d) => d.getBoundingClientRect().width > 0); const mine = out.filter((e) => dialogs.some((d) => d.contains(e)));
   const pool = mine.length ? mine : out; const mime = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-  gif: 'image/gif', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', pdf:
+  gif: 'image/gif', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', svg: 'image/svg+xml', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', pdf:
   'application/pdf'}; const takes = (el, n) => { const acc = (el.accept || '').toLowerCase().split(',').map((a) =>
   a.trim()).filter(Boolean); if (!acc.length) return true; const ext = (n.split('.').pop() || '').toLowerCase();
   const m = mime[ext] || ''; return acc.some((a) => a === '.' + ext || a === m || (a.endsWith('/*') && m.startsWith(

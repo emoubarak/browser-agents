@@ -12,7 +12,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-from . import db, provenance
+from . import db, given, provenance
 from .runtime import DATA, PROFILES_DIR
 
 NAME_RX = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
@@ -853,14 +853,14 @@ def set_autofinish(con, task_id: int, on: bool, source: str = "the back-office")
 
 def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shared: bool = False,
              quiet: bool = False, proxy: bool = False, decision: str = "", egress: str = "", depth: str = "",
-             created_by: str = "", autofinish: bool | None = None) -> int:
+             created_by: str = "", autofinish: bool | None = None, files: list | None = None) -> int:
     """A task, waiting for the terminal (the back-office and the CLI both write it; neither ever runs it).
     created_by: who creates it (provenance.py), written down with the task; every caller says it (a test fails on one that does not).
     quiet: never notify the phone about it (a test). Raises Refused for an unknown profile, an empty goal or a bad site:
     the caller shows the message. identity EPHEMERAL: tied to no profile (a blank browser). egress: which way it leaves
     (egress.CHOICES, or as shown: never, if-blocked, auto, always); "" = what its profile says, else Settings. proxy=True is
     the old spelling of always. depth: how far a launched run goes (depth.CHOICES), '' = normal. autofinish: it makes the
-    final click itself (« Finish without asking »), None = what Settings says now."""
+    final click itself (« Finish without asking »), None = what Settings says now. files: what the person hands to it (given.resolve)."""
     from .autopilot import normalize_sites
     from . import egress as eg
     depth = _depth(depth)
@@ -889,6 +889,7 @@ def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shar
     except provenance.BadValue as exc:
         raise Refused(str(exc))
     decision = set_decision_check(decision)
+    handed = _handed(files, shared)
     on_proxy = bool(con.execute("select proxy from identities where name=?", (identity,)).fetchone()["proxy"])
     if proxy and shared and not on_proxy:
         raise Refused("the profile's browser leaves through this machine's IP: pick another internet exit, or untick “In the profile's own browser”")
@@ -903,8 +904,20 @@ def add_task(con, identity: str, goal: str, sites: list[str] | None = None, shar
                        egress, decision, depth, created_by,
                        1 if (autofinish_default(con) if autofinish is None else autofinish) else 0))
     db.add_event(con, cur.lastrowid, "status", "en_attente")
+    given.to_task(con, db.db_path().parent, cur.lastrowid, handed)
     con.commit()
     return cur.lastrowid
+
+
+def _handed(files, shared) -> list:
+    """The files of a new task, a schedule or an instruction, checked. A profile's own open browser has no folder for them."""
+    try:
+        paths = given.resolve(db.db_path().parent, files)
+    except given.Bad as exc:
+        raise Refused(str(exc))
+    if paths and shared:
+        raise Refused("files cannot go to the browser that is already open: turn off “In its open browser”, or remove the files")
+    return paths
 
 
 def _schedule_row(con, sid: int):
@@ -977,7 +990,7 @@ def leave_sign_in(con, task_id: int) -> bool:
 
 def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | None = None, engine: str = "",
                  sites: list[str] | None = None, shared: bool = False, quiet: bool = False, egress: str = "",
-                 decision: str = "", depth: str = "", autofinish: bool | None = None) -> int:
+                 decision: str = "", depth: str = "", autofinish: bool | None = None, files: list | None = None) -> int:
     """A task to create on a cron expression or on one date (schedule.py); the reconciler creates it, and launches it
     with `engine` when given. The task's own settings are checked now, as add_task would: a mistake shows here, not at 3 am."""
     from . import schedule
@@ -1005,11 +1018,13 @@ def add_schedule(con, identity: str, goal: str, cron: str = "", run_at: float | 
     except (ValueError, schedule.BadCron) as exc:   # BadCron is a ValueError
         raise Refused(str(exc))
     decision = set_decision_check(decision)
+    handed = _handed(files, shared)
     cur = con.execute("insert into schedules (identity, goal, sites, shared, quiet, egress, decision, depth, engine, cron, "
                       "run_at, created_at, autofinish) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (identity, goal, json.dumps(sites), 1 if shared else 0, 1 if quiet else 0, egress, decision, depth,
                        engine, cron, run_at or None, time.time(),
                        1 if (autofinish_default(con) if autofinish is None else autofinish) else 0))
+    given.to_schedule(con, db.db_path().parent, cur.lastrowid, handed)
     con.commit()
     return cur.lastrowid
 
@@ -1049,6 +1064,7 @@ def schedule_now(con, sid: int) -> None:
 def delete_schedule(con, sid: int) -> None:
     _schedule_row(con, sid)
     con.execute("delete from schedules where id=?", (sid,))
+    shutil.rmtree(given.schedule_dir(db.db_path().parent, sid), ignore_errors=True)
     con.execute("update tasks set schedule=NULL where schedule=?", (sid,))
     con.commit()
 
@@ -1167,7 +1183,7 @@ def request_launch(con, task_id: int, engine: str = "", source: str = "the back-
 FOLLOWUP_MAX = 4000   # characters of instructions waiting on one task
 
 
-def request_followup(con, task_id: int, text: str, engine: str = "", source: str = "the back-office") -> str:
+def request_followup(con, task_id: int, text: str, engine: str = "", source: str = "the back-office", files: list | None = None) -> str:
     """Add instructions to a task, whatever its status: the host runs its harness on it again, in the task's own session
     when it has one (launcher.py, Claude only). A run in progress gets them when it ends; an ended task is reopened. Only a wish.
     Returns the engine. Raises Refused for an empty text, an unknown task or engine, a stop or delete asked."""
@@ -1175,7 +1191,7 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     text = (text or "").strip()
     if not text:
         raise Refused("the instruction is empty")
-    t = con.execute("select id, status, launch, launch_engine, decision_engine, wish, followup, signing from tasks where id=?",
+    t = con.execute("select id, status, launch, launch_engine, decision_engine, wish, followup, signing, shared from tasks where id=?",
                     (task_id,)).fetchone()
     if not t:
         raise Refused(f"unknown task: {task_id}")
@@ -1200,6 +1216,8 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     why = dec.conflict(entry, t["decision_engine"])
     if why:
         raise Refused(why)
+    signing_in = t["shared"] and con.execute("select 1 from events where task_id=? and kind='watch'", (task_id,)).fetchone()
+    handed = _handed(files, t["shared"] and not signing_in)   # a sign-in gets its own copy first (leave_sign_in)
     pending = f"{t['followup']}\n\n{text}" if t["followup"] else text
     if len(pending) > FOLLOWUP_MAX:
         raise Refused(f"instruction too long ({len(pending)} characters waiting, {FOLLOWUP_MAX} at most)")
@@ -1218,6 +1236,9 @@ def request_followup(con, task_id: int, text: str, engine: str = "", source: str
     con.execute("update tasks set launch='demandee', launch_at=? where id=? and "
                 "(launch not in ('demandee','en_cours') or (launch='demandee' and launch_at > ?))", (now, task_id, now))
     db.add_event(con, task_id, "consigne", f"From {source_label(source)} ({entry['label']}): {text}")
+    if handed:
+        given.to_task(con, db.db_path().parent, task_id, handed,
+                      con.execute("select max(id) from events where task_id=? and kind='consigne'", (task_id,)).fetchone()[0])
     con.commit()
     return engine
 

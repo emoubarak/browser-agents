@@ -471,7 +471,7 @@ def test_launcher_captures_stderr_on_nonzero_exit(tmpdb, monkeypatch):
     monkeypatch.setattr(launcher, "opencode_guard_env", lambda *a, **k: {})
     monkeypatch.setattr(launcher, "opencode_skills_env", lambda *a, **k: {})
     monkeypatch.setattr(launcher, "engine_args", lambda e: (["-m", "opencode-go/muse"], {}))
-    monkeypatch.setattr(launcher, "command", lambda tid, e, ident: ["opencode", "run"])
+    monkeypatch.setattr(launcher, "command", lambda *a: ["opencode", "run"])
     monkeypatch.setattr(launcher, "harness", lambda e: "opencode")
     monkeypatch.setattr(launcher, "engine_entry", lambda e: {"label": "Muse Ember 1.1", "harness": "opencode"})
     monkeypatch.setattr("browsie.cli.notify", lambda *a, **k: None)

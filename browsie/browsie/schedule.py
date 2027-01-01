@@ -152,7 +152,7 @@ def _fail(con, row, why: str, disable: bool) -> None:
 
 def fire(con, row, now: float | None = None) -> int | None:
     """Create the task of a schedule and ask for its launch. Returns the task id (None when skipped or refused)."""
-    from . import service
+    from . import given, service
     now = now or time.time()
     last = row["last_task"] and con.execute("select status from tasks where id=?", (row["last_task"],)).fetchone()
     if last and last["status"] not in db.DONE and row["cron"]:   # the previous run is not over: never pile them up
@@ -162,7 +162,8 @@ def fire(con, row, now: float | None = None) -> int | None:
     try:
         tid = service.add_task(con, row["identity"], row["goal"], json.loads(row["sites"] or "[]"), bool(row["shared"]),
                                bool(row["quiet"]), False, row["decision"], row["egress"], row["depth"],
-                               created_by=f"schedule:{row['id']}", autofinish=None if row["autofinish"] is None else bool(row["autofinish"]))
+                               created_by=f"schedule:{row['id']}", autofinish=None if row["autofinish"] is None else bool(row["autofinish"]),
+                               files=given.of_schedule(db.db_path().parent, row))
     except service.Refused as exc:
         _fail(con, row, str(exc), disable=not row["cron"])
         return None

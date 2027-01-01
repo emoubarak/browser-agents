@@ -1083,6 +1083,28 @@ div.run-foot { display: flex; align-items: center; gap: 6px; }
 .comp-chips { order: 0; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 0; }
 .comp-chips .opt-chip { animation: chip-in 220ms var(--ease); }
 .comp-chips .site-logo { width: 16px; height: 16px; border: 0; }
+/* files handed to a task: in the box, then under the words they came with */
+.comp-files { order: -1; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px; max-height: 148px; overflow-y: auto; scrollbar-width: thin; }
+.file-chip { position: relative; display: flex; align-items: center; gap: 8px; width: 196px; height: 44px; padding: 0 4px 0 6px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-inset); color: var(--fg-2); animation: chip-in 220ms var(--ease); }
+.file-chip > .ic { flex: none; margin: 0 6px 0 5px; color: var(--fg-muted); }
+.file-chip img { flex: none; width: 32px; height: 32px; object-fit: cover; border-radius: 7px; }
+.file-chip-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.file-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; color: var(--fg); }
+.file-chip-size { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.file-chip-x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--fg-muted); cursor: pointer; }
+.file-chip-x:hover { background: var(--bg-raised); color: var(--fg); }
+.file-chip.going::after { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--fg); transform: scaleX(var(--sent)); transform-origin: left; transition: transform 160ms linear; }
+.file-chip.bad { border-color: transparent; background: var(--warn-soft); }
+.file-chip.bad .file-chip-size { color: var(--warn-text); }
+.file-chip.bad::after { display: none; }
+.composer.composer-compact:has(.comp-files) { flex-wrap: wrap; }
+.composer.dropping { border-color: var(--fg); border-style: dashed; }
+@media (hover: none) { .mouse-only { display: none; } }
+.turn-files { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+.turn-file { display: flex; align-items: center; gap: 8px; max-width: 240px; min-height: 44px; padding: 6px 12px 6px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); color: var(--fg-2); text-decoration: none; }
+a.turn-file:hover { border-color: var(--border-strong); }
+.turn-file.pic { padding: 0; overflow: hidden; }
+.turn-file.pic img { display: block; max-width: 220px; height: 120px; object-fit: cover; }
 @keyframes chip-in { from { opacity: 0; transform: translateY(4px); } }
 .plus-btn { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--fg-2); transition: background-color var(--t-fast) var(--ease); }
 .plus-btn:hover, .picker.open .plus-btn { background: var(--bg-raised); color: var(--fg); }
@@ -1467,6 +1489,9 @@ body.in-hub #btn-theme-set { display: none; }
   .composer-inline .picker, .composer-inline .composer-home .picker { position: static; }   /* its menu opens under the box, never past the edge of the phone */
   .composer-home textarea { order: 0; flex: 1 0 100%; padding: 8px 10px 4px; }   /* the words get the whole width, the buttons go under */
   .comp-chips { order: -1; }
+  .comp-files, .composer-compact .comp-files { order: -2; flex: none; width: 100%; flex-wrap: nowrap; overflow-x: auto; max-height: none; }
+  .file-chip { flex: none; width: 188px; }
+  .file-chip-x { width: 44px; height: 44px; margin-right: -8px; }
   .composer-home .comp-gap { display: block; }
   .composer-home #picker-engine .picker-menu { left: 0; right: 0; }
   .composer-inline .picker-menu.down { left: 0; right: 0; width: auto; max-width: none; }

@@ -68,6 +68,8 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 <img src="docs/assets/accounts.png" alt="The accounts, one line each, grouped by client" width="100%">
 
+**Hand it your files.** A photo to post, a CV to send, a list to go through: drop them in the box with your words. The AI looks at them and puts them on the site.
+
 **Watch it work.** A ball shows where the agent clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
 
 <img src="docs/assets/swarm.webp" alt="A black ball reads a page of a design shop, then 90 pages, fifty at a time: nine on screen, each with its own small black ball, the others in a row below" width="100%">

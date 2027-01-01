@@ -30,6 +30,7 @@ const PATHS = {
   "copy": '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   "terminal": '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
   "globe": '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  "clip": '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   "file": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   "trash": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
@@ -159,6 +160,8 @@ const state = {
   threadOutput: null,
   threadLoading: false,
   threadScrollPin: true,        // auto-scroll thread to bottom on open / new turn
+  replyFiles: [],               // the same, for the reply of the open conversation
+  replyOf: null, drafts: {},    // whose reply is in the box; what was being written to the other tasks
   optimisticFollowup: null,     // { taskId, text, ts } shown immediately on send
   agentTab: "threads",          // "threads" | "sites" | "customize"
   settingsTab: "general",       // "general" | "host"
@@ -244,6 +247,7 @@ const state = {
     egress: "",   // "" = the agent's choice, else the one of Settings (undercoverDefault)
     sites: "",
     quiet: false,
+    files: [],          // handed with the request: { key, name, size, id, pct, error, url }
     autofinish: null,   // « Finish without asking »: null = what Settings says (autoOn)
     shared: false,
     decision: "",
@@ -1373,6 +1377,7 @@ async function applyInitialHash(fromInitial = false) {
     state.selectedTaskId = tid;
     state.threadScrollPin = true;
     state.mobShowSidebar = false;
+    openDraft(tid);
     await refreshThread(tid, false);
   } else if (newMatch) {
     state.screen = "new";
@@ -1440,7 +1445,26 @@ function openNewTask(targetAgent = null) {
   $("#comp-input", $("#stage"))?.focus();
 }
 
+// Each task keeps what was being written to it
+function openDraft(taskId) {
+  if (state.replyOf === taskId) return;
+  if (state.replyOf) state.drafts[state.replyOf] = { text: state.threadReplyText, files: state.replyFiles };
+  const d = state.drafts[taskId];
+  state.replyOf = taskId;
+  state.threadReplyText = d?.text || "";
+  state.replyFiles = d?.files || [];
+}
+
+// A reply that did not leave goes back where it was written, before what was typed since
+function giveBackReply(taskId, text, files) {
+  const open = state.replyOf === taskId, d = open ? { text: state.threadReplyText, files: state.replyFiles } : state.drafts[taskId] || { text: "", files: [] };
+  const back = { text: [text, d.text].filter(Boolean).join("\n"), files: [...files, ...d.files] };
+  if (open) { state.threadReplyText = back.text; state.replyFiles = back.files; }
+  else state.drafts[taskId] = back;
+}
+
 async function openThread(taskId, from = null) {
+  openDraft(taskId);
   if (from) state.prevScreen = from;
   else if (state.screen !== "thread") state.prevScreen = { screen: state.screen, agent: state.selectedAgent };
   const changed = state.selectedTaskId !== taskId;
@@ -1453,7 +1477,6 @@ async function openThread(taskId, from = null) {
     state.threadTask = findTaskById(taskId);
     state.threadEvents = [];
     state.threadOutput = null;
-    state.threadReplyText = "";
     state.optimisticFollowup = null;
   }
   syncHash(push);
@@ -2187,6 +2210,142 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
 const sayAccount = (goal, a) => `${a.handle ? `As ${a.handle} on ${a.site}` : `With my ${a.site} account`}: ${goal}`;
 const bySite = (a, b) => a.site.localeCompare(b.site) || (a.handle || "~").localeCompare(b.handle || "~");
 
+// ---------- FILES HANDED TO A TASK ----------
+// Sent as soon as they are added, so that nothing waits once the words are ready. Two lists: the new request, and the reply
+const IMG_FILE = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i, FILES_MAX = 20, FILE_MB = 200;
+const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
+const filesOf = (where) => (where === "reply" ? state.replyFiles : state.composer.files);
+const filesRow = `<button type="button" class="picker-opt plus-opt" data-add-files>${icon("clip", "sm")}<span class="picker-name">Add files</span><span class="picker-hint mouse-only">or drop them</span></button>`;
+
+function renderFileChips(where) {
+  const list = filesOf(where);
+  return list.length ? `<div class="comp-files" aria-label="Files">${list.map((f) => `
+    <div class="file-chip${f.error ? " bad" : ""}${f.id ? "" : " going"}" data-file="${f.key}" style="--sent:${f.pct / 100}" title="${esc(f.error || f.name)}">
+      ${f.url ? `<img src="${esc(f.url)}" alt="">` : icon("file", "sm")}
+      <span class="file-chip-txt"><span class="file-chip-name">${esc(f.name)}</span><span class="file-chip-size">${f.error ? "Not added" : fileSize(f.size)}</span></span>
+      <button type="button" class="file-chip-x" data-drop-file="${f.key}" aria-label="Remove ${esc(f.name)}">${icon("x", "sm")}</button>
+    </div>`).join("")}</div>` : "";
+}
+
+// Under the words they came with. `f.url`: still on this device (just sent); else the task's own file. An SVG of this device opens
+// nowhere: opened as a page it would run its scripts here
+function renderGiven(list, taskId) {
+  return (list || []).length ? `<div class="turn-files">${list.map((f) => {
+    const pic = IMG_FILE.test(f.name) && !/\.(svg|bmp)$/i.test(f.name);
+    const href = f.url ? (pic ? f.url : "") : (taskId ? `/api/files/${taskId}/${encodeURIComponent(f.name)}` : "");
+    const body = pic && href ? `<img src="${esc(href)}" alt="${esc(f.name)}" loading="lazy">` : `${icon("file", "sm")}<span class="file-chip-txt"><span class="file-chip-name">${esc(f.name)}</span><span class="file-chip-size">${fileSize(f.size)}</span></span>`;
+    return href ? `<a class="turn-file${pic ? " pic" : ""}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(f.name)}">${body}</a>` : `<span class="turn-file">${body}</span>`;
+  }).join("")}</div>` : "";
+}
+
+function drawFiles(where) {   // the list alone: the words being typed and the open menus stay as they are
+  const form = $(where === "reply" ? "#thread-reply-form" : "#composer-form", $("#stage"));
+  if (!form) return;
+  $(".comp-files", form)?.remove();
+  form.insertAdjacentHTML("afterbegin", renderFileChips(where));
+  form.querySelectorAll("[data-drop-file]").forEach((b) => b.addEventListener("click", () => {
+    const list = filesOf(where), i = list.findIndex((f) => f.key === b.dataset.dropFile);
+    if (i < 0) return;
+    const [f] = list.splice(i, 1);
+    f.gone = true;   // taken off on purpose: nothing to say
+    f.xhr?.abort();
+    if (f.url) URL.revokeObjectURL(f.url);
+    if (f.id) apiCall("DELETE", `/api/uploads/${f.id}`).catch(() => {});
+    drawFiles(where);
+    $("textarea", form)?.focus({ preventScroll: true });
+  }));
+}
+
+function addFiles(where, picked) {
+  const list = filesOf(where);
+  for (const file of picked) {
+    if (list.length >= FILES_MAX) { toast(`${FILES_MAX} files at most with one message`); break; }
+    const f = { key: `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, name: file.name || "image.png", size: file.size, pct: 0, id: "", error: "" };
+    if (IMG_FILE.test(f.name)) f.url = URL.createObjectURL(file);
+    if (file.size > FILE_MB * 1e6) toast(f.error = `${f.name} is too large: ${FILE_MB} MB at most`);
+    else f.done = sendFile(where, f, file);
+    list.push(f);
+  }
+  drawFiles(where);
+}
+
+function sendFile(where, f, file) {   // XMLHttpRequest: fetch cannot say how far it is
+  return new Promise((end) => {
+    const x = f.xhr = new XMLHttpRequest();
+    x.open("POST", `/api/uploads?name=${encodeURIComponent(f.name)}`);
+    x.setRequestHeader("X-Requested-With", "browsie");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => {
+      f.pct = e.total ? Math.round((e.loaded / e.total) * 100) : 0;
+      document.querySelector(`[data-file="${f.key}"]`)?.style.setProperty("--sent", f.pct / 100);
+    };
+    x.onloadend = () => {
+      let r = null;
+      try { r = JSON.parse(x.responseText); } catch { /* not ours */ }
+      if (x.status === 201 && r?.id) Object.assign(f, { id: r.id, name: r.name, size: r.size });
+      else if (x.status || !f.gone) { f.error = (typeof r?.detail === "string" && r.detail) || `${f.name} was not sent. Remove it and try again`; toast(f.error); }
+      f.xhr = null;
+      drawFiles(where);
+      end();
+    };
+    x.send(file);
+  });
+}
+
+// Once all have arrived: their ids, or null when one did not (said on its chip)
+async function filesReady(list) {
+  const going = () => list.some((f) => !f.id && !f.error);
+  if (going()) toast("Sending your files...");
+  while (going()) await Promise.all(list.map((f) => f.done));   // one may be added meanwhile
+  const bad = list.find((f) => f.error);
+  if (bad) { toast(bad.error); return null; }
+  return list.map((f) => f.id);
+}
+
+function pickFiles(where) {
+  const box = document.createElement("input");
+  box.type = "file";
+  box.multiple = true;
+  box.hidden = true;
+  box.addEventListener("change", () => { addFiles(where, box.files); box.remove(); });
+  box.addEventListener("cancel", () => box.remove());
+  document.body.append(box);   // Safari forgets an input that is not in the page
+  box.click();
+}
+
+function bindFiles(root, where) {
+  const form = $(where === "reply" ? "#thread-reply-form" : "#composer-form", root);
+  if (!form) return;
+  $("[data-add-files]", form)?.addEventListener("click", () => { closeAllPickers(); pickFiles(where); });
+  $("textarea", form)?.addEventListener("paste", (e) => {
+    const got = [...(e.clipboardData?.files || [])];
+    if (!got.length) return;
+    e.preventDefault();
+    addFiles(where, got);
+  });
+  if (filesOf(where).length) drawFiles(where);
+}
+
+// Dropped anywhere on the page: into the box that is there. Never opened in place of the app
+const dropTarget = () => ($("#thread-reply-form") ? "reply" : $("#composer-form") ? "new" : "");
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+let dragEnd = 0;
+window.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const where = dropTarget();
+  e.dataTransfer.dropEffect = where ? "copy" : "none";
+  $(where === "reply" ? "#thread-reply-form" : "#composer-form")?.classList.toggle("dropping", Boolean(where));
+  clearTimeout(dragEnd);
+  dragEnd = setTimeout(() => document.querySelector(".composer.dropping")?.classList.remove("dropping"), 180);
+});
+window.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const where = dropTarget();
+  if (where) addFiles(where, e.dataTransfer.files);
+});
+
 function renderNewTaskComposer(targetProfileName) {
   const isAuto = !targetProfileName && state.composer.target === "auto";
   const undercover = composerUndercover(targetProfileName);
@@ -2261,9 +2420,10 @@ function renderNewTaskComposer(targetProfileName) {
         </div>` : ""}
         <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}" aria-label="What should Browsie do?">${esc(c.text)}</textarea>
         <div class="picker" id="picker-options">
-          <button type="button" class="plus-btn" data-picker-toggle="picker-options" data-plus aria-haspopup="menu" aria-expanded="false" title="Account, time and more" aria-label="Account, time and more">${icon("plus")}</button>
+          <button type="button" class="plus-btn" data-picker-toggle="picker-options" data-plus aria-haspopup="menu" aria-expanded="false" title="Files, account, time and more" aria-label="Files, account, time and more">${icon("plus")}</button>
           <div class="picker-menu plus-menu down" data-keep-open data-panel="${c.panel}">
             <div data-sub="">
+              ${filesRow}
               ${accountable ? go("account", "user", "Use an account", "or type @") : ""}
               ${go("when", "clock", "Pick a time", c.when.kind === "now" ? "now" : esc(whenSay(c.when)))}
               <button type="button" class="picker-opt plus-opt" data-toggle-quiet-flag aria-pressed="${!c.quiet}">${icon(c.quiet ? "bell-off" : "bell", "sm")}<span class="picker-name">Alert my phone</span><span class="picker-hint">${c.quiet ? "off" : "on"}</span></button>
@@ -2332,7 +2492,7 @@ function renderThreadReplyComposer(t) {
           <div class="comp-opts">
             <div class="picker" id="picker-reply">
               <button type="button" class="plus-btn" data-picker-toggle="picker-reply" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More">${icon("plus")}</button>
-              <div class="picker-menu">${autoRow(autoOn(asked(t.autofinish)), `data-task-auto="${t.id}"`)}</div>
+              <div class="picker-menu">${filesRow}${autoRow(autoOn(asked(t.autofinish)), `data-task-auto="${t.id}"`)}</div>
             </div>
             ${autoOn(asked(t.autofinish)) ? `<button type="button" class="opt-chip warn" data-task-auto="${t.id}" title="${AUTO_NOTE} Tap to be asked first.">${icon("send", "sm")}<span>${AUTO_ON}</span>${icon("x", "sm")}</button>` : ""}
             ${renderEnginePicker(effectiveEngine, running, running ? "Engine locked to running turn" : "Run follow-up with", false, true)}
@@ -2393,7 +2553,7 @@ function renderAskThread(a) {
     </header>
     <div class="thread-body" data-composer-host>
       <div class="thread-scroll"><div class="thread-inner">
-        <div class="turn-user"><div class="turn-user-bubble">${esc(a.shown ?? a.text)}</div></div>
+        <div class="turn-user">${renderGiven(a.given)}<div class="turn-user-bubble">${esc(a.shown ?? a.text)}</div></div>
         ${wait ? `
           <div class="working-row" role="status" aria-live="polite">
             ${renderOrb({ color: "tangerine", mode: "none" }, 24, "working", "ask-wk")}
@@ -2579,12 +2739,13 @@ function formatStepEvent(e, taskId) {
 }
 
 function buildThreadTurns(t, events) {
-  const turns = [{ userText: t.goal, userTs: t.created_at, engineLabel: "", isInitial: true, steps: [], results: [], hasShot: false }];
+  const given = (id) => (t.given || []).filter((g) => (g.event || 0) === id);
+  const turns = [{ userText: t.goal, given: given(0), userTs: t.created_at, engineLabel: "", isInitial: true, steps: [], results: [], hasShot: false }];
   let cur = turns[0];
   for (const e of events || []) {
     if (e.kind === "consigne") {
       const parsed = parseConsigne(e.message || "");
-      cur = { userText: parsed.text, userTs: e.ts || 0, engineLabel: parsed.engine, isInitial: false, steps: [], results: [], hasShot: false };
+      cur = { userText: parsed.text, given: given(e.id), userTs: e.ts || 0, engineLabel: parsed.engine, isInitial: false, steps: [], results: [], hasShot: false };
       turns.push(cur);
     } else if (e.kind === "result") {
       const cleaned = cleanResultText(e.message || "");
@@ -2614,7 +2775,7 @@ function buildThreadTurns(t, events) {
     }
   }
   if (state.optimisticFollowup && state.optimisticFollowup.taskId === t.id) {
-    turns.push({ userText: state.optimisticFollowup.text, userTs: state.optimisticFollowup.ts, engineLabel: "", isInitial: false, steps: [], results: [], hasShot: false, pending: true });
+    turns.push({ userText: state.optimisticFollowup.text, given: state.optimisticFollowup.given, userTs: state.optimisticFollowup.ts, engineLabel: "", isInitial: false, steps: [], results: [], hasShot: false, pending: true });
   }
   return turns;
 }
@@ -2745,6 +2906,7 @@ function renderThreadScreen() {
 
           return `
             <div class="turn-user">
+              ${renderGiven(turn.given, t.id)}
               <div class="turn-user-bubble">${esc(turn.userText)}</div>
               <div class="turn-user-meta">
                 <span>${turn.pending ? "Sending..." : ago(turn.userTs)}</span>
@@ -3182,7 +3344,7 @@ function renderPlanRow(r) {
     <div class="flat-row">
       <div class="flat-row-info">
         <div class="set-row-lbl" title="${esc(r.goal)}">${esc(taskTitle(r.goal))}</div>
-        <div class="hc-detail">${esc(r.cron ? r.when : r.run_at ? whenSay(whenOf(r)) : r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${r.enabled ? "" : ", paused"}</div>
+        <div class="hc-detail">${esc(r.cron ? r.when : r.run_at ? whenSay(whenOf(r)) : r.when)}${r.runs ? `, ran ${r.runs} ${r.runs === 1 ? "time" : "times"}` : ""}${(r.given || []).length ? `, with ${r.given.length === 1 ? esc(r.given[0].name) : `${r.given.length} files`}` : ""}${r.enabled ? "" : ", paused"}</div>
         <button type="button" class="opt-chip plan-auto${autoOn(asked(r.autofinish)) ? " warn" : ""}" data-auto-sched="${r.id}" aria-pressed="${autoOn(asked(r.autofinish))}" title="${autoOn(asked(r.autofinish)) ? `${AUTO_NOTE} Tap to be asked first.` : "Tap to let it finish without asking."}">${autoOn(asked(r.autofinish)) ? AUTO_ON : "Asks before the last click"}</button>
       </div>
       <div class="acct-acts">
@@ -4454,6 +4616,7 @@ function redrawPlus() {
 
 function bindNewTaskComposerEvents(root, targetProfileName) {
   bindSharedEnginePicker(root);
+  bindFiles(root, "new");
   root.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
     if (state.composer.target !== b.dataset.pickTarget) { state.composer.sites = ""; state.composer.shared = false; }
     state.composer.target = b.dataset.pickTarget;
@@ -4533,7 +4696,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   const dropAsk = (keepText) => {   // closing it cancels it: a request on its way would start by itself
     const a = state.activeAsk;
     state.activeAsk = null;
-    if (keepText && a) { state.composer.text = a.text; state.composer.autofinish = a.defaults?.autofinish ?? a.autofinish ?? null; }
+    if (keepText && a) { state.composer.text = a.text; state.composer.autofinish = a.defaults?.autofinish ?? a.autofinish ?? null; state.composer.files = a.given || []; }
     render();
     if (a?.id) apiCall("POST", `/api/asks/${a.id}/cancel`).then(async (r) => {
       const task = r?.status === "creee" && (r.created || []).find((c) => c.kind === "task");
@@ -4558,7 +4721,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     try {
       const a = await apiCall("POST", `/api/asks/${aid}/account`, { item: Number(b.dataset.item), identity: b.dataset.askAccount });
       if (state.activeAsk?.id !== aid) return;
-      state.activeAsk = a;
+      state.activeAsk = { ...state.activeAsk, ...a };
       if (a.status === "creee") await openCreated(aid, a);
       else render();
     } catch (err) { toast(err.message); render(); }
@@ -4599,20 +4762,33 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   compIn?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); compForm?.requestSubmit(); } });
   compForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const goal = state.composer.text.trim();
+    let goal = state.composer.text.trim();
+    if (!goal && state.composer.files.length) { toast("Say what to do with it"); compIn?.focus(); return; }
     if (!goal || state.sending) return;   // a double Enter: one request, one task
-    const planned = state.composer.when.kind === "now" ? null : state.composer.when;
+    let planned = state.composer.when.kind === "now" ? null : state.composer.when;
     if (planned && whenWrong(planned)) { toast(whenWrong(planned)); return; }
-    const isAuto = !targetProfileName && state.composer.target === "auto";
+    let isAuto = !targetProfileName && state.composer.target === "auto";
     if (!state.loaded) {
       state.sending = true;
       toast("One moment, Browsie is starting");
       await ready;
       state.sending = false;
     }
+    if (state.composer.files.length) {   // what is in the box once they have arrived is what leaves
+      const from = state.screen;
+      state.sending = true;
+      const ok = await filesReady(state.composer.files).finally(() => { state.sending = false; });
+      if (!ok) return;
+      if (state.screen !== from || state.activeAsk) { toast("Not sent: you left while your files were going. Your request is still in New task"); return; }
+      goal = state.composer.text.trim();
+      if (!goal) return;
+      planned = state.composer.when.kind === "now" ? null : state.composer.when;
+      isAuto = !targetProfileName && state.composer.target === "auto";
+    }
     if (!chosenAi() && (foundAis().length || !defaultEngine())) { state.askAi = true; render(); return; }   // the words stay in the box
     state.sending = true;
     try {
+      const given = state.composer.files, files = given.map((f) => f.id);
       if (isAuto) {
         const res = await apiCall("POST", "/api/asks", {
           text: goal,
@@ -4621,10 +4797,12 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
           launch: effectiveComposerEngine(),
           quiet: state.composer.quiet,
           autofinish: autoOn(state.composer.autofinish),
+          files,
           go: true,
         });
-        state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null, autofinish: state.composer.autofinish };
+        state.activeAsk = { id: res.id, status: "demandee", text: goal, plan: null, autofinish: state.composer.autofinish, given };
         state.composer.text = "";
+        state.composer.files = [];
         state.composer.autofinish = null;   // chosen for one request, never kept for the next
         state.composer.when = whenNew();
         render();
@@ -4643,6 +4821,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         launch: effectiveComposerEngine(),
         quiet: state.composer.quiet,
         autofinish: autoOn(state.composer.autofinish),
+        files,
         egress: state.composer.egress,
         decision: state.composer.decision,
       };
@@ -4650,6 +4829,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
         Object.assign(body, whenBody(planned));
         const r = await apiCall("POST", "/api/schedules", body);
         state.composer.text = "";
+        state.composer.files = [];
         state.composer.autofinish = null;
         state.composer.when = whenNew();
         await refreshSchedules();
@@ -4658,6 +4838,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
       } else {
         const r = await apiCall("POST", "/api/tasks", body);
         state.composer.text = "";
+        state.composer.files = [];
         state.composer.autofinish = null;
         await refreshInboxData();
         // Immediately open the newly created thread so the prompt sits right above the composer
@@ -4679,6 +4860,7 @@ function bindThreadReplyEvents(root, t) {
     catch (err) { toast(err.message); }
   }));
   bindSharedEnginePicker(root);
+  bindFiles(root, "reply");
   $("[data-toggle-full-flag]", root)?.addEventListener("click", () => {
     state.composer.full = !state.composer.full;
     render();
@@ -4695,19 +4877,23 @@ function bindThreadReplyEvents(root, t) {
   });
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const text = state.threadReplyText.trim();
+    const text = state.threadReplyText.trim() || state.replyFiles.map((f) => f.name).join(", ");   // files alone: their names, in no language
     if (!text) return;
+    const given = state.replyFiles;
     const waiting = isTaskWaiting(t);
     const endpoint = waiting ? "sendback" : "followup";
     const seen = root.querySelector(`[data-sign="${t.id}"]`)?.dataset.seen || $(`[data-sign="${t.id}"]`)?.dataset.seen || "";
     const engine = t.launch === "en_cours" ? (t.launch_engine || "") : effectiveComposerEngine();
     const prevConsignes = state.threadEvents.filter((ev) => ev.kind === "consigne").length;
     state.threadReplyText = "";
-    state.optimisticFollowup = { taskId: t.id, text, ts: Date.now() / 1000, prevConsignes };
+    state.replyFiles = [];
+    state.optimisticFollowup = { taskId: t.id, text, given, ts: Date.now() / 1000, prevConsignes };
     state.threadScrollPin = true;
     render();
     try {
-      const res = await apiCall("POST", `/api/tasks/${t.id}/${endpoint}`, { text, engine, seen: waiting ? seen : "" });
+      const files = await filesReady(given);   // it leaves for this task, whatever is on the screen by then
+      if (!files) { state.optimisticFollowup = null; giveBackReply(t.id, text, given); render(); return; }
+      const res = await apiCall("POST", `/api/tasks/${t.id}/${endpoint}`, { text, engine, files, seen: waiting ? seen : "" });
       if (res?.approve) {   // « yes, post it »: the same thing as the button, for the text that is on the screen
         state.optimisticFollowup = null;
         const now = findTaskById(t.id)?.human?.sign;
@@ -4722,7 +4908,7 @@ function bindThreadReplyEvents(root, t) {
       toast(res?.message || (waiting ? "Handed back to AI" : "Follow-up sent"));
     } catch (err) {
       state.optimisticFollowup = null;
-      state.threadReplyText = text;
+      giveBackReply(t.id, text, given);
       render();
       toast(err.message);
     }

@@ -170,6 +170,7 @@ def sweep_leaks() -> dict:
         out["opencode"] = launcher.kill_opencode_orphans()   # also once a minute (reap_and_log); here for `admin reconcile`
         out["images"] = prune_replaced()
         out["tokens"] = sweep_tokens()
+        out["uploads"] = _sweep_uploads()
         old, out["files"] = time.time() - 3600, []
         for folder, pattern in ((DATA / "tabs", "*.json"), (DATA / "locks", "*.lock")):
             for f in folder.glob(pattern) if folder.is_dir() else []:
@@ -249,6 +250,15 @@ def sweep_daemons() -> list[str]:
         return []
     with _reconcile_lock():
         return _sweep_daemons_run(_running_names(), dry=False)
+
+
+def _sweep_uploads() -> list[str]:
+    from . import given
+    con = db.connect()
+    try:
+        return given.sweep(con, DATA)
+    finally:
+        con.close()
 
 
 def sweep_tokens() -> list[str]:
