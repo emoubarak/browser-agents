@@ -178,9 +178,9 @@ h.state.loaded = true;
 h.state.profiles = [{ name: 'browsie' }];
 
 // nothing done yet: the box, the examples, no agent to choose or to create
-must(h.renderNewThreadScreen(), ['What should Browsie do?', 'comp-input', 'data-example=', 'data-sample'], ['picker-target', 'New agent', 'Create an agent']);
+must(h.renderNewThreadScreen(), ['What should Browsie do?', 'comp-input', 'data-example=', 'data-sample'], ['data-pick-target=', 'picker-at', 'data-starter', 'New agent', 'Create an agent']);
 h.state.profiles.push({ name: 'pro', client: 'pro' });
-must(h.renderNewThreadScreen(), ['picker-target', 'data-pick-target="pro"'], ['data-pick-target="browsie"']);
+must(h.renderNewThreadScreen(), ['data-plus-go="account"', 'data-pick-target="pro"'], ['data-pick-target="browsie"', 'comp-chips']);
 // one line per account, never per browser: two accounts of one site are two lines, with their site
 h.state.profiles.push({ name: 'browsie-2', client: '' });
 h.state.accounts = [{ identity: 'browsie', site: 'clip.test', handle: '@lea', client: '' }, { identity: 'browsie', site: 'mail.test', handle: '', client: '' },
@@ -198,7 +198,7 @@ for (const [site, want] of [['x.com', '#logo-x.com'], ['www.tiktok.com', '#logo-
 if (h.sayAccount('post hello', h.state.accounts[2]) !== 'As @lea_two on clip.test: post hello') throw new Error('the account picked is not said');
 if (h.sayAccount('read', h.state.accounts[1]) !== 'With my mail.test account: read') throw new Error('an account with no name is not said');
 h.state.composer.target = 'browsie-2'; h.state.composer.account = 'clip.test';
-must(h.renderNewThreadScreen(), ['What should Browsie do?', '<span>@lea_two</span>'], ['Ask Browsie']);
+must(h.renderNewThreadScreen(), ['What should Browsie do?', 'comp-chips', 'data-clear-opt="account"', '<span>@lea_two</span>'], ['Ask Browsie']);
 h.state.composer.target = 'auto'; h.state.composer.account = '';
 h.state.profiles.pop(); h.state.accounts = [];
 

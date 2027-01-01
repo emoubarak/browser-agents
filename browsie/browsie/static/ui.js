@@ -239,6 +239,7 @@ const state = {
   composer: {
     engine: "",
     full: false,
+    panel: "",                 // which page of the + menu: "" | account | when | more
     when: { kind: "now", at: "09:00", days: [], dom: 1, date: "" },
     egress: "",   // "" = the agent's choice, else the one of Settings (undercoverDefault)
     sites: "",
@@ -2099,7 +2100,7 @@ function renderAskCard() {
   `;
 }
 
-function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "", openDown = false) {
+function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "", openDown = false, quiet = false) {
   const engLabel = currentEngine || localStorage.getItem("browsie_engine") !== null ? shortEngineLabel(currentEngine) : state.loaded ? "Choose an AI" : "Connecting...";
   const engQ = state.engineCatalogSearch.trim();
   const matches = composerSearchMatches(engQ);
@@ -2109,7 +2110,7 @@ function renderEnginePicker(currentEngine, disabled = false, disabledTitle = "",
   return `
     <div class="picker" id="picker-engine">
       <button type="button" class="picker-btn" data-picker-toggle="picker-engine" aria-haspopup="listbox" aria-expanded="false" title="${esc(disabledTitle || "Run with")}" ${disabled ? "disabled" : ""}>
-        ${icon("cpu", "sm")}<span>${esc(engLabel)}</span>${icon("chevron-down", "sm")}
+        ${quiet ? "" : icon("cpu", "sm")}<span>${esc(engLabel)}</span>${icon("chevron-down", "sm")}
       </button>
       <div class="picker-menu${openDown ? " down" : ""}" role="listbox" data-keep-open>
         ${(state.orModels.length || state.harnesses.length) ? `<input class="picker-search" id="in-eng-cat-search" value="${esc(state.engineCatalogSearch)}" placeholder="Search models (OpenCode Go, OpenRouter)...">` : ""}
@@ -2157,7 +2158,7 @@ function renderNewTaskComposer(targetProfileName) {
   const placeholder = targetProfileName
     ? `What should ${pname(targetProfileName)} do?`
     : isAuto
-      ? "Say it in your own words"
+      ? picks.length ? "Ask anything, or type @ to pick an account" : "Say it in your own words"
       : `What should ${pname(state.composer.target)} do?`;
 
   const decQ = state.decisionCatalogSearch.trim().toLowerCase();
@@ -2165,117 +2166,109 @@ function renderNewTaskComposer(targetProfileName) {
     ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(decQ) || (m.label || "").toLowerCase().includes(decQ)).slice(0, 8)
     : [];
 
+  const c = state.composer, accountable = !targetProfileName && (others.length || !isAuto);
   const activeChips = [];
-  if (state.composer.full && hasMyClaudeVariant(state.composer.engine)) activeChips.push({ key: "full", label: "My Claude" });
-  if (!isAuto && state.composer.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(state.composer.decision)}` });
-  if (state.composer.when.kind !== "now") activeChips.push({ key: "when", label: whenSay(state.composer.when) });
-  if (!isAuto && state.composer.egress) activeChips.push({ key: "egress", label: `Undercover: ${undercoverLabel(state.composer.egress)}` });
-  if (!isAuto && state.composer.sites.trim()) activeChips.push({ key: "sites", label: `Sites: ${state.composer.sites.trim().slice(0, 24)}` });
-  if (state.composer.quiet) activeChips.push({ key: "quiet", label: "No phone alert" });
-  if (!isAuto && state.composer.shared) activeChips.push({ key: "shared", label: "In its open browser" });
+  if (!targetProfileName && !isAuto) activeChips.push({ key: "account", label: targetLabel, pic: c.target === "ephemere" ? icon("user", "sm") : siteLogo(chosen?.site || targetLabel) });
+  if (c.when.kind !== "now") activeChips.push({ key: "when", label: whenSay(c.when), pic: icon("clock", "sm") });
+  if (c.full && hasMyClaudeVariant(c.engine)) activeChips.push({ key: "full", label: "My Claude" });
+  if (!isAuto && c.decision) activeChips.push({ key: "decision", label: `Clicks: ${shortDecisionLabel(c.decision)}` });
+  if (!isAuto && c.egress) activeChips.push({ key: "egress", label: `Undercover: ${undercoverLabel(c.egress)}` });
+  if (!isAuto && c.sites.trim()) activeChips.push({ key: "sites", label: `Only on ${c.sites.trim().slice(0, 24)}` });
+  if (c.quiet) activeChips.push({ key: "quiet", label: "No phone alert", pic: icon("bell-off", "sm") });
+  if (!isAuto && c.shared) activeChips.push({ key: "shared", label: "In its open browser" });
+
+  const go = (panel, pic, label, hint) => `<button type="button" class="picker-opt plus-opt" data-plus-go="${panel}">${icon(pic, "sm")}<span class="picker-name">${label}</span><span class="picker-hint">${hint}</span>${icon("chevron-right", "sm")}</button>`;
+  const back = (label) => `<button type="button" class="picker-opt plus-back" data-plus-go="">${icon("chevron-left", "sm")}<span>${label}</span></button>`;
+  const mine = hasMyClaudeVariant(c.engine) ? `<button type="button" class="skill-chip${c.full ? " active" : ""}" data-toggle-full-flag>My Claude (full access to this computer)</button>` : "";
+  const more = isAuto ? mine && `<div class="hc-acts">${mine}</div>` : `
+    <div class="opt-block">
+      <span class="opt-lbl">Only on these sites</span>
+      <input class="set-input" id="comp-sites" value="${esc(c.sites)}" placeholder="example.com, docs.site">
+    </div>
+    <div class="opt-block">
+      <span class="opt-lbl">Undercover</span>
+      <div class="seg-group" role="radiogroup" aria-label="Undercover">
+        ${UNDERCOVER.map(([id, lbl]) => `<button type="button" class="seg-btn${undercover === id ? " active" : ""}" role="radio" aria-checked="${undercover === id}" data-pick-egress="${id}">${lbl}</button>`).join("")}
+      </div>
+      <p class="opt-note">${esc(undercoverNote(undercover))}</p>
+    </div>
+    <div class="opt-block">
+      <span class="opt-lbl">Model that picks the clicks</span>
+      <div class="seg-group" role="radiogroup" aria-label="Model that picks the clicks">
+        <button type="button" class="seg-btn${c.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.configData?.use?.click || state.decisionDefault || "jev"))})</button>
+        <button type="button" class="seg-btn${c.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
+        ${c.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(c.decision)}">${esc(shortDecisionLabel(c.decision))}</button>` : ""}
+      </div>
+      ${state.decisionOpenRouter && state.orModels.length ? `
+        <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search an OpenRouter model...">
+        ${filteredDecOr.map((m) => `
+          <button type="button" class="picker-opt${c.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
+            <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
+          </button>`).join("")}` : ""}
+    </div>
+    <div class="hc-acts">
+      <button type="button" class="skill-chip${c.shared ? " active" : ""}" data-toggle-shared-flag title="Work in the browser that is already open instead of a throwaway copy">In its open browser</button>
+      ${mine}
+    </div>`;
 
   return `
     <div class="composer-inline" data-composer-host>
       ${renderAiNote()}
-      <form class="composer" id="composer-form">
-        <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.composer.text)}</textarea>
-        <div class="comp-bar">
-          <div class="comp-opts">
-            ${!targetProfileName && (others.length || !isAuto) ? `
-              <div class="picker" id="picker-target">
-                <button type="button" class="picker-btn" data-picker-toggle="picker-target" aria-haspopup="listbox" aria-expanded="false">
-                  ${icon("user", "sm")}<span>${esc(targetLabel)}</span>${icon("chevron-down", "sm")}
-                </button>
-                <div class="picker-menu down" role="listbox">
-                  <button type="button" class="picker-opt${state.composer.target === "auto" ? " active" : ""}" role="option" data-pick-target="auto">
-                    <span>Auto</span><span class="picker-hint">Browsie picks, and asks if unsure</span>
-                  </button>
-                  <button type="button" class="picker-opt${state.composer.target === "ephemere" ? " active" : ""}" role="option" data-pick-target="ephemere">
-                    <span>No account</span><span class="picker-hint">a fresh browser</span>
-                  </button>
-                  <div class="picker-sep"></div>
-                  ${picks.map((a) => `
-                    <button type="button" class="picker-opt${a === chosen ? " active" : ""}" role="option" data-pick-target="${esc(a.identity)}" data-pick-account="${esc(a.site)}">
-                      ${siteLogo(a.site || a.client)}<span class="picker-name">${esc(a.handle || a.site || a.client)}</span><span class="picker-hint">${esc([a.handle && a.site, (a.handle || a.site) && a.client].filter(Boolean).join(", "))}</span>
-                    </button>
-                  `).join("")}
-                </div>
-              </div>
-            ` : ""}
-
-            ${renderEnginePicker(composerEngine(), false, "", true)}
-
-            <div class="picker" id="picker-options">
-              <button type="button" class="picker-btn" data-picker-toggle="picker-options" aria-haspopup="dialog" aria-expanded="false">
-                ${icon("tune", "sm")}<span>Options</span>
-              </button>
-              <div class="picker-menu opts-panel down" data-keep-open>
-                <div class="opt-block">
-                  <span class="opt-lbl">When</span>
-                  ${renderWhen(state.composer.when)}
-                </div>
-                ${isAuto ? `
-                  <p class="opt-note">You can also say it in your request: “every Monday at 9:00”, “only on example.com”, “quickly”.</p>
-                ` : `
-                  <div class="opt-block">
-                    <span class="opt-lbl">Allowed sites (optional)</span>
-                    <input class="set-input" id="comp-sites" value="${esc(state.composer.sites)}" placeholder="example.com, docs.site">
-                  </div>
-                `}
-                ${isAuto ? `<div>` : `<details class="opt-adv" data-det-key="opts-adv">
-                  <summary>${icon("chevron-right", "sm")}<span>Advanced</span></summary>`}
-                  <div class="opt-adv-body">
-                    ${isAuto ? "" : `
-                      <div class="opt-block">
-                        <span class="opt-lbl">Model that picks the clicks</span>
-                        <div class="seg-group" role="radiogroup" aria-label="Model that picks the clicks">
-                          <button type="button" class="seg-btn${state.composer.decision === "" ? " active" : ""}" data-pick-decision="">Default (${esc(shortDecisionLabel(state.configData?.use?.click || state.decisionDefault || "jev"))})</button>
-                          <button type="button" class="seg-btn${state.composer.decision === "jev" ? " active" : ""}" data-pick-decision="jev">Jev</button>
-                          ${state.composer.decision.startsWith("openrouter/") ? `<button type="button" class="seg-btn active" data-pick-decision="${esc(state.composer.decision)}">${esc(shortDecisionLabel(state.composer.decision))}</button>` : ""}
-                        </div>
-                        ${state.decisionOpenRouter && state.orModels.length ? `
-                          <input class="picker-search" id="in-dec-cat-search" value="${esc(state.decisionCatalogSearch)}" placeholder="Or search an OpenRouter model...">
-                          ${filteredDecOr.map((m) => `
-                            <button type="button" class="picker-opt${state.composer.decision === m.id ? " active" : ""}" data-pick-decision="${esc(m.id)}">
-                              <span>${esc(cleanLabel(m.label || m.id))}</span><span class="picker-hint">OpenRouter</span>
-                            </button>
-                          `).join("")}
-                        ` : ""}
-                      </div>
-                      <div class="opt-block">
-                        <span class="opt-lbl">Undercover</span>
-                        <div class="seg-group" role="radiogroup" aria-label="Undercover">
-                          ${UNDERCOVER.map(([id, lbl]) => `
-                            <button type="button" class="seg-btn${undercover === id ? " active" : ""}" role="radio" aria-checked="${undercover === id}" data-pick-egress="${id}">${lbl}</button>
-                          `).join("")}
-                        </div>
-                        <p class="opt-note">${esc(undercoverNote(undercover))}</p>
-                      </div>
-                    `}
-                    <div class="hc-acts">
-                      <button type="button" class="skill-chip${state.composer.quiet ? " active" : ""}" data-toggle-quiet-flag>No phone alert</button>
-                      ${isAuto ? "" : `<button type="button" class="skill-chip${state.composer.shared ? " active" : ""}" data-toggle-shared-flag title="Work in the browser that is already open instead of a throwaway copy">In its open browser</button>`}
-                      ${hasMyClaudeVariant(state.composer.engine) ? `<button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag>My Claude (full access to this computer)</button>` : ""}
-                    </div>
-                  </div>
-                ${isAuto ? `</div>` : `</details>`}
-                <div class="opts-foot"><button type="button" class="btn subtle sm" data-close-pickers>Done</button></div>
-              </div>
+      <form class="composer composer-home" id="composer-form">
+        ${activeChips.length || state.health?.bypass ? `<div class="comp-chips">
+          ${activeChips.map((x) => `<button type="button" class="opt-chip" data-clear-opt="${x.key}" title="Remove ${esc(x.label)}">${x.pic || ""}<span>${esc(x.label)}</span>${icon("x", "sm")}</button>`).join("")}
+          ${state.health?.bypass ? `<button type="button" class="opt-chip warn" data-open-approvals title="The AI makes final clicks without asking. Open the setting.">Bypass on</button>` : ""}
+        </div>` : ""}
+        <textarea id="comp-input" rows="1" placeholder="${esc(placeholder)}" aria-label="What should Browsie do?">${esc(c.text)}</textarea>
+        <div class="picker" id="picker-options">
+          <button type="button" class="plus-btn" data-picker-toggle="picker-options" data-plus aria-haspopup="menu" aria-expanded="false" title="Account, time and more" aria-label="Account, time and more">${icon("plus")}</button>
+          <div class="picker-menu plus-menu down" data-keep-open data-panel="${c.panel}">
+            <div data-sub="">
+              ${accountable ? go("account", "user", "Use an account", "or type @") : ""}
+              ${go("when", "clock", "Pick a time", c.when.kind === "now" ? "now" : esc(whenSay(c.when)))}
+              <button type="button" class="picker-opt plus-opt" data-toggle-quiet-flag aria-pressed="${!c.quiet}">${icon(c.quiet ? "bell-off" : "bell", "sm")}<span class="picker-name">Alert my phone</span><span class="picker-hint">${c.quiet ? "off" : "on"}</span></button>
+              ${more ? go("more", "tune", "More", "") : ""}
             </div>
-
-            ${activeChips.map((c) => `
-              <button type="button" class="opt-chip" data-clear-opt="${c.key}" title="Reset ${esc(c.label)}">
-                <span>${esc(c.label)}</span>${icon("x", "sm")}
-              </button>
-            `).join("")}
-            ${state.health?.bypass ? `<button type="button" class="opt-chip warn" data-open-approvals title="The AI makes final clicks without asking. Open the setting.">Bypass on</button>` : ""}
+            ${accountable ? `<div data-sub="account" role="listbox" aria-label="Use an account">
+              ${back("Use an account")}
+              ${picks.length > 6 ? `<input class="picker-search" id="comp-acc-search" placeholder="Search" aria-label="Search an account" autocomplete="off">` : ""}
+              <button type="button" class="picker-opt${isAuto ? " active" : ""}" role="option" data-pick-target="auto"><span class="picker-name">Auto</span><span class="picker-hint">Browsie picks, and asks if unsure</span></button>
+              <button type="button" class="picker-opt${c.target === "ephemere" ? " active" : ""}" role="option" data-pick-target="ephemere"><span class="picker-name">No account</span><span class="picker-hint">a fresh browser</span></button>
+              ${picks.map((a) => accountOption(a, a === chosen)).join("")}
+              <p class="opt-note plus-none" hidden>No account matches. Add one in Accounts.</p>
+            </div>` : ""}
+            <div data-sub="when">
+              ${back("Pick a time")}
+              <div class="plus-body">${renderWhen(c.when)}</div>
+            </div>
+            ${more ? `<div data-sub="more">${back("More")}<div class="plus-body">${more}</div></div>` : ""}
           </div>
-          <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
         </div>
+        <span class="comp-gap"></span>
+        ${renderEnginePicker(composerEngine(), false, "", true, true)}
+        <button type="submit" class="send-btn" aria-label="Send task">${icon("arrow-up", "sm")}</button>
+        ${accountable ? `<div class="picker" id="picker-at"><div class="picker-menu down" role="listbox" aria-label="Your accounts"></div></div>` : ""}
       </form>
     </div>
   `;
 }
+
+const accountOption = (a, on = false) => `
+  <button type="button" class="picker-opt${on ? " active" : ""}" role="option" data-pick-target="${esc(a.identity)}" data-pick-account="${esc(a.site)}" data-find="${esc(`${a.handle} ${a.site} ${a.client || ""}`.toLowerCase())}">
+    ${siteLogo(a.site || a.client)}<span class="picker-name">${esc(a.handle || a.site || a.client)}</span><span class="picker-hint">${esc([a.handle && a.site, (a.handle || a.site) && a.client].filter(Boolean).join(", "))}</span>
+  </button>`;
+
+// One tap writes the first words: an empty box is the hardest part
+const STARTERS = [
+  ["edit", "Post something", "Post ", "account"],
+  ["search", "Find a good deal", "Find the best price for ", ""],
+  ["inbox", "Check my messages", "Read my new messages on ", ""],
+  ["clock", "Every morning", "Tell me what is new on ", "morning"],
+];
+const renderStarters = () => `
+  <div class="starters" role="group" aria-label="Start with">
+    ${STARTERS.map(([pic, label], i) => `<button type="button" class="starter" data-starter="${i}">${icon(pic, "sm")}${label}</button>`).join("")}
+  </div>`;
 
 function renderThreadReplyComposer(t) {
   const eff = effectiveTaskState(t);
@@ -2296,7 +2289,7 @@ function renderThreadReplyComposer(t) {
         <textarea id="thread-reply-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.threadReplyText)}</textarea>
         <div class="comp-bar">
           <div class="comp-opts">
-            ${renderEnginePicker(effectiveEngine, running, running ? "Engine locked to running turn" : "Run follow-up with")}
+            ${renderEnginePicker(effectiveEngine, running, running ? "Engine locked to running turn" : "Run follow-up with", false, true)}
             ${!running && hasMyClaudeVariant(effectiveEngine) ? `
               <button type="button" class="skill-chip${state.composer.full ? " active" : ""}" data-toggle-full-flag aria-pressed="${state.composer.full ? "true" : "false"}" title="Use your own Claude settings, skills, MCP servers, and host files">
                 ${state.composer.full ? icon("check", "sm") : ""}
@@ -2369,7 +2362,7 @@ function renderNewThreadScreen() {
   const isEph = state.composer.target === "ephemere";
   const target = state.composer.target !== "auto" && !isEph ? state.profiles.find((p) => p.name === state.composer.target) : null;
   const orb = target ? getProfileOrb(target.name) : { color: isEph ? "cobalt" : "tangerine", mode: "none" };
-  const mood = target ? profileMood(target.name) : "idle";
+  const mood = target && profileMood(target.name) !== "asleep" ? profileMood(target.name) : "idle";   // it listens, even while its browser sleeps
   const examples = newHere() && !target && !isEph;
   const lost = lostSessions().filter((l) => !target || l.profile === target.name);
   const needs = needsTasks().filter((t) => t.launch_engine !== "sample" && (!target || t.identity === target.name));
@@ -2390,7 +2383,7 @@ function renderNewThreadScreen() {
             <span>Just curious? Watch it fill in an order on a demo shop. No AI, no account, nothing is bought.</span>
             <button type="button" class="btn subtle sm" data-sample${state.sampleBusy ? " disabled" : ""}>${going ? "Continue the demo" : "Watch the demo"}</button>
           </div>
-        ` : ""}
+        ` : isEph ? "" : renderStarters()}
         ${needs.length || lost.length ? `<section class="new-needs" aria-label="Waiting for you">
           <h2 class="section-title">Waiting for you</h2>
           ${lost.length ? `<div class="flat-list">${lost.map((l) => `<div class="flat-row"><span>${esc(lostSay(l))}</span><button type="button" class="btn subtle sm" data-sign-in="${esc(l.profile)}" data-site="${esc(l.site)}">Sign in</button></div>`).join("")}</div>` : ""}
@@ -4289,7 +4282,7 @@ async function pollAsk(aid) {
 function closeAllPickers() {
   $$(".picker.open").forEach((el) => {
     el.classList.remove("open");
-    el.querySelector(".picker-btn")?.setAttribute("aria-expanded", "false");
+    el.querySelector("[data-picker-toggle]")?.setAttribute("aria-expanded", "false");
   });
   // after the click, not during it: drawing the page here removes the form before the browser submits it, and « Send » is lost
   setTimeout(flushPendingRender, 0);
@@ -4303,7 +4296,7 @@ function fitPicker(wrap) {
   m.style.maxHeight = "";
   const view = (wrap.closest(".new-wrap, .feed-scroll") || $("#stage")).getBoundingClientRect(), box = m.offsetParent.getBoundingClientRect();
   const below = Math.min(view.bottom, innerHeight) - box.bottom - 18, above = box.top - Math.max(view.top, 0) - 18, tall = m.offsetHeight;
-  const up = !m.classList.contains("down") || (tall > below && below < 240 && above > below);
+  const up = !m.classList.contains("down") || (tall > below && below < 170 && above > below);
   if (m.classList.contains("down")) m.classList.toggle("up", up);
   const room = up ? above : below;
   if (tall > room) m.style.maxHeight = `${Math.max(140, Math.floor(room))}px`;
@@ -4314,7 +4307,7 @@ function reopenPickerById(id) {
   const p = $(`#${id}`, $("#stage"));
   if (!p) return;
   p.classList.add("open");
-  p.querySelector(".picker-btn")?.setAttribute("aria-expanded", "true");
+  p.querySelector("[data-picker-toggle]")?.setAttribute("aria-expanded", "true");
   fitPicker(p);
 }
 
@@ -4358,16 +4351,96 @@ function bindSharedEnginePicker(root) {
   });
 }
 
+// The ball reads along: its eyes go down to the words and follow them
+function watchBall(box) {
+  const hero = box.closest(".new-hero");
+  if (!hero) return;
+  hero.toggleAttribute("data-typing", Boolean(box.value));
+  hero.style.setProperty("--look", `${((box.value.length % 56) / 56) * 8 - 4}px`);
+}
+
+// « @le » in the words lists the accounts that match; the one picked becomes a chip, and the word goes.
+// None is picked beforehand: Enter sends, so « follow @lea » never turns the person followed into the account used.
+const AT_WORD = /(^|\s)@([\w.-]{0,30})$/;
+function suggestAccounts(root, box) {
+  const wrap = $("#picker-at", root);
+  if (!wrap) return;
+  const end = box.selectionStart, m = end === box.selectionEnd ? box.value.slice(0, end).match(AT_WORD) : null, q = m ? m[2].toLowerCase() : "";
+  const fits = (x) => [x, ...x.split(/[@.\-_/\s]+/)].some((w) => w.toLowerCase().startsWith(q));
+  const found = m ? [...state.accounts].sort(bySite).filter((a) => [a.handle || "", a.site, a.client || ""].some(fits)) : [];
+  if (found.length && $(".picker.open:not(#picker-at)", root)) closeAllPickers();
+  wrap.classList.toggle("open", Boolean(found.length));
+  if (!found.length) return;
+  const menu = $(".picker-menu", wrap), was = box.value, start = end - m[2].length - 1, stop = end + was.slice(end).match(/^[\w.-]*/)[0].length;   // the whole word goes, even from its middle
+  menu.innerHTML = found.map((a) => accountOption(a)).join("");
+  menu.scrollTop = 0;
+  menu.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
+    wrap.classList.remove("open");
+    if (state.composer.target !== b.dataset.pickTarget) { state.composer.sites = ""; state.composer.shared = false; }
+    Object.assign(state.composer, { target: b.dataset.pickTarget, account: b.dataset.pickAccount, text: was.slice(0, start) + was.slice(stop).replace(/^ /, "") });
+    if (state.screen === "new") syncHash();
+    render();
+    const next = $("#comp-input", $("#stage"));
+    next.focus();
+    next.setSelectionRange(start, start);
+    watchBall(next);
+  }));
+  fitPicker(wrap);
+}
+
+const growBox = (box) => { box.style.height = "auto"; box.style.height = `${Math.min(120, box.scrollHeight)}px`; };
+const byStarter = () => { const w = state.composer.when; return Boolean(w.starter) && w.kind === "daily" && w.at === "08:00"; };   // an hour the person never chose
+
+// Draw again with the + menu open, the keyboard where it was
+function redrawPlus() {
+  const f = document.activeElement, at = f?.closest?.("#picker-options") && [...f.attributes].find((x) => x.name.startsWith("data-"));
+  const sel = at && `#picker-options [${at.name}="${CSS.escape(at.value)}"]`;
+  render();
+  reopenPickerById("picker-options");
+  if (sel) $(sel, $("#stage"))?.focus({ preventScroll: true });
+}
+
 function bindNewTaskComposerEvents(root, targetProfileName) {
   bindSharedEnginePicker(root);
   root.querySelectorAll("[data-pick-target]").forEach((b) => b.addEventListener("click", () => {
-    if (state.composer.target !== b.dataset.pickTarget) state.composer.sites = "";
+    if (state.composer.target !== b.dataset.pickTarget) { state.composer.sites = ""; state.composer.shared = false; }
     state.composer.target = b.dataset.pickTarget;
     state.composer.account = b.dataset.pickAccount || "";
     closeAllPickers();
+    state.composer.panel = "";
     if (state.screen === "new") syncHash();
     render();
+    const box = $("#comp-input", $("#stage"));
+    box?.focus();
+    box?.setSelectionRange(box.value.length, box.value.length);
   }));
+  // the + menu: its pages are all there, a tap shows one
+  const plus = $(".plus-menu", root), turn = (panel) => { state.composer.panel = panel; if (plus) { plus.dataset.panel = panel; plus.scrollTop = 0; } };
+  $("[data-plus]", root)?.addEventListener("click", () => { turn(""); const w = $("#picker-options", root); if (w.classList.contains("open")) fitPicker(w); });
+  root.querySelectorAll("[data-plus-go]").forEach((b) => b.addEventListener("click", () => {
+    turn(b.dataset.plusGo);
+    fitPicker($("#picker-options", root));
+    const sub = $(`[data-sub="${b.dataset.plusGo}"]`, plus), fine = matchMedia("(pointer: fine)").matches;
+    ((fine && $("#comp-acc-search", sub)) || $("button", sub))?.focus({ preventScroll: true });
+  }));
+  plus?.addEventListener("keydown", (e) => {
+    const typing = e.target.matches("input"), search = e.target.matches(".picker-search");
+    if (e.key === "Enter" && typing && !search) { e.preventDefault(); closeAllPickers(); $("[data-plus]", root)?.focus(); return; }   // it ends the setting, it does not send
+    if (!["ArrowDown", "ArrowUp"].includes(e.key) || (typing && !search)) return;
+    e.preventDefault();
+    const list = [...plus.querySelectorAll("button, input")].filter((x) => x.offsetParent && !x.disabled);
+    list[(list.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus();
+  });
+  $("#comp-acc-search", root)?.addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    plus.querySelectorAll('[data-sub="account"] [data-pick-target]').forEach((o) => { o.hidden = Boolean(q) && !(o.dataset.find || "").includes(q); });
+    $(".plus-none", plus).hidden = Boolean($('[data-sub="account"] [data-pick-target]:not([hidden])', plus));
+  });
+  $("#comp-acc-search", root)?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    plus.querySelector('[data-sub="account"] [data-pick-target]:not([hidden])')?.click();
+  });
   const decSearch = $("#in-dec-cat-search", root);
   decSearch?.addEventListener("input", () => {
     state.decisionCatalogSearch = decSearch.value;
@@ -4380,18 +4453,18 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   root.querySelectorAll("[data-pick-decision]").forEach((b) => b.addEventListener("click", () => {
     state.composer.decision = b.dataset.pickDecision;
     state.decisionCatalogSearch = "";
-    render();
-    reopenPickerById("picker-options");
+    redrawPlus();
   }));
-  bindWhen(root, state.composer.when, () => { render(); reopenPickerById("picker-options"); }, () => { const c = $('[data-clear-opt="when"] span', root); if (c) c.textContent = whenSay(state.composer.when); });
-  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pickEgress; state.composer.egress = id === undercoverDefault(targetProfileName || state.composer.target) ? "" : id; render(); reopenPickerById("picker-options"); }));
+  bindWhen(root, state.composer.when, () => { redrawPlus(); }, () => { const c = $('[data-clear-opt="when"] span', root); if (c) c.textContent = whenSay(state.composer.when); });
+  root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pickEgress; state.composer.egress = id === undercoverDefault(targetProfileName || state.composer.target) ? "" : id; redrawPlus(); }));
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
-  $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; render(); reopenPickerById("picker-options"); });
-  $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; render(); reopenPickerById("picker-options"); });
-  $("[data-toggle-full-flag]", root)?.addEventListener("click", () => { state.composer.full = !state.composer.full; render(); reopenPickerById("picker-options"); });
+  $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; redrawPlus(); });
+  $("[data-toggle-shared-flag]", root)?.addEventListener("click", () => { state.composer.shared = !state.composer.shared; redrawPlus(); });
+  $("[data-toggle-full-flag]", root)?.addEventListener("click", () => { state.composer.full = !state.composer.full; redrawPlus(); });
   root.querySelectorAll("[data-clear-opt]").forEach((b) => {
     b.addEventListener("click", () => {
       const k = b.dataset.clearOpt;
+      if (k === "account") { state.composer.target = "auto"; Object.assign(state.composer, { account: "", sites: "", shared: false, egress: "", decision: "" }); if (state.screen === "new") syncHash(); }
       if (k === "full") state.composer.full = false;
       if (k === "when") state.composer.when = whenNew();
       if (k === "egress") state.composer.egress = "";
@@ -4449,8 +4522,25 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
   const compIn = $("#comp-input", root);
   compIn?.addEventListener("input", () => {
     state.composer.text = compIn.value;
-    compIn.style.height = "auto";
-    compIn.style.height = `${Math.min(120, compIn.scrollHeight)}px`;
+    if (!compIn.value && byStarter()) { state.composer.when = whenNew(); render(); $("#comp-input", $("#stage"))?.focus(); return; }   // the starter goes with its words
+    growBox(compIn);
+    watchBall(compIn);
+    suggestAccounts(root, compIn);
+  });
+  if (compIn?.value) growBox(compIn);
+  // the caret moved: the list follows the word it is on, or closes
+  compIn?.addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) suggestAccounts(root, compIn); });
+  compIn?.addEventListener("click", (e) => { if ($("#picker-at.open", root)) { e.stopPropagation(); suggestAccounts(root, compIn); } });
+  compIn?.addEventListener("keydown", (e) => {
+    const at = $("#picker-at.open", root), opts = at ? [...at.querySelectorAll("[data-pick-target]")] : [];
+    if (!opts.length || !["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key) || e.shiftKey) return;
+    if (e.key === "Enter" && !opts.some((o) => o.classList.contains("active"))) { at.classList.remove("open"); return; }   // nothing picked: it sends
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const i = opts.findIndex((o) => o.classList.contains("active"));
+    if (e.key === "Escape") at.classList.remove("open");
+    else if (e.key === "Enter" || e.key === "Tab") opts[Math.max(0, i)].click();
+    else { const n = i < 0 ? (e.key === "ArrowDown" ? 0 : opts.length - 1) : (i + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length; opts.forEach((o, k) => o.classList.toggle("active", k === n)); opts[n].scrollIntoView({ block: "nearest" }); }
   });
   compIn?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); compForm?.requestSubmit(); } });
   compForm?.addEventListener("submit", async (e) => {
@@ -4606,6 +4696,19 @@ function bindStageEvents() {
       render();
       if (send) $("#composer-form", $("#stage"))?.requestSubmit();
     } catch (err) { toast(err.message); }
+  }));
+  stage.querySelectorAll("[data-starter]").forEach((b) => b.addEventListener("click", (ev) => {
+    ev.stopPropagation();   // the page closes every menu on a click, and this one opens one
+    const [, , text, then] = STARTERS[Number(b.dataset.starter)];
+    state.composer.text = text;
+    if (then === "morning") state.composer.when = { ...whenNew(), kind: "daily", at: "08:00", starter: true };
+    else if (byStarter()) state.composer.when = whenNew();
+    render();
+    const box = $("#comp-input", $("#stage"));
+    box.focus();
+    box.setSelectionRange(text.length, text.length);
+    watchBall(box);
+    if (then === "account" && state.composer.target === "auto" && $("#picker-at", $("#stage"))) { state.composer.panel = "account"; $(".plus-menu", $("#stage")).dataset.panel = "account"; reopenPickerById("picker-options"); }
   }));
   stage.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("click", () => {   // in the box, to change and send: a click never starts a task
     state.composer.text = b.dataset.example;
@@ -5431,7 +5534,9 @@ function init() {
   document.addEventListener("touchmove", markScrolling, { capture: true, passive: true });
   document.addEventListener("focusout", () => { setTimeout(flushPendingRender, 80); });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeAllPickers();
+    const open = $(".picker.open");
+    if (e.key === "Escape" && open) { closeAllPickers(); if (open.contains(document.activeElement)) open.querySelector("[data-picker-toggle]")?.focus(); }
+    if (open) return;   // a letter typed in a menu is not a shortcut
     if (document.activeElement?.matches("input, textarea") || modalOpen()) return;
     if (e.key === "1") openNewTask();
     if (e.key === "2") navigateTo("room");

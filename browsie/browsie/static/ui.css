@@ -1045,6 +1045,42 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible { outli
 .composer textarea::placeholder { color: var(--fg-dim); }
 .comp-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
 .comp-opts { flex: 1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+/* the request box: the words, and one + for the rest. What was picked shows as a chip, nothing else is on screen */
+.composer.composer-home { position: relative; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 6px; padding: 8px; border-radius: 26px; }
+.composer-home textarea { order: 2; flex: 1 1 0; width: auto; min-width: 0; min-height: 36px; padding: 7px 4px; font-size: 15px; line-height: 22px; }
+.composer-home #picker-options { order: 1; position: static; }
+.composer-home .comp-gap { display: none; order: 3; flex: 1; }
+.composer-home #picker-engine { order: 4; }
+.composer-home .send-btn { order: 5; width: 36px; height: 36px; }
+.composer-home:has(#comp-input:placeholder-shown) .send-btn { background: var(--bg-raised); color: var(--fg-dim); }
+.composer-home #picker-at { position: static; }
+.composer-home .picker-btn { height: 36px; max-width: 170px; border-color: transparent; background: transparent; color: var(--fg-muted); border-radius: var(--r-pill); }
+.composer-home .picker-btn:hover, .composer-home .picker.open .picker-btn { background: var(--bg-raised); color: var(--fg); }
+.composer-home #picker-engine .picker-menu { left: auto; right: 0; }
+.composer-home #picker-at .picker-menu { min-width: 320px; }
+.comp-chips { order: 0; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 0; }
+.comp-chips .opt-chip { animation: chip-in 220ms var(--ease); }
+.comp-chips .site-logo { width: 16px; height: 16px; border: 0; }
+@keyframes chip-in { from { opacity: 0; transform: translateY(4px); } }
+.plus-btn { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--fg-2); transition: background-color var(--t-fast) var(--ease); }
+.plus-btn:hover, .picker.open .plus-btn { background: var(--bg-raised); color: var(--fg); }
+.plus-btn .ic { transition: transform var(--t-fast) var(--ease); }
+.picker.open .plus-btn .ic { transform: rotate(45deg); }
+.plus-menu { min-width: 330px; max-height: 400px; }
+.plus-menu > [data-sub] { display: none; flex-direction: column; gap: 2px; }
+.plus-menu[data-panel=""] > [data-sub=""], .plus-menu[data-panel="account"] > [data-sub="account"], .plus-menu[data-panel="when"] > [data-sub="when"], .plus-menu[data-panel="more"] > [data-sub="more"] { display: flex; }
+.plus-opt { min-height: 38px; }
+.plus-opt > .ic { color: var(--fg-muted); flex: none; }
+.plus-back { color: var(--fg-muted); justify-content: flex-start; }
+.plus-body { display: flex; flex-direction: column; gap: 14px; padding: 6px 8px 10px; }
+.plus-none { padding: 8px 9px; }
+.picker-opt[hidden], .plus-none[hidden] { display: none; }
+.starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.new-hero:has(#comp-input:not(:placeholder-shown)) .starters { visibility: hidden; }   /* it never writes over your words, and nothing moves */
+.starter { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--fg-2); font-size: 13px; font-weight: 500; transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.starter:hover { background: var(--bg-raised); border-color: var(--border-strong); color: var(--fg); }
+.starter .ic { color: var(--fg-muted); }
+.new-hero[data-typing] .orb[data-mood="idle"] .orb-eyes-g { animation: none; transform: translate(var(--look, 0), 4px); transition: transform 260ms var(--ease); }
 .send-btn { width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--action); color: var(--action-ink); display: grid; place-items: center; flex: none; transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
 .send-btn:hover { background: var(--action-hover); }
 .send-btn:active { transform: scale(0.95); }
@@ -1400,7 +1436,11 @@ body.in-hub #btn-theme-set { display: none; }
   .picker-menu.down { left: 0; right: auto; min-width: 0; width: min(320px, calc(100vw - 28px)); }
   .acct-sort .picker-menu.down { left: auto; right: 0; width: auto; min-width: 200px; }
   .composer-inline .composer { position: relative; }
-  .composer-inline .picker { position: static; }   /* its menu opens under the box, never past the edge of the phone */
+  .composer-inline .picker, .composer-inline .composer-home .picker { position: static; }   /* its menu opens under the box, never past the edge of the phone */
+  .composer-home textarea { order: 0; flex: 1 0 100%; padding: 8px 10px 4px; }   /* the words get the whole width, the buttons go under */
+  .comp-chips { order: -1; }
+  .composer-home .comp-gap { display: block; }
+  .composer-home #picker-engine .picker-menu { left: 0; right: 0; }
   .composer-inline .picker-menu.down { left: 0; right: 0; width: auto; max-width: none; }
   .calm-strip { padding: 10px 14px; gap: 8px; flex-wrap: nowrap; }
   .calm-strip .btn { flex: none; padding: 0 8px; }
@@ -1415,7 +1455,8 @@ body.in-hub #btn-theme-set { display: none; }
   .sb-search { height: 46px; min-height: 46px; }
   .sb-search input { height: 44px; font-size: 16px; }
   .composer textarea, .composer.composer-compact textarea { min-height: 44px; padding: 10px 0; font-size: 16px; }
-  .icon-btn, .thread-head .icon-btn, .send-btn, .composer.composer-compact .send-btn, .seg-btn, .cli-row .btn { min-width: 44px; }
+  .icon-btn, .thread-head .icon-btn, .send-btn, .composer.composer-compact .send-btn, .plus-btn, .composer-home .send-btn, .seg-btn, .cli-row .btn { min-width: 44px; }
+  .plus-btn, .composer-home .send-btn, .composer-home .picker-btn, .starter { min-height: 44px; }
   .set-input, .set-input.mono, .picker-search, .flock-extra-row input:not([type="file"]), .field input:not([type="checkbox"]):not([type="file"]), input, textarea { font-size: 16px; }
 }
 
