@@ -16,7 +16,7 @@ USES = [
     ("fsbo-leads", "FSBO leads", "Owners first, dealers out.", "fsbo"),
     ("competitor-price-monitoring", "Competitor prices", "Every rival next to you.", "prices"),
     ("ai-apartment-finder", "Apartment hunting", "The real rent, fees included.", "homes"),
-    ("crosslisting-app", "Crosslisting", "Your photos, a draft on each shop.", "sell"),
+    ("crosslisting-app", "Crosslisting", "One item, a draft on each site.", "sell"),
     ("automate-data-entry", "Data entry", "PDFs in, forms filled in.", "bills"),
     ("find-off-market-properties", "Off-market homes", "Public records, read for you.", "county"),
 ]
