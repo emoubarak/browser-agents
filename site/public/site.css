@@ -97,9 +97,9 @@ h3 { font-size:var(--t4); line-height:1.3; letter-spacing:-.02em; font-weight:60
 .top { position:sticky; top:0; z-index:10; background:var(--bg); padding-top:env(safe-area-inset-top); }
 .top .wrap { display:flex; align-items:center; height:var(--bar); }
 .brand { display:flex; align-items:center; gap:10px; margin-right:auto; color:var(--ink); text-decoration:none; font-weight:600; font-size:var(--t4); letter-spacing:-.03em; }
-.top nav { display:flex; align-items:center; gap:2px; }
-.top nav a:not(.btn),.top button { display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border-radius:99px; font-size:var(--t2); color:var(--ink-2); text-decoration:none; }
-.top nav a:not(.btn):hover,.top button:hover { color:var(--ink); background:var(--hover); }
+.top nav { position:relative; display:flex; align-items:center; gap:2px; }
+.top nav > a:not(.btn),.top button,.menu summary { display:inline-flex; align-items:center; min-height:44px; padding:0 14px; border-radius:99px; font-size:var(--t2); color:var(--ink-2); text-decoration:none; }
+.top nav > a:not(.btn):hover,.top button:hover,.menu summary:hover,.menu[open] summary { color:var(--ink); background:var(--hover); }
 .top .btn { min-height:44px; padding:0 20px; font-size:var(--t2); margin-left:8px; }
 
 /* every block: at most one screen, its content in the middle of it */
@@ -275,7 +275,7 @@ html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.j
 @media (min-width:761px) and (max-height:800px) { th,td { padding-block:10px; } summary { min-height:54px; } .sheet { padding:20px 24px; } .cell { padding:16px 24px; } .os { padding:8px; } .cell .btn,.cell .go,.cmd { margin-top:12px; } .cell .small { margin-top:8px; } .tag { margin-bottom:4px; } .form { gap:14px; } .then { gap:14px; } }
 @media (min-width:1101px) and (max-height:700px) { .cell { padding:10px 24px; } .job { min-height:36px; } }
 @media (max-width:1100px) {
-  .wrap { width:calc(100% - 48px); } .top nav a.opt { display:none; }
+  .wrap { width:calc(100% - 48px); }
   main > section { padding-block:76px; } .hero { min-height:max(560px,min(var(--room),760px)); }
   .stage { grid-template-columns:320px minmax(0,1fr); height:auto; min-height:456px; } .stage .win { max-width:none; } .shop { font-size:clamp(12px,100cqw / 36,15px); padding:1.1em; } .shop .pics img:not(:first-of-type) { display:none; } .grid { gap:1.1em .8em; } .grid .it img { aspect-ratio:1; object-fit:cover; } .it p { white-space:normal; min-height:2.9em; line-height:1.3; }
   .tiles { grid-template-columns:1fr; grid-template-rows:none; } .tiles .big { grid-row:auto; }
@@ -283,7 +283,7 @@ html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.j
   th,td { padding-inline:12px; } footer .wrap { grid-template-columns:repeat(4,1fr); } .bye { grid-column:1/-1; }
 }
 @media (max-width:760px) {
-  :root { --t3:16.5px; --bar:60px; --t5:30px; } .wrap { width:calc(100% - 36px); } .top nav a:not(.btn) { display:none; }
+  :root { --t3:16.5px; --bar:60px; --t5:30px; } .wrap { width:calc(100% - 36px); }
   main > section { padding-block:60px; } header + *,.scroll { margin-top:28px; }
   .hero { min-height:min(var(--room),760px); padding-top:clamp(20px,4.5svh,44px) !important; } .hero .go { margin-top:22px; } .facts { margin-top:10px; } .hero .lead { font-size:18px; } .hero .go .btn { flex:1 1 100%; } .facts { gap:2px 18px; } .mascot .orb { --sz:80px !important; }
   .world { translate:3.8% 0; margin-top:8px; flex-basis:164px; }
@@ -307,6 +307,23 @@ html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.j
 }
 @media (pointer:coarse) { .link { padding-block:12px; } footer li a { min-height:44px; } .brand { min-height:44px; } .top button { min-width:44px; justify-content:center; } }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
+
+/* the menu: the pages by job, with a moment of each film. On a phone it holds every link */
+.menu { border:0; } .menu .thin { display:none; } .menu summary { gap:5px; padding-right:10px; font-weight:400; min-height:44px; } .menu summary span { flex:none; } .menu summary .i { width:16px; height:16px; color:inherit; }
+.panel { position:absolute; top:calc(100% + 8px); right:0; width:max-content; padding:10px; background:var(--card); border:1px solid var(--line); border-radius:var(--r3); box-shadow:var(--lift); max-height:calc(100dvh - var(--bar) - 12px); overflow:auto; overscroll-behavior:contain; }
+.uses { display:grid; grid-template-columns:repeat(3,228px); } .also { display:none; }
+.uses a { display:block; height:100%; padding:10px 10px 12px; border-radius:var(--r2); text-decoration:none; } .uses a:hover,.uses [aria-current] { background:var(--hover); }
+.uses img { width:100%; border-radius:var(--r1); } .uses b { display:block; margin-top:10px; font-size:var(--t2); font-weight:600; color:var(--ink); } .uses span { display:block; font-size:var(--t1); line-height:1.4; color:var(--ink-3); text-wrap:pretty; }
+/* seven pages or more: smaller pictures, beside the words */
+.uses:has(> :nth-child(7)) { grid-template-columns:repeat(3,248px); } .uses:has(> :nth-child(7)) a { display:grid; grid-template-columns:72px 1fr; column-gap:12px; align-content:center; padding:8px; } .uses:has(> :nth-child(7)) img { grid-row:1/3; } .uses:has(> :nth-child(7)) b { align-self:end; margin:0; }
+@media (prefers-reduced-motion:no-preference) { .menu[open] .panel { animation:panel 160ms var(--ease); } @keyframes panel { from { opacity:0; transform:translateY(-4px); } } }
+@media (max-width:940px) {
+  .top nav { position:static; } .top nav > a:not(.btn),.menu .word { display:none; } .menu { order:3; margin-right:-10px; } .menu .thin { display:block; } .menu summary { width:44px; padding:0; justify-content:center; } .menu summary .i { width:22px; height:22px; transform:none !important; }
+  .panel { top:100%; left:0; width:auto; max-height:calc(100dvh - var(--bar)); padding:8px 24px 24px; background:var(--bg); border-width:0 0 1px; border-radius:0; }
+  .uses.uses.uses { grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); column-gap:16px; margin-inline:-10px; } .uses.uses.uses a { display:grid; grid-template-columns:96px 1fr; column-gap:14px; align-content:center; padding:8px 10px; } .uses img { grid-row:1/3; } .uses.uses.uses b { align-self:end; margin:0; font-size:var(--t3); }
+  .also { display:block; margin-top:10px; border-top:1px solid var(--line); } .also a { display:flex; align-items:center; min-height:48px; border-bottom:1px solid var(--line); text-decoration:none; } .also li:last-child a { border:0; }
+}
+@media (max-width:760px) { .panel { padding-inline:18px; } }
 
 /* the pages by job (facebook-marketplace-search, ai-for-real-estate-agents, fsbo-leads): the film of a run first, then its moments up close */
 main.use > section { min-height:0; margin-top:0; padding-block:64px; }

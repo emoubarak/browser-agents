@@ -26,6 +26,7 @@
 <symbol id="i-get" viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5"/></symbol>
 <symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 8.5h15M4.5 15.5h15"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
 <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/></symbol>
@@ -39,8 +40,14 @@
 <header class="top"><div class="wrap">
 <a class="brand" href="./"><span class="orb" style="--sz:30px" aria-hidden="true"><i><svg viewBox="0 0 48 48"><g><ellipse cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse cx="33" cy="21" rx="3.4" ry="5.6"/><path d="M10.5 22.5q4.5-5 9 0M28.5 22.5q4.5-5 9 0"/></g></svg></i></span><span>Browsie</span></a>
 <nav aria-label="Main">
-<a class="opt" href="./#how">How it works</a>
-<a class="opt" href="./#setup">For organizations</a>
+<details class="menu"><summary><span class="word">Use cases</span><svg class="i word" aria-hidden="true"><use href="#i-down"/></svg><span class="thin sr">Menu</span><svg class="i thin" aria-hidden="true"><use href="#i-menu"/></svg></summary>
+<div class="panel"><ul class="uses">
+<li><a href="facebook-marketplace-search"><img src="assets/menu-marketplace.webp" width="480" height="300" alt="" loading="lazy"><b>Facebook Marketplace</b><span>Describe it, get the short list.</span></a></li>
+<li><a href="ai-for-real-estate-agents" aria-current="page"><img src="assets/menu-agents.webp" width="480" height="300" alt="" loading="lazy"><b>Real estate agents</b><span>Photos in, listing filled in.</span></a></li>
+<li><a href="fsbo-leads"><img src="assets/menu-fsbo.webp" width="480" height="300" alt="" loading="lazy"><b>FSBO leads</b><span>Owners first, dealers out.</span></a></li>
+</ul><ul class="also"><li><a href="./#how">How it works</a></li><li><a href="./#setup">For organizations</a></li><li><a href="https://usebrowsie.pages.dev/">Docs</a></li><li><a href="https://github.com/mahdidaemon/browsie">GitHub</a></li></ul></div></details>
+<a href="./#how">How it works</a>
+<a href="./#setup">For organizations</a>
 <a href="https://usebrowsie.pages.dev/">Docs</a>
 <a href="https://github.com/mahdidaemon/browsie">GitHub</a>
 <button type="button" data-do="theme" aria-label="Light or dark"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button>
@@ -53,7 +60,7 @@
 </main>
 <footer><div class="wrap"><div class="bye"><a class="brand" href="./"><span class="orb" style="--sz:30px" aria-hidden="true"><i><svg viewBox="0 0 48 48"><g><ellipse cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse cx="33" cy="21" rx="3.4" ry="5.6"/><path d="M10.5 22.5q4.5-5 9 0M28.5 22.5q4.5-5 9 0"/></g></svg></i></span><span>Browsie</span></a><p>Free and open source, under the MIT license. A star on GitHub helps others find it.</p></div>
 <nav aria-label="Use it"><h3>Use it</h3><ul><li><a href="./#download">Download</a></li><li><a href="https://usebrowsie.pages.dev/">Documentation</a></li><li><a href="./#setup">For organizations</a></li></ul></nav>
-<nav aria-label="What for"><h3>What for</h3><ul><li><a href="facebook-marketplace-search">Search Marketplace</a></li><li><a href="ai-for-real-estate-agents">Real estate agents</a></li><li><a href="fsbo-leads">FSBO leads</a></li></ul></nav>
+<nav aria-label="Use cases"><h3>Use cases</h3><ul><li><a href="facebook-marketplace-search">Facebook Marketplace</a></li><li><a href="ai-for-real-estate-agents">Real estate agents</a></li><li><a href="fsbo-leads">FSBO leads</a></li></ul></nav>
 <nav aria-label="Build on it"><h3>Build on it</h3><ul><li><a href="https://github.com/mahdidaemon/browsie">Source code</a></li><li><a href="https://usebrowsie.pages.dev/#connect">Use it from your AI (MCP)</a></li><li><a href="https://github.com/mahdidaemon/browsie/blob/main/CONTRIBUTING.md">Contribute</a></li><li><a href="https://github.com/mahdidaemon/browsie/releases">Releases</a></li></ul></nav>
 <nav aria-label="Details"><h3>Details</h3><ul><li><a href="https://github.com/mahdidaemon/browsie/issues">Report a problem</a></li><li><a href="https://github.com/mahdidaemon/browsie/blob/main/SECURITY.md">Security</a></li><li><a href="https://github.com/mahdidaemon/browsie/blob/main/LICENSE">MIT license</a></li><li><a href="legal.html">Legal and privacy</a></li></ul></nav></div></footer>
 <script src="site.js" defer></script>

@@ -22,6 +22,13 @@
     });
   });
 
+  // ---- the menu closes on a click elsewhere, on Escape, and once a link is chosen
+  $$(".menu").forEach(function (m) {
+    document.addEventListener("click", function (e) { if (m.open && (!m.contains(e.target) || e.target.closest("a"))) m.open = false; });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && m.open) { m.open = false; $("summary", m).focus(); } });
+    m.addEventListener("focusout", function (e) { if (e.relatedTarget && !m.contains(e.relatedTarget)) m.open = false; });
+  });
+
   // ---- copy
   function copied(b, text) {
     navigator.clipboard.writeText(text).then(function () {
