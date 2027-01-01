@@ -4,4 +4,6 @@ goal = "Sell this jacket on threadly.example, bidbarn.example and cornerlot.exam
 approve = true
 max = 480
 story = ["*ask", "*open:open /", "form:4:threadly", "*form:3.5:bidbarn", "form:3.5:cornerlot", "*approve", "sent"]
-menu = [20, 128, 540]
+menu = [150, 92, 640]
+menu_at = "typed story"
+stack = [[28, 110, 500], [556, 76, 620]]

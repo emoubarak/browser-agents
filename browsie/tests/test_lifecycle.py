@@ -346,7 +346,9 @@ def test_an_empty_text_forgets_the_typed_one_even_on_a_page_without_a_field(tmpd
     t = task(tmpdb, [], status="en_cours", typed="502.00")
     monkeypatch.setattr(cli, "_kept_page", lambda con, tid: (cli.get_task(con, tid), {"name": "pro-t1", "cdp_port": 9999}, "TARGET"))
     why = ["no editable field in the page"]
-    def refuse(*a, **k): raise media.MediaError(why[0])
+    tries = []
+    def refuse(*a, **k): tries.append(1); raise media.MediaError(why[0])
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
     monkeypatch.setattr(media, "type_text", refuse)
     with pytest.raises(SystemExit):   # a real text that could not be typed stays a failure, and forgets nothing
         cli.cmd_type(SimpleNamespace(id=t["id"], text="Hello", field=None))
@@ -355,8 +357,10 @@ def test_an_empty_text_forgets_the_typed_one_even_on_a_page_without_a_field(tmpd
         cli.cmd_type(SimpleNamespace(id=t["id"], text="", field=None))
     assert cli.get_task(tmpdb, t["id"])["typed"] == "502.00"
     why[0] = "no editable field in the page"
+    tries.clear()
     cli.cmd_type(SimpleNamespace(id=t["id"], text="", field=None))
     assert cli.get_task(tmpdb, t["id"])["typed"] == "" and json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == {"forgotten": True}
+    assert len(tries) == 2   # looked at twice: a page still loading has no field yet
 
 
 # ---- D6: take-over tokens of ended tasks ------------------------------------------------------------------------------

@@ -1716,7 +1716,13 @@ def cmd_type(a) -> None:
                 extra["hold"] = True
         if getattr(a, "keys", False):
             extra["keys"] = True
-        out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
+        try:
+            out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
+        except media.MediaError:
+            if text or a.field or not t["typed"]:
+                raise
+            time.sleep(2)   # about to forget the typed text for want of a field: a page still loading has none yet
+            out = media.type_text(ident["cdp_port"], target, text, a.field, shot, replace=getattr(a, "replace", False), **extra)
     except (media.MediaError, OSError, ValueError) as exc:
         if not text and not a.field and t["typed"] and "no editable field" in str(exc):   # « forget the typed text » (a_valider's advice): a form once saved can leave a page with no field
             con.execute("update tasks set typed='', updated_at=? where id=?", (time.time(), a.id))

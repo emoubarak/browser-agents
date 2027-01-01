@@ -231,9 +231,9 @@ def film(j, light, kind):
 
 
 def menu(j):
-    """The picture of the « Use cases » menu: a piece of the first page it opens, the ball on it. menu = [x, y, width] in the toml."""
+    """The picture of the « Use cases » menu: a piece of the first page it opens, or of the moment menu_at says. menu = [x, y, width] in the toml."""
     r = Reel(j, "day")
-    t, d = r.lit(r.moment("open /", after=r.t("watch") - 8))
+    t, d = r.lit(r.moment(j.get("menu_at", "open /"), after=r.t("watch") - 8))
     im = r.crop("lv", t + min(d, 1.2), *j.get("menu", [300, 60, 600]), (480, 300))
     cv2.imwrite(str(ASSETS / f"menu-{j['name']}.webp"), im, [cv2.IMWRITE_WEBP_QUALITY, 82])
     return [("menu", im)]

@@ -5,4 +5,5 @@ approve = true
 max = 420
 story = ["*ask", "*open:open /", "*form:4.5:tallybook#1", "form:3.5:tallybook#2", "*approve", "sent"]
 close = [0, 0, 1200]
-menu = [20, 62, 620]
+menu = [20, 90, 660]
+menu_at = "typed due"
