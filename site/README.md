@@ -76,6 +76,8 @@ end of `site.css`.
 - Say what the terms of these sites say about automated tools, with the link.
 - Each page asks for the quote like the first page: the button « Have it set up for you » at the top and the same form below (`#request`), with an example of
   that job in the box. Change the form, its three steps or the installers in `index.html`, then run `python3 site/pages.py`: it copies them to the other pages.
+- The shot of the request ends before the app changes screen (0.1 s after the click at most): later, the tight frame shows a lone « Reading your request... »
+  cut in a corner, which looks like a bug. A film cut again gets a new name (`marketplace-day-2.mp4`, its upright cut too): browsers keep the old one a week.
 - The end of a film shows the state the sentence announces: never « Ready to send » under « Your listing is online ».
 - Address without `.html`.
 - `assets/share-<page>.jpg`: the title and a picture of the film, 1200x630. Make it again when one of them changes.
