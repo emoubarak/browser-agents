@@ -259,8 +259,8 @@ def _con():
 
 def pace_action(url, identity="", egress=""):
     """Reserve this site's next turn for an action, the way pace() does for a page load — for the sites that are worth
-    being careful about (WATCHED, or one that refused this exit half of its last 10 pages). Returns the seconds waited
-    (0 when the site does not read gestures)."""
+    being careful about (WATCHED, or one that refused this exit half of its last 10 pages). Returns the pause asked of
+    this call, counted from its request (0 when the site does not read gestures)."""
     if not enabled() or not has_site(url) or not care(url, egress):
         return 0.0
     site, now = site_of(url), time.time()
@@ -277,16 +277,20 @@ def pace_action(url, identity="", egress=""):
             con.execute("insert or replace into action_counts (identity, domain, day, n) values (?,?,?,?)",
                         (identity or "unknown", site, day, count))
             gap = ACTION_GAP if count <= ACTION_DAILY else ACTION_LONG_GAP
-            slot = now if row is None else max(now, row[0] + random.uniform(*gap))
+            # the caller asks for an action once the previous one is over: the gap counts from this request, or from the
+            # site's last turn when that is later, so what the previous action took never shortens the pause
+            slot = now if row is None else max(now, row[0]) + random.uniform(*gap)
             con.execute("insert or replace into site_visits (domain, last_at) values (?, ?)", (key, slot))
             con.execute("commit")
         finally:
             con.close()
     except sqlite3.Error:
         slot = time.time() + random.uniform(*ACTION_GAP)   # no bookkeeping: still never faster than a person
-    wait = slot - time.time()
-    if wait > 0:
-        time.sleep(wait)
+    # the pause is counted from this call's request (the bookkeeping above is not a pause); the sleep ends at the turn
+    wait = slot - now
+    delay = slot - time.time()
+    if delay > 0:
+        time.sleep(delay)
     return max(0.0, wait)
 
 

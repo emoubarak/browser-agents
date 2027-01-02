@@ -487,7 +487,8 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
   `linkedin.com`) two actions on one site through one exit IP never come closer than 1.2 to 3 s — every press, every
   typed text, every scroll, every list option, every drag (`jev`, `admin click`, `admin type`, `admin select`, `admin drag`, `admin upload`,
   `--scroll`) — booked in `site_visits` of the shared DB like the page pace, and past 60 actions of one identity on that
-  site in a day (`ACTION_DAILY_MAX`) each action waits 12 to 25 s.
+  site in a day (`ACTION_DAILY_MAX`) each action waits 12 to 25 s. The pause counts from the moment the action is asked
+  for, so a slow previous action does not shorten it; only a site with no action booked yet gets no pause.
   Each identity also declares a core count (`humanize.set_cores`: 4, 6, 8 or 12 on a 16-core machine, on every tab a
   task opens — jev's step and `admin read`'s contexts) and a screen
   (`NEKO_DESKTOP_SCREEN`, 1920x1080, 1600x900, 1440x900 or 1366x768) fixed by its name, so fourteen profiles do not
