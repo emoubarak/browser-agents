@@ -1581,9 +1581,10 @@ def cmd_upload(a) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
-def _kept_in(con, t):
+def _kept_in(con, t, activate: bool = True):
     """(browser row, page) the task left open (`admin jev --keep`, a hand-off), in whichever of its browsers holds it, or
-    (None, None). That browser becomes the one in use: the human, the take-over page and the next click go there."""
+    (None, None). That browser becomes the one in use: the human, the take-over page and the next click go there.
+    `activate=False`: only look."""
     from . import media
     for name in (egress.browsers_of(con, t) or [t["identity"]]):
         ident = con.execute("select * from identities where name=?", (name,)).fetchone()
@@ -1595,7 +1596,7 @@ def _kept_in(con, t):
         except (OSError, ValueError):
             continue
         if target:
-            if name == t["spare"]:
+            if activate and name == t["spare"]:
                 egress.activate(con, t, "proxy" if ident["proxy"] else "home", "the page this task prepared is open there")
             return ident, target
     return None, None
@@ -1604,6 +1605,28 @@ def _kept_in(con, t):
 def kept_page_open(con, tid: int) -> bool:
     """A page this task left open is still in one of its browsers: what a_valider points at."""
     return bool(_kept_in(con, get_task(con, tid))[1])
+
+
+def filled_page_refusal(con, tid: int, urls: list[str]) -> str:
+    """Why these pages are not read: one is the kept page, where something was typed or uploaded, and a read closes that
+    tab and loads the address again (#35). Empty: nothing would be lost."""
+    from . import media, pages
+    from .autopilot import canon
+    ident, target = _kept_in(con, get_task(con, tid), activate=False)   # a read that goes on leaves the browsers as they are
+    try:
+        held = {canon(h) for h in (media.filled_addresses(ident["cdp_port"], target) if target else [])}
+    except (OSError, ValueError):
+        return ""
+
+    def leads_there(u):   # asked again, an address that redirected lands on the form too
+        rec = pages.recent(tid, u, float("inf")) or {}
+        return any(canon(x) in held for x in (u, rec.get("final_url")) if x)
+    url = next((u for u in urls if leads_there(u)), None) if held else None
+    if not url:
+        return ""
+    return (f"not read: {url} is the kept page of task {tid}, with what was typed or uploaded in it, and loading it again "
+            f"would lose that. Check it as it is: `admin page {tid}` (text), `admin page {tid} --fields` (fields, attached "
+            "files, ticked boxes)")
 
 
 def note_gestures(tid: int, away: bool = False) -> None:
@@ -2118,6 +2141,8 @@ def _read(a) -> int:
                 show(page)
     if not urls and not cached:
         sys.exit("every page is on a paused or ignored site: nothing read")
+    if urls and (why := filled_page_refusal(con, a.id, urls)):   # before any browser run: it would close the kept tab
+        sys.exit(why)
     pages, end, skipped = [], {}, []
     folder = None
     if urls and getattr(a, "save", False):   # bin/browser-attach, pdf_page(): a PDF shown in the tab is written there
@@ -3000,7 +3025,7 @@ def main() -> None:
     pg.add_argument("--text-chars", type=int, default=4000, help="cap of each text returned")
     pg.add_argument("--fields", action="store_true", help="list every visible editable field and native <select> list, numbered as "
                     "`admin type --field \"#N\"` / `admin select \"#N\"` count them, with its label words, the caption above it and its text "
-                    "(a list: its chosen option as `value`, its options)")
+                    "(a list: its chosen option as `value`, its options); then the attached files and the ticked radios and boxes")
     pg.add_argument("--text", action="store_true", help="the page's whole text as it stands now, without reloading it: a "
                     "filter, a tab or a sort set by `admin click` stays (and `--text-chars` caps it); the page keeps its state")
     pg.add_argument("--look", action="store_true", help="what the page shows and what can be done on it, in one answer: its text, its fields, its "

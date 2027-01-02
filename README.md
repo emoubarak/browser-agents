@@ -96,7 +96,7 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 </picture>
 <sub>A real read of 90 pages, on a shop and a proxy set up for this film. Parts are sped up.</sub>
 
-**You keep the last click.** Before Post, Send, Buy or Delete, it stops and shows you what is about to leave, word for word, and from which account. Tap **Approve** and Browsie presses the button once; with money or a deletion, it asks you to confirm. Or change the text, or take over and press it yourself. This is the default, and it has [limits](#scope).
+**You keep the last click.** Before Post, Send, Buy or Delete, it stops and shows you what is about to leave, word for word, and from which account. Tap **Approve** and Browsie presses the button once; with money or a deletion, it asks you to confirm. Or change the text, or take over and press it yourself. This is the default, and it has [limits](#scope). A form filled with `admin type` or `admin upload` is checked as it stands: reading that form's address again is refused, so the check does not wipe it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/approve-night.png">
