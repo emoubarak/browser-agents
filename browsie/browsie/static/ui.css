@@ -1268,6 +1268,26 @@ a.turn-file:hover { border-color: var(--border-strong); }
 .composer.composer-compact .picker-menu { left: auto; right: 0; }
 .composer.composer-compact .skill-chip { height: 28px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 .composer.composer-compact .send-btn { width: 28px; height: 28px; }
+/* The words keep 260px at least: when the options leave less (live view open, long AI name), they take the line and the options go under */
+@media (min-width: 821px) {
+  .composer.composer-compact { flex-wrap: wrap; }
+  .composer.composer-compact textarea { flex: 999 1 260px; }
+  .composer.composer-compact .comp-bar { flex: 1 1 auto; min-width: 0; justify-content: space-between; }
+  .composer.composer-compact .comp-opts { min-width: 0; flex: 0 1 auto; margin-left: -8px; }
+  .composer.composer-compact .comp-opts > :not(#picker-engine) { flex: none; }
+  .composer.composer-compact #picker-engine { min-width: 0; }
+  /* in the flow, its fade over the last lines: one line or three, it never hides the end of the conversation */
+  .composer-wrap.thread-composer-wrap { position: relative; flex: none; margin-top: -28px; container-type: inline-size; }
+  .thread-scroll { padding-bottom: 36px; }
+}
+/* a narrow column: the amber sign alone when its words do not fit (they are in the + menu), and the menus open over the box, inside the column */
+@container (max-width: 420px) { .comp-opts > .opt-chip.warn > span { display: none; } }
+@container (max-width: 560px) {
+  .comp-opts:has(> .skill-chip) > .opt-chip.warn > span { display: none; }
+  .composer.composer-compact { position: relative; }
+  .composer.composer-compact .picker { position: static; }
+  .composer.composer-compact .picker-menu, .composer.composer-compact #picker-reply .picker-menu { left: 0; right: 0; max-width: none; }
+}
 
 /* All Agents Room Grid */
 
