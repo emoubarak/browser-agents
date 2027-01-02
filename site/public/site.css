@@ -476,22 +476,14 @@ header:has(> .about) { position:relative; z-index:2; width:fit-content; } header
 .about { display:inline-block; vertical-align:middle; margin:-14px 0 -4px 4px; border:0; } .about summary { width:44px; min-height:44px; justify-content:center; border-radius:50%; } .about summary:hover,.about[open] summary { background:var(--hover); } .about[open] summary .i { transform:none; color:var(--ink); }
 .about p { position:absolute; right:0; top:calc(100% + 8px); width:min(340px,100%); padding:14px 18px; border-radius:var(--r2); background:var(--card); box-shadow:var(--lift); font-size:var(--t2); line-height:1.5; color:var(--ink-2); }
 [data-theme="dark"] .about p { background:var(--raise); }
-/* the prices: what a task needs, line by line, and who brings it */
-main:has(> .prices) { margin-top:0; } main > .prices::before,main > .prices + section::before { display:none; } main > .prices,main > .prices + section { min-height:0; margin-top:0; padding-block:clamp(20px,4svh,64px) 40px; } main > .prices + section { padding-block:40px 96px; }
-.prices header { text-align:center; text-wrap:balance; } .prices h1 { font-size:clamp(36px,3.9vw,54px); line-height:1.08; } .prices header .lead { margin:12px auto 0; max-width:none; }
-.plans { margin-top:clamp(20px,3svh,40px); width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; }
-.plans :is(th,td) { padding:12px 28px; text-align:left; vertical-align:middle; border:0; border-top:1px solid var(--rule); font-weight:400; font-size:var(--t2); line-height:1.45; white-space:normal; width:auto; color:var(--ink-3); background:none; } .plans thead :is(th,td) { border-top:0; padding-block:22px; vertical-align:bottom; } .plans :is(thead td,tbody th) { padding-left:0; width:32%; }
-.plans .us { background:var(--card); border-inline:1px solid var(--rule); } .plans thead .us { border-top:1px solid var(--rule); border-radius:var(--r3) var(--r3) 0 0; } .plans tbody tr:last-child .us { border-bottom:1px solid var(--rule); border-radius:0 0 var(--r3) var(--r3); }
-.plans b { display:block; font-weight:600; font-size:var(--t3); color:var(--ink); } .plans td > span,.plans tbody th > span { display:block; }
-.plans .name { display:flex; align-items:center; gap:9px; min-height:24px; font-size:var(--t3); font-weight:600; color:var(--ink); } .price { display:flex; align-items:baseline; gap:8px; margin:6px 0 16px; font-size:var(--t3); color:var(--ink-2); } .plans .price b { font-size:clamp(44px,4.6vw,60px); line-height:1.1; letter-spacing:-.05em; }
-.plans .marks { display:flex; gap:12px; margin:0 0 4px; } .plans .marks svg { width:22px; height:22px; margin:0; padding:0; border:0; border-radius:0; background:none; box-shadow:none; }
-.org { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 24px; margin-top:20px; } .org b { margin-right:10px; font-weight:600; color:var(--ink); } .org .more { color:var(--ink); font-weight:500; }
+/* the prices: built like a part of the first page (a small name, a title, a frame). Air under the menu comes first: never less than 48px, on any screen */
+main:has(> .prices) { margin-top:0; } main:has(> .prices) > section { min-height:0; margin-top:0; padding-block:clamp(56px,10svh,104px); } main > .prices::before { display:none; }
+main:has(> .prices) > .prices { padding-block:clamp(48px,9svh,96px) clamp(56px,10svh,104px); }
+.prices h1 { font-size:clamp(34px,3.75vw,50px); line-height:1.1; } .prices header .lead { margin-top:14px; font-size:var(--t4); max-width:none; } .prices .frame { grid-template-columns:1fr 1fr; margin-top:36px; } .prices .cell { padding:32px 36px 20px; }
+.offer-top { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; } .prices .offer-top .btn { margin:0; flex:none; } .offer-top h2 { display:flex; align-items:center; gap:10px; min-height:28px; font-size:var(--t4); line-height:1.3; letter-spacing:-.02em; }
+.prices .cost { margin-top:8px; font-size:56px; line-height:1.05; letter-spacing:-.05em; font-weight:600; color:var(--ink); white-space:nowrap; } .cost span { font-size:var(--t4); letter-spacing:-.01em; font-weight:400; color:var(--ink-2); }
+.prices dl { margin-top:24px; } .prices dl div { display:flex; justify-content:space-between; gap:20px; padding:12px 0; border-top:1px solid var(--line); } .prices dt { color:var(--ink-2); } .prices dd { text-align:right; font-weight:500; color:var(--ink); }
+.parts .frame { grid-template-columns:repeat(3,1fr); } .parts .cell { padding:32px 36px; } .parts h3 { font-size:var(--t4); } .parts .cell p { margin-top:8px; }
 .top nav > a[aria-current] { color:var(--ink); background:var(--hover); }
-@media (min-width:1101px) and (max-height:760px) { main > .prices { padding-block:0 28px; } .prices h1 { font-size:40px; } .prices :is(h1,.lead) br { display:none; } .prices header .lead { margin-top:6px; } .plans { margin-top:14px; } .plans :is(th,td) { padding-block:8px; } .plans thead :is(th,td) { padding-block:14px; } .price { margin:0 0 8px; } .plans .price b { font-size:42px; } .org { margin-top:10px; } }
-@media (max-width:760px) {
-  .prices h1 { font-size:30px; } .prices header .lead br { display:none; }
-  .plans,.plans tbody { display:block; } .plans thead { display:block; } .plans tr { display:grid; grid-template-columns:1fr 1fr; } .plans thead td { display:none; }
-  .plans :is(th,td) { padding:12px 14px; } .plans tbody th { grid-column:1/-1; width:auto; padding:18px 0 8px; border-top:1px solid var(--rule); } .plans tbody td { border-top:0; padding-block:0 18px; } .plans thead th { padding:16px 14px; }
-  .plans :is(thead th,tbody td):not(.us) { padding-left:0; } .plans .us,.plans thead .us,.plans tbody tr:last-child .us { border:0; border-radius:var(--r2); } .plans tbody .us { padding-top:12px; padding-bottom:12px; margin-bottom:14px; } .plans tbody td:not(.us) { padding-top:12px; }
-  .plans b { font-size:var(--t2); } .plans .price { flex-wrap:wrap; gap:0 6px; font-size:var(--t2); } .plans .price b { font-size:40px; } .plans .btn { width:100%; padding-inline:8px; font-size:var(--t2); gap:6px; white-space:nowrap; } .plans .btn.main .i { display:none; }
-}
+@media (max-width:900px) { .prices .frame,.parts .frame { grid-template-columns:1fr; } }
+@media (max-width:760px) { main:has(> .prices) > .prices { padding-top:48px; } .prices .cell,.parts .cell { padding:24px 20px 12px; } .parts .cell { padding-bottom:24px; } .prices header .lead { font-size:18px; } .prices h1 .you { display:block; } .offer-top { flex-direction:column; align-items:stretch; } .prices dt { flex:none; } }

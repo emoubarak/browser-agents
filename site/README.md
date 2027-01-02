@@ -32,8 +32,9 @@
 and in « Is it really free? ». Its price, its number of tasks and its privacy are also in `pricing.html`, the comparison, the app, the README and the docs:
 change them together.
 
-`pricing.html` is one screen: what a task needs (language model, decision model, proxy), line by line, and who brings it. A new plan is a new column. It names the
-models of the included AI: when the server changes model, change it there.
+`pricing.html` is built like a part of the first page: a small name, a title, a frame. It names the models of the included AI: when the server changes model,
+change it there. **A page is never squeezed to fit a low screen**: the title keeps at least 48 px of air under the menu and the text its size; what does not fit goes
+below. Read it at real size on 1274x727 before showing it.
 
 ## The pages by job
 
