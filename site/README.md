@@ -19,7 +19,7 @@
   over the picture: nobody knows where to look. The wall goes on to the left of the film to make room, so the empty chair, the one who left, stays in sight.
   Its figures are those of « Two real errands » in the README.
 - `browsie.dev/install.sh` and `/install.ps1` lead to the two installers of `main` (`public/_redirects`): a command short enough for one line.
-- Figures and comparisons come from the README. Change them there first, then here.
+- Figures and comparisons come from the README. Change them there first, then here. The date and the sources of the table are behind the « i » of its title.
 - The film of fifty pages exists twice, `assets/swarm-day.*` and `assets/swarm-night.*`: the app in its light and in its dark theme. The page shows
   the one of its own theme (`dress` in `site.js`). A new take gets new names: browsers keep the old file for a week.
 - `assets/night.*`, `assets/away.*`, `hills*.webp`, `loaf.webp` and `mats.webp` were made for this page with local models. The furniture comes from

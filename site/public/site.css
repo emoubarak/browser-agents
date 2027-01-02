@@ -471,3 +471,8 @@ main > #how { align-content:start; min-height:0; margin-top:0; padding-block:28p
   .world { --h:calc(var(--wide) * .16); flex-basis:120px; margin-top:-20px; } .mascot .orb { --sz:76px !important; } main > #how { padding-block:14px 22px; }
 }
 @media (max-width:760px) { main > .hero { --peek:84px; } .world { flex-basis:136px; } main > #how { padding-block:20px 60px; } }
+/* a note behind an « i », at the end of a title */
+header:has(> .about) { position:relative; z-index:2; width:fit-content; } header:has(> .about) h2 { display:inline; }
+.about { display:inline-block; vertical-align:middle; margin:-14px 0 -4px 4px; border:0; } .about summary { width:44px; min-height:44px; justify-content:center; border-radius:50%; } .about summary:hover,.about[open] summary { background:var(--hover); } .about[open] summary .i { transform:none; color:var(--ink); }
+.about p { position:absolute; right:0; top:calc(100% + 8px); width:min(340px,100%); padding:14px 18px; border-radius:var(--r2); background:var(--card); box-shadow:var(--lift); font-size:var(--t2); line-height:1.5; color:var(--ink-2); }
+[data-theme="dark"] .about p { background:var(--raise); }
