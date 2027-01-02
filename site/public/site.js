@@ -135,6 +135,23 @@
     addEventListener("resize", function () { if (innerWidth !== width) { width = innerWidth; measure(); } });
   }
 
+  // the person: adds the photos if any, writes the sentence, sends it
+  function composer(stage) {
+    var asked = $("[data-prompt]", stage), sentence = asked.textContent, photos = $$(".thumbs img", stage), hand = $(".hand", stage), send = $(".send", stage);
+    function point(el, x, y) { var a = hand.parentNode.getBoundingClientRect(), b = el.getBoundingClientRect(); hand.style.translate = (b.left - a.left + b.width * x) + "px " + (b.top - a.top + b.height * y) + "px"; }
+    return {
+      blank: function () { asked.textContent = ""; photos.forEach(function (p) { p.classList.remove("in"); }); point(send, 0, 1.2); },
+      full: function () { asked.textContent = sentence; },
+      write: async function (alive) {
+        await wait(500);
+        for (var i = 0; i < photos.length; i++) { await onScreen(stage); if (!alive()) return; point(photos[i], .5, .5); await wait(380); photos[i].classList.add("in"); await wait(200); }
+        point(asked, .9, .6); await wait(300);
+        for (var n = 1; n <= sentence.length && alive(); n++) { await onScreen(stage); asked.textContent = sentence.slice(0, n); await wait(30); }
+        if (!alive()) return; point(send, .5, .5); await wait(520); send.classList.add("down"); await wait(220); send.classList.remove("down");
+      }
+    };
+  }
+
   var sell = $('[data-scene="sell"]');
   if (sell) (function (stage) {
     var win = $(".win", stage), ball = rider($(".view", stage)), doing = $("[data-doing]", stage), live = $("[data-live]"), shop = $(".shop", stage), run = 0;
@@ -160,7 +177,7 @@
     }
     async function play() {
       var me = ++run; shop.style.minHeight = ""; texts(false); rest(0);
-      await compose(me); if (me !== run) return;
+      step("compose"); ask.blank(); await ask.write(function () { return me === run; }); if (me !== run) return;
       step("ask"); await wait(700); if (me !== run) return;
       await ball.to($(".pics", stage), .5, .3, small(), 900); if (me !== run) return;
       step("work"); await wait(480);
@@ -170,18 +187,8 @@
       await onScreen(stage); await ball.to(f("pub"), .93, .5, small(), 760); if (me !== run) return;
       await wait(260); step("wait");   // and it stays there: the visitor has the last click
     }
-    var asked = $("[data-prompt]", stage), sentence = asked.textContent, photos = $$(".thumbs img", stage), hand = $(".hand", stage), send = $(".send", stage);
-    function point(el, x, y) { var a = hand.parentNode.getBoundingClientRect(), b = el.getBoundingClientRect(); hand.style.translate = (b.left - a.left + b.width * x) + "px " + (b.top - a.top + b.height * y) + "px"; }
-    function blank() { asked.textContent = ""; photos.forEach(function (p) { p.classList.remove("in"); }); step("compose"); point(send, 0, 1.2); }
-    // the person: drops the photos, writes the sentence, sends it
-    async function compose(me) {
-      blank(); await wait(500);
-      for (var i = 0; i < photos.length; i++) { await onScreen(stage); if (me !== run) return; point(photos[i], .5, .5); await wait(380); photos[i].classList.add("in"); await wait(200); }
-      point(asked, .9, .6); await wait(300);
-      for (var n = 1; n <= sentence.length && me === run; n++) { await onScreen(stage); asked.textContent = sentence.slice(0, n); await wait(32); }
-      if (me !== run) return; point(send, .5, .5); await wait(520); send.classList.add("down"); await wait(220); send.classList.remove("down");
-    }
-    function end() { run++; texts(true); asked.textContent = sentence; }
+    var ask = composer(stage);
+    function end() { run++; texts(true); ask.full(); }
     function ready() { end(); step("wait"); ball.to(f("pub"), .93, .5, small()); }
     async function yes() {
       end(); var me = run; f("pub").classList.add("down"); await wait(200); f("pub").classList.remove("down"); await wait(160);
@@ -200,17 +207,18 @@
     });
     stage.addEventListener("shown", ball.again);
     reserve(stage);
-    if (!still) { texts(false); blank(); rest(0); }
+    if (!still) { texts(false); step("compose"); ask.blank(); rest(0); }
     first(stage, still ? ready : play);
   })(sell);
 
   var find = $('[data-scene="find"]');
   if (find) (function (stage) {
-    var ball = rider($(".view", stage)), doing = $("[data-doing]", stage), all = $$(".it", stage), run = 0;
+    var ball = rider($(".view", stage)), doing = $("[data-doing]", stage), all = $$(".it", stage), run = 0, ask = composer(stage);
     function step(s) { stage.dataset.step = s; $("[data-card]", stage).hidden = s !== "done"; $(".calm", stage).hidden = s === "done"; doing.textContent = s === "done" ? "Done" : "Working"; ball.glad(s === "done"); }
     function rest(ms) { return ball.to($(".win", stage), .93, .93, 1, ms); }
     async function play() {
-      var me = ++run; all.forEach(function (x) { x.classList.remove("seen"); }); step("read"); rest(0); await wait(500);
+      var me = ++run; all.forEach(function (x) { x.classList.remove("seen"); }); step("compose"); ask.blank(); rest(0);
+      await ask.write(function () { return me === run; }); if (me !== run) return; step("read"); await wait(1100);
       for (var i = 0; i < all.length; i++) {
         await onScreen(stage); if (me !== run) return;
         await ball.to(all[i], .84, .3, small(), 420); if (me !== run) return;
@@ -221,32 +229,49 @@
     stage.addEventListener("click", function (e) { if (e.target.closest('[data-do="again"]')) { if (!still) play(); $(".who", stage).focus({ preventScroll: true }); } });
     stage.addEventListener("shown", ball.again);
     reserve(stage);
-    if (!still) step("read"); else rest(0);
+    if (!still) { step("compose"); ask.blank(); } else rest(0);
     first(stage, still ? function () { rest(0); } : play);
   })(find);
 
   var acc = $('[data-scene="acc"]');
   if (acc) (function (stage) {
-    var ball = rider($(".view", stage)), left = $("[data-left]", stage), head = $(".who b", stage), again = $('[data-do="again"]', stage), order = ["nora", "paul"];
+    var ball = rider($(".view", stage)), left = $("[data-left]", stage), head = $(".who b", stage), again = $('[data-do="again"]', stage), order = ["nora", "paul"], ask = composer(stage), run = 0;
+    var words = function (k) { return $("p", page(k)); }, card = function (k) { return $('[data-ask="' + k + '"]', stage); }, said = {};
     var page = function (k) { return $('[data-w="' + k + '"]', stage); }, button = function (k) { return $('[data-f="' + k + '"]', stage); };
     function idle(ms) { var k = order.filter(function (x) { return !page(x).classList.contains("posted"); })[0]; ball.glad(!k); return k ? ball.to(button(k), .9, .5, small(), ms) : ball.to(page("paul"), .88, .12, 1, ms); }
+    order.forEach(function (k) { said[k] = words(k).textContent; });
+    function step(s) { stage.dataset.step = s; if (s !== "wait") { head.textContent = "Browsie"; left.textContent = "Working"; } else count(); }
+    // one request, then each post is written in the browser of its account, and its card comes
+    async function play() {
+      var me = ++run, alive = function () { return me === run; };
+      order.forEach(function (k) { words(k).textContent = ""; card(k).hidden = true; }); step("compose"); ask.blank(); ball.glad(false);
+      await ask.write(alive); if (!alive()) return; step("work"); await wait(1200);
+      for (var k of order) {
+        await onScreen(stage); if (!alive()) return; await ball.to(words(k), .5, .5, small(), 800);
+        words(k).classList.add("caret");
+        for (var i = 1; i <= said[k].length && alive(); i++) { words(k).textContent = said[k].slice(0, i); await wait(22); }
+        words(k).classList.remove("caret"); if (!alive()) return; await wait(200); card(k).hidden = false;
+      }
+      await wait(300); if (!alive()) return; step("wait"); idle(800);
+    }
     stage.addEventListener("click", async function (e) {
       var b = e.target.closest("[data-post]"); if (!b) return; var k = b.dataset.post, card = b.closest(".card");
       b.disabled = true; await ball.to(button(k), .9, .5, small(), 600);
       button(k).classList.add("down"); await wait(200); button(k).classList.remove("down"); page(k).classList.add("posted");
-      $(".state", card).textContent = "Posted"; $(".state", card).classList.add("good"); $(".acts", card).hidden = true; count();
-      await wait(500); idle(800); var n = $(".card .acts:not([hidden]) .btn", stage); (n || again).focus({ preventScroll: true });
+      $(".state", card).textContent = "Posted"; $(".state", card).classList.add("good"); b.hidden = true; count();
+      await wait(500); idle(800); var n = $(".card .btn:not([hidden])", stage); (n || again).focus({ preventScroll: true });
     });
     again.addEventListener("click", function () {
       order.forEach(function (k) {
         var c = $('[data-ask="' + k + '"]', stage), s = $(".state", c);
-        page(k).classList.remove("posted"); s.textContent = "Ready to send"; s.classList.remove("good"); $(".acts", c).hidden = false; $(".btn", c).disabled = false;
+        page(k).classList.remove("posted"); s.textContent = "Ready to send"; s.classList.remove("good"); $(".btn", c).hidden = false; $(".btn", c).disabled = false;
       });
       count(); idle(800); $("[data-post]", stage).focus({ preventScroll: true });
     });
     function count() { var n = order.filter(function (x) { return !page(x).classList.contains("posted"); }).length; head.textContent = n ? "Waiting for you" : "All done"; left.textContent = n ? n + (n > 1 ? " posts" : " post") : "2 posts sent"; again.hidden = n > 0; }
     stage.addEventListener("shown", function () { idle(0); });
-    first(stage, function () { idle(0); });
+    if (!still) { order.forEach(function (k) { words(k).textContent = ""; card(k).hidden = true; }); step("compose"); ask.blank(); }
+    first(stage, still ? function () { idle(0); } : play);
   })(acc);
 
   // ---- next to the others, on a phone: one at a time

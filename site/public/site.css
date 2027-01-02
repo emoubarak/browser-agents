@@ -408,18 +408,25 @@ mark { padding:1px 5px; margin-inline:-2px; border-radius:6px; background:var(--
 }
 
 /* as in the app: first only the box, across the whole width; on send it goes to its column and the screen comes in */
-.stage[data-scene="sell"] { container-type:inline-size; }
-[data-scene="sell"] .talk { position:relative; z-index:1; }
-.js [data-scene="sell"][data-step="compose"] .talk { translate:calc(50cqw - 50%) 0; }
-.js [data-scene="sell"][data-step="compose"] .mine { align-self:center; flex:none; width:min(560px,100cqw - 40px); translate:0 calc(var(--tall) / 2 - 90px); }
-.js [data-scene="sell"][data-step="compose"] .mine::before { content:"What should Browsie do?"; justify-self:center; position:absolute; bottom:calc(100% + 18px); left:0; right:0; text-align:center; font-size:var(--t4); font-weight:600; color:var(--ink); }
-.js [data-scene="sell"][data-step="compose"] .view { translate:100% 0; opacity:0; }
+.stage[data-scene] { container-type:inline-size; }
+[data-scene] .talk { position:relative; z-index:1; }
+.js [data-scene][data-step="compose"] .talk { translate:calc(50cqw - 50%) 0; }
+.js [data-scene][data-step="compose"] .mine { align-self:center; flex:none; width:min(560px,100cqw - 40px); translate:0 calc(var(--tall) / 2 - 90px); }
+.js [data-scene][data-step="compose"] .mine::before { content:"What should Browsie do?"; justify-self:center; position:absolute; bottom:calc(100% + 18px); left:0; right:0; text-align:center; font-size:var(--t4); font-weight:600; color:var(--ink); }
+.js [data-scene][data-step="compose"] .view { translate:100% 0; opacity:0; }
 @media (prefers-reduced-motion:no-preference) {
-  [data-scene="sell"]:not([data-step="compose"]) :is(.talk,.mine) { transition:translate 650ms var(--ease); }
-  [data-scene="sell"]:not([data-step="compose"]) .view { transition:translate 700ms var(--ease) 150ms,opacity 500ms var(--ease) 150ms; }
+  [data-scene]:not([data-step="compose"]) :is(.talk,.mine) { transition:translate 650ms var(--ease); }
+  [data-scene]:not([data-step="compose"]) .view { transition:translate 700ms var(--ease) 150ms,opacity 500ms var(--ease) 150ms; }
 }
 @media (max-width:760px) {
-  .js [data-scene="sell"][data-step="compose"] .talk { translate:none; }
-  .js [data-scene="sell"][data-step="compose"] .mine { align-self:stretch; width:auto; translate:0 190px; }
-  .js [data-scene="sell"][data-step="compose"] .view { translate:0 40px; }
+  .js [data-scene][data-step="compose"] .talk { translate:none; }
+  .js [data-scene][data-step="compose"] .mine { align-self:stretch; width:auto; translate:0 190px; }
+  .js [data-scene][data-step="compose"] .view { translate:0 40px; }
 }
+[data-step="compose"] .mine:not(:has(.thumbs)) p:empty::before { content:"Say what you want"; }
+[data-scene="acc"] .talk { gap:12px; padding-block:16px; }
+[data-scene="acc"] .card { gap:8px; padding:12px; animation-delay:0ms !important; }
+[data-scene="acc"] .item img { width:48px; height:48px; } [data-scene="acc"] .item p { font-weight:400; } .item p span { display:block; font-size:var(--t1); font-weight:600; color:var(--ink-3); }
+[data-scene="acc"] .acts { justify-content:space-between; margin:0; } [data-scene="acc"] .acts .btn { min-height:36px; flex:none; }
+[data-scene="acc"] .card[hidden] { display:flex !important; visibility:hidden; }   /* its room is kept: nothing below jumps when it comes */
+[data-scene="acc"] .state:not(.good) { display:none; }   /* « Waiting for you » says it once, above */
