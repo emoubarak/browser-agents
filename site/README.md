@@ -32,7 +32,8 @@
 and in « Is it really free? ». Its price, its number of tasks and its privacy are also in `pricing.html`, the comparison, the app, the README and the docs:
 change them together.
 
-`pricing.html` is one screen: free first and widest, then the AI included, then the quote. A new plan is a new cell there, nothing more on the first page.
+`pricing.html` is one screen: what a task needs (language model, decision model, proxy), line by line, and who brings it. A new plan is a new column. It names the
+models of the included AI: when the server changes model, change it there.
 
 ## The pages by job
 
