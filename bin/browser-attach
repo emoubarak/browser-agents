@@ -304,7 +304,7 @@ KILL_ANIMATIONS = (
     " (document.head || document.documentElement).appendChild(s); return true; })()"
 ).replace("__WATCHED__", json.dumps(sorted(humanize.WATCHED)))
 # The page's main text (its <main> region when that holds the content, else the body) and, on request, its links with
-# their visible text (a listing card's link text is its title, price and place). Read-only. Called with the links
+# their visible text (a listing card's link text is its title, price and place). Leaves the page as it was. Called with the links
 # regex: null = no links, "" = every link of the main region, else matching URLs from the whole page.
 # Cookie banners are refused, never accepted (the user's rule, 2026-10-03). The button must say "refuse" in some language and,
 # in the page itself, sit inside a consent banner; inside a consent provider's iframe (Sourcepoint on marktplaats.nl,
@@ -335,8 +335,13 @@ PAGE_READ = """((rx, cards, imgs, stubbed) => {
     const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode())
       if (!n.parentElement.closest('style,script,noscript,template')) out.push(n.textContent);
-    return out.join(' ').replace(/\\s+/g, ' ').trim();
+    return was(out.join(' ').replace(/\\s+/g, ' ').trim());
   };
+  // a crossed-out price read as the current one (#42): while the text is read, each struck element holds a mark at its
+  // start and one at its end (two noncharacters, which no page text uses), written « (was …) » by was()
+  const was = s => s.replace(/\\uFDD0\\s*\\uFDD1/g, '')
+    .replace(/(^|[\\n\\t]) *\\uFDD0\\s*/g, '$1(was ').replace(/ *\\uFDD0\\s*/g, ' (was ')
+    .replace(/\\s*\\uFDD1(?=[\\p{L}\\p{N}\\p{Sc}])/gu, ') ').replace(/\\s*\\uFDD1/g, ')');
   // cut at n UTF-16 units without leaving half an emoji (a lone surrogate): Python's json then refuses to print
   // the page (« surrogates not allowed », TikTok search, 2026-11-19)
   const cut = (s, n) => { s = s.slice(0, n); return /[\\uD800-\\uDBFF]$/.test(s) ? s.slice(0, -1) : s; };
@@ -405,23 +410,41 @@ PAGE_READ = """((rx, cards, imgs, stubbed) => {
     if (unread.length) parts.push('[Folded sections, not read (open one with --click "<title>"): ' + unread.join(' | ') + ']');
     return parts.join('\\n\\n');
   };
-  const text = root ? [root.innerText, folded()].join('\\n\\n').replace(/\\n{3,}/g, '\\n\\n').trim() : '';
-  let links = null;
-  if (rx !== null) {
-    const re = rx ? new RegExp(rx) : null, seen = new Map();
-    for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
-      const u = a.href.split('#')[0];
-      if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
-      const t = a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
-      const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
-      if (cards) {
-        item.c = cardText(a);
-        const photo = cardPhoto(a);
-        if (photo) item.i = photo;
-      }
-      seen.set(u, item);
+  // struck: <s>, <del> or a computed line-through; the outermost only, and never in what a person can edit
+  const struck = [];
+  for (const e of document.body ? document.body.querySelectorAll('*') : []) {
+    if (!(e.matches('s,del') || getComputedStyle(e).textDecorationLine.includes('line-through'))) continue;
+    if (e.isContentEditable || e.closest('textarea,select') || !e.textContent.trim()) continue;
+    if (!struck.some(o => o.contains(e))) struck.push(e);
+  }
+  const marks = [];
+  let text = '', links = null;
+  try {
+    for (const e of struck) {
+      const open = document.createTextNode('\\uFDD0'), close = document.createTextNode('\\uFDD1');
+      e.prepend(open);
+      e.append(close);
+      marks.push(open, close);
     }
-    links = [...seen].map(([u, item]) => ({u, ...item}));
+    if (root) text = was([root.innerText, folded()].join('\\n\\n')).replace(/\\n{3,}/g, '\\n\\n').trim();
+    if (rx !== null) {
+      const re = rx ? new RegExp(rx) : null, seen = new Map();
+      for (const a of (re ? document : root || document).querySelectorAll('a[href]')) {
+        const u = a.href.split('#')[0];
+        if (!/^https?:/.test(u) || (re && !re.test(u)) || (seen.get(u) || {}).t) continue;   // keep the first link WITH text
+        const t = was(a.innerText || '') || a.getAttribute('aria-label') || a.getAttribute('title') || a.querySelector('img')?.alt || '';
+        const item = {t: cut(t.trim().replace(/\\s*\\n\\s*/g, ' | '), 160)};
+        if (cards) {
+          item.c = cardText(a);
+          const photo = cardPhoto(a);
+          if (photo) item.i = photo;
+        }
+        seen.set(u, item);
+      }
+      links = [...seen].map(([u, item]) => ({u, ...item}));
+    }
+  } finally {
+    marks.forEach(n => n.remove());   // the page is left as it was
   }
   // --images: the page's photos (an ad's gallery), not its icons: no SVG or GIF, no image under 300 px wide;
   // a gallery's next photos are often not loaded yet (lazy): their src, data-src or largest srcset entry is kept

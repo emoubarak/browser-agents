@@ -151,7 +151,7 @@ Another day, I asked for the median used price of every RTX card from the 30 to 
 
 It keeps a human pace: 6 to 11 seconds between two pages of a site from one address, also when it reads fifty pages at once, each from its own. On our own install, sites turned away 15 of 5,651 pages read from a home connection, with human gestures turned on (`STEALTH=1`, off by default; counted on 1 January 2027, a captcha or a block page is a refusal). That is about pages, not accounts: a site can still limit one.
 
-A read includes the text of folded sections (closed "details" and accordions), without clicking them.
+A read includes the text of folded sections (closed "details" and accordions), without clicking them. Crossed-out text is said as such, so an old price is not taken for the current one: `$0 (was $220)`.
 
 A page kept for the next step has the browser's own size again, and a click also finds a button that a sideways-scrolling table draws only once scrolled to.
 
