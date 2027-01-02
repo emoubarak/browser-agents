@@ -23,7 +23,10 @@
 - Figures and comparisons come from the README. Change them there first, then here. The date and the sources of the table are behind the « i » of its title.
 - The film of fifty pages exists twice, `assets/swarm-day.*` and `assets/swarm-night.*`: the app in its light and in its dark theme. The page shows
   the one of its own theme (`dress` in `site.js`). A new take gets new names: browsers keep the old file for a week.
-- `assets/night.*`, `assets/away.*`, `hills*.webp`, `loaf.webp` and `mats.webp` were made for this page with local models. The furniture comes from
+- « For organizations » is one picture, `assets/house.*`: an office open like a dollhouse, a ball in each room, made with local models. Each promise is the
+  plate of the room that keeps it (`.house li`, HTML, placed in percent of the film: move them if it changes); on a narrow screen they become a list below.
+  Its button leads to `organizations.html`, which says the rest; the form of the quote is the section right below. « Have it set up for you » at the top leads to the form.
+- `assets/away.*`, `hills*.webp`, `loaf.webp` and `mats.webp` were made for this page with local models. The furniture comes from
   the made-up shop. `share.jpg` is the first screen without its buttons. When the first screen changes, write its words in `pictures/cover.html`
   and run `pictures/make.py`: it draws `share.jpg`, the top of the README (day and night) and `docs/assets/social.png` from the same styles.
 
@@ -43,7 +46,7 @@ It opens pages, never a part of the first page: Use cases, Pricing, Organization
 It is written once, `LINKS` in `site/pages.py`, for the menu and the foot. `download.html` and `organizations.html` use the scenes of `pricing.html` (`.sight`).
 `organizations.html` opens on its own film, `assets/office.*` (`office-tall.*` on a phone): the office before the team comes in, a ball at each desk, the
 last one waiting for a yes. The picture was made with GPT Image, the movement with a local model. The labels of the desks are HTML, placed in percent of
-the film: move them if it changes. Its share picture is `share-organizations.jpg`. `night.*` stays on the first page only.
+the film: move them if it changes. Its share picture is `share-organizations.jpg`. The first page has its own, `house.*`.
 The first page keeps its own parts on both: a short way in, the page says the rest.
 
 ## The pages by job
