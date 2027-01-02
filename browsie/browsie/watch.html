@@ -148,9 +148,17 @@ function tileOf(id) {
   }
   return t;
 }
+// a tab laid out smaller than its window: `part` is the share of the picture the page fills from its top-left corner, the rest is blank
+function cut(pic, part) {
+  if (!part) return pic;
+  const c = document.createElement("canvas"); c.width = Math.round(pic.width * part[0]); c.height = Math.round(pic.height * part[1]);
+  c.getContext("2d").drawImage(pic, 0, 0);
+  return c;
+}
 function draw(id, m) {
-  const t = tileOf(id), img = new Image();
-  img.onload = () => {
+  const t = tileOf(id), whole = new Image();
+  whole.onload = () => {
+    const img = cut(whole, m.part);
     if (!blank(img)) empty.delete(id);
     else if (performance.now() - (empty.get(id) || empty.set(id, performance.now()).get(id)) < 2500) return;   // still loading: a white flash says nothing
     if (many()) {   // held for a place, or put in the one it has
@@ -162,7 +170,7 @@ function draw(id, m) {
     const was = t.w / t.h; t.w = m.w || img.width; t.h = m.h || img.height;
     if (!t.seen) { t.seen = true; lay(); } else if (Math.abs(was - t.w / t.h) > .01) lay();
   };
-  img.src = "data:image/jpeg;base64," + m.img;
+  whole.src = "data:image/jpeg;base64," + m.img;
 }
 const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), empty = new Map();   // empty: tab id -> since when its page is one flat colour
 probe.canvas.width = 24; probe.canvas.height = 15;
