@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The pages by job are listed here once: this writes them in the menu and the foot of every page, in sitemap.xml and in _headers.
+The other links of the menu are in LINKS.
 
     python3 site/pages.py           # after adding a page to USES, or changing a link of the menu
     python3 site/pages.py --check   # says what is not up to date, writes nothing (exit 1)
@@ -20,7 +21,7 @@ USES = [
     ("automate-data-entry", "Data entry", "PDFs in, forms filled in.", "bills"),
     ("find-off-market-properties", "Off-market homes", "Public records, read for you.", "county"),
 ]
-LINKS = [("#how", "How it works"), ("#setup", "For organizations"), ("https://usebrowsie.pages.dev/", "Docs"),
+LINKS = [("#how", "How it works"), ("pricing", "Pricing"), ("#setup", "For organizations"), ("https://usebrowsie.pages.dev/", "Docs"),
          ("https://github.com/mahdidaemon/browsie", "GitHub")]
 MENU_ICON = '<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 8.5h15M4.5 15.5h15"/></symbol>'
 
@@ -34,7 +35,9 @@ def header(old, slug):
     home = brand[1]                                   # "#top" on the first page, "/" where the address can be any depth, else "./"
     root = "/" if home == "/" else ""
     first = "" if home == "#top" else home
-    def link(to, name): return f'<a href="{first if to[0] == "#" else ""}{to}">{name}</a>'
+    def link(to, name):
+        here = ' aria-current="page"' if to == slug else ""
+        return f'<a href="{first if to[0] == "#" else "" if ":" in to else root}{to}"{here}>{name}</a>'
     uses = "\n".join(
         f'<li><a href="{root}{s}"{" aria-current=" + chr(34) + "page" + chr(34) if s == slug else ""}>'
         f'<img src="{root}assets/menu-{pic}.webp" width="480" height="300" alt="" loading="lazy"><b>{name}</b><span>{line}</span></a></li>'

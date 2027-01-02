@@ -29,7 +29,10 @@
 ## The AI included
 
 `terms.html` is the contract of the paid AI, `legal.html#ai-included` what happens to the data, and the home page says it twice: under « With Browsie’s AI »
-and in « Is it really free? ». Its price, its number of tasks and its privacy are also in the app, the README and the docs: change them together.
+and in « Is it really free? ». Its price, its number of tasks and its privacy are also in `pricing.html`, the comparison, the app, the README and the docs:
+change them together.
+
+`pricing.html` is one screen: free first and widest, then the AI included, then the quote. A new plan is a new cell there, nothing more on the first page.
 
 ## The pages by job
 
