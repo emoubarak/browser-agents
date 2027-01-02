@@ -103,10 +103,13 @@ and a local-only instance never shows it.
 - "Use it on another computer" shows the code, to paste on the same page there: both share what is left. A computer
   lost, or a code someone else has: the recovery key, written on every invoice sent by email, gives a new code, and the
   old one stops.
-- The same code answers the small questions (reading a request, picking a click, typing a text) as long as you chose no
+- Jev comes with it: `admin jev` asks it through that server (`POST /v1/systemone`, the questions of a browser step and no
+  other) and nobody needs a TypeSafe key. It counts in what is left like the rest. While it does your
+  tasks, your own TypeSafe key waits: everything is included, or everything is yours. A click model you chose yourself stays.
+- The same code answers the small questions (reading a request, typing a text) as long as you chose no
   other model for them, and `plus@engine` names it for the autopilot.
 - What it costs you in privacy: the task and the pages it reads go through that server, then OpenRouter, then the
-  company that runs the model, chosen among those that keep nothing (rule 4 of `policy.md`).
+  companies that run the two models, asked on terms where they keep nothing (rule 4 of `policy.md`).
 - It runs with its own OpenCode settings folder (`data/plus/`): yours may allow only some providers.
 
 ## From an app that speaks MCP
@@ -153,7 +156,7 @@ No model is built in. Each use reads its environment setting, else its key under
 | Autopilot | `BRAIN_MODELS` | `autopilot` | `models`, else `[engine]` |
 | Reading a task written in one sentence | `ORCHESTRATOR_MODEL` | `read` | the autopilot's (direct call); `LOCAL_MODEL` (pi) |
 | Take-over translation | `TRANSLATE_MODELS` (`TRANSLATE_MODEL` replaces the first remote one) | `translate` | the autopilot's |
-| jev: which control to click | `DECISION_PROVIDER` | `click`: `"jev"`, `"openrouter/<model>"` or an `[engines.NAME]` of type `openai` | an `[engine]` of type `openai` |
+| jev: which control to click | `DECISION_PROVIDER` | `click`: `"jev"`, `"openrouter/<model>"` or an `[engines.NAME]` of type `openai` | an `[engine]` of type `openai`, or Jev with the AI included |
 | jev: the text to type | `TEXT_MODEL`, `TEXT_MODEL_BASE_URL`, `TEXT_MODEL_API_KEY` | `type`: an `[engines.NAME]` of type `openai` | an `[engine]` of type `openai` |
 | Images (`admin image`) | `--model` | `image`: a model id, or an `[engines.NAME]` | nothing: it says so |
 | Default **Run with** | the one picked | `run` (`resume`: a task that names none) | you pick |
@@ -165,7 +168,7 @@ image = "<image model id>"
 run = "<a Run with key>"
 ```
 
-A task may name its own model for the clicks (« Who picks the clicks », `--decision`): `jev` is TypeSafe's Jev whatever
+A task may name its own model for the clicks (« Who picks the clicks », `--decision`): `jev` is TypeSafe's Jev (your key, else the AI included) whatever
 is configured, `openrouter/<model>` that model. Left on « Default », it follows the row above, and the select says what
 that is. An OpenRouter `click` under `[use]` wins over `DECISION_PROVIDER`.
 

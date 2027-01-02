@@ -221,8 +221,8 @@ def test_it_runs_the_tasks_and_the_small_jobs(monkeypatch, server, tmp_path):
     conf = tmp_path / "config.toml"
     conf.write_text('[use]\nrun = "plus"\n')
     monkeypatch.setenv("BROWSIE_CONFIG", str(conf))
-    assert engines.openai_for("click")["model"] == "browsie"
-    assert decision.default_label() == "AI included"   # what the settings say under « Clicks with »
+    assert engines.openai_for("type")["model"] == "browsie"
+    assert decision.default_label().endswith("included")   # what the settings say under « Clicks with »
     assert not engines.openai_for("image")
     assert orchestrator._runner() == ("plus@engine", "api")
 
@@ -236,6 +236,46 @@ def test_the_person_s_own_choice_for_small_jobs_wins(monkeypatch, server, tmp_pa
     assert decision.default_label() == "small ([engines.mine])"
     conf.write_text('[engine]\ntype = "openai"\nbase_url = "http://127.0.0.1:9/v1"\nmodel = "small"\n\n[use]\nrun = "plus"\n')
     assert decision.default_label() == "small ([engine])"
+
+
+@pytest.fixture
+def no_key(monkeypatch, tmp_path):
+    """Someone without a TypeSafe key, in the environment or in ~/.bashrc."""
+    for k in ("TYPESAFE_API_KEY", "DECISION_PROVIDER", "TYPESAFE_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    conf = tmp_path / "config.toml"
+    monkeypatch.setenv("BROWSIE_CONFIG", str(conf))
+    return conf.write_text
+
+
+@pytest.mark.parametrize("toml,task", [('[use]\nrun = "plus"\n', ""), ('[use]\nrun = "plus"\nclick = "jev"\n', ""), ("", "jev")])
+def test_jev_comes_with_it_and_no_key_is_asked(monkeypatch, server, no_key, toml, task):
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)
+    no_key(toml)
+    env = decision.env(task)
+    assert env["DECISION_PROVIDER"] == "plus" and env["DECISION_PLUS_URL"] == f"{plus.url()}/v1" and "TYPESAFE_MODEL" not in env
+    if not task:
+        assert decision.default_label() == "Jev, included"
+        assert engines.resolved("click") == (engines.use("click") or "Jev, included")
+
+
+def test_everything_is_included_or_everything_is_theirs(monkeypatch, server, no_key, tmp_path):
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)
+    (tmp_path / ".bashrc").write_text("export TYPESAFE_API_KEY=mine\n")
+    for run, said in (("plus", "Jev, included"), ("haiku", "Jev (TypeSafe)")):   # their key waits while the AI included works
+        no_key(f'[use]\nrun = "{run}"\nclick = "jev"\n')
+        assert ("DECISION_PROVIDER" in decision.env("")) == (run == "plus") and decision.default_label() == said
+
+
+def test_with_another_ai_no_click_goes_to_the_server(monkeypatch, server, no_key):
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", CODE)
+    no_key('[use]\nrun = "haiku"\n')
+    with pytest.raises(decision.NotConfigured):
+        decision.env("")
+    monkeypatch.delenv("BROWSIE_PLUS_KEY")
+    no_key('[use]\nrun = "plus"\nclick = "jev"\n')
+    assert "DECISION_PROVIDER" not in decision.env("")
 
 
 def test_the_agent_gets_the_address_but_never_the_code_in_clear(monkeypatch, server, tmp_path):

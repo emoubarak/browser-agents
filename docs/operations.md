@@ -41,7 +41,7 @@ you ── terminal ──▶ Claude Code ──▶ admin jev ──▶ browser-
   (`launcher.DEPTH`, what task 215 needed), 60 min. `CLAUDE_MAX_MINUTES` stays the machine-wide ceiling above all three.
   In a sentence (`admin ask`) the model picks it from the words (« à fond », « toutes les pages » / « vite », « juste »).
 - **« Who picks the clicks »**: the model that picks each jev click, per task (new-task form, or next to « Run »):
-  « Default: … » (what `docs/engines.md` resolves to, named in the select), Jev at TypeSafe, or any OpenRouter chat model
+  « Default: … » (what `docs/engines.md` resolves to, named in the select), Jev at TypeSafe (your key, else the AI included), or any OpenRouter chat model
   (`--decision openrouter/<model>`).
   « Run with » offers one local entry, key `local`
   (« Local model · <the model llama-swap has loaded> »): whatever the user loads in Services answers, under the widest

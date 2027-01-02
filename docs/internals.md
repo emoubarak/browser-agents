@@ -85,7 +85,7 @@ jev does not translate your sentence into a script. At **every step** it looks a
 |---|---|
 | What it sees | Only the **visible, enabled** elements (links, buttons, fields, dropdowns), numbered, with their label, plus the page text. Password fields are excluded: it cannot see them. |
 | What it can do | Click, pick from a dropdown, scroll, wait, type text, or conclude `DONE` / `BLOCKED`. One action at a time. |
-| How it decides | A model (the one you set, or TypeSafe’s Jev) answers a **multiple choice** with probabilities: first the operation, then the element. It receives the goal, the page and the last 10 actions. It writes no code and no coordinates. |
+| How it decides | A model (the one you set, or TypeSafe’s Jev, which comes with the AI included) answers a **multiple choice** with probabilities: first the operation, then the element. It receives the goal, the page and the last 10 actions. It writes no code and no coordinates. |
 | Typing text | The choice model decides where to type; what to type comes from a second small model (`TEXT_MODEL_API_KEY`), which returns only the text. Without that key the step fails: this is why the search goes in the URL. |
 | When it stops | DONE (visible proof everything is met), BLOCKED (no useful action), 60 actions at most, 3 actions in a row with no page change, or the time budget. |
 | What it does not guarantee | Its “DONE” is an estimate. That is why Claude **re-verifies** the result before `termine`. |

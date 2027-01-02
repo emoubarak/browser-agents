@@ -74,13 +74,12 @@ def check_secrets() -> None:
             rec("OK" if link_ok(base) or not tg else "FAIL", f"Telegram accepts the PUBLIC_BASE links ({base})",
                 "a name without a dot (http://machine) is refused: every notification and the menu fail; "
                 "use the full name, e.g. http://machine.tailnet.ts.net (Settings)")
-    key = os.environ.get("TYPESAFE_API_KEY")
-    rc = Path.home() / ".bashrc"
-    if not key and rc.exists():
-        key = re.search(r"^\s*export\s+TYPESAFE_API_KEY=", rc.read_text(), re.M)
+    from . import decision
     from .engines import use
-    click = use("click")
-    if key or click == "jev":
+    key, click = decision.own_key(), use("click")
+    if decision.default_label() == decision.INCLUDED:
+        rec("OK", "clicks: picked by Jev, with the AI included")
+    elif key or click == "jev":
         rec("OK" if key else "FAIL", "TYPESAFE_API_KEY available to jev", "export TYPESAFE_API_KEY=… in ~/.bashrc")
     else:
         rec("OK", f"clicks: picked by {click}" if click else "clicks: picked by the AI that does the task (no click model chosen)")

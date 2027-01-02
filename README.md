@@ -207,7 +207,7 @@ Alerts go to Telegram or [ntfy](https://ntfy.sh). Everything here is optional: [
 
 ## Data sources
 
-Your logins stay on your computer. The AI you chose receives the task and the text of the pages it reads, including logged-in pages. With the AI included, they go through Browsie's server, then OpenRouter, and none of them keeps the text. Two optional helpers also receive page content: the click helper (Jev, when you add its key) and the translator on the take-over page. If all of them are local models, page content stays on your machine. Alerts go through the service you set up. Browsie also asks outside services for its public IP address, and for Google's current Chrome version. The full list: [`docs/policy.md`](docs/policy.md).
+Your logins stay on your computer. The AI you chose receives the task and the text of the pages it reads, including logged-in pages. With the AI included, they go through Browsie's server, then OpenRouter, and none of them keeps the text. Two optional helpers also receive page content: the click helper (Jev, when you add its key; it comes with the AI included, and goes the same way) and the translator on the take-over page. If all of them are local models, page content stays on your machine. Alerts go through the service you set up. Browsie also asks outside services for its public IP address, and for Google's current Chrome version. The full list: [`docs/policy.md`](docs/policy.md).
 
 ## Configuration
 

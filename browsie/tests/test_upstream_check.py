@@ -124,6 +124,10 @@ def test_typesafe_stays_the_default(monkeypatch):
     monkeypatch.setenv("DECISION_PROVIDER", "local")
     monkeypatch.setenv("DECISION_LOCAL_URL", "http://127.0.0.1:9/v1/")
     assert upstream.decision_endpoint()[0] == "http://127.0.0.1:9/v1/systemone"
+    monkeypatch.setenv("DECISION_PROVIDER", "plus")
+    monkeypatch.setenv("DECISION_PLUS_URL", "https://plus.example/v1")
+    monkeypatch.setenv("BROWSIE_PLUS_KEY", "brw_x")
+    assert upstream.decision_endpoint() == ("https://plus.example/v1/systemone", "brw_x", "jev", False)
 
 
 def test_spread_is_a_valid_distribution():

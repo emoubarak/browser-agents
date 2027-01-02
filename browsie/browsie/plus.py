@@ -55,7 +55,7 @@ def entry() -> dict | None:
 
 
 def table() -> dict:
-    """The same AI as an OpenAI-compatible one (engines.py): reading a request, picking a click, typing a text."""
+    """The same AI as an OpenAI-compatible one (engines.py): reading a request, typing a text. Its clicks are Jev's (decision.py)."""
     return {"type": "openai", "base_url": f"{url()}/v1", "model": "browsie", "api_key_env": VAR} if code() else {}
 
 

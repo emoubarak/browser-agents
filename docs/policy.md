@@ -37,7 +37,7 @@ what it refuses to do; site terms and local law remain your responsibility.
    their content goes to its provider, and the model that reads your request gets their names only. An AI you connect with `bin/admin mcp` receives the text
    of the pages it reads and the pictures of the page it asks for, and can take files only from the folders named in Settings. The AI included
    (only after you press its button; `BROWSIE_PLUS_URL=` in `.env` takes the button away) sends the same task and page text through Browsie's server and OpenRouter to
-   a model provider that keeps nothing (`zdr`); that server stores the amount used, never the content, and a scrambled trace of the IP address for two days at most, to limit the free tries and the guesses of a recovery key. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
+   model providers that keep nothing (`zdr`), TypeSafe's Jev for the clicks among them; that server stores the amount used, never the content, and a scrambled trace of the IP address for two days at most, to limit the free tries and the guesses of a recovery key. `TYPESAFE_API_KEY` (Jev) sends page elements to TypeSafe for the click decision unless you pick
    another decision model. A local model keeps the content on your machine
    when every one of these uses is local. Outside services also see this machine's (or the proxy's) public IP address, with
    no page content: api.ipify.org for the address and, with `STEALTH=1`, ipinfo.io or ipwho.is for the time zone.

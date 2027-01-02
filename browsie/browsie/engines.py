@@ -128,7 +128,7 @@ def openai_for(name: str) -> dict:
     except ValueError:
         return {}
     entry = tables.get(wanted or DEFAULT_NAME) or {}
-    if not entry and not wanted and use("run") == plus.KEY and name != "image":   # the AI included does the small jobs too
+    if not entry and not wanted and use("run") == plus.KEY and name not in ("image", "click"):   # the AI included does the small jobs too; its clicks: decision.py
         entry = plus.table()
     return entry if entry.get("type") == "openai" else {}
 
@@ -145,6 +145,10 @@ def resolved(name: str) -> str:
         return default_models()
     if name in ("click", "type") and openai_for(name):
         return f"{DEFAULT_NAME}@engine"
+    if name == "click":
+        from . import decision
+        if decision.default_label() == decision.INCLUDED:
+            return decision.INCLUDED
     return ""
 
 

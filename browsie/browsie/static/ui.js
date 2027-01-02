@@ -4720,7 +4720,7 @@ function renderParts() {
       </button>`;
   return `<section class="parts" aria-label="What Browsie works with">
       ${part("ai", "Thinks with", run === "plus" ? "AI included" : run ? shortEngineLabel(run) : "No AI yet", run === "plus" ? "Nothing to set up" : run ? by ? `Through ${by}` : "Your own" : "Browsie needs one to work", run ? "Change" : "Choose", !run && state.loaded)}
-      ${part("clicks", "Clicks with", clicksIncluded() ? "AI included" : jev ? "Jev" : clicking ? clickName(clicks) : "Nothing yet", clickBy, clicking && !noKey ? "Change" : "Set up", (!clicking || noKey) && state.loaded)}
+      ${part("clicks", "Clicks with", jev ? "Jev" : clicking ? clickName(clicks) : "Nothing yet", clickBy, clicking && !noKey ? "Change" : "Set up", (!clicking || noKey) && state.loaded)}
       ${part("undercover", "Goes undercover", away ? when : half ? "Not finished" : "Off", half ? "Your provider's login is missing something" : over ? gb : n ? `${n} ${n === 1 ? "site" : "sites"} paused` : away ? gb || "With your provider" : "Optional, with a provider of yours", away ? "Change" : "Set up", over || half)}
     </section>`;
 }

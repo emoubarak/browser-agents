@@ -6,7 +6,7 @@ only ran from uv's cache. the user's rule: the official package, our additions h
 
 - Decision providers (« Décision » in the back-office, browsie/decision.py): DECISION_PROVIDER=openrouter asks any
   OpenRouter chat model (TYPESAFE_MODEL) for the operation/target choice as JSON; =local sends the System One request
-  to a llama-server at DECISION_LOCAL_URL; =cloudflare to Cloudflare Clef. DECISION_TIMEOUT (default 25 s) for slow
+  to a llama-server at DECISION_LOCAL_URL; =cloudflare to Cloudflare Clef; =plus to Jev through the server of the AI included (DECISION_PLUS_URL). DECISION_TIMEOUT (default 25 s) for slow
   local models. Unset: TypeSafe Jev, as upstream. Every provider is told the same of the step: the last 10 actions
   (`recent_actions`, one list built once in `choose`) and the rules the questions carry (NEXT_ACTION, HISTORY_RULE,
   TARGET; `rules_of`), whether it reads them as System One questions or as one OpenRouter message (#71).
@@ -284,6 +284,8 @@ def decision_endpoint():
         model = os.environ.get("TYPESAFE_MODEL", "clef-flash")  # "clef" or "clef-flash"; one endpoint each
         url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/cloudflare/{model}"
         return url, os.environ["CLOUDFLARE_API_TOKEN"], model, True
+    if os.environ.get("DECISION_PROVIDER") == "plus":   # Jev too, through the server of the AI included
+        return os.environ["DECISION_PLUS_URL"].rstrip("/") + "/systemone", os.environ["BROWSIE_PLUS_KEY"], "jev", False
     if os.environ.get("DECISION_PROVIDER") == "openrouter":
         base = os.environ.get("DECISION_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
         model = os.environ.get("TYPESAFE_MODEL", "")
