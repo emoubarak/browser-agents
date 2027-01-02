@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["playwright", "pillow"]
 # ///
-"""Draw the pictures made from the first screen of the site: the top of the README (day and night) and the share picture of the docs.
+"""Draw the pictures made from the first screen of the site: the top of the README (day and night) and the share pictures of the docs and of the site.
 
     site/pictures/make.py
 
@@ -19,7 +19,8 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "docs" / "assets"
 README = dict(round="28px", top="84px", h1="104px", p="29px", sz="118px")
 SHARE = dict(top="70px", h1="84px", p="24px", sz="92px")
-PICTURES = [("hero.webp", 1600, 760, "light", README), ("hero-night.webp", 1600, 760, "dark", README), ("social.png", 1280, 640, "light", SHARE)]
+PICTURES = [("hero.webp", 1600, 760, "light", README), ("hero-night.webp", 1600, 760, "dark", README), ("social.png", 1280, 640, "light", SHARE),
+            ("../../site/public/assets/share.jpg", 1200, 630, "light", dict(top="112px", h1="84px", p="27px", sz="96px"))]
 
 shells = sorted((Path.home() / ".cache" / "ms-playwright").glob("chromium_headless_shell-*/*/*headless-shell*"))
 
@@ -33,7 +34,7 @@ with sync_playwright() as p:
         if name.endswith(".webp"):
             picture.save(OUT / name, quality=90, method=6)
         else:
-            picture.convert("RGB").save(OUT / name, optimize=True)
+            picture.convert("RGB").save(OUT / name, optimize=True, quality=90)
         print(name, picture.size, (OUT / name).stat().st_size // 1024, "KB")
         page.close()
     browser.close()

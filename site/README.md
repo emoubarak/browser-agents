@@ -13,6 +13,8 @@
 - The demo has three scenes, written in HTML so that they stay readable: selling a desk and finding a deal replay two filmed runs on Loopmarket,
   a made-up shop; the two accounts are an illustration. Each scene opens as the app does: the box alone, the request is written
   (`composer` in `site.js`), then the screen comes in and the answer arrives part by part. Labels of the cards are those of the app: change one with the other.
+- The first screen leaves room below its land (`--peek`): « See it at work » and its three examples show without scrolling, as on openclaw.ai. One plain
+  sentence says what Browsie does; what it is made of (AI, own browser) comes further down.
 - « You left » tells one real run as one conversation, top to bottom, in a single column (`.left`): the request, the pages that add up, the answer. Never spread
   over the picture: nobody knows where to look. The wall goes on to the left of the film to make room, so the empty chair, the one who left, stays in sight.
   Its figures are those of « Two real errands » in the README.
@@ -21,8 +23,8 @@
 - The film of fifty pages exists twice, `assets/swarm-day.*` and `assets/swarm-night.*`: the app in its light and in its dark theme. The page shows
   the one of its own theme (`dress` in `site.js`). A new take gets new names: browsers keep the old file for a week.
 - `assets/night.*`, `assets/away.*`, `hills*.webp`, `loaf.webp` and `mats.webp` were made for this page with local models. The furniture comes from
-  the made-up shop. `share.jpg` is the first screen without its buttons: make it again when the first screen changes. `pictures/make.py`
-  draws the top of the README (day and night) and `docs/assets/social.png` from the same styles: run it then too.
+  the made-up shop. `share.jpg` is the first screen without its buttons. When the first screen changes, write its words in `pictures/cover.html`
+  and run `pictures/make.py`: it draws `share.jpg`, the top of the README (day and night) and `docs/assets/social.png` from the same styles.
 
 ## The AI included
 

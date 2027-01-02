@@ -7,11 +7,11 @@ html { background:transparent; } body { min-height:0; background:transparent; }
 .cover { position:relative; width:100vw; height:100vh; overflow:hidden; border-radius:var(--round,0); background:var(--bg); text-align:center; }
 .cover h1 { padding-top:var(--top); font-size:var(--h1); }
 .cover .lead { max-width:none; margin-top:calc(var(--h1) * .26); font-size:var(--p); line-height:1.42; }
-.cover .land { position:absolute; left:0; right:0; bottom:0; height:calc(100vw * .205); background:url("../public/assets/hills.webp") 50% 100%/100% 100% no-repeat; }
+.cover .land { border-radius:0; position:absolute; left:0; right:0; bottom:0; height:calc(100vw * .205); background:url("../public/assets/hills.webp") 50% 100%/100% 100% no-repeat; }
 [data-theme="dark"] .land { background-image:url("../public/assets/hills-night.webp"); }
 .cover .mascot { left:46.2%; top:48%; } .orb ellipse { animation:none; }
 </style>
 <div class="cover"><h1>Browsie does the work.<br><span class="you">You approve.</span></h1>
-<p class="lead">The open source app that gives your AI its own browser, signed in to your accounts.<br>By default, it asks before it posts, sends or buys.</p>
+<p class="lead">Say it once. Browsie does it on the real sites, signed in as you.<br>By default, it asks before it posts, sends or buys.</p>
 <div class="land"><div class="mascot"><span class="orb"><i><svg viewBox="0 0 48 48"><g><ellipse cx="15" cy="21" rx="3.4" ry="5.6"/><ellipse cx="33" cy="21" rx="3.4" ry="5.6"/></g></svg></i></span></div></div></div>
 <script>for (const [k, v] of new URLSearchParams(location.search)) k === "theme" ? document.documentElement.dataset.theme = v : document.documentElement.style.setProperty("--" + k, v);</script>
