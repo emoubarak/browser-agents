@@ -13,6 +13,7 @@
 - The demo has three scenes, written in HTML so that they stay readable: selling a desk and finding a deal replay two filmed runs on Loopmarket,
   a made-up shop; the two accounts are an illustration. Each scene opens as the app does: the box alone, the request is written
   (`composer` in `site.js`), then the screen comes in and the answer arrives part by part. Labels of the cards are those of the app: change one with the other.
+- `browsie.dev/install.sh` and `/install.ps1` lead to the two installers of `main` (`public/_redirects`): a command short enough for one line.
 - Figures and comparisons come from the README. Change them there first, then here.
 - The film of fifty pages exists twice, `assets/swarm-day.*` and `assets/swarm-night.*`: the app in its light and in its dark theme. The page shows
   the one of its own theme (`dress` in `site.js`). A new take gets new names: browsers keep the old file for a week.
@@ -22,7 +23,7 @@
 
 ## The AI included
 
-`terms.html` is the contract of the paid AI, `legal.html#ai-included` what happens to the data, and the home page says it twice: under « Pick its AI »
+`terms.html` is the contract of the paid AI, `legal.html#ai-included` what happens to the data, and the home page says it twice: under « With Browsie’s AI »
 and in « Is it really free? ». Its price, its number of tasks and its privacy are also in the app, the README and the docs: change them together.
 
 ## The pages by job
