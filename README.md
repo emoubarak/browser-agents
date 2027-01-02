@@ -153,6 +153,8 @@ It keeps a human pace: 6 to 11 seconds between two pages of a site from one addr
 
 A read includes the text of folded sections (closed "details" and accordions), without clicking them.
 
+A page kept for the next step has the browser's own size again, and a click also finds a button that a sideways-scrolling table draws only once scrolled to.
+
 By default, each task runs in a throwaway copy of the browser, in its own container. Only sign-ins go back to the original: the ones you did by hand, and the ones a site renewed along the way.
 
 ## Use

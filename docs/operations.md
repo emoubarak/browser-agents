@@ -561,7 +561,7 @@ only, never for accounts.
   those providers only.
 - **Preparing a post or a message for the human's click** (the browsie skill, rule 4): `admin jev N URL "goal" --keep`
   leaves the step's page open in front (a step's page closes at its end otherwise; `admin jev N - "goal"` goes on in that
-  kept page with no navigation, an error if none is kept); `admin type N "text"` types the
+  kept page with no navigation, an error if none is kept); the kept page has the browser's own size again, not jev's; `admin type N "text"` types the
   exact text into its field over CDP (no model: jev clicks in a loop on a rich editor); `admin image N "prompt"`
   generates an image through OpenRouter with this machine's key (default `openai/gpt-image-2.6-sunburst`, quality
   low: 0.006 $, 16 s measured on 2.5, same per-token price for 2.6 checked 18/11/2026; `--model`, `--quality`; never in the terminal) into the task's files and `/files`; `admin upload N post.png [--click "Media"]` puts it into

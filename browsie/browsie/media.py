@@ -459,6 +459,52 @@ def _not_found(label: str, near: str | None) -> "MediaError":
                       "`admin page N`, then --css 'selector' [--near \"text of its row\"] for that control)")
 
 
+# A table that scrolls sideways may draw a cell only once it is in view (a virtualized grid): the button at the end of a
+# row is then not in the page to be found (#57). `step` K shows the K-th screenful of every such box (true while one had
+# more to show); null puts each back where it was.
+_SIDEWAYS = """((step) => { const T = 'table, [role=table], [role=grid], [role=treegrid]'; let moved = false;
+  const walk = (root) => root.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot);
+  const max = e.scrollWidth - e.clientWidth, style = max > 1 && getComputedStyle(e);
+  if (!style || !(e === document.scrollingElement || /auto|scroll/.test(style.overflowX)) ||
+  !(e.closest(T) || e.querySelector(T))) return; const side = style.direction === 'rtl' ? -1 : 1;
+  const go = (left) => e.scrollTo({left, behavior: 'instant'});
+  if (step === null) { if (e.__browsieLeft !== undefined) go(e.__browsieLeft); delete e.__browsieLeft; return; }
+  if (e.__browsieLeft === undefined) e.__browsieLeft = e.scrollLeft; const stride = Math.max(e.clientWidth * .8, 1);
+  if (step === 0 || (step - 1) * stride < max) { go(side * Math.min(step * stride, max)); moved = true; } });
+  walk(document); return moved; })"""
+SIDEWAYS_STEPS = 20
+
+
+def _look_sideways(c, find) -> "str | None":
+    """The objectId `find()` gives; when the page holds no such control, looked for again as its sideways tables are
+    scrolled across (#57). Nothing found: they go back where they were."""
+    def show(step):
+        return (c.call("Runtime.evaluate", expression=f"{_SIDEWAYS}({json.dumps(step)})", returnByValue=True)
+                .get("result") or {}).get("value")
+    oid = find()
+    if oid:
+        return oid
+    for step in range(SIDEWAYS_STEPS):
+        if show(step) is not True:
+            break
+        time.sleep(SETTLE_S)
+        oid = find()
+        if oid:
+            return oid
+    show(None)
+    return None
+
+
+def _labelled(c, label: str, near: str | None = None, nth: int | None = None, strict: bool = True) -> "str | None":
+    """The control labelled `label` (with `near`: the one in the row holding that text), sideways tables included."""
+    def find():
+        if near:
+            expr = f"{_NEAR}({json.dumps(label)}, {json.dumps(near)})"
+            return (c.call("Runtime.evaluate", expression=expr).get("result") or {}).get("objectId")
+        return _control_oid(c, label, nth, strict)
+    return _look_sideways(c, find)
+
+
 def _control_oid(c, label: str, nth: int | None = None, strict: bool = True) -> "str | None":
     """The objectId of the control labelled `label` (#15): `nth` picks the Nth in page order; several candidates and no
     `nth`: nothing chosen, the command says how many there are and how to aim (`--near`, `--nth`). `strict: False` (the
@@ -487,11 +533,7 @@ def _press(c, label: str, near: str | None = None, nth: int | None = None) -> No
     label is a final click, else click it as a user."""
     if is_final(label):
         raise MediaError(f"« {label} » est le clic final de l'utilisateur : passe la tâche en a_valider")
-    if near:
-        expr = f"{_NEAR}({json.dumps(label)}, {json.dumps(near)})"
-        oid = (c.call("Runtime.evaluate", expression=expr).get("result") or {}).get("objectId")
-    else:
-        oid = _control_oid(c, label, nth)
+    oid = _labelled(c, label, near, nth)
     if not oid:
         raise _not_found(label, near)
     words = (c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_WORDS, returnByValue=True)
@@ -902,10 +944,12 @@ def _css_target(c, selector: str, near: str | None, final: bool, nth: int | None
     """The centre of the control a CSS selector finds (`near`: the one beside that text), checked: a valid selector,
     a visible control, nothing covering it, and, unless the user asked for this final click (`final`), words that say
     no final action. A control with no words at all is taken as final: it is what --css is for (TikTok's reply arrow)."""
-    res = c.call("Runtime.evaluate", expression=f"{_CSS_NEAR}({json.dumps(selector)}, {json.dumps(near)}, {json.dumps(nth)})")
-    if res.get("exceptionDetails") or (res.get("result") or {}).get("subtype") == "error":
-        raise MediaError(f"invalid CSS selector: “{selector}”")
-    oid = (res.get("result") or {}).get("objectId")
+    def find():
+        res = c.call("Runtime.evaluate", expression=f"{_CSS_NEAR}({json.dumps(selector)}, {json.dumps(near)}, {json.dumps(nth)})")
+        if res.get("exceptionDetails") or (res.get("result") or {}).get("subtype") == "error":
+            raise MediaError(f"invalid CSS selector: “{selector}”")
+        return (res.get("result") or {}).get("objectId")
+    oid = _look_sideways(c, find)
 
     def check_final(oid):
         words = (c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_WORDS, returnByValue=True)
@@ -963,11 +1007,7 @@ def click(port: int, target: str, label: str, shot: Path | None = None, near: st
         if css:   # a CSS selector, not a label: checked by _css_target, then a real mouse click at its centre
             _mouse_at(c, *_css_target(c, label, near, final, nth))
         elif final:
-            if near:
-                expr = f"{_NEAR}({json.dumps(label)}, {json.dumps(near)})"
-                oid = (c.call("Runtime.evaluate", expression=expr).get("result") or {}).get("objectId")
-            else:
-                oid = _control_oid(c, label, nth, strict=False)
+            oid = _labelled(c, label, near, nth, strict=False)
             if not oid:
                 raise _not_found(label, near)
             _mouse_click(c, oid, f"“{label}”")
