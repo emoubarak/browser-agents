@@ -13,8 +13,9 @@
 - The demo has three scenes, written in HTML so that they stay readable: selling a desk and finding a deal replay two filmed runs on Loopmarket,
   a made-up shop; the two accounts are an illustration. Each scene opens as the app does: the box alone, the request is written
   (`composer` in `site.js`), then the screen comes in and the answer arrives part by part. Labels of the cards are those of the app: change one with the other.
-- « You left » tells one real run inside its film (`.left`): the request on the wall, the pages that add up over the ball, the answer in the window. The
-  empty chair stays in sight, it is the one who left. Its figures are those of « Two real errands » in the README.
+- « You left » tells one real run as one conversation, top to bottom, in a single column (`.left`): the request, the pages that add up, the answer. Never spread
+  over the picture: nobody knows where to look. The wall goes on to the left of the film to make room, so the empty chair, the one who left, stays in sight.
+  Its figures are those of « Two real errands » in the README.
 - `browsie.dev/install.sh` and `/install.ps1` lead to the two installers of `main` (`public/_redirects`): a command short enough for one line.
 - Figures and comparisons come from the README. Change them there first, then here.
 - The film of fifty pages exists twice, `assets/swarm-day.*` and `assets/swarm-night.*`: the app in its light and in its dark theme. The page shows

@@ -446,21 +446,19 @@ mark { padding:1px 5px; margin-inline:-2px; border-radius:6px; background:var(--
 [data-scene="acc"] .acts { justify-content:space-between; margin:0; } [data-scene="acc"] .acts .btn { min-height:36px; flex:none; }
 [data-scene="acc"] .card[hidden] { display:flex !important; visibility:hidden; }   /* its room is kept: nothing below jumps when it comes */
 [data-scene="acc"] .state:not(.good) { display:none; }   /* « Waiting for you » says it once, above */
-/* the evening of the first page tells it in the picture: what you asked on the wall, the ball that reads, the answer in the window. The empty chair stays in sight */
-.left .film::after { inset:0 30% 30% 0; background:radial-gradient(farthest-side at 0 0,var(--dusk) 45%,transparent); /* slop-ok: a shade under the title, the film stays whole */ }
-.left .in { inset:0; display:block; width:auto; padding:0; }
-.left .said { position:absolute; left:5%; top:8%; width:40%; }
-.left .in .ask { width:fit-content; max-width:340px; margin-top:20px; padding:10px 15px; border-radius:18px 18px 18px 5px; background:var(--raise); color:var(--ink); line-height:1.4; }
-.left .read { position:absolute; left:51.2%; top:50%; translate:-50% 0; display:flex; align-items:center; gap:9px; padding:8px 15px 8px 9px; border-radius:99px; background:var(--card); color:var(--ink-2); font-size:var(--t2); white-space:nowrap; font-variant-numeric:tabular-nums; }
-.left .read b { font-weight:600; color:var(--ink); } .left .read > span:last-child { min-width:12.9em; }
-.left .back { position:absolute; right:3%; top:5%; width:min(37%,380px); padding:18px 20px; border-radius:var(--r2); background:var(--card); font-size:var(--t2); }
-.left .back h3 { font-size:var(--t3); line-height:1.35; } .left .back h3 + p { margin-top:8px; }
-.left .back dl { display:flex; gap:28px; margin-top:6px; } .left .back dl div { display:flex; flex-direction:column-reverse; } .left .back dd { font-size:clamp(22px,2.2vw,28px); line-height:1.2; letter-spacing:-.03em; font-weight:600; color:var(--ink); white-space:nowrap; } .left .back dt { font-size:var(--t1); }
-.left .in .small { display:block; margin-top:12px !important; }
+/* the evening of the first page is one conversation, read from top to bottom: what you asked, the pages it reads, the answer. The dark wall goes on to the left
+   of the film to make room for it: the film stays whole, and nothing covers the empty chair */
+.left .film { width:100%; } .left .film video { width:76%; margin-left:auto; -webkit-mask-image:linear-gradient(90deg,transparent,var(--dusk) 24%); mask-image:linear-gradient(90deg,transparent,var(--dusk) 24%); /* slop-ok: the film melts into its own wall */ } .left .film::after { display:none; }
+.left .in { left:44px; width:352px; padding:0; }
+.left .in .ask { width:fit-content; margin-top:20px; padding:10px 15px; border-radius:18px 18px 18px 5px; background:var(--raise); color:var(--ink); line-height:1.4; }
+.left .in .read { display:flex; align-items:center; gap:9px; margin-top:18px; color:var(--ink-2); font-size:var(--t2); white-space:nowrap; font-variant-numeric:tabular-nums; } .left .read b { font-weight:600; color:var(--ink); }
+.left .back { margin-top:10px; padding:16px 18px; border-radius:var(--r2); background:var(--card); box-shadow:inset 0 0 0 1px var(--line-2); font-size:var(--t2); }
+.left .back h3 { font-size:var(--t3); line-height:1.35; } .left .back h3 + p { margin-top:6px; }
+.left .back dl { display:flex; gap:28px; margin-top:4px; } .left .back dl div { display:flex; flex-direction:column-reverse; } .left .back dd { font-size:26px; line-height:1.2; letter-spacing:-.03em; font-weight:600; color:var(--ink); white-space:nowrap; } .left .back dt { font-size:var(--t1); }
+.left .in .small { display:block; margin-top:10px !important; }
 @media (prefers-reduced-motion:no-preference) {
   .left .ask,.left .read,.left .back { transition:opacity 520ms var(--ease),transform 520ms var(--ease); }
   .left [data-step="0"] :is(.ask,.read,.back),.left [data-step="1"] :is(.read,.back),.left [data-step="2"] .back { opacity:0; transform:translateY(14px) scale(.97); }
 }
-@media (max-width:760px) {
-  .left .in { display:grid; gap:14px; padding:28px 18px 40px; } .left :is(.said,.read,.back) { position:static; width:auto; translate:none; } .left .read { width:fit-content; } .left .in .ask { margin-top:18px; }
-}
+@media (min-width:761px) and (max-width:1100px) { .left .film video { width:calc(100% + 2px); -webkit-mask-image:none; mask-image:none; } .left .film::after { display:block; } .left .in { left:32px; width:320px; } }
+@media (max-width:760px) { .left .film video { width:calc(100% + 2px); -webkit-mask-image:none; mask-image:none; } .left .in { width:auto; padding:28px 18px 40px; } }
