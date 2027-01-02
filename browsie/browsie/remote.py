@@ -43,6 +43,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -546,6 +547,45 @@ class Session:
             return []
         return [x["targetId"] for x in infos if x.get("type") == "page" and x.get("openerId") == self.target]
 
+    flat = False   # a frame of another site is on the page: laid out at density 1, only the picture is enlarged (look_at_frames)
+    own = False    # Cloudflare checks this browser: it keeps the identity it has (no phone User-Agent, no touch)
+    CHECKS = ("challenges.cloudflare.com",)   # the frames in which a site checks the browser itself
+
+    def frames(self) -> list[str]:
+        """The hosts of the other sites' frames on the page (each in a process of its own, closed shadow roots included: Turnstile's)."""
+        try:
+            infos = self.cdp.call("Target.getTargets").get("targetInfos") or []
+        except TimeoutError:
+            raise
+        except OSError:
+            return []
+        return [urllib.parse.urlsplit(x.get("url") or "").hostname or "" for x in infos if x.get("type") == "iframe" and x.get("parentId") == self.target]
+
+    def look_at_frames(self) -> bool:
+        """Sets `flat` and `own` from the frames on the page; True when one of them has just come on.
+        flat: Chrome gives a frame of another site its size in real pixels, not in CSS ones: at density 2, Turnstile's 300 x 65 was
+        laid out at 150 x 33, its box cut and out of reach (LWS on a phone, 2027-01-02; measured on Chrome 159). Kept until another document.
+        own: the page said Android while Cloudflare's frame said Linux, and the pass is tied to the browser that got it: won as a phone, it
+        is worth nothing to the agent that takes the tab back. Kept to the end of the take-over, for the same reason."""
+        hosts = self.frames()
+        new = (bool(hosts) and not self.flat, any(h in self.CHECKS for h in hosts) and not self.own)
+        self.flat, self.own = self.flat or new[0], self.own or new[1]
+        return any(new)
+
+    def density(self, scale: float) -> float:
+        return 1.0 if self.flat else scale
+
+    def reapply(self) -> None:
+        """The same layout with the density and the browser look_at_frames() chose: the width does not change, a captcha does not start over."""
+        w, h, scale = self.size
+        if self.desktop:
+            phone.desktop_size(self.cdp, w, h, self.density(scale), hide_bars=self.hidden)
+            return
+        if self.own and self.touch:
+            phone.plain(self.cdp)
+            self.touch = False
+        phone.apply(self.cdp, w, h, self.density(scale))
+
     shown = None  # the document (performance.timeOrigin) in the last picture sent
     acted = 0.0   # when a click or a key last went to the page: it may be changing (QUICK_S)
     STALE = re.compile(r"Cannot find context|script error|No frame|navigated|Target closed", re.I)
@@ -597,6 +637,9 @@ class Session:
         c, again = self.cdp, time.time() - LOST.pop(self.tid, 0) < SLOW_S   # one retry only: a later frame starts at SHOT_S
         c.sock.settimeout(c._timeout if again else QUICK_S if time.time() - self.acted < SHOT_S else SHOT_S)
         try:
+            if self.flat and self.size and self.size[2] > 1:   # the density the page does not have is given to its picture
+                at = c.call("Page.getLayoutMetrics").get("cssVisualViewport") or {}   # a clip is placed in the document: where the screen is in it
+                how["clip"] = {"x": at.get("pageX", 0), "y": at.get("pageY", 0), "width": self.size[0], "height": self.size[1], "scale": self.size[2]}
             data = c.call("Page.captureScreenshot", format="jpeg", optimizeForSpeed=True, **how)["data"]
             c.sock.settimeout(c._timeout)
             return data
@@ -659,6 +702,7 @@ class Session:
         if base != self.base and not (self.drag and self.base):   # the first frame, or the screen changed (rotation, window, keyboard)
             first, same_width = self.base is None, bool(self.base) and self.base[0] == base[0]
             self.base = base
+            self.look_at_frames()
             self.layout(first, same_width)
             if first:
                 self.escape_open_list()
@@ -689,7 +733,7 @@ class Session:
         width the page has stays, never narrowed and widened again (a slider starts over when its page is resized)."""
         w, h, dpr = self.base
         if first and self.view == "phone":
-            phone.apply(self.cdp, w, h, dpr)
+            phone.apply(self.cdp, w, h, self.density(dpr))
             self.size, self.wide = (w, h, dpr), w
             self.widest = max(self.widest, w)
             self.decide(self.measure())
@@ -714,9 +758,9 @@ class Session:
                 desktop = True
                 if m.get("resp"):   # a phone page with something past its edge? its cut stays the same at any width
                     over = phone.overflow(m)
-                    phone.apply(self.cdp, w + over, round(h * (w + over) / w), dpr)
+                    phone.apply(self.cdp, w + over, round(h * (w + over) / w), self.density(dpr))
                     wider = self.measure()
-                    phone.apply(self.cdp, w, h, dpr)
+                    phone.apply(self.cdp, w, h, self.density(dpr))
                     if wider and phone.overflow(wider) >= over:
                         desktop, self.rest = False, over
         if desktop:
@@ -726,11 +770,13 @@ class Session:
             return
         self.desktop = False
         try:
-            if stealth_enabled():
+            if self.own:
+                pass
+            elif stealth_enabled():
                 phone.identity(self.cdp, phone.ua_profile(self.cdp, self.port))
             else:
                 phone.touch(self.cdp)   # touch input only: no spoofed phone identity when stealth is off
-            self.touch = True
+            self.touch = not self.own
             self.doc0 = (m or {}).get("t0") or self.ctl("doc()")
         except Exception as exc:   # the size alone, as before: a take-over never fails on the User-Agent
             print(f"take-over: mobile browser not applied: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
@@ -739,7 +785,7 @@ class Session:
                 phone.clear(self.cdp)
             except Exception:
                 pass
-            phone.apply(self.cdp, w, h, dpr)
+            phone.apply(self.cdp, w, h, self.density(dpr))
         self.size, self.wide = (w, h, dpr), w
         self.t0, self.href, self.checked = (m or {}).get("t0"), (m or {}).get("href", ""), time.monotonic()
 
@@ -751,9 +797,9 @@ class Session:
         if self.desktop:
             self.hidden = self.view == "phone" or width > w
             mark_bars(self.tid, self.hidden)
-            phone.desktop_size(self.cdp, width, height, scale, hide_bars=self.hidden)
+            phone.desktop_size(self.cdp, width, height, self.density(scale), hide_bars=self.hidden)
         else:
-            phone.apply(self.cdp, width, height, scale)
+            phone.apply(self.cdp, width, height, self.density(scale))
         if (width, height, scale) != self.size:
             self.gen += 1
         self.size, self.wide = (width, height, scale), width
@@ -796,6 +842,11 @@ class Session:
         self.checked = time.monotonic()
         if not m:
             return
+        if m.get("t0") != self.t0 and self.flat and not self.frames():   # another page, without such a frame: its own density again
+            self.flat = False
+            self.reapply()
+        elif self.look_at_frames():
+            self.reapply()
         if self.view == "phone" and not self.decided:
             self.decided = True
             if not phone.fits(m):
