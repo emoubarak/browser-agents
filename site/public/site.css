@@ -393,3 +393,28 @@ mark { padding:1px 5px; margin-inline:-2px; border-radius:6px; background:var(--
 .paper li { display:grid; grid-template-columns:1fr 20px 1.1fr; gap:18px; align-items:center; padding:15px 28px; border-top:1px solid var(--line); color:var(--ink-2); } .paper li:first-child { border:0; } .paper li .i { width:18px; height:18px; color:var(--ink-3); } .paper b { display:block; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; } .paper small { display:block; font-size:var(--t2); color:var(--ink-3); }
 @media (max-width:760px) { .shelf { grid-template-columns:1fr; gap:14px; } .shelf img { aspect-ratio:16/10; } .paper { grid-template-columns:1fr; } .paper li { padding:13px 18px; gap:12px; } }
 .sum2.flat div:last-child { border-top:1px solid var(--line); font-size:inherit; font-weight:400; color:inherit; } .sum2.flat dd { font-weight:600; color:var(--ink); text-align:right; }
+
+/* the demo: nothing pops up. What was sent settles, then Browsie, then its card; each new card arrives the same way */
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes arrive { from { opacity:0; transform:translateY(14px) scale(.97); } }
+  .js .stage:not([data-step="compose"]) .who { animation:arrive 480ms var(--ease) 380ms both; }
+  .js .stage:not([data-step="compose"]) .card:not([hidden]) { animation:arrive 520ms var(--ease) 700ms both; }
+  .js .stage:is([data-step="wait"],[data-step="sure"],[data-step="live"],[data-step="no"],[data-step="done"]) .card:not([hidden]) { animation-delay:0ms; }
+}
+
+/* as in the app: first only the box, across the whole width; on send it goes to its column and the screen comes in */
+.stage[data-scene="sell"] { container-type:inline-size; }
+[data-scene="sell"] .talk { position:relative; z-index:1; }
+.js [data-scene="sell"][data-step="compose"] .talk { translate:calc(50cqw - 50%) 0; }
+.js [data-scene="sell"][data-step="compose"] .mine { align-self:center; flex:none; width:min(560px,100cqw - 40px); translate:0 calc(var(--tall) / 2 - 90px); }
+.js [data-scene="sell"][data-step="compose"] .mine::before { content:"What should Browsie do?"; justify-self:center; position:absolute; bottom:calc(100% + 18px); left:0; right:0; text-align:center; font-size:var(--t4); font-weight:600; color:var(--ink); }
+.js [data-scene="sell"][data-step="compose"] .view { translate:100% 0; opacity:0; }
+@media (prefers-reduced-motion:no-preference) {
+  [data-scene="sell"]:not([data-step="compose"]) :is(.talk,.mine) { transition:translate 650ms var(--ease); }
+  [data-scene="sell"]:not([data-step="compose"]) .view { transition:translate 700ms var(--ease) 150ms,opacity 500ms var(--ease) 150ms; }
+}
+@media (max-width:760px) {
+  .js [data-scene="sell"][data-step="compose"] .talk { translate:none; }
+  .js [data-scene="sell"][data-step="compose"] .mine { align-self:stretch; width:auto; translate:0 190px; }
+  .js [data-scene="sell"][data-step="compose"] .view { translate:0 40px; }
+}
