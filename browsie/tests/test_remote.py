@@ -2098,7 +2098,7 @@ def test_a_point_on_the_picture_of_a_page_that_went_is_refused(page):
         fake.ctl["fields()"] = json.dumps({"f": [], "pg": 7, "d": now})
         with urllib.request.urlopen(base + "/shot?w=390&h=700&dpr=2&f=1", timeout=5) as r:
             return json.loads(r.headers["X-Fields"])["d"]
-    assert [told(500.5), told(1000.5), told(1000.5)] == [500.5, 500.5, 1000.5]   # changed under the capture: not yet sure what it shows
+    assert [told(500.5), told(1000.5), told(1000.5)] == [500.5, 1000.5, 1000.5]   # changed under the capture: photographed again, so it shows the new one
     assert call(base + "/tap", {"x": 0.5, "y": 0.5, "d": 1000.5})[0] == 200
     fake.ctl["doc()"] = "2000.5"
     fake.calls.clear()
@@ -2159,3 +2159,26 @@ def test_a_tab_the_page_opens_is_followed_and_left_again(page, tmpdb, tmp_path, 
     assert tab() is None and remote.SESSIONS[tid].target == "T1"
     assert json.loads(call(base + "/prevtab", {})[1]) == {"ok": False}   # the first page is never closed
     remote.FOLLOW.clear()
+
+
+@pytest.mark.parametrize("status", ["login", "a_valider"])
+def test_the_first_picture_of_a_new_page_can_be_tapped(page, tmpdb, status):
+    """OVH, 2027-01-02: after a click that changed the page, the first picture of the new one still carried the old document, so a tap
+    on it was refused (« The page changed »), twice in a row. It is photographed again and carries the new one; an old one is still refused."""
+    tid, base, fake = page
+    tmpdb.execute("update tasks set status=? where id=?", (status, tid))
+    tmpdb.commit()
+    doc = {"now": 1}
+    fake.ctl = {"fields()": lambda e: json.dumps({"f": [], "a": None, "w": 390, "h": 700, "z": 1, "cap": False, "caps": [], "d": doc["now"]}),
+                "doc()": lambda e: json.dumps(doc["now"])}
+
+    def shot():
+        with urllib.request.urlopen(base + "/shot?w=390&h=700&dpr=2&f=1", timeout=5) as r:
+            return json.loads(r.headers["X-Fields"])["d"]
+    assert shot() == 1
+    doc["now"] = 2
+    assert call(base + "/tap", {"x": 0.5, "y": 0.5, "d": 1})[0] == 503
+    before = sum(m == "Page.captureScreenshot" for m, _ in fake.calls)
+    assert shot() == 2 and sum(m == "Page.captureScreenshot" for m, _ in fake.calls) == before + 2
+    assert call(base + "/tap", {"x": 0.5, "y": 0.5, "d": 2})[0] == 200
+    assert shot() == 2 and sum(m == "Page.captureScreenshot" for m, _ in fake.calls) == before + 3   # one picture when nothing changed

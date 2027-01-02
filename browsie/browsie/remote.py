@@ -649,6 +649,17 @@ class Session:
             c.close()
             raise Wedged("the page changed while it was being photographed") from exc
 
+    def picture(self) -> tuple[str, tuple | None]:
+        """The frame for the take-over page, and the part of it that is the page (page_area, a draft only)."""
+        sharp = self.captcha or self.drag   # a captcha's text is drawn to be hard to read: no compression noise on top
+        # a page shown scaled down (a desktop page on a phone) has smaller letters: less compression on them
+        data = self.capture(quality=90 if sharp else 75 if self.keep or self.view == "pc" or self.desktop else 62)
+        if not self.keep:
+            return data, None
+        seen = jpeg_size(base64.b64decode(data))   # a draft's page may be laid out smaller than its window (a jev step's 1120 x 780) while
+        self.size = (*seen, 1.0) if seen else self.size   # the capture is the whole window: a point of it is the window's
+        return data, page_area(inner_size(self.cdp), seen)   # a point stays the window's: the page shows the picture cropped
+
     def escape_open_list(self) -> None:
         """Close the native list or picker that the focused control has open (the widget Chrome draws outside the page, which nobody could
         see: the user's touch on task 874 left one, and it keeps the next touches for itself). Escape is sent ONLY while the control
@@ -1578,17 +1589,13 @@ class Handler(BaseHTTPRequestHandler):
                             raise Wedged("the page is reloading")
                         s.used = time.time()
                         s.fit(int(float(q.get("w", 390))), int(float(q.get("h", 700))), float(q.get("dpr", 2)))
-                        sharp = s.captcha or s.drag   # a captcha's text is drawn to be hard to read: no compression noise on top
-                        # a page shown scaled down (a desktop page on a phone) has smaller letters: less compression on them
-                        data = s.capture(quality=90 if sharp else 75 if s.keep or s.view == "pc" or s.desktop else 62)
-                        if s.keep:   # a draft's page may be laid out smaller than its window (a jev step's 1120 x 780) while the capture is
-                            seen = jpeg_size(base64.b64decode(data))   # the whole window: a point of it is the window's
-                            s.size = (*seen, 1.0) if seen else s.size
-                            area = page_area(inner_size(s.cdp), seen)   # a point stays the window's: the page shows the picture cropped
+                        data, area = s.picture()
                         fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
                         if fields is not None:
                             now = fields.get("d")   # read after the picture: if the page has just changed, the picture may be the old one's
-                            fields["d"], s.shown = s.shown or now, now   # (the next one tells; until then a click is refused)
+                            if s.shown and now != s.shown:   # taken again it is the new one's, and a tap on it is good (it was refused, and
+                                data, area = s.picture()     # refused again on OVH, 2027-01-02)
+                            s.shown = now
                             if s.keep:   # the page places the fields on the image: by the image's size, like a touch
                                 fields["w"], fields["h"] = s.size[:2]
                             s.captcha = bool(fields.get("cap"))

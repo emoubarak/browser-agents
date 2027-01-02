@@ -155,3 +155,23 @@ def test_cloudflare_sees_one_browser_and_the_tap(take, monkeypatch, late):
         s.cdp.call("Input.dispatchMouseEvent", type=kind, x=270, y=70, button="left", buttons=buttons, clickCount=1)
     time.sleep(0.2)
     assert inside("seen") == [["click", 250, True]]   # past the 150 px the frame was cut to
+
+
+def test_a_picture_taken_once_the_document_changed_is_not_the_old_page(take):
+    """What lets remote.py say the second picture is the new page's: Chrome may keep the old page's pixels until the new one paints."""
+    s, _ = take()
+    s.fit(448, 745, 2)
+    color = """(async () => { const im = new Image(); im.src = "data:image/jpeg;base64,%s"; await im.decode();
+      const k = new OffscreenCanvas(8, 8).getContext("2d"); k.drawImage(im, 0, 0, 8, 8); return [...k.getImageData(4, 4, 1, 1).data].slice(0, 3); })()"""
+    for turn in range(12):
+        s.cdp.call("Runtime.evaluate", expression="document.body.style.background = '#f00'")
+        assert phone.evaluate(s.cdp, color % s.capture(quality=80), await_promise=True)[1] < 60   # red
+        old = s.ctl("doc()")
+        s.cdp.call("Runtime.evaluate", expression=f"location.href = '/next{turn}'")
+        end = time.time() + 5
+        while s.ctl("doc()") in (None, old) and time.time() < end:
+            pass
+        assert s.ctl("doc()") not in (None, old)
+        data = s.capture(quality=80)
+        time.sleep(0.15)
+        assert phone.evaluate(s.cdp, color % data, await_promise=True)[1] > 200   # white: the new page, never the red one
