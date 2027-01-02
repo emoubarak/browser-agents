@@ -138,16 +138,34 @@
   // the person: adds the photos if any, writes the sentence, sends it
   function composer(stage) {
     var asked = $("[data-prompt]", stage), sentence = asked.textContent, photos = $$(".thumbs img", stage), hand = $(".hand", stage), send = $(".send", stage);
-    function point(el, x, y) { var a = hand.parentNode.getBoundingClientRect(), b = el.getBoundingClientRect(); hand.style.translate = (b.left - a.left + b.width * x) + "px " + (b.top - a.top + b.height * y) + "px"; }
+    var box = hand.parentNode, spot = null, away = [box, .8, 1, 0, 18];   // at rest under the box: never on the words
+    // the tip of the arrow on a spot of an element, where the layout puts it: a picture on its way or a pressed button does not count
+    function point(el, x, y, dx, dy, ms) {
+      spot = [el, x, y, dx, dy]; var l = el === box ? 0 : el.offsetLeft, t = el === box ? 0 : el.offsetTop;
+      hand.style.transitionDuration = (ms || 0) + "ms";
+      hand.style.translate = (l + el.offsetWidth * x + (dx || 0) - 5.4) + "px " + (t + el.offsetHeight * y + (dy || 0) - 3.3) + "px";   // 5.4, 3.3: the tip in its drawing
+      return wait(ms || 0);
+    }
+    function rest(ms) { return point(away[0], away[1], away[2], away[3], away[4], ms); }
+    // the box grows with the sentence: the hand stays on what it was doing
+    new ResizeObserver(function () { if (spot && box.offsetWidth && stage.dataset.step === "compose") point(spot[0], spot[1], spot[2], spot[3], spot[4], 0); }).observe(box);
+    // a photo comes from under the box, held by the hand
+    function carry(p) {
+      var x = box.offsetWidth * away[1] - p.offsetLeft - p.offsetWidth / 2, y = box.offsetHeight + away[4] - p.offsetTop - p.offsetHeight / 2;
+      p.style.transition = "none"; p.style.transform = "translate(" + x + "px," + y + "px) scale(.8)"; p.offsetWidth; p.style.transition = ""; p.style.transform = "";
+      p.classList.add("in"); return point(p, .5, .5, 0, 0, 520);
+    }
     return {
-      blank: function () { asked.textContent = ""; photos.forEach(function (p) { p.classList.remove("in"); }); point(send, 0, 1.2); },
+      blank: function () { asked.textContent = ""; photos.forEach(function (p) { p.classList.remove("in"); }); rest(0); },
       full: function () { asked.textContent = sentence; },
       write: async function (alive) {
         await wait(500);
-        for (var i = 0; i < photos.length; i++) { await onScreen(stage); if (!alive()) return; point(photos[i], .5, .5); await wait(380); if (!alive()) return; photos[i].classList.add("in"); await wait(200); }
-        point(send, -.6, 1.3); await wait(300);   // out of the way of the words
+        for (var i = 0; i < photos.length; i++) {
+          await onScreen(stage); if (!alive()) return; await carry(photos[i]); if (!alive()) return;
+          await wait(120); if (!alive()) return; await rest(i < photos.length - 1 ? 300 : 420); if (!alive()) return;
+        }
         for (var n = 1; n <= sentence.length && alive(); n++) { await onScreen(stage); asked.textContent = sentence.slice(0, n); await wait(30); }
-        if (!alive()) return; point(send, .5, .5); await wait(520); if (!alive()) return; send.classList.add("down"); await wait(220); send.classList.remove("down");
+        if (!alive()) return; await point(send, .55, .6, 0, 0, 480); await wait(80); if (!alive()) return; send.classList.add("down"); await wait(220); send.classList.remove("down");
       }
     };
   }
