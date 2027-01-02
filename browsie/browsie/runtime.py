@@ -405,11 +405,60 @@ def worker_mem_limit() -> str:
 
 # ---- the browser's timezone is the one of the IP it leaves through (#53) ---------------------------------------------
 # A zone that does not match the exit IP is a classic proxy or VPN tell: the machine's line was four hours ahead of Paris
-# while every worker said Europe/Paris. A worker on the residential proxy leaves from a French IP (Europe/Paris, PROXY_TZ
-# to change); every other one from this machine's line: the zone of that IP, looked up once and kept in SHARED (one IP
-# for every instance of the machine), or WORKER_TZ when it is set. Fixed once decided: a profile keeps its zone for its
-# whole life, a later change of the IP's geolocation only makes `admin doctor` say so.
+# while every worker said Europe/Paris. A worker on the proxy leaves from the country picked in Undercover (COUNTRY_TZ,
+# PROXY_TZ to change; Europe/Paris with no country); every other one from this machine's line: the zone of that IP, looked up
+# once and kept in SHARED (one IP for every instance of the machine), or WORKER_TZ when it is set. Fixed once decided: a
+# profile keeps its zone for its whole life, a later change of the IP's geolocation only makes `admin doctor` say so.
 DEFAULT_TZ = "Europe/Paris"
+# The zone of the country a proxied browser opens pages from (Undercover writes it in PROXY_PARAMS, __cr.us): the main zone
+# of each country in the page's list (ui.js COUNTRIES). No country picked: DEFAULT_TZ. The test checks the list is covered.
+COUNTRY_TZ = {
+    "AD": "Europe/Andorra", "AE": "Asia/Dubai", "AF": "Asia/Kabul", "AG": "America/Antigua", "AI": "America/Anguilla",
+    "AL": "Europe/Tirane", "AM": "Asia/Yerevan", "AO": "Africa/Luanda", "AR": "America/Argentina/Buenos_Aires", "AS": "Pacific/Pago_Pago",
+    "AT": "Europe/Vienna", "AU": "Australia/Sydney", "AW": "America/Aruba", "AZ": "Asia/Baku", "BA": "Europe/Sarajevo",
+    "BB": "America/Barbados", "BD": "Asia/Dhaka", "BE": "Europe/Brussels", "BF": "Africa/Ouagadougou", "BG": "Europe/Sofia",
+    "BH": "Asia/Bahrain", "BI": "Africa/Bujumbura", "BJ": "Africa/Porto-Novo", "BM": "Atlantic/Bermuda", "BN": "Asia/Brunei",
+    "BO": "America/La_Paz", "BR": "America/Sao_Paulo", "BS": "America/Nassau", "BT": "Asia/Thimphu", "BW": "Africa/Gaborone",
+    "BY": "Europe/Minsk", "BZ": "America/Belize", "CA": "America/Toronto", "CD": "Africa/Kinshasa", "CF": "Africa/Bangui",
+    "CG": "Africa/Brazzaville", "CH": "Europe/Zurich", "CI": "Africa/Abidjan", "CL": "America/Santiago", "CM": "Africa/Douala",
+    "CN": "Asia/Shanghai", "CO": "America/Bogota", "CR": "America/Costa_Rica", "CU": "America/Havana", "CV": "Atlantic/Cape_Verde",
+    "CW": "America/Curacao", "CY": "Asia/Nicosia", "CZ": "Europe/Prague", "DE": "Europe/Berlin", "DJ": "Africa/Djibouti",
+    "DK": "Europe/Copenhagen", "DM": "America/Dominica", "DO": "America/Santo_Domingo", "DZ": "Africa/Algiers", "EC": "America/Guayaquil",
+    "EE": "Europe/Tallinn", "EG": "Africa/Cairo", "ER": "Africa/Asmara", "ES": "Europe/Madrid", "ET": "Africa/Addis_Ababa",
+    "FI": "Europe/Helsinki", "FJ": "Pacific/Fiji", "FM": "Pacific/Pohnpei", "FO": "Atlantic/Faroe", "FR": "Europe/Paris",
+    "GA": "Africa/Libreville", "GB": "Europe/London", "GD": "America/Grenada", "GE": "Asia/Tbilisi", "GF": "America/Cayenne",
+    "GH": "Africa/Accra", "GI": "Europe/Gibraltar", "GL": "America/Nuuk", "GM": "Africa/Banjul", "GN": "Africa/Conakry",
+    "GP": "America/Guadeloupe", "GQ": "Africa/Malabo", "GR": "Europe/Athens", "GT": "America/Guatemala", "GU": "Pacific/Guam",
+    "GW": "Africa/Bissau", "GY": "America/Guyana", "HK": "Asia/Hong_Kong", "HN": "America/Tegucigalpa", "HR": "Europe/Zagreb",
+    "HT": "America/Port-au-Prince", "HU": "Europe/Budapest", "ID": "Asia/Jakarta", "IE": "Europe/Dublin", "IL": "Asia/Jerusalem",
+    "IM": "Europe/Isle_of_Man", "IN": "Asia/Kolkata", "IQ": "Asia/Baghdad", "IR": "Asia/Tehran", "IS": "Atlantic/Reykjavik",
+    "IT": "Europe/Rome", "JE": "Europe/Jersey", "JM": "America/Jamaica", "JO": "Asia/Amman", "JP": "Asia/Tokyo",
+    "KE": "Africa/Nairobi", "KG": "Asia/Bishkek", "KH": "Asia/Phnom_Penh", "KI": "Pacific/Tarawa", "KM": "Indian/Comoro",
+    "KN": "America/St_Kitts", "KR": "Asia/Seoul", "KW": "Asia/Kuwait", "KY": "America/Cayman", "KZ": "Asia/Almaty",
+    "LA": "Asia/Vientiane", "LB": "Asia/Beirut", "LC": "America/St_Lucia", "LI": "Europe/Vaduz", "LK": "Asia/Colombo",
+    "LR": "Africa/Monrovia", "LS": "Africa/Maseru", "LT": "Europe/Vilnius", "LU": "Europe/Luxembourg", "LV": "Europe/Riga",
+    "LY": "Africa/Tripoli", "MA": "Africa/Casablanca", "MC": "Europe/Monaco", "MD": "Europe/Chisinau", "ME": "Europe/Podgorica",
+    "MG": "Indian/Antananarivo", "MH": "Pacific/Majuro", "MK": "Europe/Skopje", "ML": "Africa/Bamako", "MM": "Asia/Yangon",
+    "MN": "Asia/Ulaanbaatar", "MO": "Asia/Macau", "MQ": "America/Martinique", "MR": "Africa/Nouakchott", "MS": "America/Montserrat",
+    "MT": "Europe/Malta", "MU": "Indian/Mauritius", "MV": "Indian/Maldives", "MW": "Africa/Blantyre", "MX": "America/Mexico_City",
+    "MY": "Asia/Kuala_Lumpur", "MZ": "Africa/Maputo", "NA": "Africa/Windhoek", "NC": "Pacific/Noumea", "NE": "Africa/Niamey",
+    "NG": "Africa/Lagos", "NI": "America/Managua", "NL": "Europe/Amsterdam", "NO": "Europe/Oslo", "NP": "Asia/Kathmandu",
+    "NR": "Pacific/Nauru", "NZ": "Pacific/Auckland", "OM": "Asia/Muscat", "PA": "America/Panama", "PE": "America/Lima",
+    "PF": "Pacific/Tahiti", "PG": "Pacific/Port_Moresby", "PH": "Asia/Manila", "PK": "Asia/Karachi", "PL": "Europe/Warsaw",
+    "PR": "America/Puerto_Rico", "PS": "Asia/Gaza", "PT": "Europe/Lisbon", "PW": "Pacific/Palau", "PY": "America/Asuncion",
+    "QA": "Asia/Qatar", "RE": "Indian/Reunion", "RO": "Europe/Bucharest", "RS": "Europe/Belgrade", "RU": "Europe/Moscow",
+    "RW": "Africa/Kigali", "SA": "Asia/Riyadh", "SB": "Pacific/Guadalcanal", "SC": "Indian/Mahe", "SD": "Africa/Khartoum",
+    "SE": "Europe/Stockholm", "SG": "Asia/Singapore", "SI": "Europe/Ljubljana", "SK": "Europe/Bratislava", "SL": "Africa/Freetown",
+    "SM": "Europe/San_Marino", "SN": "Africa/Dakar", "SO": "Africa/Mogadishu", "SR": "America/Paramaribo", "SS": "Africa/Juba",
+    "ST": "Africa/Sao_Tome", "SV": "America/El_Salvador", "SX": "America/Lower_Princes", "SY": "Asia/Damascus", "SZ": "Africa/Mbabane",
+    "TC": "America/Grand_Turk", "TD": "Africa/Ndjamena", "TG": "Africa/Lome", "TH": "Asia/Bangkok", "TJ": "Asia/Dushanbe",
+    "TL": "Asia/Dili", "TM": "Asia/Ashgabat", "TN": "Africa/Tunis", "TO": "Pacific/Tongatapu", "TR": "Europe/Istanbul",
+    "TT": "America/Port_of_Spain", "TV": "Pacific/Funafuti", "TW": "Asia/Taipei", "TZ": "Africa/Dar_es_Salaam", "UA": "Europe/Kyiv",
+    "UG": "Africa/Kampala", "US": "America/New_York", "UY": "America/Montevideo", "UZ": "Asia/Tashkent", "VA": "Europe/Vatican",
+    "VC": "America/St_Vincent", "VE": "America/Caracas", "VG": "America/Tortola", "VI": "America/St_Thomas", "VN": "Asia/Ho_Chi_Minh",
+    "VU": "Pacific/Efate", "WS": "Pacific/Apia", "YE": "Asia/Aden", "YT": "Indian/Mayotte", "ZA": "Africa/Johannesburg",
+    "ZM": "Africa/Lusaka", "ZW": "Africa/Harare",
+}
 EXIT_TZ_FILE = SHARED / "exit-tz.json"   # {tz, ip: decided once; seen_tz, seen_ip, seen_at: the last lookup}
 EXIT_TZ_TTL = 6 * 3600   # seconds between two lookups
 _TZ_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+){0,2}")   # an IANA name: it ends up in the compose file
@@ -483,15 +532,21 @@ def host_tz() -> str:
     return ""
 
 
+def proxy_country() -> str:
+    """The country the proxy's pages open from, as Undercover writes it in PROXY_PARAMS (__cr.us;sessttl.120): 'US', or '' for any."""
+    found = re.search(r"(?:^|__|;)cr\.([a-z]{2})", os.environ.get("PROXY_PARAMS") or "", re.IGNORECASE)
+    return found.group(1).upper() if found else ""
+
+
 def worker_tz(proxied: bool) -> str:
     """The TZ a worker (and its terminal) gets. No network here: this runs on every compose regeneration.
     Stealth off (default): WORKER_TZ or this machine's time zone. Stealth on: the exit IP's zone for a home worker
-    (looked up once, kept), the proxy's zone for a proxied one."""
+    (looked up once, kept), the zone of the country picked in Undercover for a proxied one (Europe/Paris with none)."""
     load_env()
     if not stealth_enabled():
         return tz_name(os.environ.get("WORKER_TZ")) or host_tz() or DEFAULT_TZ
     if proxied:
-        return tz_name(os.environ.get("PROXY_TZ")) or DEFAULT_TZ
+        return tz_name(os.environ.get("PROXY_TZ")) or COUNTRY_TZ.get(proxy_country(), DEFAULT_TZ)
     return tz_name(os.environ.get("WORKER_TZ")) or tz_name(exit_tz_state().get("tz")) or DEFAULT_TZ
 
 

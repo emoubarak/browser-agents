@@ -92,7 +92,8 @@ CATALOG = [
     ("WORKER_TZ", "stealth", "Time zone of the browsers (stealth)", False,
      "Empty: this PC's time zone. With stealth on, empty follows the exit IP's time zone. Picked up when a browser is created."),
     ("PROXY_TZ", "stealth", "Time zone of the browsers on the proxy (stealth)", False,
-     "Empty: this PC's time zone. With stealth on: a zone matching the proxy's country. Picked up when a browser is created."),
+     "Empty: this PC's time zone. With stealth on: the zone of the country picked in Undercover (PROXY_PARAMS), Europe/Paris "
+     "when none is picked. Picked up when a browser is created."),
     ("ACTION_DAILY_MAX", "stealth", "Most actions one identity takes on a watched site in a day (stealth)", False,
      "Empty: 60. Past that, every action on that site waits 12 to 25 s."),
     ("WATCHED_SITES", "stealth", "Extra sites whose behaviour is read by the site itself (stealth)", False,
