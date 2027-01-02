@@ -537,7 +537,7 @@ only, never for accounts.
   La Réunion, UTC+4; every worker said `Europe/Paris`). A worker or task copy that leaves from this machine takes the zone of
   its IP, looked up once by the reconciler (ipinfo.io, then ipwho.is) and kept in `exit-tz.json` of the shared folder
   (`BROWSIE_SHARED`, default `~/.local/share/browsie`: one IP for every instance); `WORKER_TZ` in `.env` (Settings, « Stealth (optional) »)
-  sets it by hand. Off by default with stealth off: a browser keeps this PC's time zone. A browser on the proxy gets `Europe/Paris` (French residential IP), `PROXY_TZ` to change it. The zone is
+  sets it by hand. Off by default with stealth off: a browser keeps this PC's time zone. With stealth on, a browser on the proxy gets the zone of the country picked in Settings (`cr.xx` in `PROXY_PARAMS`), `Europe/Paris` when none is picked; `PROXY_TZ` changes it. A country with several zones gets its main one only (`US`: `America/New_York`), and the exit IP can be in another. The zone is
   given when the container is created; if the IP later moves to another zone, `admin doctor` says so, with the command, and
   nothing changes by itself. A running browser keeps its zone until it is recreated (`recherche` kept Europe/Paris for days), and
   the doctor says so, with the logins a recreation would cut (none once they are on disk, #45, #66); a stopped or sleeping profile takes the new one, and the new image, the next time it
