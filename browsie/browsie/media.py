@@ -301,8 +301,11 @@ def place(worker: str, name: str, task_files: Path) -> Path:
 # Finds the page's file inputs, open shadow roots included (sites build their pickers as web components): the last
 # one of the open dialog (X's modal composer over the home composer), else of the page. Among them, the last one whose
 # `accept` takes the files' type wins over one that refuses it (Upwork's project gallery has an image, a video and a
-# PDF input on one page: the last one is the PDF's, task 1135 on 2026-11-24).
-_INPUTS = """((names) => { const out = []; const walk = (root) => { root.querySelectorAll('*').forEach((el) => {
+# PDF input on one page: the last one is the PDF's, task 1135 on 2026-11-24). With `say`, the inputs that take the
+# files are described instead, in the same order (the last one is the one filled): each by its own label, else by the
+# words of the nearest block around it that has some and holds no other file input (#53: Odoo's product picture and its
+# « Attach files » panel).
+_INPUTS = """((names, say) => { const out = []; const walk = (root) => { root.querySelectorAll('*').forEach((el) => {
   if (el.tagName === 'INPUT' && el.type === 'file') out.push(el); if (el.shadowRoot) walk(el.shadowRoot); }); };
   walk(document); const dialogs = [...document.querySelectorAll('[role=dialog], dialog[open], [aria-modal=true]')]
   .filter((d) => d.getBoundingClientRect().width > 0); const mine = out.filter((e) => dialogs.some((d) => d.contains(e)));
@@ -312,7 +315,17 @@ _INPUTS = """((names) => { const out = []; const walk = (root) => { root.querySe
   a.trim()).filter(Boolean); if (!acc.length) return true; const ext = (n.split('.').pop() || '').toLowerCase();
   const m = mime[ext] || ''; return acc.some((a) => a === '.' + ext || a === m || (a.endsWith('/*') && m.startsWith(
   a.slice(0, -1)))); }; const ok = pool.filter((el) => (names || []).every((n) => takes(el, n)));
-  return (ok.length ? ok : pool).pop() || null; })"""
+  if (!say) return (ok.length ? ok : pool).pop() || null;
+  const up = (e) => e.parentElement || (e.getRootNode && e.getRootNode().host) || null;
+  const holds = (box, e) => { for (; e; e = up(e)) if (e === box) return true; return false; };
+  const q = 'button, [role=button], a, label, [aria-label], [title], img[alt]';
+  const words = (els) => [...new Set(els.flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('title'),
+  e.getAttribute('alt'), e.innerText]).map((v) => (v || '').replace(/\\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))]
+  .slice(0, 4); const said = (el) => { let w = words([el, ...(el.labels || [])]);
+  for (let b = up(el); !w.length && b && b !== document.body && !out.some((o) => o !== el && holds(b, o)); b = up(b))
+  w = words([b, ...b.querySelectorAll(q), ...(b.shadowRoot ? b.shadowRoot.querySelectorAll(q) : [])]);
+  const id = el.name || el.id; return (w.join(' / ') || 'nothing written next to it') + (id ? ` (${id})` : ''); };
+  return ok.map(said); })"""
 
 # A visible control whose text, aria-label, title, id or name contains the label (case-insensitive), in the open
 # dialog first (a composer over a feed full of « Photo » buttons); the exact label wins. Several candidates and no
@@ -517,13 +530,15 @@ def upload(port: int, target: str, paths: list[str], click: str | None = None, s
     """Put files (paths as the BROWSER sees them: /files/...) into the page `target`. With `click`, click the control
     with that label and fill the file chooser it opens (intercepted: no dialog on the Neko screen; with `near` or
     `nth`, one control among several with that label, #15); else fill the page's last file input that accepts the
-    files' type. Returns what was done; a screenshot of the page after, if `shot`."""
+    files' type, and when several accept it, name the one used (`input`) and the others (`other_inputs`, #53). Returns
+    what was done; a screenshot of the page after, if `shot`."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
         _pace(c)   # dropping files on a site that counts actions is an action
         c.call("Page.enable")
         c.call("DOM.enable")
+        several = {}
         if click:
             c.watch.add("Page.fileChooserOpened")
             c.call("Page.setInterceptFileChooserDialog", enabled=True)
@@ -532,16 +547,24 @@ def upload(port: int, target: str, paths: list[str], click: str | None = None, s
             c.call("DOM.setFileInputFiles", files=paths, backendNodeId=opened["backendNodeId"])
             how = f"file chooser opened by “{click}”" + (f" near “{near}”" if near else "") + (f" number {nth}" if nth else "")
         else:
-            r = c.call("Runtime.evaluate", expression=f"{_INPUTS}({json.dumps([p.rsplit('/', 1)[-1] for p in paths])})")
+            names = json.dumps([p.rsplit('/', 1)[-1] for p in paths])
+            r = c.call("Runtime.evaluate", expression=f"{_INPUTS}({names})")
             oid = (r.get("result") or {}).get("objectId")
             if not oid:
                 raise MediaError("no file input in the page: give --click with the label of the button that adds a file")
+            # read before the files go in: the page may redraw its pickers once it has them
+            said = (c.call("Runtime.evaluate", expression=f"{_INPUTS}({names}, true)", returnByValue=True)
+                    .get("result") or {}).get("value")
             _show_hand(c, oid)
             c.call("DOM.setFileInputFiles", files=paths, objectId=oid)
             how = "the page's file input"
+            if isinstance(said, list) and len(said) > 1:
+                how += f", the last of {len(said)} that take these files"
+                several = {"input": said[-1], "other_inputs": said[:-1],
+                           "choose": "meant for one of other_inputs? upload again with --click and the words of its button"}
         time.sleep(1.5)   # the site reads the file and draws its preview
-        out = {"files": paths, "how": how, "url": (c.call("Runtime.evaluate", expression="location.href",
-                                                          returnByValue=True).get("result") or {}).get("value")}
+        out = {"files": paths, "how": how, **several,
+               "url": (c.call("Runtime.evaluate", expression="location.href", returnByValue=True).get("result") or {}).get("value")}
         if shot:
             shot.parent.mkdir(parents=True, exist_ok=True)
             data = c.call("Page.captureScreenshot", format="jpeg", quality=70)["data"]

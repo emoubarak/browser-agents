@@ -454,7 +454,8 @@ def build(quiet: bool = False) -> MCPServer:
     @tool("Add files to the page", ACTS)
     async def upload_files(ctx: Context, task_id: int, files: list[str], button: str = "") -> str:
         """Put files in the open page (the photos of a listing, a document). files: paths on this computer, or the names of files the task already has.
-        button: the button that adds a file ("Add photos"), when the page shows no place for one until it is pressed."""
+        button: the button that adds a file ("Add photos"), when the page shows no place for one until it is pressed, or when
+        an answer lists `other_inputs` and the files were meant for one of them."""
         with _db() as con:
             t = _to_drive(con, ctx, task_id)
             has = outputs.attached(DATA, task_id)
