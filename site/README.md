@@ -33,7 +33,7 @@ and in « Is it really free? ». Its price, its number of tasks and its privacy 
 change them together.
 
 `pricing.html` is built like a part of the first page: a small name, a title, a frame. It names the models of the included AI: when the server changes model,
-change it there. Its quote form is the one of the first page, under another title: change both. **A page is never squeezed to fit a low screen**: the title keeps at least 48 px of air under the menu and the text its size; what does not fit goes
+change it there. Its three scenes (`.sight`) are drawn in HTML at real size, never a film made small. Its quote form is the one of the first page, under another title: change both. **A page is never squeezed to fit a low screen**: the title keeps at least 48 px of air under the menu and the text its size; what does not fit goes
 below. Read it at real size on 1274x727 before showing it.
 
 ## The pages by job
