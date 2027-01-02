@@ -286,7 +286,7 @@ footer h3 { font-size:var(--t2); letter-spacing:0; } footer ul { margin-top:6px;
 
 /* without JavaScript: everything is open, nothing pretends to be a button */
 html:not(.js) [role="tabpanel"][hidden] { display:block !important; margin-top:24px; }
-html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.js) .copy,html:not(.js) .hush,html:not(.js) .job .i,html:not(.js) [data-do="theme"],html:not(.js) .js-only { display:none; }
+html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.js) .copy,html:not(.js) .hush,html:not(.js) .job .i,html:not(.js) [data-do="theme"] { display:none; }
 
 @media (min-width:1101px) and (max-height:700px) { main > section { padding-block:14px; } .tiles article { padding-block:14px; } .hero { padding-top:32px !important; } .stage { --tall:430px; } .box { display:none; } .talk { gap:10px; padding-block:14px; } .card { gap:8px; padding-block:12px; } .cell { padding:14px 24px; } .os { padding:8px; } .cell .btn,.cell .go,.cmd { margin-top:10px; } .cell .small { margin-top:8px; } .tag { margin-bottom:4px; } .sheet { padding-block:16px !important; } .shop h4 { margin-bottom:.4em; } }
 @media (min-width:1101px) and (max-height:780px) { [data-scene] .box { display:none; } }
