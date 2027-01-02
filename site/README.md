@@ -33,8 +33,14 @@ and in « Is it really free? ». Its price, its number of tasks and its privacy 
 change them together.
 
 `pricing.html` is built like a part of the first page: a small name, a title, a frame. It names the models of the included AI: when the server changes model,
-change it there. Its three scenes (`.sight`) are drawn in HTML at real size, never a film made small. Its quote section (three steps with a picture, and the form) is the one of the first page and of the use cases, under another title: change all ten. **A page is never squeezed to fit a low screen**: the title keeps at least 48 px of air under the menu and the text its size; what does not fit goes
+change it there. Its three scenes (`.sight`) are drawn in HTML at real size, never a film made small. Its quote section has the form and the three steps of the first page, under another title. **A page is never squeezed to fit a low screen**: the title keeps at least 48 px of air under the menu and the text its size; what does not fit goes
 below. Read it at real size on 1274x727 before showing it.
+
+## The menu
+
+It opens pages, never a part of the first page: Use cases, Pricing, Organizations, Docs, GitHub, and the Download button. The ball leads to the first page.
+It is written once, `LINKS` in `site/pages.py`, for the menu and the foot. `download.html` and `organizations.html` use the scenes of `pricing.html` (`.sight`).
+The first page keeps its own parts on both: a short way in, the page says the rest.
 
 ## The pages by job
 
@@ -66,7 +72,7 @@ end of `site.css`.
   seller's name, no photo of theirs.
 - Say what the terms of these sites say about automated tools, with the link.
 - Each page asks for the quote like the first page: the button « Have it set up for you » at the top and the same form below (`#request`), with an example of
-  that job in the box. Change the form in `index.html`, then run `python3 site/pages.py`: it copies it to the other pages.
+  that job in the box. Change the form, its three steps or the installers in `index.html`, then run `python3 site/pages.py`: it copies them to the other pages.
 - The end of a film shows the state the sentence announces: never « Ready to send » under « Your listing is online ».
 - Address without `.html`.
 - `assets/share-<page>.jpg`: the title and a picture of the film, 1200x630. Make it again when one of them changes.

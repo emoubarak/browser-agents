@@ -33,3 +33,7 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /find-off-market-properties
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/download
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/organizations
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

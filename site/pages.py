@@ -21,8 +21,9 @@ USES = [
     ("automate-data-entry", "Data entry", "PDFs in, forms filled in.", "bills"),
     ("find-off-market-properties", "Off-market homes", "Public records, read for you.", "county"),
 ]
-LINKS = [("#how", "How it works"), ("pricing", "Pricing"), ("#setup", "For organizations"), ("https://usebrowsie.pages.dev/", "Docs"),
-         ("https://github.com/mahdidaemon/browsie", "GitHub")]
+# The menu opens pages only, never a part of the first page: one rule, so nobody wonders where a click leads.
+LINKS = [("pricing", "Pricing"), ("organizations", "Organizations"), ("https://usebrowsie.pages.dev/", "Docs"), ("https://github.com/mahdidaemon/browsie", "GitHub")]
+PAGES = ["pricing", "download", "organizations"]   # with USES, the pages for _headers and the foot
 MENU_ICON = '<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 8.5h15M4.5 15.5h15"/></symbol>'
 
 
@@ -32,12 +33,10 @@ def icon(name, cls=""):
 
 def header(old, slug):
     brand = re.search(r'<a class="brand" href="([^"]+)">.*?</a>', old, re.S)
-    home = brand[1]                                   # "#top" on the first page, "/" where the address can be any depth, else "./"
-    root = "/" if home == "/" else ""
-    first = "" if home == "#top" else home
+    root = "/" if brand[1] == "/" else ""             # "/" where the address can be any depth (404)
     def link(to, name):
         here = ' aria-current="page"' if to == slug else ""
-        return f'<a href="{first if to[0] == "#" else "" if ":" in to else root}{to}"{here}>{name}</a>'
+        return f'<a href="{"" if ":" in to else root}{to}"{here}>{name}</a>'
     uses = "\n".join(
         f'<li><a href="{root}{s}"{" aria-current=" + chr(34) + "page" + chr(34) if s == slug else ""}>'
         f'<img src="{root}assets/menu-{pic}.webp" width="480" height="300" alt="" loading="lazy"><b>{name}</b><span>{line}</span></a></li>'
@@ -51,7 +50,7 @@ def header(old, slug):
 </ul><ul class="also">{"".join(f"<li>{link(*x)}</li>" for x in LINKS)}</ul></div></details>
 {chr(10).join(link(*x) for x in LINKS)}
 <button type="button" data-do="theme" aria-label="Light or dark">{icon("theme")}</button>
-<a class="btn main" href="{first}#download">Download</a>
+<a class="btn main" href="{root}download"{" aria-current=" + chr(34) + "page" + chr(34) if slug == "download" else ""}>Download</a>
 </nav></div></header>'''
 
 
@@ -65,11 +64,17 @@ def page(text, slug):
         text = text.replace('<symbol id="i-down"', MENU_ICON + '\n<symbol id="i-down"', 1)
     foot = ('<nav aria-label="Use cases"><h3>Use cases</h3><ul>'
             + "".join(f'<li><a href="{root}{s}">{name}</a></li>' for s, name, _, _ in USES) + "</ul></nav>")
-    return re.sub(r'<nav aria-label="(?:What for|Use cases)"><h3>.*?</nav>', lambda _: foot, text, flags=re.S)
+    text = re.sub(r'<nav aria-label="(?:What for|Use cases)"><h3>.*?</nav>', lambda _: foot, text, flags=re.S)
+    use = ('<nav aria-label="Use it"><h3>Use it</h3><ul>' + "".join(f'<li><a href="{"" if ":" in to else root}{to}">{name}</a></li>' for to, name in
+           [("download", "Download"), *LINKS[:2], (LINKS[2][0], "Documentation")]) + "</ul></nav>")
+    return re.sub(r'<nav aria-label="Use it"><h3>.*?</nav>', lambda _: use, text, flags=re.S)
 
 
 def quote(text):
-    """The « Ask for a quote » form of the first page, in every page by job. Only the example in the box differs."""
+    """The « Ask for a quote » form of the first page and its three steps, in every page that has them. Only the example in the box differs."""
+    steps = re.compile(r'<ol class="then">.*?</ol><p class="small">.*?</p>', re.S)
+    if steps.search(text):
+        text = steps.sub(lambda _: steps.search((PUBLIC / "index.html").read_text())[0], text)
     form = re.compile(r'<form class="form" id="ask".*?</form>', re.S)
     example = re.compile(r'(<textarea[^>]*placeholder=")[^"]*')
     own = form.search(text)
@@ -77,6 +82,13 @@ def quote(text):
         return text
     model = form.search((PUBLIC / "index.html").read_text())[0]
     return text.replace(own[0], example.sub(lambda _: example.search(own[0])[0], model))
+
+
+def install(text):
+    """The three installers of the first page, in download.html."""
+    own = re.compile(r'(<div class="frame" id="get">).*?(</div><!-- get -->)', re.S)
+    model = re.search(r'<div class="os">.*?(?=<div class="next">)', (PUBLIC / "index.html").read_text(), re.S)[0].rstrip()
+    return own.sub(lambda m: m[1] + model + m[2], text)
 
 
 def sitemap(text):
@@ -90,7 +102,7 @@ def sitemap(text):
 
 
 def headers(text):
-    for s, *_ in USES:
+    for s in [*PAGES, *(u[0] for u in USES)]:
         if f"\n/{s}\n" not in text:
             text = text.rstrip("\n") + f"\n/{s}\n  Cache-Control: public, max-age=0, must-revalidate, no-transform\n"
     return text
@@ -100,7 +112,7 @@ def main(check=False):
     late = []
     for f in [*sorted(PUBLIC.glob("*.html")), PUBLIC / "sitemap.xml", PUBLIC / "_headers"]:
         old = f.read_text()
-        new = quote(page(old, f.stem)) if f.suffix == ".html" else sitemap(old) if f.name == "sitemap.xml" else headers(old)
+        new = install(quote(page(old, f.stem))) if f.suffix == ".html" else sitemap(old) if f.name == "sitemap.xml" else headers(old)
         if new != old:
             late.append(f.name)
             if not check:

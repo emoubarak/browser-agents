@@ -99,7 +99,7 @@
   if ($("#t-win")) {
     var ua = navigator.userAgent, phone = /Android|iPhone|iPad|Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     var os = phone ? null : /Windows/.test(ua) ? ["win", "Windows"] : /Macintosh/.test(ua) ? ["mac", "Mac"] : /Linux|X11/.test(ua) ? ["lin", "Linux"] : null;
-    if (os) { open($("#t-" + os[0])); $("[data-os] span").textContent = "Get it for " + os[1]; }
+    if (os) { open($("#t-" + os[0])); var get = $("[data-os] span"); if (get) get.textContent = "Get it for " + os[1]; }
   }
 
   // ---- the demo: three scenes, one ball in each
