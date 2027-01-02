@@ -37,7 +37,6 @@
       setTimeout(function () { b.classList.remove("did"); use.setAttribute("href", "#i-copy"); }, 1600);
     }, function () {});
   }
-  $$(".job").forEach(function (b) { b.addEventListener("click", function () { copied(b, b.dataset.copy); }); });
   $$(".copy").forEach(function (b) { b.addEventListener("click", function () { copied(b, $("code", b.parentNode).textContent); }); });
 
   // ---- films: loaded and played only on screen

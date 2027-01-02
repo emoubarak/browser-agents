@@ -238,9 +238,8 @@ section header .lead { margin-top:10px; }
 .cmd pre { flex:1; min-width:0; padding:12px 8px 12px 16px; font:400 var(--t1)/1.6 var(--mono); letter-spacing:-.02em; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
 .cmd code { font-size:inherit; }
 .copy { flex:none; width:44px; height:44px; display:grid; place-items:center; border-radius:var(--r1); color:var(--ink-3); } .copy:hover { color:var(--ink); background:var(--hover); } .copy.did { color:var(--ok); }
-.jobs { margin-top:6px; } .jobs li + li { border-top:1px solid var(--line); }
-.job { display:flex; align-items:center; gap:14px; justify-content:space-between; width:100%; min-height:44px; padding:6px 0; color:var(--ink); line-height:1.4; text-align:left; } .job:hover { color:var(--orange); }
-.job .i { width:18px; height:18px; color:var(--ink-3); } .job:hover .i { color:inherit; } .job.did .i { color:var(--ok); }
+.picks { display:grid; margin-top:10px !important; } .picks div { display:grid; grid-template-columns:132px 1fr; gap:16px; padding:12px 0; border-top:1px solid var(--line); line-height:1.45; } .picks div:last-child { padding-bottom:0; }
+.picks dt { font-weight:600; color:var(--ink); } .picks dd { color:var(--ink-2); text-wrap:pretty; }
 
 /* next to the others */
 .scroll { overflow-x:auto; border:1px solid var(--rule); border-radius:var(--r3); background:var(--card); } .vs { display:none !important; }
@@ -286,12 +285,12 @@ footer h3 { font-size:var(--t2); letter-spacing:0; } footer ul { margin-top:6px;
 
 /* without JavaScript: everything is open, nothing pretends to be a button */
 html:not(.js) [role="tabpanel"][hidden] { display:block !important; margin-top:24px; }
-html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.js) .copy,html:not(.js) .hush,html:not(.js) .job .i,html:not(.js) [data-do="theme"] { display:none; }
+html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.js) .copy,html:not(.js) .hush,html:not(.js) [data-do="theme"] { display:none; }
 
 @media (min-width:1101px) and (max-height:700px) { main > section { padding-block:14px; } .tiles article { padding-block:14px; } .hero { padding-top:32px !important; } .stage { --tall:430px; } .box { display:none; } .talk { gap:10px; padding-block:14px; } .card { gap:8px; padding-block:12px; } .cell { padding:14px 24px; } .os { padding:8px; } .cell .btn,.cell .go,.cmd { margin-top:10px; } .cell .small { margin-top:8px; } .tag { margin-bottom:4px; } .sheet { padding-block:16px !important; } .shop h4 { margin-bottom:.4em; } }
 @media (min-width:1101px) and (max-height:780px) { [data-scene] .box { display:none; } }
 @media (min-width:761px) and (max-height:800px) { th,td { padding-block:10px; } summary { min-height:54px; } .sheet { padding:20px 24px; } .cell { padding:16px 24px; } .os { padding:8px; } .cell .btn,.cell .go,.cmd { margin-top:12px; } .cell .small { margin-top:8px; } .tag { margin-bottom:4px; } .form { gap:14px; } .then { gap:14px; } }
-@media (min-width:1101px) and (max-height:700px) { .cell { padding:10px 24px; } .job { min-height:36px; } }
+@media (min-width:1101px) and (max-height:700px) { .cell { padding:10px 24px; } .picks div { padding:8px 0; } }
 @media (max-width:1100px) {
   .wrap { width:calc(100% - 48px); }
   main > section { padding-block:76px; } .hero { min-height:max(560px,min(var(--room),760px)); }
@@ -315,7 +314,7 @@ html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.j
   .tiles article { grid-template-columns:1fr 132px; gap:16px; padding:22px 20px; } .tiles .big { padding:22px 20px; } .pic { padding:12px 6px; } .phone p { gap:5px; white-space:nowrap; } .week p { gap:0; } .week span { width:14px; } .code p span { width:22px; }
   .vid { width:100%; }
   .scene .wrap { width:100%; } .scene .film { border-radius:0; } .scene .film::after { display:none; } .scene .in { position:static; width:auto; padding:32px 18px 44px; } .scene .small { display:block; } .film .hush { bottom:auto; top:12px; }
-  .halves,.offer { gap:52px; } .pane,.next { grid-template-columns:1fr; } .cell { padding:22px 20px; } .tag { margin-bottom:6px; } main > section::before { width:calc(100% - 36px) !important; } .pick span { padding:0 2px; white-space:nowrap; }
+  .halves,.offer { gap:52px; } .pane,.next { grid-template-columns:1fr; } .cell { padding:22px 20px; } .picks div { grid-template-columns:1fr; gap:2px; } .tag { margin-bottom:6px; } main > section::before { width:calc(100% - 36px) !important; } .pick span { padding:0 2px; white-space:nowrap; }
   .cell .btn { width:100%; } .sheet { padding:18px; margin-inline:-4px; }
   .vs { display:grid !important; } .js .scroll[data-vs="3"] tr > :is(:nth-child(4),:nth-child(5)),.js .scroll[data-vs="4"] tr > :is(:nth-child(3),:nth-child(5)),.js .scroll[data-vs="5"] tr > :is(:nth-child(3),:nth-child(4)) { display:none; }
   .named { flex-direction:column; align-items:start; gap:8px; } .logo { width:24px; height:24px; }
