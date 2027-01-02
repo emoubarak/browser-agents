@@ -144,10 +144,10 @@
       full: function () { asked.textContent = sentence; },
       write: async function (alive) {
         await wait(500);
-        for (var i = 0; i < photos.length; i++) { await onScreen(stage); if (!alive()) return; point(photos[i], .5, .5); await wait(380); photos[i].classList.add("in"); await wait(200); }
-        point(asked, .9, .6); await wait(300);
+        for (var i = 0; i < photos.length; i++) { await onScreen(stage); if (!alive()) return; point(photos[i], .5, .5); await wait(380); if (!alive()) return; photos[i].classList.add("in"); await wait(200); }
+        point(send, -.6, 1.3); await wait(300);   // out of the way of the words
         for (var n = 1; n <= sentence.length && alive(); n++) { await onScreen(stage); asked.textContent = sentence.slice(0, n); await wait(30); }
-        if (!alive()) return; point(send, .5, .5); await wait(520); send.classList.add("down"); await wait(220); send.classList.remove("down");
+        if (!alive()) return; point(send, .5, .5); await wait(520); if (!alive()) return; send.classList.add("down"); await wait(220); send.classList.remove("down");
       }
     };
   }
@@ -205,8 +205,8 @@
       if (d === "again") { if (still) ready(); else play(); }
       if (d !== "sure") firstButton(stage);
     });
-    stage.addEventListener("shown", ball.again);
     reserve(stage);
+    stage.addEventListener("shown", function () { if (still) ready(); else play(); });
     if (!still) { texts(false); step("compose"); ask.blank(); rest(0); }
     first(stage, still ? ready : play);
   })(sell);
@@ -227,8 +227,8 @@
       if (me !== run) return; rest(800); await wait(300); if (me === run) step("done");
     }
     stage.addEventListener("click", function (e) { if (e.target.closest('[data-do="again"]')) { if (!still) play(); $(".who", stage).focus({ preventScroll: true }); } });
-    stage.addEventListener("shown", ball.again);
     reserve(stage);
+    stage.addEventListener("shown", function () { if (still) rest(0); else play(); });
     if (!still) { step("compose"); ask.blank(); } else rest(0);
     first(stage, still ? function () { rest(0); } : play);
   })(find);
@@ -243,7 +243,7 @@
     function step(s) { stage.dataset.step = s; if (s !== "wait") { head.textContent = "Browsie"; left.textContent = "Working"; } else count(); }
     // one request, then each post is written in the browser of its account, and its card comes
     async function play() {
-      var me = ++run, alive = function () { return me === run; };
+      again.hidden = true; var me = ++run, alive = function () { return me === run; };
       order.forEach(function (k) { words(k).textContent = ""; card(k).hidden = true; }); step("compose"); ask.blank(); ball.glad(false);
       await ask.write(alive); if (!alive()) return; step("work"); await wait(1200);
       for (var k of order) {
@@ -256,20 +256,22 @@
     }
     stage.addEventListener("click", async function (e) {
       var b = e.target.closest("[data-post]"); if (!b) return; var k = b.dataset.post, card = b.closest(".card");
-      b.disabled = true; await ball.to(button(k), .9, .5, small(), 600);
+      b.disabled = true; var at = run; await ball.to(button(k), .9, .5, small(), 600); if (at !== run) return;
       button(k).classList.add("down"); await wait(200); button(k).classList.remove("down"); page(k).classList.add("posted");
       $(".state", card).textContent = "Posted"; $(".state", card).classList.add("good"); b.hidden = true; count();
       await wait(500); idle(800); var n = $(".card .btn:not([hidden])", stage); (n || again).focus({ preventScroll: true });
     });
-    again.addEventListener("click", function () {
-      order.forEach(function (k) {
-        var c = $('[data-ask="' + k + '"]', stage), s = $(".state", c);
-        page(k).classList.remove("posted"); s.textContent = "Ready to send"; s.classList.remove("good"); $(".btn", c).hidden = false; $(".btn", c).disabled = false;
+    function reset() {
+      run++; order.forEach(function (k) {
+        var c = card(k), s = $(".state", c);
+        page(k).classList.remove("posted"); words(k).textContent = said[k]; words(k).classList.remove("caret"); c.hidden = false;
+        s.textContent = "Ready to send"; s.classList.remove("good"); $(".btn", c).hidden = false; $(".btn", c).disabled = false;
       });
-      count(); idle(800); $("[data-post]", stage).focus({ preventScroll: true });
-    });
+    }
+    function restart() { reset(); if (still) { count(); idle(0); } else play(); }
+    again.addEventListener("click", function () { restart(); $(".who", stage).focus({ preventScroll: true }); });
     function count() { var n = order.filter(function (x) { return !page(x).classList.contains("posted"); }).length; head.textContent = n ? "Waiting for you" : "All done"; left.textContent = n ? n + (n > 1 ? " posts" : " post") : "2 posts sent"; again.hidden = n > 0; }
-    stage.addEventListener("shown", function () { idle(0); });
+    stage.addEventListener("shown", restart);
     if (!still) { order.forEach(function (k) { words(k).textContent = ""; card(k).hidden = true; }); step("compose"); ask.blank(); }
     first(stage, still ? function () { idle(0); } : play);
   })(acc);

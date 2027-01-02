@@ -139,6 +139,9 @@ section header .lead { margin-top:10px; }
 [data-step="compose"] .mine p { min-height:1.45em; padding:0; background:none; }
 [data-step="compose"] .mine p:empty::before { content:"Add photos, say what you want"; color:var(--ink-3); }
 [data-step="compose"] .thumbs img { opacity:0; transform:translate(40px,-16px) rotate(6deg); } [data-step="compose"] .thumbs img.in { opacity:1; transform:none; }
+/* the send button sits on the line being written; without photos, in the middle of the box */
+[data-step="compose"] .mine:has(.thumbs) { padding-bottom:18px; } [data-step="compose"] .mine:not(:has(.thumbs)) { padding-block:18px; padding-left:16px; }
+[data-step="compose"] .mine:not(:has(.thumbs)) .send { bottom:calc(50% - 18px); }
 [data-step="compose"] .send { display:grid; place-items:center; position:absolute; right:10px; bottom:10px; width:36px; height:36px; border-radius:50%; background:var(--act); color:var(--on-act); transition:scale 160ms var(--ease); } .send .i { width:18px; height:18px; } .send.down { scale:.86; }
 [data-step="compose"] .hand { display:block; position:absolute; left:0; top:0; z-index:4; width:26px; height:26px; fill:var(--ink); stroke:var(--card); stroke-width:1.5; pointer-events:none; transition:translate 420ms var(--ease); }
 [data-step="compose"] :is(.who,.card,.box) { visibility:hidden; }
