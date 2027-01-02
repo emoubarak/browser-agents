@@ -50,6 +50,20 @@
     new IntersectionObserver(function (e) { if (!e[0].isIntersecting) v.pause(); else if (!held) play(); }, { rootMargin: "120px" }).observe(v);
   });
 
+  // ---- « You left »: the request, the pages that add up, then the answer. Once, when it is on screen; without motion it is all there
+  $$(".left .in").forEach(function (box) {
+    if (still) return;
+    var nums = $$("[data-to]", box);
+    function put(k) { nums.forEach(function (n) { n.textContent = Math.round(n.dataset.to * k); }); }
+    function step(n, ms) { setTimeout(function () { box.dataset.step = n; if (n === 2) read(); }, ms); }
+    function read() {
+      var from = performance.now();
+      requestAnimationFrame(function go(now) { var k = Math.min(1, Math.max(0, (now - from) / 4200)); put(k); if (k < 1) requestAnimationFrame(go); else step(3, 500); });
+    }
+    box.dataset.step = 0; put(0);
+    new IntersectionObserver(function (e, o) { if (e[0].isIntersecting) { o.disconnect(); step(1, 300); step(2, 1500); } }, { threshold: .45 }).observe(box);
+  });
+
   // ---- a film and its moments: the line of each one fills as it plays, a click goes there
   $$(".reel").forEach(function (r) {
     var v = $("video", r), all = $$("[data-at]", r), at = function () { return all.map(function (b) { return +(innerWidth < 761 && b.dataset.tallAt || b.dataset.at); }); };
