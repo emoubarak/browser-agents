@@ -750,14 +750,18 @@ class ComposeDriver:
 
     def up(self, con, name: str) -> None:
         (PROFILES_DIR / name).mkdir(parents=True, exist_ok=True)
-        row = con.execute("select proxy, parent from identities where name=?", (name,)).fetchone()
+        row = con.execute("select proxy, parent, novnc_port from identities where name=?", (name,)).fetchone()
         if row and has_terminal(row):
             self._terminal_dirs(name)
         term = bool(row) and has_terminal(row) and bool(self.terminal_id(name, running=False))   # started on first use
         keep_lang(con, name)
         self.regenerate(con)
         mine = os.environ.get("VNC_PASSWORD")
-        if mine and self._screen_password(name) not in (None, mine):   # compose does not see a value passed by name change
+        want = mine or (screen_env(row["novnc_port"]).read_text().strip().partition("=")[2] if row else None)
+        has = self._screen_password(name)
+        # compose does not see a value passed by name change, nor the content of an env_file: the browser kept its old password and its
+        # link stopped on Neko's own login page (2027-01-02, data/neko/*.env made again). "" = the old fixed login, its link still works.
+        if want and has not in (None, want) and (mine or has):
             self.remove(name, purge=False)
         # build only when the image is missing: no network/rebuild delay on every restart (`admin build` refreshes it)
         have = image_id(WORKER_IMAGE) is not None

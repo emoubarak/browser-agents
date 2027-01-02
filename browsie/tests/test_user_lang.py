@@ -97,6 +97,34 @@ def test_each_screen_has_its_own_password_and_none_is_in_the_compose_file(tmpdb,
     assert not files["b"].exists() and files["a"].exists()   # a browser that is gone takes its password with it
 
 
+def test_a_browser_made_with_another_screen_password_is_made_again(tmpdb, tmp_path, monkeypatch):
+    """data/neko/PORT.env changed under a browser (2027-01-02): compose sees nothing, and the link stopped on Neko's login page."""
+    monkeypatch.setattr(runtime, "DATA", tmp_path / "data")
+    monkeypatch.setattr(runtime, "PROFILES_DIR", tmp_path / "profiles")
+    monkeypatch.setattr(runtime, "WORKERS_FILE", tmp_path / "compose.workers.yaml")
+    monkeypatch.setattr(runtime, "has_terminal", lambda row: False)
+    monkeypatch.setattr(runtime, "image_id", lambda image: "sha256:1")
+    monkeypatch.setenv("VNC_PASSWORD", "")
+    service._insert(tmpdb, "a")
+    tmpdb.commit()
+    port = tmpdb.execute("select novnc_port from identities where name='a'").fetchone()[0]
+    want = runtime.screen_env(port).read_text().strip().partition("=")[2]
+    d, removed, box = runtime.ComposeDriver(), [], {"has": "another"}
+    monkeypatch.setattr(d, "_screen_password", lambda name: box["has"])
+
+    def remove(name, purge):
+        removed.append(name)
+        box["has"] = want
+    monkeypatch.setattr(d, "remove", remove)
+    monkeypatch.setattr(d, "_compose", lambda *a: type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})())
+    d.up(tmpdb, "a")
+    assert removed == ["a"] and f"pwd={want}&" in service.novnc_url(port)
+    for has in (want, "", None):   # the right one, the old fixed login, no browser yet: nothing to make again
+        box["has"] = has
+        d.up(tmpdb, "a")
+    assert removed == ["a"]
+
+
 def test_a_message_to_the_phone_never_carries_a_screens_password(monkeypatch):
     monkeypatch.setenv("BACKOFFICE_URL", "https://box.example")
     assert service.screen_link("pro") == "https://box.example/wake/pro"

@@ -61,6 +61,14 @@ def online_machine(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def screen_passwords_of_the_test(monkeypatch, tmp_path_factory):
+    """`regenerate` deletes the screen password of every browser that is not in its database. On a test's empty database that was every
+    real one of this machine (data/neko): each run of the suite cut the take-over links from their browsers (2027-01-02)."""
+    from browsie import runtime
+    monkeypatch.setattr(runtime, "DATA", tmp_path_factory.mktemp("data"))
+
+
+@pytest.fixture(autouse=True)
 def no_browser_warmed(monkeypatch):
     """A run starts its browser in a process of its own (launcher.warm): never a real one in a test."""
     from browsie import launcher
