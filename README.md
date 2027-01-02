@@ -105,6 +105,8 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
 
 For a task you trust, turn on **Finish without asking** in the + menu: it goes [all the way by itself](docs/policy.md).
 
+Once a form is filled field by field, it is checked where it stands: reading that address again, which would empty it, is refused.
+
 **A receipt for every task.** The answer first, then the files, the last page, the time and the cost.
 
 <picture>

@@ -602,7 +602,11 @@ only, never for accounts.
   `admin page N [--field LABEL]` reads the kept page back
   without a model (URL, the composer's text, the open dialog, whether the last typed text is still there); `admin page N --text
   [--links REGEX] [--scroll K]` returns its whole text and links as it stands, without reloading it: a filter, a tab or a
-  sort set by `admin click` stays (#37), in the same format `admin read` gives. Claude compares
+  sort set by `admin click` stays (#37), in the same format `admin read` gives. Once `admin type`, `select`, `upload` or
+  `click --option` has filled that page, `admin read` of its address (the one shown or the one asked for, with `--keep` or
+  not) is refused, since reading it again would empty the form; a search box does not count, nor a page left by a real
+  navigation. `admin page N --fields` also lists the files its file inputs hold and the ticked boxes (a site may empty an
+  input once it has taken the file: then `--look --shot`). Claude compares
   it with what it meant before `a_valider`, which is refused when the text of the last `admin type` is no longer in the
   composer (X dropped drafts twice in task 114; « to review » then meant « the model believes it is ready »). Then
   `a_valider`: the phone gets the browser link. On a `--shared` task, `type`, `select`, `click` and `page` drive the kept tab in

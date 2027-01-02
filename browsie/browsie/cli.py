@@ -1576,14 +1576,16 @@ def cmd_upload(a) -> None:
         con.commit()
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
+    media.mark_filled(ident["cdp_port"], target)
     db.add_event(con, a.id, "note", f"File dropped into the page: {', '.join(a.files)} ({out['how']})")
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
 
 
-def _kept_in(con, t):
+def _kept_in(con, t, activate: bool = True):
     """(browser row, page) the task left open (`admin jev --keep`, a hand-off), in whichever of its browsers holds it, or
-    (None, None). That browser becomes the one in use: the human, the take-over page and the next click go there."""
+    (None, None). That browser becomes the one in use: the human, the take-over page and the next click go there
+    (`activate=False`: only look)."""
     from . import media
     for name in (egress.browsers_of(con, t) or [t["identity"]]):
         ident = con.execute("select * from identities where name=?", (name,)).fetchone()
@@ -1595,7 +1597,7 @@ def _kept_in(con, t):
         except (OSError, ValueError):
             continue
         if target:
-            if name == t["spare"]:
+            if activate and name == t["spare"]:
                 egress.activate(con, t, "proxy" if ident["proxy"] else "home", "the page this task prepared is open there")
             return ident, target
     return None, None
@@ -1604,6 +1606,27 @@ def _kept_in(con, t):
 def kept_page_open(con, tid: int) -> bool:
     """A page this task left open is still in one of its browsers: what a_valider points at."""
     return bool(_kept_in(con, get_task(con, tid))[1])
+
+
+def _would_empty(con, tid: int, urls: list[str]) -> str | None:
+    """The refusal for a read of the kept page's address while it holds what was typed or uploaded: any read empties it,
+    with --keep or not (browser-attach first closes this task's own tabs). The address is the one shown now, or the one
+    the page was opened with (a redirect)."""
+    from . import media
+    ident, target = _kept_in(con, get_task(con, tid), activate=False)
+    try:
+        if not target or not media.filled(ident["cdp_port"], target):
+            return None
+        shown = media.tab_url(ident["cdp_port"], target)
+    except (OSError, ValueError):
+        return None
+    bare = lambda u: u.split("#")[0].rstrip("/")
+    kept = {bare(u) for u in (shown, (db.get_meta(con).get(f"opened:{tid}") or {}).get("value")) if u}
+    if not any(bare(u) in kept for u in urls):
+        return None
+    return (f"this page is already open and filled: reading it again would empty what was typed or uploaded. Check it "
+            f"without reloading: `admin page {tid}` or `admin page {tid} --fields`. To start the form over: "
+            f"`admin jev {tid} URL \"goal\" --keep`")
 
 
 def note_gestures(tid: int, away: bool = False) -> None:
@@ -1690,6 +1713,8 @@ def cmd_click(a) -> None:
             con.commit()
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
+    if getattr(a, "option", False):
+        media.mark_filled(ident["cdp_port"], target)
     db.add_event(con, a.id, "note", f"Final click requested by the user: \"{a.label}\" (they said: \"{final[:200]}\")"
                  if final else f"Final click made by the agent (finishes without asking): \"{a.label}\""
                  if bypassed and not getattr(a, "option", False) and says_final(a.label)
@@ -1734,6 +1759,8 @@ def cmd_type(a) -> None:
         con.commit()
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
+    if text:
+        media.mark_filled(ident["cdp_port"], target, typed=True)
     # remembered on the task: a_valider checks this text is still in the composer (an empty text forgets it)
     con.execute("update tasks set typed=?, updated_at=? where id=?", (text, time.time(), a.id))
     db.add_event(con, a.id, "note", f"Text typed into the page ({len(text)} characters, {out['field']})")
@@ -1767,6 +1794,7 @@ def cmd_select(a) -> None:
         con.commit()
         sys.exit(str(exc))
     out["ms"] = round((time.monotonic() - started) * 1000)
+    media.mark_filled(ident["cdp_port"], target)
     db.add_event(con, a.id, "note", f"Option chosen in a list: \"{out['selected']}\" ({a.field})")
     con.commit()
     print(json.dumps(out, ensure_ascii=False))
@@ -1996,6 +2024,8 @@ def cmd_jev(a) -> None:
                            text_chars=a.text_chars, pause=a.pause, keep=a.keep)
         except service.Refused as exc:
             sys.exit(str(exc))
+        if a.keep:
+            db.set_meta(con, f"opened:{a.id}", a.url)   # _would_empty: a redirect shows another address
     saved = downloaded(con, a.id, 20 if IS_FILE in (out.get("error") or "") else 0)
     print(json.dumps({**out, **({"downloaded": saved} if saved else {})}, ensure_ascii=False))
     if out.get("offline"):   # the agent stops its run on this exit (browsie skill), the launcher relaunches it
@@ -2118,6 +2148,8 @@ def _read(a) -> int:
                 show(page)
     if not urls and not cached:
         sys.exit("every page is on a paused or ignored site: nothing read")
+    if urls and (why := _would_empty(con, a.id, urls)):   # after --cached: a kept text loads nothing
+        sys.exit(why)
     pages, end, skipped = [], {}, []
     folder = None
     if urls and getattr(a, "save", False):   # bin/browser-attach, pdf_page(): a PDF shown in the tab is written there
@@ -2136,6 +2168,8 @@ def _read(a) -> int:
                                     echo=not (out or cached))
         except service.Refused as exc:
             sys.exit(str(exc))
+        if keep:
+            db.set_meta(con, f"opened:{a.id}", urls[0])   # _would_empty: a redirect shows another address
         if len(skipped) == len(urls) and not cached:
             sys.exit("every page is on a paused or ignored site: nothing read")
         if out or cached:   # numbered as asked, among the cached ones
@@ -3000,7 +3034,7 @@ def main() -> None:
     pg.add_argument("--text-chars", type=int, default=4000, help="cap of each text returned")
     pg.add_argument("--fields", action="store_true", help="list every visible editable field and native <select> list, numbered as "
                     "`admin type --field \"#N\"` / `admin select \"#N\"` count them, with its label words, the caption above it and its text "
-                    "(a list: its chosen option as `value`, its options)")
+                    "(a list: its chosen option as `value`, its options); then the attached files and the ticked boxes")
     pg.add_argument("--text", action="store_true", help="the page's whole text as it stands now, without reloading it: a "
                     "filter, a tab or a sort set by `admin click` stays (and `--text-chars` caps it); the page keeps its state")
     pg.add_argument("--look", action="store_true", help="what the page shows and what can be done on it, in one answer: its text, its fields, its "

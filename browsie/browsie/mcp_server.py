@@ -61,6 +61,7 @@ ENDS = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_h
 
 # what a command says to an agent at a terminal, in the words of these tools
 _SAID = (("no page of task", "No page is open in this task (or it was closed). Call open_page first."),
+         ("already open and filled", "This page is already open and filled: reading it again would empty it. Call look: it shows it as it is."),
          ("is already driven by another", "This browser is busy with another read or step. Try again in a few seconds."),
          ("its button is being pressed", "The user approved it and the button is being pressed. Call wait."),
          ("clic final", "That button is the user's last click: nothing was pressed. Call ask_user with this button, then wait."),

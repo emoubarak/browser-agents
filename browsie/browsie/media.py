@@ -1065,12 +1065,58 @@ _FIELDS = ("(() => { " + _LIST + " " + _NAMES + """ const val = (e) => isSel(e) 
   row.options_total = optionsOf(e).length; } return row; }); })()""")
 
 
+# What `--fields` says besides the fields, without a number (`#N` counts fields and lists only): the files each file input
+# holds (often hidden behind a button) and the ticked boxes and radios, by their label.
+_ATTACHED = """(() => { const rows = []; const walk = (root) => { root.querySelectorAll('*').forEach((el) => {
+  if (el.tagName === 'INPUT' && el.type === 'file' && el.files.length) rows.push({tag: 'input', type: 'file',
+  files: [...el.files].map((f) => f.name)}); else if ((el.tagName === 'INPUT' && ['checkbox', 'radio'].includes(el.type) &&
+  el.checked) || (el.tagName !== 'INPUT' && ['checkbox', 'radio', 'switch'].includes(el.getAttribute('role')) &&
+  el.getAttribute('aria-checked') === 'true')) rows.push({tag: el.tagName.toLowerCase(), type:
+  el.getAttribute('role') || el.type, ticked: [el.getAttribute('aria-label'), ...[...(el.labels || [])].map((l) =>
+  l.innerText), el.innerText, el.name, el.value].map((v) => String(v || '').replace(/\\s+/g, ' ').trim()).find(Boolean) || ''});
+  if (el.shadowRoot) walk(el.shadowRoot); }); }; walk(document); return rows; })()"""
+
+
 def fields(port: int, target: str) -> list:
-    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them."""
+    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them, then the
+    attached files and the ticked boxes (_ATTACHED)."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
-        return (c.call("Runtime.evaluate", expression=_FIELDS, returnByValue=True).get("result") or {}).get("value") or []
+        return [row for js in (_FIELDS, _ATTACHED)
+                for row in (c.call("Runtime.evaluate", expression=js, returnByValue=True).get("result") or {}).get("value") or []]
+    finally:
+        c.close()
+
+
+# Set in the page's own document once something was typed, chosen or uploaded there: it lives as long as that document, so
+# a reload or a move to another one (a search sent, a form submitted) takes it away.
+_MARK_FILLED = "window.__browsie_filled = true"
+# after `admin type`: the field in use is the one typed into, and a search box fills no form
+_MARK_TYPED = ("""(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  if (!(a && (a.type === 'search' || a.closest('search, [role=search]')))) """ + _MARK_FILLED + "; })()")
+_FILLED = "window.__browsie_filled === true"
+
+
+def mark_filled(port: int, target: str, typed: bool = False) -> None:
+    """Remember on the page that it holds what we put there. A page that does not answer is left unmarked."""
+    from .cdp import CDP
+    try:
+        c = CDP(port, timeout=20, target=target)
+        try:
+            c.call("Runtime.evaluate", expression=_MARK_TYPED if typed else _MARK_FILLED)
+        finally:
+            c.close()
+    except (OSError, ValueError):
+        pass
+
+
+def filled(port: int, target: str) -> bool:
+    """The document now shown by the page `target` is one we filled (mark_filled)."""
+    from .cdp import CDP
+    c = CDP(port, timeout=20, target=target)
+    try:
+        return (c.call("Runtime.evaluate", expression=_FILLED, returnByValue=True).get("result") or {}).get("value") is True
     finally:
         c.close()
 
