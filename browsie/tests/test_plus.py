@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-from browsie import app, db, engines, launcher, orchestrator, plus, runtime, settings
+from browsie import app, db, decision, engines, launcher, orchestrator, plus, runtime, settings
 
 CODE = "brw_" + "a1B2" * 8
 ACCOUNT = {"plan": "trial", "left_percent": 100, "extra": False, "renews_at": None, "ends_at": None}
@@ -222,6 +222,7 @@ def test_it_runs_the_tasks_and_the_small_jobs(monkeypatch, server, tmp_path):
     conf.write_text('[use]\nrun = "plus"\n')
     monkeypatch.setenv("BROWSIE_CONFIG", str(conf))
     assert engines.openai_for("click")["model"] == "browsie"
+    assert decision.default_label() == "AI included"   # what the settings say under « Clicks with »
     assert not engines.openai_for("image")
     assert orchestrator._runner() == ("plus@engine", "api")
 
@@ -232,6 +233,9 @@ def test_the_person_s_own_choice_for_small_jobs_wins(monkeypatch, server, tmp_pa
     conf.write_text('[engines.mine]\ntype = "openai"\nbase_url = "http://127.0.0.1:9/v1"\nmodel = "small"\n\n[use]\nrun = "plus"\nclick = "mine"\n')
     monkeypatch.setenv("BROWSIE_CONFIG", str(conf))
     assert engines.openai_for("click")["model"] == "small"
+    assert decision.default_label() == "small ([engines.mine])"
+    conf.write_text('[engine]\ntype = "openai"\nbase_url = "http://127.0.0.1:9/v1"\nmodel = "small"\n\n[use]\nrun = "plus"\n')
+    assert decision.default_label() == "small ([engine])"
 
 
 def test_the_agent_gets_the_address_but_never_the_code_in_clear(monkeypatch, server, tmp_path):

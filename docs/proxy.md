@@ -20,7 +20,7 @@ One setting, **Undercover**, with four choices:
 | **Always** | Never your address, never your accounts. If the proxy is missing, fails or reached its limit, the task stops. |
 
 It can be set in three places, and the most precise wins: on a task (+, then More, once an account is picked), else on a browser (Settings, Browsers), else
-for the whole app (Settings, Undercover). *Always* is refused on a browser that has accounts, because undercover never
+for the whole app (Settings, Plan and usage, then **Change** or **Set up** under “Goes undercover”). *Always* is refused on a browser that has accounts, because undercover never
 uses one.
 
 **The address is chosen page by page, not once per task.** A task can have two browsers: one with your account, on your
@@ -71,8 +71,7 @@ pages at once from rotating residential IPs, archives the raw pages and links (`
 
 ## Configure it
 
-Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-setup) (affiliate link, see below). You need three values in `.env` (or the back-office's **Settings**, section
-"Undercover (optional)"):
+Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-setup) (affiliate link, see below). You need three values in `.env` (or in the app, on that same page):
 
 ```bash
 PROXY_HOST=gw.dataimpulse.com        # the provider's gateway

@@ -1071,7 +1071,7 @@ def take_plus_code():
 
 @app.get("/api/harnesses")
 def harnesses():
-    """Structured harnesses -> providers -> models catalog published by the host for Settings -> AI -> Add an AI."""
+    """Structured harnesses -> providers -> models catalog published by the host for « Add an AI » in the settings."""
     c = con()
     try:
         stored = (db.get_meta(c).get("harnesses") or {}).get("value")

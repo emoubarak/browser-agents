@@ -43,6 +43,7 @@ const PATHS = {
   "square": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
   "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   "bell-off": '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><line x1="2" x2="22" y1="2" y2="22"/>',
+  "cursor": '<path d="M5 3.2 19.4 11l-6.3 1.9-2.9 6.3z"/>',
   "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   "plug": '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   "eye-off": '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
@@ -169,6 +170,7 @@ const state = {
   replyOf: null, drafts: {},    // whose reply is in the box; what was being written to the other tasks
   optimisticFollowup: null,     // { taskId, text, ts } shown immediately on send
   agentTab: "threads",          // "threads" | "sites" | "customize"
+  setTrail: [],                 // the pages opened from the one above them: « back » goes back in the history for these
   settingsTab: "",              // one of SET_TABS; "" = none opened yet: General, or the list on a phone
   mobShowSidebar: false,
   sidebarCollapsed: initialSidebarCollapsed(),
@@ -395,8 +397,10 @@ function plainPreview(md, max = 160) {
     .slice(0, max);
 }
 
+// « small ([engines.mine]) » or « qwen, DECISION_PROVIDER=ollama », without where it is written
+const clickName = (d) => cleanLabel(d).replace(/ \(\[.*\]\)$| \(OpenRouter\)$/, "").replace(/,? ?DECISION_PROVIDER=(.+)$/, (m, p, at) => (at ? "" : p));
 function shortDecisionLabel(key) {
-  if (!key) return `Default (${cleanLabel(state.decisionDefault || "auto")})`;
+  if (!key) return `Default (${clickName(state.decisionDefault || "auto")})`;
   if (key === "jev") return "Jev (TypeSafe)";
   return key.replace(/^openrouter\//, "");
 }
@@ -1439,6 +1443,7 @@ async function applyInitialHash(fromInitial = false) {
   } else if (/^#settings(\/|$)/.test(h)) {
     state.screen = "settings";
     state.settingsTab = SET_TABS.find(([id]) => `#settings/${id}` === h)?.[0] || "";
+    while (state.setTrail.length && state.setTrail.at(-1) !== state.settingsTab) state.setTrail.pop();
     state.mobShowSidebar = false;
     await (fromInitial ? refreshUsage() : Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()])).catch(() => {});
   } else {
@@ -4082,14 +4087,17 @@ function renderProxyCap(items) {
   `;
 }
 
+const UNDERCOVER_SAYS = { never: "Pages always open from your own internet address.", "if-blocked": "When a public page refuses your address.", auto: "When a page refuses your address, when no account is needed, and to read many pages at once.",
+  always: "Never your own address, and never your accounts." };
 function renderSettingRow(item, pending) {
   const isErase = state.settingsErase.has(item.key);
   const isDirty = item.key in state.settingsDirty || isErase;
+  const says = item.key === "UNDERCOVER" && !state.settingsSearch.trim() && UNDERCOVER_SAYS[state.settingsDirty[item.key] ?? settingPreValue(item)];   // the choice made, not the four
   return `
     <div class="set-row${isDirty ? " dirty" : ""}${isErase ? " erase" : ""}" data-srow="${esc(item.key)}">
       <div class="set-row-info">
         <div class="set-row-lbl">${esc(item.label)} ${settingStateChip(item, pending)}</div>
-        <div class="set-row-help">${esc(item.help)}${state.settingsTab === "advanced" || state.settingsSearch.trim() ? ` <span class="set-key-code">${esc(item.key)}</span>` : ""}</div>
+        <div class="set-row-help">${esc(says || item.help)}${state.settingsTab === "advanced" || state.settingsSearch.trim() ? ` <span class="set-key-code">${esc(item.key)}</span>` : ""}</div>
       </div>
       <div class="set-row-ctrl">${renderSettingControl(item)}</div>
     </div>
@@ -4115,40 +4123,42 @@ function renderConnectCard(ways, items, pending) {
 // One page per subject, listed on the left. On a phone the list comes first. Address: #settings/<id>
 // The last words: what the search also finds there, beside the names of the settings
 const SET_TABS = [["general", "General", "tune", "appearance theme dark light look help docs documentation"],
-  ["usage", "Plan and usage", "gauge", "subscription subscribe price billing payment card invoice cancel refund top up quota limit left free try code recovery key tasks time"],
-  ["ai", "AI", "cpu", "default ai model engine claude opencode clicks provider"], ["alerts", "Notifications", "bell", "phone alerts browser desktop"],
+  ["usage", "Plan and usage", "gauge", "setup subscription subscribe price billing payment card invoice cancel refund top up quota limit left free try code recovery key tasks time"],
+  ["ai", "AI", "cpu", "default ai model engine claude opencode provider"], ["clicks", "Clicks", "cursor", "jev typesafe model"], ["alerts", "Notifications", "bell", "phone alerts browser desktop"],
   ["connect", "Connections", "plug", "mcp claude desktop code cursor codex"], ["undercover", "Undercover", "eye-off", "pause paused sites blocked ip address"],
   ["browsers", "Browsers", "window", "profiles accounts skills export delete"], ["computer", "This computer", "monitor", "status service checks doctor public ip updates"], ["advanced", "Advanced", "wrench", ""]];
+const SET_UNDER = { ai: "usage", clicks: "usage", undercover: "usage" };   // what Browsie works with: opened from « Plan and usage », not in the list
 const SET_OF_GROUP = { phone: "alerts", mcp: "connect", proxy: "undercover", approvals: "general" };
 const setItems = () => state.settingsData?.items || [];
-// The keys of the first block of the page « AI »; with none of them (a local-only instance), the local server
-const mainAiKeys = () => (setItems().some((i) => i.key === "OPENROUTER_API_KEY") ? ["OPENROUTER_API_KEY", "TYPESAFE_API_KEY"] : ["LOCAL_MODEL_URL"]);
-const setTabOf = (i) => (mainAiKeys().includes(i.key) ? "ai" : i.key === "BROWSER_LANG" ? "general" : SET_OF_GROUP[i.group] || "advanced");
+// The key of the first block of the page « AI »; without it (a local-only instance), the local server
+const mainAiKey = () => (setItems().some((i) => i.key === "OPENROUTER_API_KEY") ? "OPENROUTER_API_KEY" : "LOCAL_MODEL_URL");
+const setTabOf = (i) => (i.key === mainAiKey() ? "ai" : i.key === "TYPESAFE_API_KEY" ? "clicks" : i.key === "BROWSER_LANG" ? "general" : SET_OF_GROUP[i.group] || "advanced");
 const setRows = (keep) => setItems().filter(keep).map((i) => renderSettingRow(i, state.settingsData?.pending || []) + (i.key === "PROXY_BUDGET_GB" ? renderProxyCap(setItems()) : "")).join("");
 const hostAge = () => { const h = state.health; return h?.reconciler_beat ? Math.max(0, Math.round((h.now || Date.now() / 1000) - h.reconciler_beat)) : null; };
+const PROXY_KEYS = ["PROXY_HOST", "PROXY_USER", "PROXY_PASS"];   // egress.proxy_configured wants the three
+const proxyLacks = () => PROXY_KEYS.filter((k) => !isSet(k)).length;
 const isSet = (...keys) => setItems().some((i) => keys.includes(i.key) && i.set);
 
 // Under each name in the list of a phone: how it stands now. The second word: something there needs a look.
 function setTabSays(id) {
-  const a = state.plus?.account, doc = state.health?.doctor?.value, n = state.cooldowns.length;
-  if (id === "usage") return a ? [plusLeft(a), a.plan === "unpaid" || (chosenAi() === "plus" && !a.left_percent && !a.extra)] : [state.plus?.offered ? "Free with your own AI, or with one included" : ""];
-  if (id === "ai") return chosenAi() ? [shortEngineLabel(chosenAi())] : ["None chosen yet", state.loaded && !state.engines.length];
+  const a = state.plus?.account, doc = state.health?.doctor?.value, run = chosenAi();
+  if (id === "usage") return run === "plus" && a ? [`AI included. ${plusLeft(a)}`, a.plan === "unpaid" || (!a.left_percent && !a.extra)]
+    : run ? [`Your own setup, with ${shortEngineLabel(run)}`, a?.plan === "unpaid"] : ["No AI chosen yet", state.loaded && !state.engines.length];
   if (id === "alerts") return [isSet("TELEGRAM_BOT_TOKEN", "NTFY_URL") ? "On your phone" : "Off"];
   if (id === "connect") return ["Claude, Cursor and other apps"];
-  if (id === "undercover") return [n ? `${n} ${n === 1 ? "site" : "sites"} paused` : isSet("PROXY_HOST") ? "Ready" : "Off"];
   if (id === "computer") { const age = hostAge(); return age !== null && age > 20 ? ["Not answering", true] : doc?.fail ? [`${doc.fail} to fix`, true] : [doc ? "All good" : ""]; }
   return [{ general: "Appearance, language, last click", browsers: "One per group of accounts", advanced: "Everything else" }[id] || ""];
 }
 
 async function openSettings(tab = "") {
   const here = state.screen === "settings", push = here && !tab ? false : !here || state.settingsTab !== tab;
-  state.setFromList = Boolean(tab) && here && !state.settingsTab;
+  state.setTrail = tab && here && (SET_UNDER[tab] || "") === state.settingsTab ? [...state.setTrail, tab] : [];
   state.settingsTab = tab;
   state.settingsSearch = "";
   await navigateTo("settings", push);
 }
 
-const setPage = (title, intro, body) => `<div class="set-title"><h2>${title}</h2>${intro ? `<p>${intro}</p>` : ""}</div>${body}`;
+const setPage = (title, intro, body) => `<div class="set-title">${SET_UNDER[state.settingsTab] && !state.settingsSearch.trim() ? `<button type="button" class="btn ghost sm set-up" data-set-back>${icon("chevron-left", "sm")} Plan and usage</button>` : ""}<h2>${title}</h2>${intro ? `<p>${intro}</p>` : ""}</div>${body}`;
 const setRow = (label, help, ctrl, cls = "") => `<div class="set-row${cls}"><div class="set-row-info"><div class="set-row-lbl">${label}</div>${help ? `<div class="set-row-help">${help}</div>` : ""}</div><div class="set-row-ctrl">${ctrl}</div></div>`;
 
 const SET_PAGES = {
@@ -4163,16 +4173,10 @@ const SET_PAGES = {
   usage: renderUsagePage,
 
   ai: () => {
-    const runUse = chosenAi(), runnable = state.engines.filter((e) => !e.full), main = mainAiKeys();
-    return setPage("AI", `The AI that does your tasks. ${SMALL_IS_ENOUGH}`, `
+    const runUse = chosenAi(), runnable = state.engines.filter((e) => !e.full);
+    return setPage("AI", `It reads your request and does the task. ${SMALL_IS_ENOUGH}`, `
     <section class="set-card plain">
-      ${runnable.length ? `
-        <div class="set-row">
-          <div class="set-row-info">
-            <div class="set-row-lbl">Default AI</div>
-            <div class="set-row-help">Used when you don't pick another one in a task.</div>
-          </div>
-          <div class="set-row-ctrl">
+      ${runnable.length ? setRow("Your AI", "For every new task. You can still pick another one in a task.", `
             <div class="picker click-picker" id="picker-run-default">
               <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-run-default" aria-haspopup="listbox" aria-expanded="false">
                 <span class="sel-btn-txt">${esc(runUse ? shortEngineLabel(runUse) : "Choose")}</span>${icon("chevron-down", "sm")}
@@ -4182,15 +4186,17 @@ const SET_PAGES = {
                   <button type="button" class="picker-opt${e.key === runUse ? " active" : ""}" role="option" aria-selected="${e.key === runUse}" data-set-run-default="${esc(e.key)}"><span>${esc(compactEngineLabel(e.label))}</span></button>
                 `).join("")}
               </div>
-            </div>
-          </div>
-        </div>
-      ` : ""}
-      ${setRows((i) => main.includes(i.key))}
-      ${state.plus?.offered && !state.plus.account ? setRow("No AI of your own?", "Browsie has one included, with a free try.", `<button type="button" class="btn subtle sm" data-settings-tab="usage">See it</button>`) : ""}
+            </div>`) : ""}
+      ${setRows((i) => i.key === mainAiKey())}
     </section>
     ${renderEnginesCard(runUse)}`);
   },
+
+  clicks: () => setPage("Clicks", "A second, very fast model looks at each page and picks what to press.", `
+    <section class="set-card plain">
+      ${renderClickRow()}
+      ${setRows((i) => setTabOf(i) === "clicks")}
+    </section>`),
 
   alerts: () => {
     const on = isSet("TELEGRAM_BOT_TOKEN", "NTFY_URL"), perm = ("Notification" in window) ? Notification.permission : "unsupported";
@@ -4212,7 +4218,10 @@ const SET_PAGES = {
 
   undercover: () => {
     const g = (state.settingsData?.groups || []).find((x) => x.key === "proxy");
-    return setPage("Undercover", `${esc(g?.help || "")}${g?.cta ? ` <a href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${esc(g.cta.label)}</a>` : ""}`, `
+    const of = (...keys) => setRows((i) => i.group === "proxy" && keys.includes(i.key)), on = proxyLacks() === 0, keys = PROXY_KEYS;
+    const host = settingPreValue(setItems().find((i) => i.key === "PROXY_HOST") || {}), known = [...keys, "UNDERCOVER", "PROXY_BUDGET_GB"];
+    return setPage("Undercover", esc(g?.help || ""), `
+    <section class="set-card plain">${of("UNDERCOVER")}${on ? of("PROXY_BUDGET_GB") : ""}</section>
     ${state.cooldowns.length ? `
     <section class="set-card">
       <div class="set-card-head"><div><h3>Paused sites (${state.cooldowns.length})</h3><p>They refused a page: Browsie leaves them alone for a while.</p></div></div>
@@ -4228,7 +4237,14 @@ const SET_PAGES = {
         `).join("")}
       </div>
     </section>` : ""}
-    <section class="set-card${state.cooldowns.length ? "" : " plain"}">${setRows((i) => i.group === "proxy")}</section>`);
+    <section class="set-card">
+      <div class="set-card-head"><div><h3>Your provider${host ? `: ${esc(host)}` : ""}</h3><p>It rents you the other address, by the gigabyte. What you do through it is your responsibility.${g?.cta && !on ? ` <a href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${esc(g.cta.label)}</a>` : ""}</p></div></div>
+      ${on ? "" : of(...keys)}
+      <details class="steps-disclosure" data-det-key="proxy-more">
+        <summary>${icon("chevron-right", "sm")}<span>${on ? "Change it" : "Rarely needed"}</span></summary>
+        <div class="steps-disclosure-body">${on ? of(...keys) : of("PROXY_BUDGET_GB")}${setRows((i) => i.group === "proxy" && !known.includes(i.key))}</div>
+      </details>
+    </section>`);
   },
 
   browsers: () => setPage("Browsers", "Accounts that never mix are in separate browsers. Each has its own Undercover, skills and look.", `
@@ -4312,38 +4328,15 @@ function renderSetFound(q) {
     ${found || (pages.length ? "" : `<p class="hc-detail">No setting matches “${esc(state.settingsSearch)}”.</p>`)}`);
 }
 
-// Every AI that can do a task, and the one that picks the clicks
-function renderEnginesCard(runUse) {
-  const cfg = state.configData || { use: {}, engines: {}, pending: false };
-  const clickUse = cfg.use?.click || "";
-  const customEngines = Object.entries(cfg.engines || {});
-  const customNames = new Set(customEngines.map(([n]) => n));
-  const openaiCustomNames = customEngines.filter(([, e]) => e.type === "openai").map(([n]) => n);
-  const builtInEngines = [...state.engines.filter((e) => !e.full && !customNames.has(e.key))]
-    .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
-  const hiddenDetails = Array.isArray(cfg.hidden_details) ? cfg.hidden_details : [];
+// The model that picks the clicks ([use] click)
+function renderClickRow() {
+  const cfg = state.configData || {}, clickUse = cfg.use?.click || "";
+  const openaiCustomNames = Object.entries(cfg.engines || {}).filter(([, e]) => e.type === "openai").map(([n]) => n);
   const cmQ = state.clickModelSearch.trim().toLowerCase();
   const filteredClickOr = cmQ
     ? state.orModels.filter((m) => (m.id || "").toLowerCase().includes(cmQ) || (m.label || "").toLowerCase().includes(cmQ)).slice(0, 20)
     : state.orModels.slice(0, 12);
-  return `
-    <section class="set-card">
-      <div class="set-card-head">
-        <div>
-          <h3>All the AIs</h3>
-          <p>Every AI that can do a task, and the one that picks the clicks. They are kept in config.toml.</p>
-        </div>
-        ${cfg.pending ? `<span class="state-chip warn">Saving...</span>` : ""}
-        <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add an AI</button>
-      </div>
-
-      <!-- Themed Click Decision Model Select ([use] click) -->
-      <div class="set-row">
-        <div class="set-row-info">
-          <div class="set-row-lbl">Model that picks the clicks</div>
-          <div class="set-row-help">It chooses what to press on each page.</div>
-        </div>
-        <div class="set-row-ctrl">
+  return setRow("Model that picks the clicks", clicksIncluded() ? "It comes with the AI included: nothing to do here." : "Jev is the one Browsie is made for.", `
           <div class="picker click-picker" id="picker-click-model">
             <button type="button" class="picker-btn sel-btn" data-picker-toggle="picker-click-model" aria-haspopup="listbox" aria-expanded="false">
               <span class="sel-btn-txt">${esc(shortDecisionLabel(clickUse))}</span>
@@ -4368,8 +4361,25 @@ function renderEnginesCard(runUse) {
                 `).join("")}
               ` : ""}
             </div>
-          </div>
-        </div>
+          </div>`);
+}
+
+// Every AI that can do a task, one by one: what most people never open
+function renderEnginesCard(runUse) {
+  const cfg = state.configData || { use: {}, engines: {}, pending: false };
+  const customEngines = Object.entries(cfg.engines || {});
+  const customNames = new Set(customEngines.map(([n]) => n));
+  const builtInEngines = [...state.engines.filter((e) => !e.full && !customNames.has(e.key))]
+    .sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
+  const hiddenDetails = Array.isArray(cfg.hidden_details) ? cfg.hidden_details : [];
+  return `
+    <details class="steps-disclosure" data-det-key="all-ais"${state.showAddEngine ? " open" : ""}>
+      <summary>${icon("chevron-right", "sm")}<span>All the AIs (${customEngines.length + builtInEngines.length})</span></summary>
+      <div class="steps-disclosure-body all-ais">
+      <div class="set-card-head">
+        <p class="hc-detail">Add one, change it, or take it off the list. They are kept in config.toml.</p>
+        ${cfg.pending ? `<span class="state-chip warn">Saving...</span>` : ""}
+        <button type="button" class="btn subtle sm" id="btn-toggle-add-eng">${icon("plus", "sm")} Add an AI</button>
       </div>
 
       ${state.showAddEngine ? renderAddEngineBuilder() : ""}
@@ -4441,7 +4451,8 @@ function renderEnginesCard(runUse) {
           </div>
         </details>
       ` : ""}
-    </section>`;
+      </div>
+    </details>`;
 }
 
 function renderSettingsScreen() {
@@ -4453,7 +4464,7 @@ function renderSettingsScreen() {
     <header class="view-head flat set-head">
       <div class="vh-row">
         <div class="vh-left">
-          ${root ? "" : `<button type="button" class="icon-btn vh-back" data-set-back aria-label="All settings">${icon("chevron-left", "sm")}</button>`}
+          ${root ? "" : `<button type="button" class="icon-btn vh-back" data-set-back aria-label="${SET_UNDER[tab] ? "Plan and usage" : "All settings"}">${icon("chevron-left", "sm")}</button>`}
           <h1 class="vh-title">Settings${root ? "" : `<span class="set-here">${title}</span>`}</h1>
         </div>
         ${note ? `<div class="vh-right"><span class="section-meta" role="status">${esc(note)}</span></div>` : ""}
@@ -4463,8 +4474,8 @@ function renderSettingsScreen() {
       <nav class="set-nav" aria-label="Settings">
         <label class="set-search">${icon("search", "sm")}<input id="in-set-filter" value="${esc(state.settingsSearch)}" placeholder="Search" aria-label="Search the settings" autocomplete="off" spellcheck="false"></label>
         <div class="set-nav-list">
-          ${SET_TABS.map(([id, label, ic]) => {
-            const [says, look] = setTabSays(id), here = id === tab && !q;
+          ${SET_TABS.filter(([id]) => !SET_UNDER[id]).map(([id, label, ic]) => {
+            const [says, look] = setTabSays(id), here = id === (SET_UNDER[tab] || tab) && !q;
             return `<button type="button" class="set-nav-row${here ? " active" : ""}" data-settings-tab="${id}"${here && !root ? ` aria-current="page"` : ""}>${icon(ic, "sm")}<span class="set-nav-txt"><span>${label}</span>${says ? `<small>${esc(says)}</small>` : ""}</span>${look ? `<i class="set-nav-dot" role="img" aria-label="Needs a look"></i>` : ""}${icon("chevron-right", "sm set-nav-go")}</button>`;
           }).join("")}
         </div>
@@ -4624,13 +4635,6 @@ const plusUsedUp = (t) => {
 const plusWayOut = () => `<button type="button" class="btn pri sm" data-incl-open>${{ plus: "Top up", unpaid: "Fix the payment" }[state.plus.account.plan] || "Subscribe or top up"}</button>`;
 
 const plusDay = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
-// Beside the bar of « Plan and usage »: the bar already says how much
-function plusWhen(a) {
-  if (a.plan === "trial" && a.left_percent) return "Your free try.";
-  if (a.plan !== "plus") return plusLeft(a);
-  return a.ends_at ? `Your subscription stops on ${plusDay(a.ends_at)}.` : `Full again on ${plusDay(a.renews_at)}.`;
-}
-
 function plusLeft(a) {
   if (a.plan === "unpaid") return `Your last payment did not go through.${a.extra ? " You are using your top-up." : ""}`;
   if (a.plan === "ended" || (!a.left_percent && a.plan === "trial")) return a.extra ? "You are using your top-up." : "Nothing left.";
@@ -4655,7 +4659,7 @@ function renderPlusMore(a, off) {
     <div class="plus-acts">${mine && open !== "share" ? ask("share", "Use it on another computer") : ""}${open !== "have" ? ask("have", mine ? "Use another code" : "Already subscribed?") : ""}${open ? ask("", "Close") : ""}</div></section>`;
 }
 
-// The two ways to have an AI, side by side: what each costs, and which one works now
+// The two ways to make Browsie work, side by side: what each costs, and which one works now
 function renderPlans() {
   const p = state.plus;
   if (!p?.offered) return "";
@@ -4668,16 +4672,12 @@ function renderPlans() {
   const use = a && !used && !empty ? `<button type="button" class="btn pri sm" data-use-ai="plus"${off}>Use it for my tasks</button>` : "";
   return `
     <section class="plans" id="ai-included">
-      <div class="plan">
-        <div class="plan-head"><h3>Your own AI</h3>${mine ? inUse : ""}</div>
-        <div class="plan-price">Free</div>
-        <p>${mine ? `Your tasks are done by ${esc(shortEngineLabel(run))}. Browsie takes nothing.` : "Claude Code, OpenCode, an OpenRouter key, a model on this computer. Browsie takes nothing."}</p>
-        <div class="plus-acts">${back ? `<button type="button" class="btn subtle sm" data-use-ai="${esc(back.key)}"${off}>Use ${esc(shortEngineLabel(back.key))}</button>` : `<button type="button" class="btn subtle sm" data-settings-tab="ai">${mine ? "Change AI" : "Choose it"}</button>`}</div>
-      </div>
-      <div class="plan">
+      <div class="plan${used ? " on" : ""}">
         <div class="plan-head"><h3>AI included</h3>${warn ? `<span class="state-chip warn">${warn}</span>` : used ? inUse : paid ? `<span class="state-chip mut">Subscribed</span>` : ""}</div>
         <div class="plan-price">${esc(prices.plus || "")}</div>
-        <p>${a ? "" : "For when you have no AI of your own: nothing else to open or set up. "}About ${tasks.plus} tasks a month. Long ones count for more.</p>
+        ${a ? `<div class="plan-left"><div class="plus-bar${a.left_percent < 10 ? " low" : ""}" role="img" aria-label="${a.left_percent}% left"><i style="width:${a.left_percent}%"></i></div><p>${esc(plusLeft(a))}</p></div>`
+          : `<p>Everything is ready: the AI and the clicks. No key, nothing to install.</p>`}
+        <p>About ${tasks.plus} tasks a month. Long ones count for more.</p>
         ${p.busy || p.pending ? `<p role="status">${esc(p.busy || "One moment...")}</p>` : ""}
         ${p.error ? `<p class="bad" role="alert">${esc(p.error)}</p>` : ""}
         ${state.plusPaying && p.link && !busy && Date.now() / 1000 - p.link.at < 900 ? `<p>The page did not open? <a href="${esc(p.link.url)}" target="_blank" rel="noopener">Open it here</a>.</p>` : ""}
@@ -4688,33 +4688,60 @@ function renderPlans() {
           ${a ? btn("topup", `Top up, ${esc(prices.topup || "")}`) : ""}
           ${(paid || a?.plan === "ended") && p.purchases ? `<a class="btn ghost sm" href="${esc(p.purchases)}" target="_blank" rel="noopener" data-incl-away>Manage subscription</a>` : ""}
         </div>
-        ${a ? "" : `<small>The free try is about ${free} tasks, with no account and no card.</small>`}
+        <small>${a ? tasks.topup ? `A top-up adds about ${tasks.topup} tasks, kept until you use them.` : "" : `The free try is about ${free} tasks, with no account and no card.`}</small>
       </div>
-      <p class="plans-note">With the AI included, your task and the pages it reads go through Browsie's server to the AI. Neither keeps them. <a href="https://browsie.dev/terms" target="_blank" rel="noopener">Terms</a> <a href="https://browsie.dev/legal" target="_blank" rel="noopener">Privacy</a></p>
+      <div class="plan${mine ? " on" : ""}">
+        <div class="plan-head"><h3>Your own setup</h3>${mine ? inUse : ""}</div>
+        <div class="plan-price">Free</div>
+        <p>Your AI, your keys, your providers. Browsie takes nothing.</p>
+        ${run ? "" : `<p>Claude Code, OpenCode, an OpenRouter key, or a model on this computer.</p>`}
+        ${mine ? "" : `<div class="plus-acts">${back ? `<button type="button" class="btn subtle sm" data-use-ai="${esc(back.key)}"${off}>Use ${esc(shortEngineLabel(back.key))}</button>` : `<button type="button" class="btn subtle sm" data-settings-tab="ai">Choose my AI</button>`}</div>`}
+      </div>
     </section>`;
 }
 
-// What is left, then what each AI did lately
+// What Browsie works with now, in three: each has its page, where it is changed
+const clicksIncluded = () => /included$/.test(state.decisionDefault);   // decision.INCLUDED
+function renderParts() {
+  const run = chosenAi(), clicks = state.decisionDefault, u = state.usage, n = state.cooldowns.length;
+  const val = (k) => settingPreValue(setItems().find((i) => i.key === k) || {}), cap = Number(val("PROXY_BUDGET_GB")) || 0, lacks = proxyLacks(), away = !lacks;
+  const when = { never: "Never", "if-blocked": "If a site blocks you", auto: "When it helps", always: "Always" }[val("UNDERCOVER") || "auto"];
+  const by = state.harnesses.find((h) => h.id === state.engines.find((e) => e.key === run)?.harness)?.label;
+  const over = away && cap && u?.proxy_gb >= cap, half = lacks > 0 && lacks < 3;
+  const gb = over ? `Limit reached: ${cap} GB in ${u.days} days` : away && u?.proxy_gb != null ? `${u.proxy_gb} GB ${cap ? `of ${cap} ` : ""}used in ${u.days} days` : "";
+  const clicking = Boolean(clicks) && clicks !== "not configured", jev = /^Jev/.test(clicks || "");
+  const noKey = jev && !clicksIncluded() && !isSet("TYPESAFE_API_KEY");
+  const clickBy = clicksIncluded() ? "Nothing to set up" : jev ? noKey ? "No key in the settings" : "With your own key" : /OpenRouter/.test(clicks || "") ? "With your OpenRouter key" : /DECISION_PROVIDER=/.test(clicks || "") ? "Set outside the app" : clicking ? "Your own model" : "It needs a key";
+  const part = (id, name, value, help, label, look = false) => `
+      <button type="button" class="part" data-part="${id}" data-settings-tab="${id}">
+        <span class="part-ball">${renderOrb({ color: "tangerine", mode: "none" }, 52, "idle", `part-${id}`, id === "undercover")}${id === "clicks" ? `<svg class="part-hand" viewBox="0 0 24 24" aria-hidden="true">${PATHS.cursor}</svg>` : ""}</span>
+        <span class="part-txt"><span class="part-name">${name}</span><strong>${esc(value)}</strong><small${look ? ` class="look"` : ""}>${esc(help)}</small></span>
+        <span class="part-go">${label}${icon("chevron-right", "sm")}</span>
+      </button>`;
+  return `<section class="parts" aria-label="What Browsie works with">
+      ${part("ai", "Thinks with", run === "plus" ? "AI included" : run ? shortEngineLabel(run) : "No AI yet", run === "plus" ? "Nothing to set up" : run ? by ? `Through ${by}` : "Your own" : "Browsie needs one to work", run ? "Change" : "Choose", !run && state.loaded)}
+      ${part("clicks", "Clicks with", clicksIncluded() ? "AI included" : jev ? "Jev" : clicking ? clickName(clicks) : "Nothing yet", clickBy, clicking && !noKey ? "Change" : "Set up", (!clicking || noKey) && state.loaded)}
+      ${part("undercover", "Goes undercover", away ? when : half ? "Not finished" : "Off", half ? "Your provider's login is missing something" : over ? gb : n ? `${n} ${n === 1 ? "site" : "sites"} paused` : away ? gb || "With your provider" : "Optional, with a provider of yours", away ? "Change" : "Set up", over || half)}
+    </section>`;
+}
+
+// The two ways, what it works with, then what each AI did lately
 const workTime = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 function renderUsagePage() {
-  const p = state.plus, a = p?.offered ? p.account : null, u = state.usage, cap = Number(settingPreValue(setItems().find((i) => i.key === "PROXY_BUDGET_GB") || {})) || 0;
-  const meter = (label, help, left, text) => `<div class="meter"><div class="set-row-info"><div class="set-row-lbl">${label}</div>${help ? `<div class="set-row-help">${help}</div>` : ""}</div>
-    ${left === null ? "" : `<div class="plus-bar${left < 10 ? " low" : ""}" role="img" aria-label="${left}% left"><i style="width:${left}%"></i></div>`}<div class="meter-n">${text}</div></div>`;
-  const gb = u?.proxy_gb ?? null, left = gb === null ? null : cap ? Math.max(0, Math.round(100 * (1 - gb / cap))) : null;
-  const meters = [a ? meter("AI included", [esc(plusWhen(a)), a.tasks ? `A top-up adds about ${a.tasks.topup} tasks, kept until you use them.` : ""].filter(Boolean).join(" "), a.left_percent, `${a.left_percent}% left`) : "",
-    gb === null ? "" : meter("Undercover", cap ? `${gb} GB used of ${cap}, over ${u.days} days.` : `Over ${u.days} days, with no limit set.`, left, cap ? `${left}% left` : `${gb} GB used`)].filter(Boolean);
+  const p = state.plus, a = p?.offered ? p.account : null, u = state.usage;
   const rows = u?.ais || [], gone = state.configData?.hidden_details || [],   // an AI taken off the list keeps its name
     name = (k) => (k === "plus" ? "AI included" : k ? shortEngineLabel(gone.find((h) => h.key === k)?.label || k) : "Asked from a terminal or another app");
-  return setPage("Plan and usage", "", `
+  return setPage("Plan and usage", p?.offered ? "Two ways to use Browsie: with the AI included, or with your own setup. Switch whenever you like." : "", `
     ${renderPlans()}
-    ${meters.length ? `<section class="set-card"><div class="set-card-head"><div><h3>${a || cap ? "What is left" : "Undercover use"}</h3></div></div>${meters.join("")}</section>` : ""}
+    ${renderParts()}
     <section class="set-card">
       <div class="set-card-head"><div><h3>The last ${u?.days || 31} days</h3></div></div>
       ${rows.length ? `<table class="use-table"><thead><tr><th scope="col">AI</th><th scope="col">Tasks</th><th scope="col">Time at work</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><th scope="row">${esc(name(r.ai))}</th><td>${r.tasks.toLocaleString("en-US")}</td><td>${r.seconds ? workTime(r.seconds) : ""}</td></tr>`).join("")}</tbody></table>`
         : `<p class="hc-detail">${u?.failed ? "Browsie could not count them. Open this page again in a moment." : u ? "No task yet." : "Counting..."}</p>`}
     </section>
-    ${p?.offered ? renderPlusMore(a, plusBusy() ? " disabled" : "") : ""}`);
+    ${p?.offered ? `${renderPlusMore(a, plusBusy() ? " disabled" : "")}
+    <p class="plans-note">With the AI included, your task and the pages it reads go through Browsie's server to the AI. Neither keeps them. <a href="https://browsie.dev/terms" target="_blank" rel="noopener">Terms</a> <a href="https://browsie.dev/legal" target="_blank" rel="noopener">Privacy</a></p>` : ""}`);
 }
 
 function sampleTask() {
@@ -5244,7 +5271,7 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-incl-open]").forEach((b) => b.addEventListener("click", async () => {
     await openSettings("usage");
   }));
-  stage.querySelectorAll("[data-ai-settings]").forEach((b) => b.addEventListener("click", () => openSettings("ai")));
+  stage.querySelectorAll("[data-ai-settings]").forEach((b) => b.addEventListener("click", () => openSettings(state.plus?.offered ? "usage" : "ai")));
   stage.querySelectorAll("[data-use-ai]").forEach((b) => b.addEventListener("click", async () => {
     const send = state.askAi && state.composer.text.trim();
     try {
@@ -5293,7 +5320,7 @@ function bindStageEvents() {
   stage.querySelectorAll("[data-agent-tab]").forEach((b) => b.addEventListener("click", () => openAgent(state.selectedAgent, b.dataset.agentTab)));
   stage.querySelectorAll("[data-connect-way]").forEach((b) => b.addEventListener("click", () => { state.connectWay = b.dataset.connectWay; render(); }));
   stage.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => openSettings(b.dataset.settingsTab)));
-  stage.querySelector("[data-set-back]")?.addEventListener("click", () => (state.setFromList ? history.back() : openSettings()));   // the phone's own « back » then leaves the settings
+  stage.querySelectorAll("[data-set-back]").forEach((b) => b.addEventListener("click", () => (state.setTrail.at(-1) === state.settingsTab ? history.back() : openSettings(SET_UNDER[state.settingsTab]))));   // the phone's own « back » then leaves the settings
   stage.querySelectorAll("[data-open-thread]").forEach((b) => b.addEventListener("click", () => openThread(Number(b.dataset.openThread))));
 
   // Task actions

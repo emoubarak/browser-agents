@@ -26,7 +26,7 @@ CATALOG = [
      "Get one at openrouter.ai/settings/keys. It gives access to most AI models, and to image creation."),
     ("BROWSIE_PLUS_KEY", "ai", "Browsie code", True,
      "The code of the AI included, kept by its own card (plus.py)."),
-    ("TYPESAFE_API_KEY", "ai", "TypeSafe key (Jev)", True, "Runs Jev, the AI that reads pages and picks the clicks."),
+    ("TYPESAFE_API_KEY", "ai", "TypeSafe key (Jev)", True, "Runs Jev with your own account. Not needed with the AI included."),
     ("BRAIN_MODELS", "ai", "Autopilot models", False,
      "model@provider[:off|low] or NAME@engine, in the order they are tried. Empty: what config.toml says (docs/engines.md)."),
     ("TEXT_MODEL_API_KEY", "ai", "Key of the model that types the text", True, "Usually the same OpenRouter key."),
@@ -130,8 +130,7 @@ GROUP_HELP = {
     "launch": "How many runs and how long they may last when started from the back-office.",
     "local": "Optional. A local model server such as llama-swap; nothing leaves the machine.",
     "orch": "The tool that reads a task typed as one sentence (new-task form or Telegram).",
-    "proxy": "Undercover, pages are opened from another internet address (a proxy, rented from a provider), in a blank browser without your accounts. "
-             "It keeps your own address from being blocked, and it saves time: many pages are read at the same time instead of one by one.",
+    "proxy": "Pages open from another internet address, in a blank browser without your accounts. Your own address is not blocked, and many pages are read at once.",
     "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
     "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you unless the task finishes without asking.",
 }

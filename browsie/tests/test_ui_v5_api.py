@@ -623,10 +623,28 @@ def test_the_plan_says_its_price_before_anything_is_clicked():
     left = {"plan": "plus", "left_percent": 40, "extra": False, "renews_at": "2027-02-01T00:00:00Z", "ends_at": None, **offer}
     page = _settings_pages({"plus": {"offered": True, "account": left, "offer": offer, "purchases": "https://x.example"}})["usage"]
     assert "40% left" in page and "Full again on 1 February" in page and 'data-incl="plus"' not in page and "Manage subscription" in page
+    for run, card in (("plus", "AI included"), ("haiku", "Your own setup")):   # the one at work, and only that one
+        page = _settings_pages({"plus": {"offered": True, "account": left, "offer": offer}, "configData": {"use": {"run": run}}})["usage"]
+        assert page.count("In use") == 1 and f"<h3>{card}</h3><span class=\"state-chip ok\">In use" in page
     used = {"days": 31, "ais": [{"ai": "sonnet", "tasks": 2, "seconds": 61}], "proxy_gb": 0.84}
     page = _settings_pages({"plus": {"offered": False}, "usage": used, "configData": {"hidden_details": [{"key": "sonnet", "label": "Claude Sonnet 5.5"}]}})["usage"]
-    assert "0.84 GB used" in page and "What is left" not in page and "Claude Sonnet 5.5" in page   # no limit: nothing is « left »
+    assert "Claude Sonnet 5.5" in page
     assert 'class="plans"' not in _settings_pages({"plus": {"offered": False}})["usage"]   # a local-only install
+
+
+def test_what_browsie_works_with_is_said_in_three(tmpdb):
+    """It thinks, it clicks, it goes undercover: what each uses now, and its page one click away, out of the list."""
+    proxy = {"settingsData": {"items": [{"key": k, "group": "proxy", "label": "", "help": "", "set": True} for k in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS")]}, "usage": {"days": 31, "ais": [], "proxy_gb": 0.84}}
+    for state, said in (({"configData": {"use": {"run": "plus"}}, "decisionDefault": "AI included"}, ("AI included", "Nothing to set up", "Off")),
+                        ({"decisionDefault": "not configured", "loaded": True}, ("No AI yet", "Nothing yet", "It needs a key", "Off")),
+                        ({"decisionDefault": "qwen (OpenRouter)", **proxy}, ("qwen", "With your OpenRouter key", "When it helps", "0.84 GB used in 31 days")),
+                        ({"decisionDefault": "mine ([engine])", "configData": {"use": {"run": "plus"}}, "settingsData": {"items": proxy["settingsData"]["items"][:1]}}, ("mine", "Your own model", "Not finished")),
+                        ({"decisionDefault": "qwen, DECISION_PROVIDER=ollama"}, ("<strong>qwen</strong>", "Set outside the app")), ({"decisionDefault": "Jev (TypeSafe)"}, ("No key in the settings", "Set up"))):
+        page = _settings_pages(state)["usage"]
+        parts, listed = page.split('class="parts"')[1].split("</section>")[0], page.split("set-nav-list")[1].split("</nav>")[0]
+        assert all(s in parts for s in said), said
+        for sub in ("ai", "clicks", "undercover"):
+            assert f'data-settings-tab="{sub}"' in parts and f'data-settings-tab="{sub}"' not in listed
 
 
 def test_what_each_ai_did_lately(tmpdb):

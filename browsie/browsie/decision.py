@@ -10,12 +10,14 @@ removed on 2026-12-23; old task keys fall back to the default.
 """
 import os
 
+from . import plus
 from .launcher import OPENROUTER_RX
 
 DEFAULT = "jev"
 DECISIONS = {
     "jev": {"label": "Jev (TypeSafe)"},
 }
+INCLUDED = "AI included"   # the one that does the tasks picks the clicks too: no key of the person's own
 ALIASES = {}   # keys of removed local decision models are refused for new choices; old stored tasks fall back to the default in env()
 
 
@@ -85,6 +87,8 @@ def default_label() -> str:
         return f"{model + ', ' if model else ''}DECISION_PROVIDER={rest[0]}"
     if kind == "engine":
         name, own = rest
+        if name == engines.DEFAULT_NAME and own == plus.table():
+            return INCLUDED
         return f"{own['model']} ([{'engine' if name == engines.DEFAULT_NAME else 'engines.' + name}])"
     return "not configured"
 
