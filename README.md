@@ -88,7 +88,7 @@ Prefer to read first? [`install.sh`](install.sh) is short, and `git clone` then 
   <img src="docs/assets/files.png" alt="The box with three photos of a desk and the words: Sell this desk for 140 EUR on loopmarket.example. Pick-up only." width="100%">
 </picture>
 
-**Watch it work.** A ball shows where it clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
+**Watch it work.** The page fills the live view, and a ball shows where it clicks, types and reads. Many pages at once? One ball per page. With a [proxy](docs/proxy.md) it goes undercover for public pages and turns black: sites see other internet addresses, not yours, and up to 50 pages load at the same time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/swarm-night.webp">

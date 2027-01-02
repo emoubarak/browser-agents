@@ -387,6 +387,7 @@ function mergeOp(ops, op) {
 function send(action, body) {
   if (!alive || held) return;
   if (action === "input") flushTap();   // a tap still waiting for a possible double tap goes first: what is typed lands in its field
+  if ("x" in body) { body.x *= PART[0]; body.y *= PART[1]; }   // a point of a cropped picture, as a share of the whole capture again
   const last = Q[Q.length - 1], same = last && last.action === action;
   if (same && action === "input") body.ops.forEach(op => mergeOp(last.body.ops, op));
   else if (same && action === "scroll") last.body.dy += body.dy;
@@ -785,6 +786,16 @@ suggestBtn.addEventListener("click", () => { if (suggest) post("describe", {id: 
 suggestBtn.addEventListener("pointerdown", e => e.stopPropagation());
 
 // ---- frames of the tab ----
+let PART = [1, 1];   // a draft laid out smaller than its window (X-Part): the share of the capture its page fills, from the top-left corner
+async function cut(blob, part) {   // the page alone, without the window's blank right of it and under it
+  const u = URL.createObjectURL(blob), pic = new Image(), c = document.createElement("canvas");
+  try {
+    await new Promise((ok, ko) => { pic.onload = ok; pic.onerror = ko; pic.src = u; });
+    c.width = Math.round(pic.width * part[0]); c.height = Math.round(pic.height * part[1]);
+    c.getContext("2d").drawImage(pic, 0, 0);
+  } finally { URL.revokeObjectURL(u); }
+  return new Promise(done => c.toBlob(done, "image/jpeg", .92));
+}
 async function shot(take) {
   if (NEKO || NOPAGE || !alive || busy || document.hidden || (held && !take) || streaming) return;
   busy = true;
@@ -798,8 +809,10 @@ async function shot(take) {
     else if (r.ok) {
       try { showTr(JSON.parse(r.headers.get("X-Tr") || "null")); } catch (e) {}
       LAYOUT = r.headers.get("X-Layout") || LAYOUT;   // the layout this frame shows: sent back with a tap or a drag
-      try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: f.w || 0, h: f.h || 0, z: f.z || 1, cap: !!f.cap, caps: f.caps || [], box: f.box || null, pg: f.pg || 0, d: f.d || 0}); kbdButton(); frame(); placeKb(); wholeToast(); } } catch (e) {}
-      const u = URL.createObjectURL(await r.blob()); img.src = u; if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u;
+      const part = JSON.parse(r.headers.get("X-Part") || "null") || [1, 1];
+      try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: (f.w || 0) * part[0], h: (f.h || 0) * part[1], z: f.z || 1, cap: !!f.cap, caps: f.caps || [], box: f.box || null, pg: f.pg || 0, d: f.d || 0}); kbdButton(); frame(); placeKb(); wholeToast(); } } catch (e) {}
+      let pic = await r.blob(); if (part[0] < 1 || part[1] < 1) pic = await cut(pic, part);
+      const u = URL.createObjectURL(pic); PART = part; img.src = u; if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = u;
       if (note.dataset.err) { say(""); delete note.dataset.err; $("state").textContent = "{{STATE}}"; }
     }
     else if ((await r.clone().json().catch(() => ({}))).fatal) lostPage(await r.json());

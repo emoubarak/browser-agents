@@ -104,6 +104,26 @@ def jpeg_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def inner_size(c: CDP) -> list | None:
+    """[width, height, devicePixelRatio] of the size the tab is laid out at, None when it cannot say."""
+    v = (c.call("Runtime.evaluate", expression="[innerWidth, innerHeight, devicePixelRatio]", returnByValue=True).get("result") or {}).get("value")
+    return v if isinstance(v, list) and len(v) == 3 and all(v) else None
+
+
+def page_area(inner: list | None, picture: tuple[int, int] | None) -> tuple[int, int, tuple[float, float]] | None:
+    """(width, height, part) of the page in a picture of its whole window: the CSS size it shows, and the share of the picture it fills
+    from the top-left corner. A jev step lays the tab out at 1120 x 780 in a 1920 px window and the rest of the picture is blank: the
+    page that shows it crops it to `part`, the tab is never touched."""
+    if not inner or not picture:
+        return None
+    shown, part = [], []
+    for side, full in zip(inner[:2], picture):
+        fill = side * inner[2] / full
+        shown.append(round(min(side, full / inner[2])))
+        part.append(1.0 if fill > 0.99 else round(fill, 4))
+    return shown[0], shown[1], (part[0], part[1])
+
+
 def token(tid: int) -> str:
     TOKENS.mkdir(parents=True, exist_ok=True)
     path = TOKENS / f"{tid}.token"
@@ -1062,7 +1082,10 @@ class ScreenCast:
     the finger at the page's own pace (a captured screenshot takes ~130 ms, so polling stays near 4 frames a second, measured 2026-11-21 on a
     slider, #93). Each frame is acknowledged at once; the latest one is kept for /stream."""
 
+    area, inner, measured = None, None, 0.0   # measure()
+
     def __init__(self, port: int, target: str, w: int, h: int, quality: int):
+        self.port, self.target = port, target
         self.c = CDP(port, timeout=10, target=target)
         self.c.sock.settimeout(None)   # the reader waits for frames as long as needed; stop() closes the socket
         self.cond, self.send_lock = threading.Condition(), threading.Lock()
@@ -1114,6 +1137,22 @@ class ScreenCast:
         with self.cond:
             self.cond.wait_for(lambda: self.seq > seq or self.stopped, timeout)
             return self.seq, self.frame
+
+    def measure(self) -> None:
+        """self.area (page_area) for these frames, asked on a connection of its own (this one belongs to the reader). The window is
+        pictured again only when the size the tab is laid out at has changed."""
+        self.measured = time.time()
+        try:
+            c = CDP(self.port, timeout=3, target=self.target)
+            try:
+                inner = inner_size(c)
+                if inner != self.inner:
+                    shot = c.call("Page.captureScreenshot", format="jpeg", quality=1, optimizeForSpeed=True)["data"]
+                    self.area, self.inner = page_area(inner, jpeg_size(base64.b64decode(shot))), inner
+            finally:
+                c.close()
+        except (OSError, KeyError, ValueError):
+            pass   # the page is changing: the last answer stays
 
     def stop(self) -> None:
         if self.stopped:
@@ -1417,7 +1456,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(423, {"held": True})
             for tries in (1, 2):   # a lost capture is taken again on a new connection: the phone only sees one slow frame
                 try:
-                    s = None
+                    s, area = None, None
                     s = session(tid, view=_view(q.get("v")))
                     with s.lock:
                         if s.closed:   # it went while this frame waited its turn
@@ -1430,6 +1469,7 @@ class Handler(BaseHTTPRequestHandler):
                         if s.keep:   # a draft's page may be laid out smaller than its window (a jev step's 1120 x 780) while the capture is
                             seen = jpeg_size(base64.b64decode(data))   # the whole window: a point of it is the window's
                             s.size = (*seen, 1.0) if seen else s.size
+                            area = page_area(inner_size(s.cdp), seen)   # a point stays the window's: the page shows the picture cropped
                         fields = s.ctl("fields()") if q.get("f") == "1" and not s.drag else None   # where a touch types (not read mid-drag: speed)
                         if fields is not None:
                             now = fields.get("d")   # read after the picture: if the page has just changed, the picture may be the old one's
@@ -1448,6 +1488,8 @@ class Handler(BaseHTTPRequestHandler):
             extra = {"X-Tr": json.dumps(tr_info(s)), "X-Layout": str(s.gen)}   # the page echoes it with a point (a layout changed since: refused)
             if fields is not None:
                 extra["X-Fields"] = json.dumps(fields, ensure_ascii=True, separators=(",", ":"))
+            if area and area[2] != (1.0, 1.0):
+                extra["X-Part"] = json.dumps(area[2])
             return self._send(200, base64.b64decode(data), "image/jpeg", extra)
         return self._send(404, b"", "text/plain")
 

@@ -5,7 +5,8 @@ gestures (bin/livefeed.py). Between two pages the last picture stays: never an e
 One stream per page that watches (/h/<task>/<token>/live, server-sent events), all of it read from the outside:
   state  {status, label, says, spot?}      the task's row; `spot` is where the human is needed, as fractions of the page
   tabs   {tabs: [id...], rest: [id...]}    the agent's open pages: the first ones with a picture, the rest without
-  frame  {tab, w, h, img}                  a picture of one of them (JPEG, base64)
+  frame  {tab, w, h, img, part?}           a picture of one of them (JPEG, base64); `part`: the share of it the page fills, from its
+                                           top-left corner, when the tab is laid out smaller than its window (w, h are then the page's)
   act    {t, k, tab, ...}                  a gesture; the first is {k: plan, n, done} when a read of n pages is going on
   over   {}                                the task ended"""
 import base64
@@ -122,12 +123,15 @@ class Snaps:
     """One page photographed again and again, with the same face as remote.ScreenCast. A tab in a proxied context pushes no
     picture of its own (measured 2026-12-30: 9 screencasts, 0 frame in 10 s) but answers a screenshot in about 50 ms."""
 
+    area = None   # remote.page_area of the last picture
+
     def __init__(self, port: int, target: str, gap: float, quality: int):
         self.c, self.gap, self.quality = CDP(port, timeout=5, target=target), gap, quality
         self.cond, self.frame, self.seq, self.size, self.at, self.stopped = threading.Condition(), None, 0, (0, 0), 0.0, False
         threading.Thread(target=self._run, daemon=True, name="snaps").start()
 
     def _run(self) -> None:
+        from .remote import inner_size, jpeg_size, page_area
         try:
             while not self.stopped:
                 began = time.time()
@@ -137,8 +141,10 @@ class Snaps:
                     continue
                 v = self.c.call("Page.getLayoutMetrics").get("cssLayoutViewport") or {}
                 img = self.c.call("Page.captureScreenshot", format="jpeg", quality=self.quality, optimizeForSpeed=True)["data"]
+                shot = base64.b64decode(img)
+                area = page_area(inner_size(self.c), jpeg_size(shot))
                 with self.cond:
-                    self.frame, self.size = base64.b64decode(img), (v.get("clientWidth") or 0, v.get("clientHeight") or 0)
+                    self.frame, self.size, self.area = shot, (v.get("clientWidth") or 0, v.get("clientHeight") or 0), area
                     self.at, self.seq = began, self.seq + 1
                 time.sleep(self.gap)
         except (OSError, KeyError, ValueError):
@@ -213,7 +219,7 @@ def stream(h, t) -> None:
                         try:
                             casts[x] = Snaps(port, x, GAP_MANY, MANY) if many else Snaps(port, x, GAP_ONE * 3, ONE[2]) if c else ScreenCast(port, x, *ONE)
                             casts[x].many, casts[x].since = many, now
-                            sent[x] = (0, 0.0, sent.get(x, (0, 0, b""))[2])
+                            sent[x] = (0, 0.0, sent.get(x, (0, 0, None))[2])
                         except OSError:
                             pass   # closed between the list and now
                 if tabs != shown:
@@ -248,14 +254,20 @@ def stream(h, t) -> None:
             for x, c in casts.items():
                 if x in mine or getattr(c, "at", now) < clear.get(x, 0):
                     continue
-                seq, at, old = sent.get(x, (0, 0.0, b""))
-                if c.seq > seq and now - at >= (GAP_MANY if c.many else GAP_ONE):
+                if isinstance(c, ScreenCast) and c.seq and now - c.measured >= TABS_S:
+                    c.measure()   # the agent may have laid the tab out at another size since
+                seq, at, old = sent.get(x, (0, 0.0, None))
+                resized = old is not None and getattr(c, "area", None) != old[1]   # a still page: its last picture again, cropped
+                if c.seq and (c.seq > seq or resized) and now - at >= (GAP_MANY if c.many else GAP_ONE):
                     with c.cond:
-                        seq, img, size = c.seq, c.frame, c.size
-                    sent[x] = (seq, now, img)
-                    if img == old:
+                        seq, img, size, area = c.seq, c.frame, c.size, getattr(c, "area", None)
+                    sent[x] = (seq, now, (img, area))
+                    if (img, area) == old:
                         continue   # a page being read hardly moves: nothing to send again
-                    say("frame", {"tab": x, "w": size[0], "h": size[1], "img": base64.b64encode(img).decode()})
+                    frame = {"tab": x, "w": size[0], "h": size[1], "img": base64.b64encode(img).decode()}
+                    if area and area[2] != (1.0, 1.0):
+                        frame.update(w=area[0], h=area[1], part=area[2])
+                    say("frame", frame)
             if now - pinged > PING_S:
                 pinged = now
                 h.wfile.write(b": ping\n\n")
