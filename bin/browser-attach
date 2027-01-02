@@ -681,7 +681,7 @@ def attached_browser(base, target):
             ensure_daemon()
             self.target = target
             self.session = cdp("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
-            self._viewport = None   # the page keeps the size it was prepared with
+            self._viewport = None   # no size of jev's: the kept page has the browser's own (own_size)
             self.call("Emulation.setFocusEmulationEnabled", enabled=True)
 
         def close(self):
@@ -1184,7 +1184,28 @@ def traced(choose, trace):
     return wrapper
 
 
+def own_size(session):
+    """Give a tab the browser's own size again. jev lays it out at its own (1120 x 780) and that lasts as long as the
+    daemon's session, not this process: a kept page stayed narrow and later clicks missed its controls (#57). « No
+    override » first, as browsie/phone.py: a clear alone leaves a size set by a connection that died."""
+    from browser_harness.helpers import cdp
+    try:
+        cdp("Emulation.setDeviceMetricsOverride", session_id=session, width=0, height=0, deviceScaleFactor=0, mobile=False)
+        cdp("Emulation.clearDeviceMetricsOverride", session_id=session)
+    except Exception:
+        pass   # the tab was closed: nothing left to give back
+
+
 def run_goal(a):
+    laid_out = []   # the session of the tab jev drives
+    try:
+        _run_goal(a, laid_out)
+    finally:   # however the step ends: done, cut (budget, loop, error) or stopped (a signal, even during its last looks)
+        for session in laid_out:
+            own_size(session)
+
+
+def _run_goal(a, laid_out):
     started = time.monotonic()
     load_key()
     resume = a.continue_target   # `admin jev N -`: no new tab, no navigation, the kept page as it is
@@ -1217,6 +1238,7 @@ def run_goal(a):
                 if tid not in before and (url in BLANK or site_of(url) == site_of(a.url)):
                     close_own_tab(a.name, tid)
             raise
+        laid_out.append(agent.browser.session)
         own(a.name, agent.browser.target, a.task)
         if resume:
             a.keep_open = True   # continuing on the kept page: it stays open for the next step, whatever happens
