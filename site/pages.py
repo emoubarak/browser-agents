@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The pages by job are listed here once: this writes them in the menu and the foot of every page, in sitemap.xml and in _headers.
-The other links of the menu are in LINKS.
+The other links of the menu are in LINKS. It also signs site.css and site.js in every page (site.css?v=…): a browser keeps them four hours, and a new page
+with an old style is a broken page.
 
-    python3 site/pages.py           # after adding a page to USES, or changing a link of the menu
+    python3 site/pages.py           # after adding a page to USES, changing a link of the menu, site.css or site.js
     python3 site/pages.py --check   # says what is not up to date, writes nothing (exit 1)
 """
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -91,6 +93,14 @@ def install(text):
     return own.sub(lambda m: m[1] + model + m[2], text)
 
 
+def signed(text):
+    """site.css and site.js with a few letters of what they hold: they change, their address changes."""
+    for f in ("site.css", "site.js"):
+        v = hashlib.sha256((PUBLIC / f).read_bytes()).hexdigest()[:8]
+        text = re.sub(rf'((?:href|src)="/?{re.escape(f)})(?:\?v=\w+)?"', rf'\g<1>?v={v}"', text)
+    return text
+
+
 def sitemap(text):
     for s, *_ in USES:
         day = re.search(r'"dateModified":"([\d-]+)"', (PUBLIC / f"{s}.html").read_text())[1]
@@ -112,7 +122,7 @@ def main(check=False):
     late = []
     for f in [*sorted(PUBLIC.glob("*.html")), PUBLIC / "sitemap.xml", PUBLIC / "_headers"]:
         old = f.read_text()
-        new = install(quote(page(old, f.stem))) if f.suffix == ".html" else sitemap(old) if f.name == "sitemap.xml" else headers(old)
+        new = signed(install(quote(page(old, f.stem)))) if f.suffix == ".html" else sitemap(old) if f.name == "sitemap.xml" else headers(old)
         if new != old:
             late.append(f.name)
             if not check:

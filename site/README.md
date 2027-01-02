@@ -51,6 +51,9 @@ The first page keeps its own parts on both: a short way in, the page says the re
 « better facebook marketplace search », « claude / chatgpt for real estate agents », « fsbo leads »). Same look, shorter sections: the rules `.use` at the
 end of `site.css`.
 
+- The first screen shows the whole film, its four moments and both buttons, from 1274x660 up (`.use .open` in `site.css`): title and film on the left, the
+  sentence, the moments and the buttons in one column on the right. The film takes the height that is left (`--film`), never less: a film cut by the bottom
+  of the screen looks broken. The title holds on two lines. After a change of `site.css` or `site.js`, run `python3 site/pages.py`: it signs their address.
 - Each opens on a film of Browsie doing that job (`.reel`): a real run with a small model, in the real app, on sites made up for the film (Loopmarket,
   Porchlight, Yardsign), cut and sped up, and the caption says so. Four moments under the film (`data-at`, in seconds; `data-tall-at` on a phone) light up
   as it plays and jump to it. Nobody has to read to understand the page.
