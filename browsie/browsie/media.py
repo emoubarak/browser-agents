@@ -567,6 +567,27 @@ def _show_hand(c, oid: str) -> None:
         cdp.FEED.say("at", c.target, x=at[0], y=at[1])
 
 
+# Something was typed or uploaded in this document (#35): `admin read` must not load it again. Set on the document BEFORE the
+# gesture, so that a page the gesture loads in its place (Enter, a form sent on file pick) starts unmarked. A search box holds
+# nothing to lose.
+_MARK_DOC = "window.__browsieFilled = true"
+_MARK_FIELD = """function () { const words = [this.type, this.name, this.id, this.getAttribute('role'),
+  this.getAttribute('aria-label'), this.getAttribute('placeholder'), this.title].join(' ');
+  if (!/(^|[^a-z])(search|recherch|filt)/i.test(words) && !this.closest('search, [role=search]')) window.__browsieFilled = true; }"""
+# The addresses of a marked document: where it is now, and where it was loaded (a multi-step form moves without loading).
+_FILLED = "window.__browsieFilled ? [location.href, ...performance.getEntriesByType('navigation').map((e) => e.name)] : []"
+
+
+def filled_addresses(port: int, target: str) -> list:
+    """The addresses of the page `target` when something was typed or uploaded in it, else none."""
+    from .cdp import CDP
+    c = CDP(port, timeout=20, target=target)
+    try:
+        return (c.call("Runtime.evaluate", expression=_FILLED, returnByValue=True).get("result") or {}).get("value") or []
+    finally:
+        c.close()
+
+
 def upload(port: int, target: str, paths: list[str], click: str | None = None, shot: Path | None = None,
            near: str | None = None, nth: int | None = None) -> dict:
     """Put files (paths as the BROWSER sees them: /files/...) into the page `target`. With `click`, click the control
@@ -586,6 +607,7 @@ def upload(port: int, target: str, paths: list[str], click: str | None = None, s
             c.call("Page.setInterceptFileChooserDialog", enabled=True)
             _press(c, click, near, nth)
             opened = c.wait("Page.fileChooserOpened", 10)
+            c.call("Runtime.evaluate", expression=_MARK_DOC)
             c.call("DOM.setFileInputFiles", files=paths, backendNodeId=opened["backendNodeId"])
             how = f"file chooser opened by “{click}”" + (f" near “{near}”" if near else "") + (f" number {nth}" if nth else "")
         else:
@@ -598,6 +620,7 @@ def upload(port: int, target: str, paths: list[str], click: str | None = None, s
             said = (c.call("Runtime.evaluate", expression=f"{_INPUTS}({names}, true)", returnByValue=True)
                     .get("result") or {}).get("value")
             _show_hand(c, oid)
+            c.call("Runtime.evaluate", expression=_MARK_DOC)
             c.call("DOM.setFileInputFiles", files=paths, objectId=oid)
             how = "the page's file input"
             if isinstance(said, list) and len(said) > 1:
@@ -802,6 +825,8 @@ def type_text(port: int, target: str, text: str, label: str | None = None, shot:
                 raise MediaError(f"Enter sends this form{f' (“{form["label"]}”)' if form['label'] else ''}, and sending is the user's final click: "
                                  "type without --enter, then `a_valider`")
         _show_hand(c, oid)
+        if text:
+            c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_MARK_FIELD)
         if replace:
             c.call("Runtime.callFunctionOn", objectId=oid, functionDeclaration=_SELECT_ALL, userGesture=True)
             c.call("Input.dispatchKeyEvent", type="keyDown", **_BACKSPACE)
@@ -1065,12 +1090,27 @@ _FIELDS = ("(() => { " + _LIST + " " + _NAMES + """ const val = (e) => isSel(e) 
   row.options_total = optionsOf(e).length; } return row; }); })()""")
 
 
+# What a form holds outside its text fields: the files of its file inputs (often hidden) and the ticked radios and boxes.
+# No `n`: none of them is a field `--field "#N"` counts.
+_HELD = """(() => { const rows = []; const walk = (root) => { root.querySelectorAll('*').forEach((el) => {
+  const type = el.tagName === 'INPUT' ? el.type : el.getAttribute('role');
+  const name = () => ([el.getAttribute('aria-label'), ...[...(el.labels || [])].map((l) => l.innerText), el.innerText, el.name, el.id]
+    .map((v) => (v || '').trim()).find(Boolean) || '').slice(0, 80);
+  if (type === 'file' && el.files && el.files.length) rows.push({tag: 'input', type, name: name(), files: [...el.files].map((f) => f.name)});
+  else if (['checkbox', 'radio', 'switch'].includes(type) && (el.checked === true || el.getAttribute('aria-checked') === 'true'))
+    rows.push({tag: el.tagName.toLowerCase(), type, name: name(), ticked: true});
+  if (el.shadowRoot) walk(el.shadowRoot); }); }; walk(document); return rows; })()"""
+
+
 def fields(port: int, target: str) -> list:
-    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them."""
+    """The visible editable fields of the kept page `target`, numbered as `admin type --field "#N"` counts them; then the
+    attached files and the ticked radios and boxes."""
     from .cdp import CDP
     c = CDP(port, timeout=20, target=target)
     try:
-        return (c.call("Runtime.evaluate", expression=_FIELDS, returnByValue=True).get("result") or {}).get("value") or []
+        def value(js):
+            return (c.call("Runtime.evaluate", expression=js, returnByValue=True).get("result") or {}).get("value") or []
+        return value(_FIELDS) + value(_HELD)
     finally:
         c.close()
 

@@ -462,7 +462,13 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
 - **Reading without a model**: `admin read N <url>...` reads result lists, detail pages and results to verify, with the
   same guard rails as `admin jev` (cooldowns, hand-off detection, lock, timeline) and a 6–11 s pause between pages of one
   site. `admin read N <url> --keep` leaves the page open for `admin click`, `admin type`, `admin page` and `admin upload`,
-  without a model, like `admin jev --keep` (#43): a single URL only. `admin jev` returns the page's main text, not just the screen, and links with `--links REGEX`. On the proxy,
+  without a model, like `admin jev --keep` (#43): a single URL only. Once `admin type` or `admin upload` has put something in
+  the kept page, `admin read` of its address, with or without `--keep`, is refused (#35): it would close that tab and lose the
+  form. The address is the one the tab shows, the one it was loaded at, or one that an earlier `read` or `jev` of the task
+  saw redirect there. A search box does not count, nor a page that a real navigation has replaced. A read of another
+  address is not refused, and closes the kept tab when it runs in the browser that holds it. Check the form with `admin page N` (`--fields`: also the attached
+  files and the ticked boxes). `admin jev` returns the page's main text, not just the screen, and links with
+  `--links REGEX`. On the proxy,
   `--no-rotate` loads a refused page once instead of on up to 3 more IPs (below, « A refused IP is swapped »).
   A page that stays blank is never counted as read: `empty: true` in its line, `"empty": N` in the summary (« Parallel reads »).
 - The worker is real Google Chrome (via Neko's `google-chrome` image, upgraded to the current stable at each `admin build`;

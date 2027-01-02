@@ -513,7 +513,7 @@ bin/admin mcp [serve|config|install|uninstall] [--quiet]   # Browsie as a tool o
 bin/admin guide [topic]                              # the skill's side sheets: site recipes (tiktok, posts, leboncoin), rare commands; no topic: the list
 bin/admin skill install                              # the skill for every harness (~/.claude/skills, ~/.agents/skills) + a browsie command for any folder
 bin/admin page N [--field LABEL]                     # read the kept page back, no model: URL, composer text, dialog, typed text still there?
-bin/admin page N --fields                            # every visible field and native <select> list, numbered (#K for type and select)
+bin/admin page N --fields                            # every visible field and native <select> list, numbered (#K for type and select), then attached files and ticked boxes
 bin/admin page N --text [--links REGEX] [--scroll K]   # the kept page's whole text and links as it stands, no reload: filters set by admin click stay (#37); same format as admin read
 bin/admin page N --look [--shot]                     # text, fields, buttons (final ones marked) and links of the kept page in one answer, with a picture on request
 bin/admin select N "<field>" "<option label>" [--nth K]   # choose an option of a native list on the kept page, no model, read back; --nth for two "Month" lists
