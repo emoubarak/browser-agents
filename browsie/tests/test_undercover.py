@@ -266,7 +266,8 @@ def test_the_api_takes_the_words_of_the_app(tmpdb, pro):
     assert cli.get_task(tmpdb, app.create_task(app.NewTask(identity="pro", goal="g", egress="never"))["id"])["egress"] == "home"
     with pytest.raises(HTTPException):
         app.put_undercover("pro", app.Undercover(choice="always"))                             # it has accounts
-    assert app.health()["undercover"] == {"choice": "auto", "proxy": True}
+    said = app.health()["undercover"]
+    assert (said["choice"], said["proxy"]) == ("auto", True)
 
 
 def test_a_run_that_may_use_the_accounts_keeps_other_runs_off_their_sites(tmpdb, pro):

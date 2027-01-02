@@ -43,6 +43,7 @@ WITHOUT = {   # what the phone does without, and why
     "PUT /api/profiles/{name}/accounts": SETUP,
     "PUT /api/profiles/{name}/watch": SETUP,
     "PUT /api/profiles/{name}/undercover": SETUP,
+    "POST /api/undercover/check": "trying the proxy login again, beside where it is typed",
     "POST /api/profiles/{name}/reconnect": SETUP,
     "POST /api/profiles/{name}/start": "a task starts its agent's browser by itself",
     "POST /api/profiles/{name}/stop": "an unused browser goes to sleep by itself",

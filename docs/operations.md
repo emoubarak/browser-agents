@@ -520,8 +520,8 @@ above the tasks. Rules: a recurring run is skipped while the previous task is no
 
 ## Residential proxy (pages without a login)
 
-**Nothing to set up per task.** With the credentials in `.env` (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`; the proxy provider,
-1 $/GB), public pages leave through a residential proxy on their own, in a blank temporary browser (below, « Which way a page
+**Nothing to set up per task.** With the credentials in `.env` (`PROXY_HOST`, `PROXY_USER`, `PROXY_PASS`; the person's own
+account with a provider, `docs/proxy.md`), public pages leave through a residential proxy on their own, in a blank temporary browser (below, « Which way a page
 leaves »). It keeps this machine's IP clean, and it saves time: a read of many pages fans out over as many residential IPs
 at once, 200 pages on up to 50 IPs together (« Parallel reads »), where one IP reads them one by one. For public pages
 only, never for accounts.

@@ -647,6 +647,55 @@ def test_what_browsie_works_with_is_said_in_three(tmpdb):
             assert f'data-settings-tab="{sub}"' in parts and f'data-settings-tab="{sub}"' not in listed
 
 
+def _proxy_page(tmpdb, given=(), provider=None) -> dict:
+    got = app.get_settings()
+    for i in got["items"]:
+        if i["key"] in given:
+            i.update(set=True, hint=given[i["key"]], **{"from": ".env"})
+    return _settings_pages({"settingsData": got, "health": {"undercover": {"choice": "auto", "proxy": len(given) >= 3, "provider": provider or {}}}})
+
+
+def test_undercover_is_set_up_on_the_persons_own_account(tmpdb, monkeypatch, tmp_path):
+    """Our link says it pays us before it is clicked, and whose account it is; a login that is refused says what to do."""
+    from browsie import settings
+    monkeypatch.setattr(app, "DATA", tmp_path)
+    cta, login = settings.GROUP_CTA["proxy"], {"PROXY_HOST": "gw.dataimpulse.com", "PROXY_USER": "set", "PROXY_PASS": "set", "PROXY_PARAMS": "__cr.be;sessttl.120"}
+    page = _proxy_page(tmpdb)["undercover"]
+    link = page.index(cta["url"].replace("&", "&amp;"))
+    assert page.index("Affiliate link") < link and "sponsored" in page[link:link + 200] and cta["price"] in page
+    assert "you are responsible for what you do through it" in page and 'id="prox-user"' in page and "data-prox-check" not in page
+    ok = _proxy_page(tmpdb, login, {"ok": True, "text": "Connected"})["undercover"]
+    assert "Your provider: DataImpulse" in ok and ">Connected<" in ok and "aff=" not in ok and 'value="Belgium"' in ok
+    out = _proxy_page(tmpdb, login, {"ok": False, "text": "No gigabytes left", "fix": "topup"})
+    assert "Top up at DataImpulse" in out["undercover"] and "data-prox-check" in out["undercover"]
+    assert "No gigabytes left" in out["usage"].split('class="parts"')[1]
+    other = _proxy_page(tmpdb, {**login, "PROXY_HOST": "proxy.example.com"}, {"ok": True})["undercover"]
+    assert "Your provider: proxy.example.com" in other and "DataImpulse" not in other.split("set-title")[1] and 'id="prox-user"' not in other
+
+
+def test_a_proxy_line_pasted_whole_is_split(tmpdb):
+    import json, shutil, subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    src = (Path(__file__).resolve().parents[1] / "browsie" / "static" / "ui.js").read_text()
+    part = src.split("const COUNTRIES = ")[1].split("const proxyBusy = ")[0]
+    lines = ["http://abc__cr.de:p:w@gw.dataimpulse.com:823", "abc:pw@gw.dataimpulse.com:823", "gw.dataimpulse.com:823:abc:pw", "abc:pw:gw.dataimpulse.com:823", "gw.dataimpulse.com:823@abc:pw",
+             'curl -x "http://abc__cr.de,au:pw@gw.dataimpulse.com:823" https://api.ipify.org/', "abc", "a password with spaces", "https://app.dataimpulse.com/plans/1", "mail me:at@example.com", "abc:p@w@gw.dataimpulse.com:823", "1.2.3.4:8080:abc:pw", "abc__cr.de"]
+    js = f"""const setItems = () => [], settingPreValue = () => "", COUNTRIES = {part}
+    console.log(JSON.stringify({{ lines: {json.dumps(lines)}.map(proxyLine), codes: ["France", "fr", "", "Nowhere", "Côte d’Ivoire", "UK", "Turkey"].map(countryCode),
+      params: [proxyParams("", "FR"), proxyParams("__cr.fr;sessttl.120", "BE"), proxyParams("__cr.fr;asn.1;sessttl.30", ""), proxyCountry("__asn.1;cr.de,au"), proxyCountry("__sessttl.120")] }}))"""
+    res = subprocess.run([node, "-e", js], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    got = json.loads(res.stdout)
+    assert [(x["user"], x["pass"], x["host"], x["country"]) if x else None for x in got["lines"]] == [
+        ("abc", "p:w", "gw.dataimpulse.com", "DE"), *[("abc", "pw", "gw.dataimpulse.com", "")] * 4, ("abc", "pw", "gw.dataimpulse.com", "DE"), None, None, None,
+        None, ("abc", "p@w", "gw.dataimpulse.com", ""), ("abc", "pw", "1.2.3.4", ""), ("abc", "", "", "DE")]
+    assert got["codes"] == ["FR", "FR", "", None, "CI", "GB", "TR"]
+    assert got["params"] == ["__cr.fr;sessttl.120", "__cr.be;sessttl.120", "__asn.1;sessttl.30", "DE", ""]
+
+
 def test_what_each_ai_did_lately(tmpdb):
     import time
     now = time.time()

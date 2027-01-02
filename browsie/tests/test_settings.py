@@ -163,6 +163,12 @@ def test_the_catalog_is_in_english():
         settings.clean({"CLAUDE_MAX_PARALLEL": "many"})
 
 
+@pytest.mark.parametrize("typed", ["gw.dataimpulse.com", "gw.dataimpulse.com:823", "http://gw.dataimpulse.com:823", "http://gw.dataimpulse.com:823/"])
+def test_the_proxy_server_is_kept_without_its_port(typed):
+    """The relay picks the port, one per browser: a port copied with the server would break every page."""
+    assert settings.clean({"PROXY_HOST": typed}) == {"PROXY_HOST": "gw.dataimpulse.com"}
+
+
 def test_the_proxy_group_carries_the_affiliate_call_to_action(tmpdb, monkeypatch, tmp_path):
     from browsie import app
     monkeypatch.setattr(app, "DATA", tmp_path)
@@ -170,5 +176,6 @@ def test_the_proxy_group_carries_the_affiliate_call_to_action(tmpdb, monkeypatch
     got = app.get_settings()
     proxy = next(g for g in got["groups"] if g["key"] == "proxy")
     assert "aff" in proxy["cta"]["url"] and "utm_source=browsie-app" in proxy["cta"]["url"]
-    assert "affiliate" in proxy["cta"]["label"].lower()
+    assert "affiliate link" in proxy["cta"]["note"].lower() and "commission" in proxy["cta"]["note"]   # said before the link (their terms, 13.9)
+    assert "aff=" not in proxy["cta"]["account"]
     assert all("cta" not in g for g in got["groups"] if g["key"] != "proxy")

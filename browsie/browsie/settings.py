@@ -64,7 +64,7 @@ CATALOG = [
      "Never: only your own internet address. If blocked: undercover when a public page refuses your address. Auto: also when "
      "no account is needed, and to read many pages at the same time (faster). Always: never your address, never your accounts. "
      "An agent or a task can have its own choice."),
-    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, e.g. gw.dataimpulse.com. How to set it up: docs/proxy.md."),
+    ("PROXY_HOST", "proxy", "Proxy server", False, "Server of your proxy provider, without the port. It must give one address per port, from 10000 to 19999: docs/proxy.md."),
     ("PROXY_USER", "proxy", "Proxy username", True, "From your proxy provider's dashboard."),
     ("PROXY_PASS", "proxy", "Proxy password", True,
      "Same dashboard. Browsers already open on the proxy keep the old one until they restart."),
@@ -134,10 +134,14 @@ GROUP_HELP = {
     "stealth": "Off by default. Makes sessions look less automated (gestures, pacing, per-profile screen/cores/time zone, phone emulation). Turn on only where you are allowed to.",
     "mail": "Off by default. Helpers to create accounts: a mailbox and an alias domain; nothing is sent automatically and the final click stays with you unless the task finishes without asking.",
 }
-# an optional call to action shown under a group's help (only our proxy partner so far)
+# The proxy partner of the page « Undercover ». The account, its bill and its use are the person's own. The program asks that the
+# commission is said clearly and before the link (dataimpulse.com/terms-of-services, 13.9), and only their own published prices.
 GROUP_CTA = {
-    "proxy": {"label": "Get a residential proxy on DataImpulse (affiliate link)",
-              "url": "https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-app"},
+    "proxy": {"name": "DataImpulse", "label": "Open a DataImpulse account", "host": "gw.dataimpulse.com",
+              "url": "https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-app",
+              "account": "https://app.dataimpulse.com/",   # someone who has an account already: no affiliate tag
+              "note": "Affiliate link: Browsie earns a commission if you sign up with it. Your price is the same.",
+              "price": "$5 for the first 5 GB, without a subscription. After that, they sell 50 GB or more at a time, for $50."},
 }
 KEYS = {k for k, *_ in CATALOG}
 SECRET = {k for k, _, _, s, _ in CATALOG if s}
@@ -170,7 +174,7 @@ CHECK = {"BROWSIE_PLUS_KEY": (r"brw_[A-Za-z0-9]{32}", "a code that starts with b
          "NTFY_URL": _URL, "TEXT_MODEL_BASE_URL": _URL, "LOCAL_MODEL_URL": _URL, "DECISION_LOCAL_URL": _URL,
          "UNDERCOVER": (r"never|if-blocked|auto|always", "never, if-blocked, auto or always"),
          "PROXY_BUDGET_GB": (r"[0-9]{1,5}([.][0-9]+)?", "a number of gigabytes, e.g. 5"),
-         "PROXY_HOST": (r"[A-Za-z0-9.-]+(:[0-9]+)?", "a server name, e.g. proxy.example.com"),
+         "PROXY_HOST": (r"[A-Za-z0-9.-]+", "a server name, e.g. proxy.example.com"),
          "BROWSER_LANG": (r"[a-z]{2,3}(-[A-Z]{2})?", "a language, e.g. en-US or fr-FR"),
          "WORKER_TZ": _TZ, "PROXY_TZ": _TZ}
 
@@ -195,6 +199,8 @@ def clean(changes: dict) -> dict[str, str | None]:
         v = str(v).strip()
         if "\n" in v or "\r" in v or "\0" in v or len(v) > MAX_LEN:
             raise Invalid(f"{k}: one line only, no special characters")
+        if k == "PROXY_HOST":   # copied with its scheme or its port: the relay picks the port, one per browser
+            v = re.sub(r":[0-9]+/?$", "", re.sub(r"^[a-z0-9]+://", "", v))
         if k in CHECK and not re.fullmatch(CHECK[k][0], v):
             label = next(c[2] for c in CATALOG if c[0] == k)
             raise Invalid(f"{label}: expected {CHECK[k][1]}")

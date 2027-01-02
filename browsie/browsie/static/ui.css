@@ -1066,6 +1066,21 @@ div.run-foot { display: flex; align-items: center; gap: 6px; }
 .part small { font-size: 12.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .part small.look { color: var(--warn); }
 .part-go { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 500; color: var(--fg-2); }
+/* Going undercover needs an account with a provider: two steps, then it is tried */
+.prox-top { display: flex; align-items: center; gap: 18px; }
+.prox-top h3 { font-size: 15px; font-weight: 500; color: var(--fg); }
+.prox p { max-width: 62ch; font-size: 13px; color: var(--fg-muted); }
+.prox-steps { display: flex; flex-direction: column; gap: 22px; margin: 10px 0 4px; padding: 0; list-style: none; counter-reset: prox; }
+.prox-steps > li { position: relative; display: flex; flex-direction: column; gap: 6px; padding-left: 36px; counter-increment: prox; }
+.prox-steps > li::before { content: counter(prox); position: absolute; left: 0; top: -2px; width: 24px; height: 24px; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--fg-2); font-size: 12.5px; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.prox-steps h4 { font-size: 14px; font-weight: 500; color: var(--fg); }
+.prox-steps .hc-acts { margin-top: 6px; }
+.prox-yours { font-size: 13px; color: var(--fg-muted); margin-top: -8px; }
+.prox-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.prox-in { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--fg-muted); }
+.prox-in .set-input { width: 100%; }
+.prox-form .btn { flex: none; }
+.prox-form .bad { flex-basis: 100%; color: var(--bad); }
 .all-ais { display: flex; flex-direction: column; gap: 14px; }
 .use-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .use-table th, .use-table td { padding: 9px 0 9px 16px; border-top: 1px solid var(--border); text-align: right; font-weight: 400; color: var(--fg-2); white-space: nowrap; }

@@ -7,6 +7,8 @@ import pytest
 
 from browsie import cli, db, egress, service
 
+REAL_REFUSES = egress.provider_refuses   # conftest replaces it for every test
+
 
 @pytest.fixture(autouse=True)
 def no_real_env(monkeypatch):
@@ -629,3 +631,61 @@ def test_a_task_recorded_home_on_the_proxy_is_put_right_by_the_user(tmpdb, anon)
     tmpdb.commit()
     t = egress.ensure_decided(tmpdb, t)
     assert t["egress_used"] == "home" and service.ensure_worker(tmpdb, t)["proxy"] == ""
+
+
+# ---- is the login good? said on the page « Undercover » --------------------------------------------------------------
+
+@pytest.mark.parametrize("answer,ok,text,fix", [
+    ((200, "OK"), True, "Connected", ""), ((407, "NO_USER"), False, "Login or password not recognized", "login"), ((407, "TRAFFIC_EXHAUSTED"), False, "No gigabytes left", "topup"),
+    ((407, "SOMETHING_NEW"), False, "Refused by your provider", "provider"), ((407, ""), False, "Refused by your provider", "provider"), ((503, "NO_RAY"), False, "No address in this country right now", "country"),
+    ((502, "Bad Gateway"), False, "Your provider answers with an error", "wait"), ((403, ""), False, "Your provider answers with an error", "wait"), ((0, ""), False, "Your provider does not answer", "wait")])
+def test_a_login_just_saved_is_tried(tmp_path, monkeypatch, proxy_env, answer, ok, text, fix):
+    monkeypatch.setattr("browsie.runtime.DATA", tmp_path)
+    asked = []
+    monkeypatch.setattr(egress, "_ask_provider", lambda: asked.append(1) or answer)
+    assert not egress.check_provider(tmp_path) and not asked             # nobody waits: nothing leaves this computer
+    egress.ask_check(tmp_path)
+    assert egress.provider_state(tmp_path)["checking"]
+    assert egress.check_provider(tmp_path) and len(asked) == 1
+    assert egress.provider_state(tmp_path) == {"checking": False, "ok": ok, "text": text, "fix": fix}
+    assert not egress.check_provider(tmp_path, now=egress.time.time() + 60)
+    assert egress.check_provider(tmp_path, now=egress.time.time() + 700) is not ok   # a refusal is asked again by itself (a top-up), a yes is not
+    monkeypatch.setenv("UNDERCOVER", "never")
+    assert not egress.check_provider(tmp_path, now=egress.time.time() + 9000)        # never used: never asked
+
+
+def test_a_failure_met_by_a_task_is_said_for_what_it_is(tmp_path, monkeypatch):
+    monkeypatch.setattr("browsie.runtime.DATA", tmp_path)
+    egress.note_proxy_failure("net::ERR_PROXY_CONNECTION_FAILED")
+    assert egress.provider_state(tmp_path)["text"] == "Your provider does not answer"
+
+
+def test_no_answer_is_never_taken_for_a_yes(tmp_path, monkeypatch, proxy_env):
+    monkeypatch.setattr("browsie.runtime.DATA", tmp_path)
+    said = [(0, ""), (407, "NO_USER"), (503, "NO_RAY")]
+    monkeypatch.setattr(egress, "_ask_provider", lambda: said.pop(0))
+    egress.ask_check(tmp_path)
+    egress.check_provider(tmp_path)
+    assert REAL_REFUSES() == "NO_USER"                                   # asked for real, not read from the file
+    (tmp_path / "proxy-probe.json").unlink()
+    assert REAL_REFUSES() == "" and not egress.provider_state(tmp_path)["ok"]   # not the account: tasks go on, the page says it
+
+
+def test_the_try_goes_the_way_the_pages_will(monkeypatch, proxy_env):
+    """The same login, country and range of ports; only a 2xx is a yes, and what is no proxy is no answer."""
+    import base64, socket, threading
+    srv = socket.create_server(("127.0.0.1", 0))
+    answers = [b"HTTP/1.1 407 NO_USER\r\n\r\n", b"HTTP/1.1 200 OK\r\n\r\n", b"HTTP/1.1 503 NO_RAY\r\n\r\n", b"SSH-2.0-x\r\n", b""]
+    real, asked, heard = socket.create_connection, [], []
+    def serve():
+        for a in answers:
+            c, _ = srv.accept()
+            heard.append(c.recv(500)), c.sendall(a), c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setattr(socket, "create_connection", lambda where, timeout: asked.append(where) or real(srv.getsockname(), timeout))
+    monkeypatch.setenv("PROXY_PARAMS", "__cr.be;sessttl.120")
+    assert [egress._ask_provider() for _ in answers] == [(407, "NO_USER"), (200, "OK"), (503, "NO_RAY"), (0, ""), (0, "")]
+    assert all(h == "gw.example" and 10000 <= p <= 19999 for h, p in asked)
+    assert base64.b64encode(b"u__cr.be;sessttl.120:p") in heard[0]
+    srv.close()
+    assert egress._ask_provider() == (0, "")

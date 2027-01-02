@@ -29,7 +29,7 @@ def _served_ports() -> set[str] | None:
             _served = (time.time(), None)
     return _served[1]
 
-from . import db, decision, engines, launcher, orphans
+from . import db, decision, egress, engines, launcher, orphans
 from .runtime import (BACKOFFICE_PORT, CODE, DATA, DAEMON_PREFIX, DRIVERS, HOME, PROFILES_DIR, PROJECT, WORKSPACES, engine, exit_tz_state, load_env, refresh_exit_tz, relay_dir,
                       prune_replaced, workspace, main_skills, sync_skills, count_proxy_use)
 
@@ -451,6 +451,9 @@ def apply_settings(con) -> bool:
             db.set_meta(con, "settings_applied", {"keys": sorted(changed), "at": time.time()})
     except Exception as exc:
         print(f"settings: summary: {exc}", flush=True)
+    if any(k in changed for k in ("PROXY_HOST", "PROXY_USER", "PROXY_PASS")):   # said on the page, and a verdict on the old login goes
+        egress.ask_check(DATA)
+        (DATA / "proxy-probe.json").unlink(missing_ok=True)
     if set(changed) & settings.BACKOFFICE_KEYS:   # compose hands these to the back-office at `up`
         try:
             print(f"back-office: {DRIVERS['compose'].heal_backoffice(force=True)}", flush=True)
@@ -920,6 +923,8 @@ def run_forever(interval: float = 3.0) -> None:
             con = db.connect()
             try:
                 restart = apply_settings(con)
+                if not restart:   # a login just saved is tried once this process runs on it
+                    egress.check_provider(DATA)
                 if engines.apply_pending(DATA):
                     db.set_meta(con, "config", engines.summary())
                     db.set_meta(con, "decision_default", decision.default_label())

@@ -104,36 +104,115 @@ def proxy_configured() -> bool:
 PROBE_TTL = 300   # seconds a provider answer is trusted (one probe per task start at most every 5 min)
 
 
-def provider_refuses() -> str:
-    """The provider's refusal ("" when it lets us in or cannot be reached): a CONNECT with the credentials, closed on the
-    status line, so no billed byte. A refused account (407: used-up traffic, rate limit, wrong password) would only
-    break the task (Chrome shows ERR_PROXY_AUTH_UNSUPPORTED). Cached in DATA for PROBE_TTL, shared by every call."""
+def _ask_provider() -> tuple[int, str]:
+    """A CONNECT closed on the status line, so no billed byte, with the login, the country and a port the browsers really
+    use: a country without an address or a plan without fixed ports shows here too. (code, the provider's words);
+    (0, "") = no answer, or not one of a proxy."""
     import base64
     import socket
-    from .runtime import DATA
-    cache = DATA / "proxy-probe.json"
+    from .runtime import proxy_port
+    user = os.environ["PROXY_USER"] + os.environ.get("PROXY_PARAMS", "")
+    auth = base64.b64encode(f"{user}:{os.environ['PROXY_PASS']}".encode()).decode()
     try:
-        c = json.loads(cache.read_text())
+        with socket.create_connection((os.environ["PROXY_HOST"], proxy_port(int(os.environ.get("CDP_BASE") or 9301))), timeout=8) as s:
+            s.sendall(f"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic {auth}\r\n\r\n".encode())
+            line = s.recv(256).split(b"\r\n")[0].decode(errors="replace")
+    except (OSError, UnicodeError):   # UnicodeError: a host name no address can have
+        return 0, ""
+    m = re.match(r"HTTP/1\.\d (\d{3})\s*(.*)", line)
+    return (int(m.group(1)), m.group(2).strip()) if m else (0, "")
+
+
+def _said(code: int, words: str, now: float) -> dict:
+    """What is kept of an answer. `refused`: the account itself (407), tasks stay home. `odd`: any other no, for the page
+    only (a country without an address fails page by page, and each goes home then). `silent`: no verdict, `at` 0 so that
+    provider_refuses never takes it for one."""
+    if not code:
+        return {"at": 0, "refused": "", "silent": True, "asked": now}
+    if code == 407:
+        return {"at": now, "refused": words or "407"}
+    return {"at": now, "refused": ""} | ({} if 200 <= code < 300 else {"odd": f"{code} {words}".strip()})
+
+
+def _keep_probe(said: dict) -> None:
+    from .runtime import DATA
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / "proxy-probe.json").write_text(json.dumps(said))
+    except OSError:
+        pass
+
+
+def provider_refuses() -> str:
+    """The provider's refusal ("" when it lets us in or cannot be reached). A refused account (407: used-up traffic, rate
+    limit, wrong password) would only break the task (Chrome shows ERR_PROXY_AUTH_UNSUPPORTED). Cached in DATA for
+    PROBE_TTL, shared by every call."""
+    from .runtime import DATA
+    try:
+        c = json.loads((DATA / "proxy-probe.json").read_text())
         if time.time() - c["at"] < PROBE_TTL:
             return c["refused"]
     except (OSError, ValueError, KeyError):
         pass
-    refused = ""
-    auth = base64.b64encode(f"{os.environ['PROXY_USER']}:{os.environ['PROXY_PASS']}".encode()).decode()
+    said = _said(*_ask_provider(), time.time())
+    if not said.get("silent"):   # unreachable: not a verdict, the relay fails closed anyway
+        _keep_probe(said)
+    return said["refused"]
+
+
+# ---- what the page « Undercover » says of the provider ------------------------------------------
+CHECK_FLAG = "proxy.check"   # in DATA: the login was just saved, or the person asks again; the host looks on its next pass
+RECHECK_S = 600              # a refusal is asked again this often: a top-up is seen without anyone coming back here
+# The provider's words (docs.dataimpulse.com/errors, and the ones met) -> ours, and what puts it right
+SAYS = (("NO_USER", "Login or password not recognized", "login"), ("USER_BLOCKED", "Blocked by your provider", "provider"),
+        ("TRAFFIC_EXHAUSTED", "No gigabytes left", "topup"), ("NOT_ENOUGH_TRAFFIC", "No gigabytes left", "topup"),
+        ("USER_RATE_LIMIT_EXCEEDED", "The limit set at your provider is reached", "provider"),
+        ("PORT_NOT_ALLOWED", "This plan does not fit Browsie", "provider"), ("NO_RAY", "No address in this country right now", "country"),
+        ("ERR_PROXY_CONNECTION", "Your provider does not answer", "wait"))
+
+
+def ask_check(data) -> None:
+    (data / CHECK_FLAG).touch()
+
+
+def check_provider(data, now: float | None = None) -> bool:
+    """The host's step, each pass: ask the provider when somebody waits for the answer, or when it refused a while ago."""
+    now, flag, probe = now or time.time(), data / CHECK_FLAG, data / "proxy-probe.json"
     try:
-        with socket.create_connection((os.environ["PROXY_HOST"], 823), timeout=8) as s:
-            s.sendall(f"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic {auth}\r\n\r\n".encode())
-            line = s.recv(256).split(b"\r\n")[0].decode(errors="replace")
-        if " 407" in line:
-            refused = line.split(" 407", 1)[1].strip() or "407"
-    except OSError:
-        return ""   # unreachable: not a verdict, the relay fails closed anyway
+        last = json.loads(probe.read_text())
+    except (OSError, ValueError):
+        last = {}
+    asked, bad = flag.exists(), last.get("refused") or last.get("silent") or last.get("odd")
+    if bad and not asked:
+        load_env()
+        choice = os.environ.get(SETTING) or ""
+        bad = ALIASES.get(choice, choice) != "home"   # Never: nothing is asked of it by itself
+    if not asked and not (bad and now - (last.get("asked") or last.get("at") or 0) >= RECHECK_S):
+        return False
+    if not proxy_configured():
+        probe.unlink(missing_ok=True)
+    else:
+        _keep_probe(_said(*_ask_provider(), now))
+    flag.unlink(missing_ok=True)
+    return True
+
+
+def provider_state(data) -> dict:
+    """For the page: {"checking", "ok": True | False | None (never asked), "text", "fix": login | country | topup | provider | wait}."""
     try:
-        DATA.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({"at": time.time(), "refused": refused}))
-    except OSError:
-        pass
-    return refused
+        c = json.loads((data / "proxy-probe.json").read_text())
+    except (OSError, ValueError):
+        c = {}
+    out = {"checking": (data / CHECK_FLAG).exists(), "ok": None, "text": "", "fix": ""}
+    if not c:
+        return out
+    if c.get("silent"):
+        return {**out, "ok": False, "text": "Your provider does not answer", "fix": "wait"}
+    no = c.get("refused") or c.get("odd")
+    if not no:
+        return {**out, "ok": True, "text": "Connected"}
+    text, fix = next(((t, f) for word, t, f in SAYS if word in no), ("Refused by your provider", "provider") if c.get("refused") else ("Your provider answers with an error", "wait"))
+    return {**out, "ok": False, "text": text, "fix": fix}
 
 
 def login_sites() -> set[str]:

@@ -221,6 +221,8 @@ const state = {
   usage: null,
   settingsDirty: {},
   settingsErase: new Set(),
+  proxyForm: {},   // the login typed on the page Undercover, until it is saved
+  proxyJoining: false,
   lastRenderKey: "",
 
   // Cascading Engine Builder state (Harness -> Provider -> Model)
@@ -1126,7 +1128,7 @@ function followVersion() {
   const v = state.health?.page;
   if (!v || !PAGE_V || v === PAGE_V || sessionStorage.getItem("browsie_page") === v) return;   // once per version, never in a loop
   const writing = isUserEditingStage() || $("dialog[open]") || state.composer.text.trim() || state.composer.files?.length || state.threadReplyText || state.replyFiles?.length
-    || Object.values(state.drafts).some((d) => d.text || d.files?.length) || Object.keys(state.settingsDirty).length || state.settingsErase.size || state.showAddEngine || plusBusy();
+    || Object.values(state.drafts).some((d) => d.text || d.files?.length) || Object.keys(state.settingsDirty).length || state.settingsErase.size || state.showAddEngine || plusBusy() || proxyBusy() || Boolean(state.proxyForm.user || state.proxyForm.pass);
   if (writing) return;
   sessionStorage.setItem("browsie_page", v);
   location.reload();
@@ -2426,7 +2428,7 @@ function renderNewTaskComposer(targetProfileName) {
       <div class="seg-group" role="radiogroup" aria-label="Undercover">
         ${UNDERCOVER.map(([id, lbl]) => `<button type="button" class="seg-btn${undercover === id ? " active" : ""}" role="radio" aria-checked="${undercover === id}" data-pick-egress="${id}">${lbl}</button>`).join("")}
       </div>
-      <p class="opt-note">${esc(undercoverNote(undercover))}</p>
+      <p class="opt-note">${esc(undercoverNote(undercover))}${undercoverSetup(undercover)}</p>
     </div>
     <div class="opt-block">
       <span class="opt-lbl">Model that picks the clicks</span>
@@ -2710,12 +2712,14 @@ const composerUndercover = (agent) => state.composer.egress || undercoverDefault
 
 function undercoverNote(id) {
   const has = state.health?.undercover?.proxy !== false;
-  if (id === "proxy") return `Sites never see your own internet address, and no account is used.${has ? " If the proxy fails, the task stops." : " Add a proxy in Settings first."}`;
+  if (id === "proxy") return `Sites never see your own internet address, and no account is used.${has ? " If the proxy fails, the task stops." : " It needs a proxy first."}`;
   if (id === "home") return "Sites see your own internet address, and your accounts are signed in.";
-  if (!has) return "No proxy in Settings yet: every page uses your own internet address, one at a time.";
+  if (!has) return "No proxy yet: every page uses your own internet address, one at a time.";
   return id === "backup" ? "Your own address first. A public page that refuses it is opened undercover, without your accounts."
     : "Your accounts stay on your own address. Public pages are opened undercover, many at the same time, so the task is faster.";
 }
+
+const undercoverSetup = (id) => (id !== "home" && state.health?.undercover?.proxy === false ? ` <button type="button" class="link-btn" data-settings-tab="undercover">Set it up</button>` : "");
 
 // « 3 pages with your account, 40 undercover »: nothing to say while no page went undercover
 function pagesBySide(t) {
@@ -3016,6 +3020,7 @@ function renderThreadScreen() {
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">${esc(t.human?.done || "Done")}</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}`}
             </div>
+            ${t.status === "bloque" && state.health?.undercover?.proxy === false ? `<div class="takeover-note">Public pages can also open from another internet address, without your accounts. <button type="button" class="link-btn" data-settings-tab="undercover">Set it up</button></div>` : ""}
             ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">${t.terminal && t.needs_human ? "No AI is started: go on from your terminal. What you write below is kept for it." : t.status === "login" ? t.connected?.drives && !t.connected.here ? `Then go back to ${esc(t.connected.name)} and tell it to continue.` : `${t.connected?.drives ? esc(t.connected.name) : "The AI"} is stopped while you type. After that it goes on with your request by itself.` : "Something to change? Write it below."}</div>`}
           </div>
         ` : eff.failed && !isEnded ? `
@@ -3590,7 +3595,7 @@ function renderAgentScreen(profile) {
                 return `<button type="button" class="seg-btn${(profile.egress || "") === id ? " active" : ""}" role="radio" aria-checked="${(profile.egress || "") === id}" data-ag-undercover="${id}" ${no ? "disabled" : ""}>${esc(lbl)}</button>`;
               }).join("")}
             </div>
-            <p class="opt-note">${esc(undercoverNote(profile.egress || state.health?.undercover?.choice || "auto"))}${accs.length ? " Always is for a browser without an account, because undercover never uses one." : ""}</p>`}
+            <p class="opt-note">${esc(undercoverNote(profile.egress || state.health?.undercover?.choice || "auto"))}${accs.length ? " Always is for a browser without an account, because undercover never uses one." : ""}${undercoverSetup(profile.egress || state.health?.undercover?.choice || "auto")}</p>`}
           </section>
 
           <section class="set-card">
@@ -4217,11 +4222,38 @@ const SET_PAGES = {
     || `<section class="set-card plain"><p class="hc-detail">What to paste in your AI shows here once the background service has started.</p>${setRows((i) => i.group === "mcp")}</section>`),
 
   undercover: () => {
-    const g = (state.settingsData?.groups || []).find((x) => x.key === "proxy");
-    const of = (...keys) => setRows((i) => i.group === "proxy" && keys.includes(i.key)), on = proxyLacks() === 0, keys = PROXY_KEYS;
-    const host = settingPreValue(setItems().find((i) => i.key === "PROXY_HOST") || {}), known = [...keys, "UNDERCOVER", "PROXY_BUDGET_GB"];
+    const g = (state.settingsData?.groups || []).find((x) => x.key === "proxy"), cta = g?.cta;
+    const of = (...keys) => setRows((i) => i.group === "proxy" && keys.includes(i.key)), on = proxyLacks() === 0;
+    const host = proxyValue("PROXY_HOST"), other = Boolean(host) && !isPartner(host), known = [...PROXY_KEYS, "UNDERCOVER", "PROXY_BUDGET_GB"];
+    const says = state.health?.undercover?.provider || {}, bad = on && says.ok === false && !proxyBusy();
+    const rest = `${of(...PROXY_KEYS)}${on ? "" : of("PROXY_BUDGET_GB")}${setRows((i) => i.group === "proxy" && !known.includes(i.key))}`;
+    const fold = (id, label, body, open = false) => `<details class="steps-disclosure" data-det-key="${id}"${open ? " open" : ""}><summary>${icon("chevron-right", "sm")}<span>${label}</span></summary><div class="steps-disclosure-body">${body}</div></details>`;
+    const yours = `The account is yours: ${cta && !other ? esc(cta.name) : "your provider"} bills you, and you are responsible for what you do through it.`;
+    const choice = `<section class="set-card plain">${of("UNDERCOVER")}${on ? of("PROXY_BUDGET_GB") : ""}</section>`;
+    const chip = proxyBusy() ? `<span class="state-chip mut" role="status">Checking...</span>` : says.ok === true ? `<span class="state-chip ok">Connected</span>` : bad ? `<span class="state-chip warn" role="alert">${esc(says.text)}</span>` : "";
     return setPage("Undercover", esc(g?.help || ""), `
-    <section class="set-card plain">${of("UNDERCOVER")}${on ? of("PROXY_BUDGET_GB") : ""}</section>
+    ${on ? choice : ""}
+    ${on ? `
+    <section class="set-card">
+      <div class="set-card-head"><div><h3>Your provider: ${esc(isPartner(host) && cta ? cta.name : host)}</h3></div>${chip}</div><p class="prox-yours">${yours}</p>
+      ${bad ? `<div class="hc-acts prox-fix">${cta && isPartner(host) && !["wait", "country"].includes(says.fix) ? `<a class="btn ${says.fix === "login" ? "subtle" : "pri"} sm" href="${esc(cta.account)}" target="_blank" rel="noopener">${says.fix === "topup" ? "Top up at" : "Open"} ${esc(cta.name)}</a>` : ""}<button type="button" class="btn subtle sm" data-prox-check>Check again</button></div>` : ""}
+      ${cta && !other ? fold("proxy-login", "Change the login or the country", renderProxyForm(cta, true), bad && ["login", "country"].includes(says.fix)) : ""}
+      ${fold("proxy-more", cta && !other ? "Another provider, and rare settings" : "Change it", rest)}
+    </section>` : `
+    <section class="set-card prox" id="proxy-setup">
+      <div class="prox-top">
+        <span class="part-ball">${renderOrb({ color: "tangerine", mode: "none" }, 52, "idle", "prox", true)}</span>
+        <div><h3>Give it another internet address</h3><p>Optional. ${cta ? `${esc(cta.name)} rents it by the gigabyte, on an account of your own.` : "A provider rents it by the gigabyte."}</p></div>
+      </div>
+      ${cta ? `
+      <ol class="prox-steps">
+        <li><h4>Open your account</h4><p>${esc(cta.note)}</p><p>${esc(cta.price)}</p>
+          <div class="hc-acts"><a class="btn ${state.proxyForm.user || state.proxyForm.pass ? "subtle" : "pri"} sm" id="prox-open" href="${esc(cta.url)}" target="_blank" rel="noopener sponsored">${esc(cta.label)}</a><a class="btn ghost sm" href="${esc(cta.account)}" target="_blank" rel="noopener">I have one already</a></div></li>
+        <li><h4>Copy your login here</h4><p>Take the plan “Residential Proxy”. Its login and password are under “Proxy Access”.</p>${renderProxyForm(cta, false)}</li>
+      </ol>
+      <p class="prox-yours">${yours} Your login is kept on this computer.</p>` : ""}
+      ${fold("proxy-more", cta ? "I have another provider" : "Set it up", rest, other || !cta)}
+    </section>`}
     ${state.cooldowns.length ? `
     <section class="set-card">
       <div class="set-card-head"><div><h3>Paused sites (${state.cooldowns.length})</h3><p>They refused a page: Browsie leaves them alone for a while.</p></div></div>
@@ -4237,14 +4269,7 @@ const SET_PAGES = {
         `).join("")}
       </div>
     </section>` : ""}
-    <section class="set-card">
-      <div class="set-card-head"><div><h3>Your provider${host ? `: ${esc(host)}` : ""}</h3><p>It rents you the other address, by the gigabyte. What you do through it is your responsibility.${g?.cta && !on ? ` <a href="${esc(g.cta.url)}" target="_blank" rel="noopener sponsored">${esc(g.cta.label)}</a>` : ""}</p></div></div>
-      ${on ? "" : of(...keys)}
-      <details class="steps-disclosure" data-det-key="proxy-more">
-        <summary>${icon("chevron-right", "sm")}<span>${on ? "Change it" : "Rarely needed"}</span></summary>
-        <div class="steps-disclosure-body">${on ? of(...keys) : of("PROXY_BUDGET_GB")}${setRows((i) => i.group === "proxy" && !known.includes(i.key))}</div>
-      </details>
-    </section>`);
+    ${on ? "" : `<section class="set-card plain">${of("UNDERCOVER")}</section>`}`);
   },
 
   browsers: () => setPage("Browsers", "Accounts that never mix are in separate browsers. Each has its own Undercover, skills and look.", `
@@ -4659,6 +4684,120 @@ function renderPlusMore(a, off) {
     <div class="plus-acts">${mine && open !== "share" ? ask("share", "Use it on another computer") : ""}${open !== "have" ? ask("have", mine ? "Use another code" : "Already subscribed?") : ""}${open ? ask("", "Close") : ""}</div></section>`;
 }
 
+// ---------- THE PROXY ACCOUNT (the page Undercover) ----------
+// The account is the person's own, at the partner's (settings.GROUP_CTA) or anywhere else. The country rides in PROXY_PARAMS, as the partner wants it
+const COUNTRIES = "AD AE AF AG AI AL AM AO AR AS AT AU AW AZ BA BB BD BE BF BG BH BI BJ BM BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CL CM CN CO CR CU CV CW CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FO FR GA GB GD GE GF GH GI GL GM GN GP GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IM IN IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MQ MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NZ OM PA PE PF PG PH PK PL PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WS YE YT ZA ZM ZW".split(" ");
+const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+const COUNTRY_AKA = { uk: "gb", england: "gb", usa: "us", "united states of america": "us", turkey: "tr", holland: "nl", "czech republic": "cz" };
+const countryCode = (name) => { const t = String(name || "").trim().toLowerCase(), n = COUNTRY_AKA[t] || t; return n ? COUNTRIES.find((c) => c.toLowerCase() === n || countryNames.of(c).toLowerCase() === n) || null : ""; };
+function countryHere() {   // from the clock of this screen: the language of a browser says less (many read in English)
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return COUNTRIES.find((c) => { try { const l = new Intl.Locale(`und-${c}`); return (l.getTimeZones?.() || l.timeZones || []).includes(tz); } catch { return false; } }) || "";
+}
+const proxyValue = (key) => settingPreValue(setItems().find((i) => i.key === key) || {});
+const isPartner = (host) => /(^|\.)dataimpulse\.com(:\d+)?$/i.test(host || "");   // (a port kept by an older version: saving again drops it)
+const proxyCountry = (params) => (/(?:^|__|;)cr\.([a-z]{2})/i.exec(params || "") || ["", ""])[1].toUpperCase();
+function proxyParams(params, country) {   // "__cr.fr;sessttl.120": what else was in it stays
+  const rest = String(params || "").replace(/^__/, "").split(";").filter((x) => x && !/^cr\./i.test(x));
+  if (!rest.some((x) => /^sessttl\./i.test(x))) rest.push("sessttl.120");   // one address for a whole read, two hours at most
+  return `__${[country && `cr.${country.toLowerCase()}`, ...rest].filter(Boolean).join(";")}`;
+}
+// A whole line pasted in one box (login:password@server:823, server:823:login:password, a curl example): each part goes in its own.
+// The login alone, copied with its country (login__cr.de), is split too: the country has its own box
+function proxyLine(text) {
+  const t = String(text || "").trim().replace(/\b(https?|socks5h?):\/\//gi, ""), server = "((?:[a-z0-9-]+\\.)+[a-z]{2,}|\\d{1,3}(?:\\.\\d{1,3}){3})(?::(\\d{2,5}))?";
+  if (/\s/.test(t) && !/^curl\s/i.test(t)) return null;
+  const is = (re) => new RegExp(re, "i").exec(t);
+  let got = null, m = is(`^${server}[:@]([^\\s:@]+):(\\S+)$`);
+  if (m && m[2]) got = { user: m[3], pass: m[4], host: m[1] };
+  if (!got && (m = is(`(?:^|[\\s"'])([^\\s:@/"']+):([^\\s"']+)@${server}(?=$|[\\s"'/])`))) got = { user: m[1], pass: m[2], host: m[3] };
+  if (!got && (m = is(`^([^\\s:]+):([^\\s:]+):${server}$`)) && m[4]) got = { user: m[1], pass: m[2], host: m[3] };
+  if (!got && /^[^\s:@]+__[a-z]+\.\S+$/i.test(t)) got = { user: t, pass: "", host: "" };
+  if (!got) return null;
+  const [user, ...params] = got.user.split("__");
+  return { ...got, host: got.host.toLowerCase(), user, country: proxyCountry(`__${params.join("__")}`) };
+}
+const proxyBusy = () => Boolean(state.proxyJoining || state.health?.undercover?.provider?.checking);
+
+function renderProxyForm(cta, on) {
+  const f = state.proxyForm, off = proxyBusy() ? " disabled" : "", keep = on ? "Unchanged" : "";
+  const now = proxyValue("PROXY_PARAMS"), code = on || now ? proxyCountry(now) : countryHere(), country = f.country ?? (code ? countryNames.of(code) : "");
+  const box = (id, label, value, more = "", cls = "") => `<label class="prox-in"><span>${label}</span><input type="text" class="set-input${cls}" id="${id}" autocomplete="off" data-1p-ignore data-lpignore="true" spellcheck="false" maxlength="400" value="${esc(value)}"${more}${off}></label>`;
+  return `<form class="prox-form" id="proxy-form">
+    ${box("prox-user", "Login", f.user || "", ` placeholder="${esc(keep)}"`)}
+    ${box("prox-pass", "Password", f.pass || "", ` placeholder="${esc(keep)}"`, " secret")}
+    ${box("prox-country", "Pages open from", country, ` list="prox-countries" placeholder="Any country"`)}
+    <datalist id="prox-countries">${COUNTRIES.map((c) => countryNames.of(c)).sort().map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>
+    <button type="submit" class="btn ${on || f.user && f.pass ? "pri" : "subtle"} sm" id="prox-go"${off}>${proxyBusy() ? "Checking..." : on ? "Save" : "Connect"}</button>
+    ${f.error ? `<p class="bad" role="alert">${esc(f.error)}</p>` : ""}
+  </form>`;
+}
+
+// Saved, then tried by the host: the page waits for its answer (it restarts on the new login, and so may this page's server)
+async function joinProxy(values) {
+  state.proxyJoining = true;
+  state.proxyForm.error = "";
+  render();
+  try {
+    if (values) await apiCall("PUT", "/api/settings", { values });
+    await apiCall("POST", "/api/undercover/check", {});
+    if (values) state.proxyForm = {};
+    for (let i = 0; i < 90; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const fresh = await Promise.all([refreshSettings(), refreshHealth()]).then(() => true).catch(() => false);
+      if (fresh && !state.settingsData?.pending?.length && !state.health?.undercover?.provider?.checking) break;
+    }
+  } catch (err) { state.proxyForm.error = err.message; }
+  state.proxyJoining = false;
+  const ok = !state.proxyForm.error && state.health?.undercover?.provider?.ok && !proxyLacks();
+  if (ok) $('details[data-det-key="proxy-login"]')?.removeAttribute("open");   // done: folded again
+  render();
+  if (ok) toast("Connected. Browsie can go undercover.");
+}
+function bindProxyForm(stage) {
+  const form = $("#proxy-form", stage), f = state.proxyForm;
+  stage.querySelectorAll("[data-prox-check]").forEach((b) => b.addEventListener("click", () => joinProxy(null)));
+  if (!form) return;
+  const user = $("#prox-user", form), pass = $("#prox-pass", form), country = $("#prox-country", form);
+  const typed = () => {
+    Object.assign(f, { user: user.value, pass: pass.value, error: "" });
+    if (proxyLacks()) {   // the one button that stands out is the next thing to do
+      const ready = Boolean(f.user && f.pass), look = (b, pri) => { b?.classList.toggle("pri", pri); b?.classList.toggle("subtle", !pri); };
+      look($("#prox-go", form), ready); look($("#prox-open", stage), !f.user && !f.pass);
+    }
+  };
+  for (const box of [user, pass]) {
+    box.addEventListener("input", typed);
+    box.addEventListener("paste", (e) => {
+      const got = proxyLine(e.clipboardData?.getData("text"));
+      if (!got || (!got.host && box === pass)) return;
+      e.preventDefault();
+      if (got.host && !isPartner(got.host)) {   // never sent to a server the page does not show
+        Object.assign(f, { user: user.value, pass: pass.value, error: `This login is for ${got.host}. To use it, open “${proxyLacks() ? "I have another provider" : "Another provider, and rare settings"}” below.` });
+        render();
+        return;
+      }
+      user.value = got.user; pass.value = got.pass || pass.value; if (got.host) f.host = got.host;
+      if (got.country) country.value = f.country = countryNames.of(got.country);
+      typed();
+      if (got.pass) toast("Login and password filled in");
+    });
+  }
+  country.addEventListener("input", () => { f.country = country.value; });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = countryCode(country.value), had = proxyValue("PROXY_HOST"), host = f.host || (isPartner(had) && had) || (state.settingsData?.groups || []).find((g) => g.key === "proxy")?.cta?.host;
+    const lacks = (v, key) => !v.trim() && !isSet(key), values = { PROXY_HOST: host };
+    f.error = lacks(user.value, "PROXY_USER") || lacks(pass.value, "PROXY_PASS") ? "Both the login and the password are needed." : code === null ? "Pick a country from the list, or leave it empty." : "";
+    if (f.error) { f.country = country.value; render(); return; }
+    if (user.value.trim()) values.PROXY_USER = user.value.trim().split("__")[0];   // its country is in the box beside
+    if (pass.value.trim()) values.PROXY_PASS = pass.value.trim();
+    const params = isPartner(had) ? proxyValue("PROXY_PARAMS") : "";   // another provider's own words mean nothing here
+    if (!isPartner(had) || code !== proxyCountry(params)) values.PROXY_PARAMS = proxyParams(params, code);   // same country: left as it was written
+    joinProxy(values);
+  });
+}
+
 // The two ways to make Browsie work, side by side: what each costs, and which one works now
 function renderPlans() {
   const p = state.plus;
@@ -4676,7 +4815,7 @@ function renderPlans() {
         <div class="plan-head"><h3>AI included</h3>${warn ? `<span class="state-chip warn">${warn}</span>` : used ? inUse : paid ? `<span class="state-chip mut">Subscribed</span>` : ""}</div>
         <div class="plan-price">${esc(prices.plus || "")}</div>
         ${a ? `<div class="plan-left"><div class="plus-bar${a.left_percent < 10 ? " low" : ""}" role="img" aria-label="${a.left_percent}% left"><i style="width:${a.left_percent}%"></i></div><p>${esc(plusLeft(a))}</p></div>`
-          : `<p>Everything is ready: the AI and the clicks. No key, nothing to install.</p>`}
+          : `<p>Everything is ready: the AI and the clicks. No key, nothing to install. Only going undercover, which is optional, needs an account of yours.</p>`}
         <p>About ${tasks.plus} tasks a month. Long ones count for more.</p>
         ${p.busy || p.pending ? `<p role="status">${esc(p.busy || "One moment...")}</p>` : ""}
         ${p.error ? `<p class="bad" role="alert">${esc(p.error)}</p>` : ""}
@@ -4707,7 +4846,7 @@ function renderParts() {
   const val = (k) => settingPreValue(setItems().find((i) => i.key === k) || {}), cap = Number(val("PROXY_BUDGET_GB")) || 0, lacks = proxyLacks(), away = !lacks;
   const when = { never: "Never", "if-blocked": "If a site blocks you", auto: "When it helps", always: "Always" }[val("UNDERCOVER") || "auto"];
   const by = state.harnesses.find((h) => h.id === state.engines.find((e) => e.key === run)?.harness)?.label;
-  const over = away && cap && u?.proxy_gb >= cap, half = lacks > 0 && lacks < 3;
+  const over = away && cap && u?.proxy_gb >= cap, half = lacks > 0 && lacks < 3, says = away && state.health?.undercover?.provider, bad = says && says.ok === false;
   const gb = over ? `Limit reached: ${cap} GB in ${u.days} days` : away && u?.proxy_gb != null ? `${u.proxy_gb} GB ${cap ? `of ${cap} ` : ""}used in ${u.days} days` : "";
   const clicking = Boolean(clicks) && clicks !== "not configured", jev = /^Jev/.test(clicks || "");
   const noKey = jev && !clicksIncluded() && !isSet("TYPESAFE_API_KEY");
@@ -4721,7 +4860,7 @@ function renderParts() {
   return `<section class="parts" aria-label="What Browsie works with">
       ${part("ai", "Thinks with", run === "plus" ? "AI included" : run ? shortEngineLabel(run) : "No AI yet", run === "plus" ? "Nothing to set up" : run ? by ? `Through ${by}` : "Your own" : "Browsie needs one to work", run ? "Change" : "Choose", !run && state.loaded)}
       ${part("clicks", "Clicks with", jev ? "Jev" : clicking ? clickName(clicks) : "Nothing yet", clickBy, clicking && !noKey ? "Change" : "Set up", (!clicking || noKey) && state.loaded)}
-      ${part("undercover", "Goes undercover", away ? when : half ? "Not finished" : "Off", half ? "Your provider's login is missing something" : over ? gb : n ? `${n} ${n === 1 ? "site" : "sites"} paused` : away ? gb || "With your provider" : "Optional, with a provider of yours", away ? "Change" : "Set up", over || half)}
+      ${part("undercover", "Goes undercover", away ? when : half ? "Not finished" : "Off", half ? "Your provider's login is missing something" : bad ? says.text : over ? gb : n ? `${n} ${n === 1 ? "site" : "sites"} paused` : away ? gb || "With your provider" : "Optional, with an account of yours", away ? "Change" : "Set up", over || half || bad)}
     </section>`;
 }
 
@@ -4984,6 +5123,7 @@ function bindNewTaskComposerEvents(root, targetProfileName) {
     redrawPlus();
   }));
   bindWhen(root, state.composer.when, () => { redrawPlus(); }, () => { const c = $('[data-clear-opt="when"] span', root); if (c) c.textContent = whenSay(state.composer.when); });
+  root.querySelectorAll("[data-settings-tab]").forEach((b) => b.addEventListener("click", () => openSettings(b.dataset.settingsTab)));
   root.querySelectorAll("[data-pick-egress]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.pickEgress; state.composer.egress = id === undercoverDefault(targetProfileName || state.composer.target) ? "" : id; redrawPlus(); }));
   $("#comp-sites", root)?.addEventListener("input", (e) => { state.composer.sites = e.target.value; });
   $("[data-toggle-quiet-flag]", root)?.addEventListener("click", () => { state.composer.quiet = !state.composer.quiet; redrawPlus(); });
@@ -5922,6 +6062,7 @@ function bindStageEvents() {
       render();
     });
   });
+  bindProxyForm(stage);
   $("#btn-proxy-cap", stage)?.addEventListener("click", () => {
     state.settingsErase.delete("PROXY_BUDGET_GB");
     state.settingsDirty.PROXY_BUDGET_GB = "5";

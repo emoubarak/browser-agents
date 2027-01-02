@@ -69,29 +69,40 @@ This is the pattern for price comparison, listing monitoring, directory and lead
 pages at once from rotating residential IPs, archives the raw pages and links (`--out`, `--links`, `--link-cards`,
 `--page-data`, `--images`), while the account that matters stays at home.
 
-## Configure it
+## Set it up
 
-Any HTTP proxy provider works. We use [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-setup) (affiliate link, see below). You need three values in `.env` (or in the app, on that same page):
+**The account is yours.** The proxy is not part of Browsie, nor of its subscription: you rent it from a provider, which bills you, and you
+are responsible for what you do through it. Browsie works without one.
+
+**Affiliate link**, Browsie earns a commission if you sign up through it, and your price is the same: we use
+[DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-docs).
+
+1. In the app: Settings, Plan and usage, then **Set up** under “Goes undercover”.
+2. Open an account at DataImpulse and take the plan “Residential Proxy”. On 2 January 2027 the first 5 GB cost $5, without a
+   subscription, and after that they sell 50 GB or more at a time, for $50.
+3. Copy the login and the password it shows under “Proxy Access” (a whole line such as `login:password@gw.dataimpulse.com:823` works
+   too), choose the country the pages open from, and press **Connect**.
+
+Browsie tries the login at once, the way its pages will go, and says what is wrong: not recognized, no gigabytes left, no address in
+this country, no answer. A refusal is tried again every 10 minutes, so a top-up is seen by itself (never when Undercover is set to
+Never). The try asks for a connection and closes it: no gigabyte is used.
+
+Without the app, the same in `.env`:
 
 ```bash
-PROXY_HOST=gw.dataimpulse.com        # the provider's gateway
+PROXY_HOST=gw.dataimpulse.com        # the provider's server, without the port
 PROXY_USER=your-login
 PROXY_PASS=your-password
-PROXY_PARAMS=__cr.fr;sessttl.120     # provider-specific username parameters (optional)
-PROXY_BUDGET_GB=5                    # monthly limit in GB
+PROXY_PARAMS=__cr.fr;sessttl.120     # France, and one address for up to 120 minutes (DataImpulse's spelling); empty: any country
+PROXY_BUDGET_GB=5                    # monthly limit in GB (optional)
 UNDERCOVER=auto                      # never | if-blocked | auto | always
 ```
 
+**Another provider** works if it takes HTTP connections with a login and a password, and gives one address per port on the ports 10000 to
+19999: Browsie picks a port per browser, and one per page when it reads many.
+
 `PROXY_AUTO=0` (older installs) keeps *Auto* on your own address. `admin proxy usage` shows what the proxy spent, by day and
 by site. `admin doctor` checks the configuration and the budget.
-
-### Recommended provider (affiliate link)
-
-We use and recommend [DataImpulse](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-docs) for residential proxies: $1/GB pay as you go,
-no subscription, 90M+ IPs in 195 countries, sticky sessions and a gateway that works with the configuration above.
-[Create your DataImpulse account](https://dataimpulse.com/?aff=018a90aa-687f-45b1-ae8c-bf3431feb22b&utm_source=browsie-docs) and copy `PROXY_USER` / `PROXY_PASS` from its
-dashboard into `.env`. **This is an affiliate link**: if you sign up through it, the project earns a commission at no
-extra cost to you. Any HTTP proxy provider works; the mechanism is provider-agnostic.
 
 ## Commands and flags
 

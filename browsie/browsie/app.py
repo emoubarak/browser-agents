@@ -534,7 +534,8 @@ def health():
         running = c.execute("select count(*) from identities where observed='running'").fetchone()[0]
         copies = c.execute("select count(*) from identities where observed='running' and parent != ''").fetchone()[0]
         total, quiet = c.execute("select count(*), coalesce(sum(quiet), 0) from tasks").fetchone()
-        undercover = {"choice": egress.app_wish(c), "proxy": egress.proxy_configured()}   # what a new task gets when nobody chose
+        undercover = {"choice": egress.app_wish(c), "proxy": egress.proxy_configured(),   # what a new task gets when nobody chose
+                      "provider": egress.provider_state(DATA)}
         pending = db.pending_wishes(c)   # wishes the host has not acted on for a minute: shown when the PC is silent
     finally:
         c.close()
@@ -1185,6 +1186,13 @@ def put_settings(body: SettingsChange):
         return {"pending": settings.add_wish(DATA, body.values)}
     except settings.Invalid as exc:
         raise HTTPException(422, str(exc))
+
+
+@app.post("/api/undercover/check", status_code=202)
+def check_undercover():
+    """Ask the proxy provider again whether it lets this login in: the host does it (the container has no login)."""
+    egress.ask_check(DATA)
+    return {"pending": True}
 
 
 @app.get("/api/config")
