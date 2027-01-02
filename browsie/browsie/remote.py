@@ -422,8 +422,9 @@ def _blocked_tab(con, t, revive: bool) -> tuple[int, str]:
         if not revive:
             raise LookupError("the blocked page is no longer open")
         return port, open_login_tab(port, worker, t, m.group(0).rstrip(":;,)") if m else "")
+    shown = [x for x in FOLLOW.get(t["id"], []) if x in mine]   # a page opened another tab under the human's hand: that one, then back
     best = [x for x in mine if want and site_of(pages[x]) == want] or mine
-    return port, best[-1]
+    return port, (shown or best)[-1]
 
 
 def open_login_tab(port: int, worker: str, t, url: str) -> str:
@@ -524,10 +525,26 @@ class Session:
         self.cast: "ScreenCast | None" = None   # frames pushed by Chrome while a finger drags (/stream), on a connection of their own
         self.tr: translate.PageTranslator | None = None
         self.tr_into = "fr"       # the language it writes, kept for the journal once it has stopped
+        self.known: set[str] = set()   # the tabs this page had already opened: only a new one is followed
         if self.cdp:
             self.cdp.call("Page.bringToFront")
+            try:   # two take-overs may share one browser: without this the tab that is not in front is frozen, and a wheel sent to it
+                self.cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)   # was never answered (LWS, 2027-01-02: 20 s, then an error)
+            except Exception as exc:
+                print(f"take-over: focus not emulated: {type(exc).__name__}: {str(exc)[:100]}", flush=True)
+            self.known = set(self.children())
         else:
             self.start_translation()
+
+    def children(self) -> list[str]:
+        """The tabs the shown page opened (target=_blank, window.open), still there."""
+        try:
+            infos = self.cdp.call("Target.getTargets").get("targetInfos") or []
+        except TimeoutError:
+            raise
+        except OSError:   # a browser that does not say: nothing to follow
+            return []
+        return [x["targetId"] for x in infos if x.get("type") == "page" and x.get("openerId") == self.target]
 
     shown = None  # the document (performance.timeOrigin) in the last picture sent
     acted = 0.0   # when a click or a key last went to the page: it may be changing (QUICK_S)
@@ -904,6 +921,8 @@ def desktop(c: CDP) -> None:
 
 
 SESSIONS: dict[int, Session] = {}
+FOLLOW: dict[int, list[str]] = {}   # task -> the tabs the human went through: the page, then the tab it opened (the last one is shown)
+OPENED_S = 15   # a tab that opens within this long after a gesture of the human is theirs
 LOST: dict[int, float] = {}   # task -> when a capture of its page was last lost (Session.capture)
 TR_MODE: dict[int, str] = {}                 # task -> "auto" | "on" | "off": what the human chose for the translation, kept across devices
 HOLDERS: dict[int, tuple[str, float]] = {}   # task -> (the device driving its page, when it last showed up)
@@ -971,6 +990,44 @@ def drop(tid: int, only: Session | None = None) -> None:
         s.close()
 
 
+def follow(s: Session) -> bool:
+    """A gesture opened a new tab (« Connexion » on lws.fr, 2027-01-02: the button looked dead, three clicks left three hidden tabs): the
+    take-over goes to it, as a phone's browser does. True: the session is closed, the next one shows that tab. Never on a draft."""
+    if s.keep or not s.cdp or s.drag or time.time() - s.acted > OPENED_S:
+        return False
+    with s.lock:
+        if s.closed:
+            return False
+        new = [x for x in s.children() if x not in s.known]
+    if not new:
+        return False
+    from .reconciler import _own_tab
+    con = db.connect()
+    try:
+        _own_tab(worker_of(con.execute("select * from tasks where id=?", (s.tid,)).fetchone()), new[-1], s.tid)
+    finally:
+        con.close()
+    FOLLOW[s.tid] = [x for x in FOLLOW.get(s.tid, []) if x != s.target] + [s.target, new[-1]]
+    drop(s.tid, s)
+    return True
+
+
+def previous_tab(s: Session) -> bool:
+    """« Previous tab »: back to the page that opened this one, which closes (what Back does on a phone)."""
+    path = FOLLOW.get(s.tid, [])
+    if len(path) < 2 or path[-1] != s.target:
+        return False
+    port = s.port
+    FOLLOW[s.tid] = path[:-1]
+    drop(s.tid, s)
+    c = CDP(port, timeout=10)
+    try:
+        c.call("Target.closeTarget", targetId=path[-1])
+    finally:
+        c.close()
+    return True
+
+
 def busy() -> list[int]:
     """The tasks a human is taking over right now (a session used within IDLE_S): the reconciler does not restart under them (#95)."""
     now = time.time()
@@ -994,6 +1051,8 @@ def sweep() -> None:
         t = _task(tid)
         if not t or t["status"] not in HUMAN or time.time() - s.used > IDLE_S:
             drop(tid)
+            if not t or t["status"] not in HUMAN:
+                FOLLOW.pop(tid, None)
     with _SLOCK:
         for tid, (_, at) in list(HOLDERS.items()):
             if time.time() - at > IDLE_S:
@@ -1461,6 +1520,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     s, area = None, None
                     s = session(tid, view=_view(q.get("v")))
+                    if follow(s):
+                        s = session(tid, view=_view(q.get("v")))
                     with s.lock:
                         if s.closed:   # it went while this frame waited its turn
                             raise Wedged("the page is reloading")
@@ -1489,6 +1550,9 @@ class Handler(BaseHTTPRequestHandler):
                     if tries == 2 or not isinstance(exc, Wedged):
                         return self._json(503, _error(exc))
             extra = {"X-Tr": json.dumps(tr_info(s)), "X-Layout": str(s.gen)}   # the page echoes it with a point (a layout changed since: refused)
+            path = FOLLOW.get(tid, [])
+            if len(path) > 1 and path[-1] == s.target:
+                extra["X-Tab"] = s.target[:8]   # a tab the page opened: the menu offers the way back
             if fields is not None:
                 extra["X-Fields"] = json.dumps(fields, ensure_ascii=True, separators=(",", ":"))
             if area and area[2] != (1.0, 1.0):
@@ -1565,6 +1629,8 @@ class Handler(BaseHTTPRequestHandler):
         s = None
         try:
             s = session(tid, view=_view(body.get("v")))
+            if action == "prevtab":
+                return self._json(200, {"ok": previous_tab(s)})
             if action == "move":   # outside the session's lock between two points: the frames keep coming while the finger moves
                 return self._json(*drag_moves(s, body["pts"]))
             with s.lock:

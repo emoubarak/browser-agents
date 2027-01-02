@@ -229,6 +229,7 @@ body.pc #view{cursor:default}
   <div class="grab"></div>
   <div class="rows">
     <button class="item" id="m-tr" type="button" hidden><svg viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M11 5c-1 4-3.5 7-7 9M6.5 9c1.2 2 3 3.6 5 4.6"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg><span><b id="m-tr-t">Show original</b><small id="m-tr-s"></small></span></button>
+    <button class="item" id="m-prev" type="button" hidden><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M4 12h11a5 5 0 015 5v1"/></svg><span>Previous tab<small>Closes this one, opened by the page</small></span></button>
     <button class="item" id="m-info" type="button"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Task details<small>What to do, the address, help</small></span></button>
     <div class="sep"></div>
     <button class="item" id="m-mode" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="m-mode-t">PC version</span></button>
@@ -307,6 +308,8 @@ if (!PHONE) $("gestures").textContent = NEKO ? "The full desktop of the task's b
   : "Mouse, wheel and keyboard go straight into the page. Ctrl+V pastes your clipboard, Ctrl+C copies the page's selection." + (EMBED ? " F6 goes back to the panel's buttons." : "");
 $("m-mode").querySelector("span").textContent = PHONE ? "PC version" : NEKO ? "Back to the page" : "Phone version";
 $("m-mode").onclick = () => { location.replace(modeUrl(PHONE ? "pc" : NEKO ? (EMBED || innerWidth >= 900 ? "pc" : "phone") : "phone")); };   // replace: "Back" leaves the page
+let TAB = "";   // the tab the page opened, when it is the one shown
+$("m-prev").addEventListener("click", async () => { $("menu").close(); const r = await post("prevtab", {}); if (!r.ok) toast(r.error || "This is the first tab."); });
 $("m-neko").hidden = NEKO; $("m-neko").href = modeUrl("neko");
 $("m-neko").addEventListener("click", e => { if (e.defaultPrevented || e.ctrlKey || e.metaKey) return; e.preventDefault(); location.replace(modeUrl("neko")); });
 $("goback").hidden = ARGS.get("from") !== "app" || !!EMBED;
@@ -812,6 +815,9 @@ async function shot(take) {
     else if (r.status === 423) setHeld(true);
     else if (r.ok) {
       try { showTr(JSON.parse(r.headers.get("X-Tr") || "null")); } catch (e) {}
+      const tab = r.headers.get("X-Tab") || "";
+      if (tab && tab !== TAB) toast("The page opened a new tab: here it is");
+      TAB = tab; $("m-prev").hidden = !tab;
       LAYOUT = r.headers.get("X-Layout") || LAYOUT;   // the layout this frame shows: sent back with a tap or a drag
       const part = JSON.parse(r.headers.get("X-Part") || "null") || [1, 1];
       try { const f = JSON.parse(r.headers.get("X-Fields") || "null"); if (f) { Object.assign(FIELDS, {f: f.f || [], a: f.a || null, w: (f.w || 0) * part[0], h: (f.h || 0) * part[1], z: f.z || 1, cap: !!f.cap, caps: f.caps || [], box: f.box || null, pg: f.pg || 0, d: f.d || 0}); kbdButton(); frame(); placeKb(); wholeToast(); } } catch (e) {}

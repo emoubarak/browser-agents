@@ -2118,3 +2118,44 @@ def test_the_capture_right_after_a_click_is_given_up_sooner(page):
     waits.clear()
     call(base + "/shot?w=390&h=700&dpr=2")
     assert waits[0] == remote.QUICK_S
+
+
+def test_a_tab_the_page_opens_is_followed_and_left_again(page, tmpdb, tmp_path, monkeypatch):
+    """« Connexion » on lws.fr opened a new tab that stayed hidden: the button looked dead (2027-01-02)."""
+    tid, base, _ = page
+    tabs = {"T1": None}   # tab -> the one that opened it
+    said, closed = [], []
+
+    class Tab(FakeCDP):
+        def __init__(self, port, timeout=20, target=None):
+            super().__init__()
+            self.target = target
+
+        def call(self, method, **params):
+            said.append((self.target, method))
+            if method == "Target.getTargets":
+                return {"targetInfos": [{"targetId": k, "type": "page", **({"openerId": o} if o else {})} for k, o in tabs.items()]}
+            if method == "Target.closeTarget":
+                closed.append(params["targetId"])
+                tabs.pop(params["targetId"])
+            return super().call(method, **params)
+    monkeypatch.setattr(remote, "CDP", Tab)
+    monkeypatch.setattr(remote, "blocked_tab", lambda con, t, revive=True: (9301, (remote.FOLLOW.get(t["id"]) or ["T1"])[-1]))
+    monkeypatch.setattr(service, "TABS_DIR", tmp_path / "tabs")
+    remote.FOLLOW.clear()
+    shot = base + "/shot?w=400&h=800&dpr=2"
+    tab = lambda: urllib.request.urlopen(shot, timeout=5).headers.get("X-Tab")   # noqa: E731
+    tabs["OLD"] = "T1"   # opened before the human came: not theirs
+    assert tab() is None and ("T1", "Emulation.setFocusEmulationEnabled") in said   # two take-overs on one browser: none is frozen
+    tabs["ADS"] = "T1"   # no gesture: a page that opens tabs by itself takes nobody along
+    assert tab() is None
+    tabs.pop("ADS")
+    assert call(base + "/tap", {"x": 0.5, "y": 0.5})[0] == 200
+    tabs["NEW"] = "T1"
+    assert tab() == "NEW" and remote.SESSIONS[tid].target == "NEW"
+    assert json.loads((tmp_path / "tabs" / "pro.json").read_text())["NEW"] == tid   # the task's: closed when it ends
+    assert tab() == "NEW"
+    assert json.loads(call(base + "/prevtab", {})[1]) == {"ok": True} and closed == ["NEW"]
+    assert tab() is None and remote.SESSIONS[tid].target == "T1"
+    assert json.loads(call(base + "/prevtab", {})[1]) == {"ok": False}   # the first page is never closed
+    remote.FOLLOW.clear()
