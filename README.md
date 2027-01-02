@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-night.webp">
-    <img src="docs/assets/hero.webp" alt="You say it. Browsie does the clicking. The open source app that gives your AI its own browser, signed in to your accounts. By default, it asks before it posts, sends or buys. Below, a small orange ball with two eyes stands on orange dunes." width="100%">
+    <img src="docs/assets/hero.webp" alt="Browsie does the work. You approve. The open source app that gives your AI its own browser, signed in to your accounts. By default, it asks before it posts, sends or buys. Below, a small orange ball with two eyes stands on orange dunes." width="100%">
   </picture>
 </p>
 
