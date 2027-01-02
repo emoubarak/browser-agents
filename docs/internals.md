@@ -519,7 +519,7 @@ bin/admin page N --look [--shot]                     # text, fields, buttons (fi
 bin/admin select N "<field>" "<option label>" [--nth K]   # choose an option of a native list on the kept page, no model, read back; --nth for two "Month" lists
 bin/admin drag N "<item>" "<target|#K>" [--after] [--dry-run]   # drag and drop in a list of the kept page, no model, order read back; --dry-run puts the item back
 bin/admin jev N "<url>" "<goal>" [--budget 90] [--links REGEX]   # one jev step, prints JSON
-bin/admin read N <url>... [--links REGEX] [--scroll K] [--no-rotate|--rotations N]   # read pages, no model: one JSON line per page; a refused page is loaded again on new IPs (proxy) unless capped; the text of folded sections follows the page's (nothing clicked)
+bin/admin read N <url>... [--links REGEX] [--scroll K] [--no-rotate|--rotations N]   # read pages, no model: one JSON line per page; a refused page is loaded again on new IPs (proxy) unless capped; the text of folded sections follows the page's (nothing clicked); crossed-out text (`<s>`, `<del>`, line-through) reads `(was …)`
 bin/admin run N [--sites …] [--mode read|act] [--hint "…"]   # the autopilot: a_verifier (0) / human (3) / hands back (2)
 bin/admin ask "<une phrase>" [--profile P] [--launch E] [--quiet] [--create]   # a task in one sentence: prints what was understood; - reads stdin
 bin/admin claude N                                   # claude -p on one task (what “Run with” starts, with the engine chosen: sonnet|haiku|local; capped by CLAUDE_MAX_MINUTES)
