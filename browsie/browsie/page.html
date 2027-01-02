@@ -39,11 +39,6 @@
           <button type="button" class="icon-btn sb-toggle" id="btn-sidebar-toggle" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true">
             <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
           </button>
-          <div class="sb-mob-tools">
-            <button type="button" class="icon-btn" id="btn-theme-mob" title="Switch light or dark theme" aria-label="Switch theme">
-              <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-            </button>
-          </div>
         </div>
         <button type="button" class="btn subtle sm sb-new-btn" id="btn-new-task" title="New task">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -55,6 +50,7 @@
         <label class="sb-search">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input id="sb-search-input" type="search" placeholder="Search" aria-label="Search your tasks">
+          <button type="button" class="icon-btn sb-search-close" id="sb-search-close" aria-label="Close the search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </label>
         <button type="button" class="nav-row" data-nav="room" id="nav-room" title="Accounts">
           <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
@@ -112,14 +108,10 @@
 
     <!-- MOBILE BOTTOM BAR: THE SAME DESTINATIONS -->
     <nav class="mob-bar" id="mob-bar" aria-label="Mobile navigation">
-      <button type="button" class="mob-btn" data-mob="list">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <button type="button" class="mob-btn" data-mob="new">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
         <span class="mob-dot hidden" id="mob-list-dot"></span>
-        <span>Tasks</span>
-      </button>
-      <button type="button" class="mob-btn mob-new" data-mob="new" aria-label="New task">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-        <span>New task</span>
+        <span>Home</span>
       </button>
       <button type="button" class="mob-btn" data-mob="room">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>

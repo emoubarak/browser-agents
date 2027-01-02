@@ -139,7 +139,7 @@ def test_sidebar_toggle_markup_css_and_docs():
     desktop = css.split("@media (min-width: 821px)", 1)[1].split("/* Hubdeck iframe mode */", 1)[0]
     assert ".shell.sidebar-collapsed" in desktop, "collapsed rules are desktop-only"
     mobile = css.split("@media (max-width: 820px)", 1)[1]
-    assert ".shell.mob-show-sidebar .sidebar" in mobile
+    assert ".shell.ph-home > .sidebar" in mobile
     assert ".sb-toggle { display: none; }" in mobile
 
     assert "collapses the sidebar" in docs and "replie la barre latérale" in docs

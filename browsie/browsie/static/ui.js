@@ -41,6 +41,8 @@ const PATHS = {
   "tune": '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
   "play": '<polygon points="6 4 20 12 6 20 6 4"/>',
   "square": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+  "dots": '<g fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></g>',
+  "arrow-down": '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   "bell-off": '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><line x1="2" x2="22" y1="2" y2="22"/>',
   "cursor": '<path d="M5 3.2 19.4 11l-6.3 1.9-2.9 6.3z"/>',
@@ -53,6 +55,7 @@ const PATHS = {
   "panel": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
   "expand": '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
   "shrink": '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>',
+  "bookmark": '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
   "book": '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
   "send": '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   "refresh": '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
@@ -80,6 +83,7 @@ const FLOCK_MARKS = [
 const FLOCK_MAP = Object.fromEntries(FLOCK_MARKS.map((m) => [m.id, m]));
 
 const $ = (s, r = document) => r.querySelector(s);
+const onPhone = () => Boolean(globalThis.matchMedia?.("(max-width: 820px)").matches);   // the same line as in ui.css
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const DEFAULT_AGENT = "browsie";   // there from the install: what a request runs on when it names no agent (service.DEFAULT)
@@ -172,7 +176,10 @@ const state = {
   agentTab: "threads",          // "threads" | "sites" | "customize"
   setTrail: [],                 // the pages opened from the one above them: « back » goes back in the history for these
   settingsTab: "",              // one of SET_TABS; "" = none opened yet: General, or the list on a phone
-  mobShowSidebar: false,
+  searching: false,             // phone: the list alone, under its search box (#search)
+  reviewAll: false,             // phone: the texts ready to leave, one under the other, to approve them together
+  replyOpen: false,             // phone: the reply box is being used, and shows the AI and its options
+  homeTop: 0,                   // phone: where the home was, for the way back
   sidebarCollapsed: initialSidebarCollapsed(),
   skillSearch: "",
   settingsSearch: "",
@@ -655,7 +662,7 @@ function renderSignBox(t) {
     <div class="sign-box" aria-label="What will be sent">
       ${s.who ? `<div class="sign-name">As <b>${esc(s.who)}</b> on ${esc(bareSite(s.site))}</div>` : accountOn(t.identity, s.site) ? `<div class="sign-name">On ${esc(bareSite(s.site))}. The page does not say which account; you named it <b>${esc(accountOn(t.identity, s.site))}</b></div>` : ""}
       ${s.texts.map(part).join("")}
-      ${s.around ? `<div class="sign-part"><div class="sign-name">On the page</div><div class="sign-text dim">${esc(s.around)}</div></div>` : ""}
+      ${s.around ? `<div class="sign-part"><div class="sign-name">On the page</div><div class="sign-text dim">${esc(packLines(s.around))}</div></div>` : ""}
       ${s.prose ? `<details class="sign-part" data-det-key="sign-${t.id}-prose"><summary class="sign-name">Descriptions on the page</summary><div class="sign-text dim">${esc(s.prose)}</div></details>` : ""}
       ${s.boxes.length ? `<div class="sign-part">${s.boxes.map(([n, on]) => `<div class="sign-text dim">${on ? "☑" : "☐"} ${esc(n)}</div>`).join("")}</div>` : ""}
       ${extra.length ? `<div class="sign-name">With ${esc(extra.join(" and "))}</div>` : ""}
@@ -674,6 +681,43 @@ function renderSignActs(t, liveLink, inThread = false) {
     <a class="btn subtle sm" ${liveLink}>${icon("panel", "sm")} Take over</a>
     <button type="button" class="btn ghost sm" data-sign-refuse="${t.id}">Refuse</button>
     ${inThread ? `<button type="button" class="btn ghost sm" data-task-act="finish" data-id="${t.id}" title="You pressed it yourself on the site">Done</button>` : ""}`;
+}
+
+// Words of one line each (a list of rights, of sizes) stand on one line: nothing is left out, and it can be read.
+export function packLines(text) {
+  const out = [];
+  let run = false;
+  for (const line of String(text || "").split("\n").map((x) => x.trim()).filter(Boolean)) {
+    const short = line.length <= 22;
+    if (short && run) out[out.length - 1] += `, ${line}`; else out.push(line);
+    run = short;
+  }
+  return out.join("\n");
+}
+
+// On a phone the buttons stay under the thumb while the text scrolls above them. The first one takes you to the end of the
+// text, and only then sends it: what leaves was on the screen.
+function renderDock(t, liveLink, hasPage) {
+  const s = t.human?.sign, first = (b) => `<div class="ph-dock-first">${b}</div>`;
+  if (s) {
+    const read = signRead.has(`${t.id}:${s.seen}`);
+    return `<div class="ph-dock${read ? " read" : ""}" id="ph-dock" role="group" aria-label="Your answer">
+      ${first(`<button type="button" class="btn subtle ph-read" data-sign-read>${icon("arrow-down", "sm")} Read it to the end</button>
+      <button type="button" class="btn pri ph-sign" data-sign="${t.id}" data-seen="${esc(s.seen)}">${icon("check", "sm")} ${esc(s.approve)}</button>`)}
+      <div class="ph-dock-more">
+        ${s.edit ? `<button type="button" class="btn subtle sm" data-sign-edit="${t.id}">Edit</button>` : ""}
+        <a class="btn subtle sm" ${liveLink}>Take over</a>
+        <button type="button" class="btn subtle sm" data-sign-refuse="${t.id}">Refuse</button>
+        <button type="button" class="btn subtle sm" data-task-act="finish" data-id="${t.id}" title="You pressed it yourself on the site">Done</button>
+      </div></div>`;
+  }
+  const done = `data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}"`, label = esc(t.human?.done || "Done");
+  return `<div class="ph-dock" id="ph-dock" role="group" aria-label="Your answer">
+    ${first(hasPage ? `<a class="btn pri" ${liveLink}>${icon("panel", "sm")} ${t.status === "login" ? "Sign in" : "Take over"}</a>` : `<button type="button" class="btn pri" ${done}>${label}</button>`)}
+    ${hasPage || t.needs_human ? `<div class="ph-dock-more">
+      ${hasPage ? `<button type="button" class="btn subtle sm" ${done}>${label}</button>` : ""}
+      ${t.needs_human ? `<button type="button" class="btn subtle sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}
+    </div>` : ""}</div>`;
 }
 
 // Cards of one agent that can be signed stand together; two or more plain ones (no money, no deletion, whole text on
@@ -698,7 +742,10 @@ function renderNeeds(needs) {
 
 // A card that arrives moves the others: a tap already on its way would sign another text than the one read.
 const signLayout = { key: "", at: 0 };
+let signShown = "";   // "id:seen" of the text the open task showed last
+let dockTurned = 0;   // « Read it to the end » has just become « Approve » under the finger: a double tap sends nothing
 const signJustMoved = () => {
+  if (performance.now() - dockTurned < 700) return true;
   const moved = state.screen === "new" && performance.now() - signLayout.at < 700;
   if (moved) toast("The list just changed. Read it, then approve.");
   return moved;
@@ -732,6 +779,9 @@ function signTask(id, seen, sure, reload, busy = () => {}) {
   const folded = $$(`details.sign-more[data-det-key^="sign-${id}-"]:not([open])`);
   if (folded.length) {   // nobody approves the half of a text
     folded.forEach((d) => { d.open = true; });
+    signRead.delete(`${id}:${seen}`);
+    $("#ph-dock")?.classList.remove("read");
+    dockTurned = performance.now();   // the second tap of a double tap sends nothing
     folded[0].scrollIntoView({ block: "start" });
     toast("There is more to read. Read it to the end, then approve.");
     return;
@@ -751,7 +801,25 @@ function signTask(id, seen, sure, reload, busy = () => {}) {
 let signEyes = null;
 function bindSign(root, reload) {
   signEyes?.disconnect();
-  signEyes = new IntersectionObserver((seen) => seen.forEach((e) => { if (e.isIntersecting) signRead.add(e.target.dataset.signEnd); }));
+  signEyes = new IntersectionObserver((seen) => seen.forEach((e) => {
+    if (!e.isIntersecting || $("details.sign-more:not([open])", e.target.closest(".sign-box"))) return;   // the end of a folded text is not its end
+    signRead.add(e.target.dataset.signEnd);
+    const dock = $("#ph-dock");
+    if (!dock || dock.classList.contains("read")) return;
+    dock.classList.add("read");
+    dockTurned = performance.now();
+  }), { root: $("#thread-scroll", root) });
+  root.querySelectorAll("details.sign-more").forEach((d) => d.addEventListener("toggle", () => {   // opened: its end is looked for again
+    const end = $("[data-sign-end]", d.closest(".sign-box"));
+    signEyes.unobserve(end); signEyes.observe(end);
+  }));
+  $("[data-sign-read]", root)?.addEventListener("click", () => {
+    root.querySelectorAll(".sign-box details:not([open])").forEach((d) => { d.open = true; });
+    const sc = $("#thread-scroll"), end = $("[data-sign-end]", sc);
+    if (!sc || !end) return;
+    const left = end.getBoundingClientRect().bottom - sc.getBoundingClientRect().bottom + 24;
+    sc.scrollBy({ top: Math.min(left, sc.clientHeight - 48), behavior: "smooth" });   // one screen at a time
+  });
   root.querySelectorAll("[data-sign-end]").forEach((e) => signEyes.observe(e));
   const post = async (path, body) => {
     try { const r = await apiCall("POST", path, body); toast(r?.message || "Done"); return true; }
@@ -1297,7 +1365,15 @@ function captureThreadScroll() {
 function restoreThreadScroll(snap) {
   const sc = $("#thread-scroll");
   if (!sc) return;
-  if (state.threadScrollPin || (snap && snap.atBottom)) {
+  const sign = state.threadTask?.human?.sign, shown = sign ? `${state.selectedTaskId}:${sign.seen}` : "";
+  const other = Boolean(shown && signShown && shown !== signShown && signShown.startsWith(`${state.selectedTaskId}:`));
+  signShown = shown || signShown;
+  if (other) { dockTurned = performance.now(); toast("The text just changed. Read it, then approve."); }   // never approved on the strength of the one before
+  const card = other || (onPhone() && state.threadScrollPin) ? $(".takeover-card", sc) : null;
+  if (card && card.offsetHeight > sc.clientHeight - 40) {   // what waits for you is read from its first line, not from its last
+    sc.scrollTop += card.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+    state.threadScrollPin = false;
+  } else if (state.threadScrollPin || (snap && snap.atBottom)) {
     sc.scrollTop = sc.scrollHeight;
     state.threadScrollPin = false;
   } else if (snap) {
@@ -1376,9 +1452,35 @@ let ready = null;   // the first load: a request sent before its end waits for i
 let lastHistHash = location.hash;
 
 // ---------- NAVIGATION & HASH SYNC ----------
+const depth = () => history.state?.depth || 0;   // how many screens of the app are behind this one
+
+// The arrow at the top does what the phone's own « back » does. Opened from an alert, nothing is behind: the home.
+function goBack() {
+  if (depth()) history.back();
+  else openHome(false);
+}
+
+// The home of a phone: the request, then every task. No keyboard jumps up: it is opened to read as often as to write.
+function openHome(push = true) {
+  if (state.screen === "new" && !state.searching && !state.reviewAll && !state.activeAsk) { $("#shell").scrollTo({ top: 0, behavior: "smooth" }); return; }
+  if (!push) state.homeTop = 0;
+  if (state.activeAsk && !["demandee", "en_cours"].includes(state.activeAsk.status)) state.activeAsk = null;
+  stopSearch();
+  navigateTo("new", push);
+}
+
+function stopSearch() {
+  state.searching = false;
+  if (!state.runsFilter.q) return;
+  state.runsFilter.q = $("#sb-search-input").value = "";
+  refreshRuns(false).then(renderConversations).catch(() => {});
+}
+
 function syncHash(push = false) {
   let target = "#new";
-  if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}${state.composer.account ? `/${encodeURIComponent(state.composer.account)}` : ""}` : "#new";
+  if (state.screen === "new" && state.reviewAll) target = "#approve";
+  else if (state.screen === "new" && state.searching) target = "#search";
+  else if (state.screen === "new") target = state.composer.target && state.composer.target !== "auto" ? `#new/${encodeURIComponent(state.composer.target)}${state.composer.account ? `/${encodeURIComponent(state.composer.account)}` : ""}` : "#new";
   else if (state.screen === "thread" && state.selectedTaskId) target = `#tasks/${state.selectedTaskId}`;
   else if (state.screen === "plans") target = "#scheduled";
   else if (state.screen === "memory") target = "#memory";
@@ -1388,8 +1490,8 @@ function syncHash(push = false) {
   lastHistHash = target;
   if (location.hash !== target) {
     try {
-      if (push) history.pushState(null, "", target);
-      else history.replaceState(null, "", target);
+      if (push) history.pushState({ depth: depth() + 1 }, "", target);
+      else history.replaceState(history.state, "", target);
     } catch { /* noop */ }
   }
 }
@@ -1405,6 +1507,8 @@ async function applyInitialHash(fromInitial = false) {
     .replace(/^#profils$/, "#profiles")
     .replace(/^#reglages$/, "#settings");
   const taskMatch = h.match(/^#tasks\/(\d+)/);
+  state.reviewAll = h === "#approve" && onPhone();
+  if (h !== "#search" && !taskMatch) stopSearch();   // a task opened from a search goes back to it
   const agentMatch = h.match(/^#agents?\/([^/]+)/);
   const newMatch = h.match(/^#new(?:\/([^/]+)(?:\/([^/]+))?)?$/);
   if (taskMatch) {
@@ -1412,12 +1516,10 @@ async function applyInitialHash(fromInitial = false) {
     state.screen = "thread";
     state.selectedTaskId = tid;
     state.threadScrollPin = true;
-    state.mobShowSidebar = false;
     openDraft(tid);
     await refreshThread(tid, false);
   } else if (newMatch) {
     state.screen = "new";
-    state.mobShowSidebar = false;
     if (newMatch[1]) {
       const name = decodeURIComponent(newMatch[1]);
       if (name === "ephemere" || state.profiles.some((p) => p.name === name)) { state.composer.target = name; state.composer.account = newMatch[2] ? decodeURIComponent(newMatch[2]) : ""; }
@@ -1428,35 +1530,33 @@ async function applyInitialHash(fromInitial = false) {
       const changed = state.selectedAgent !== name;
       state.screen = "agent";
       state.selectedAgent = name;
-      state.mobShowSidebar = false;
       if (changed) state.agentTasks = [];
       await refreshAgentTasks(name, false);
     }
+  } else if (h === "#search") {
+    state.screen = "new";
+    state.searching = onPhone();
   } else if (h === "#scheduled") {
     state.screen = "plans";
-    state.mobShowSidebar = false;
   } else if (h === "#memory") {
     state.screen = "memory";
-    state.mobShowSidebar = false;
     await refreshMemory().catch(() => {});
   } else if (h === "#accounts" || h === "#profiles") {
     state.screen = "room";
-    state.mobShowSidebar = false;
   } else if (/^#settings(\/|$)/.test(h)) {
     state.screen = "settings";
     state.settingsTab = SET_TABS.find(([id]) => `#settings/${id}` === h)?.[0] || "";
     while (state.setTrail.length && state.setTrail.at(-1) !== state.settingsTab) state.setTrail.pop();
-    state.mobShowSidebar = false;
     await (fromInitial ? refreshUsage() : Promise.all([refreshSettings(), refreshConfig(false), refreshHealth()])).catch(() => {});
   } else {
     state.screen = "new";
-    state.mobShowSidebar = false;
   }
 }
 
 async function navigateTo(screen, push = state.screen !== screen) {
+  if (screen !== "new") stopSearch();
+  state.reviewAll = false;
   state.screen = screen;
-  state.mobShowSidebar = false;
   syncHash(push);
   render();
   if (screen === "memory") { await refreshMemory().catch(() => {}); render(); }
@@ -1476,7 +1576,8 @@ function openNewTask(targetAgent = null) {
   const push = state.screen !== "new";
   if (state.activeAsk && !["demandee", "en_cours"].includes(state.activeAsk.status)) state.activeAsk = null;   // an old question never hides the box
   state.screen = "new";
-  state.mobShowSidebar = false;
+  stopSearch();
+  if (onPhone()) state.homeTop = 0;
   syncHash(push);
   render();
   $("#comp-input", $("#stage"))?.focus();
@@ -1509,7 +1610,6 @@ async function openThread(taskId, from = null) {
   state.screen = "thread";
   state.selectedTaskId = taskId;
   state.threadScrollPin = true;
-  state.mobShowSidebar = false;
   if (changed) {
     state.threadTask = findTaskById(taskId);
     state.threadEvents = [];
@@ -1529,7 +1629,6 @@ async function openAgent(name, tab = "threads") {
   state.screen = "agent";
   state.selectedAgent = name;
   state.agentTab = tab;
-  state.mobShowSidebar = false;
   if (changed) {
     state.agentTasks = [];
     state.agentSiteDraft = "";
@@ -1590,7 +1689,13 @@ function updateSidebarChrome() {
   updateHostLed();
 
   const shell = $("#shell");
-  shell.classList.toggle("mob-show-sidebar", state.mobShowSidebar);
+  // a phone shows one thing at a time: the home (the request, then the tasks), a search, or a conversation on the whole screen
+  const chat = state.screen === "thread" || (state.screen === "new" && Boolean(state.activeAsk || state.reviewAll)), home = state.screen === "new" && !chat;
+  if (shell.classList.contains("ph-home") && !(home && !state.searching)) { state.homeTop = shell.scrollTop; shell.scrollTop = 0; }
+  if (state.screen !== "new" || !onPhone()) state.reviewAll = false;
+  shell.classList.toggle("ph-home", home && !state.searching);
+  shell.classList.toggle("ph-search", home && state.searching);
+  shell.classList.toggle("ph-chat", chat);
   shell.classList.toggle("sidebar-collapsed", state.sidebarCollapsed);
   const toggle = $("#btn-sidebar-toggle");
   if (toggle) {
@@ -1602,9 +1707,9 @@ function updateSidebarChrome() {
   }
   $$("#mob-bar [data-mob]").forEach((b) => {
     const m = b.dataset.mob;
-    const isAct = state.mobShowSidebar || state.screen === "thread" ? m === "list"
-      : m === "room" ? state.screen === "room" || state.screen === "agent" : m === state.screen;
+    const isAct = m === "room" ? state.screen === "room" || state.screen === "agent" : m === "settings" ? state.screen === "settings" || state.screen === "memory" : m === state.screen;
     b.classList.toggle("active", isAct);
+    if (isAct) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
 
   renderConversations();
@@ -1618,6 +1723,15 @@ function rowHint(t, eff) {
   if (eff.failed) return "Failed";
   if (!eff.waiting) return eff.running ? "now" : eff.queued ? "next" : t.schedule ? "repeats" : "";
   return { login: "Sign in", captcha: "Check", "2fa": "Code", a_valider: t.human?.sign?.button || t.final_click ? `${t.human?.sign?.button || t.final_click}?` : "Last click", a_verifier: "Read" }[t.status] || "Look";
+}
+
+// the same thing in a few words, under the title: a phone has the room for it
+function rowSay(t, eff) {
+  if (eff.failed) return "It stopped with an error";
+  if (eff.running) return t.last_step?.text || startingLine(t);
+  if (!eff.waiting) return eff.paused || eff.key === "starting" || eff.stopping ? eff.label : "";
+  const press = t.human?.sign?.button || t.final_click;
+  return { login: "Sign in, then it goes on", captcha: "Pass the check, then it goes on", "2fa": "Enter the code, then it goes on", a_valider: press ? `Read it, then approve “${press}”` : "Ready: the last click is yours", a_verifier: "Done: read the result" }[t.status] || eff.label;
 }
 
 function dayOf(ts) {
@@ -1635,7 +1749,7 @@ function conversationGroups() {
   const waiting = needsTasks().filter(found);   // never hidden by a client: a signature waiting for another one would be missed
   const working = runningTasks().filter((t) => found(t) && mine(t));
   const top = new Set([...waiting, ...working].map((t) => t.id));
-  const groups = [["Waiting for you", waiting], ["Working", working]];
+  const groups = [["Waiting for you", waiting], ["In progress", working]];
   const days = new Map();
   for (const t of state.runs) {
     if (top.has(t.id)) continue;
@@ -1663,15 +1777,15 @@ function renderConversations() {
     <section class="conv-group" aria-label="${esc(name)}">
       <h2 class="conv-day">${esc(name)}</h2>
       ${name === "Waiting for you" ? lost.map((l) => `<button type="button" class="conv-row" data-lost="${esc(l.profile)}" data-site="${esc(l.site)}" title="${esc(lostSay(l))}">
-          <span class="live-dot warn"></span><span class="conv-name">${esc(lostSay(l))}</span><span class="conv-hint warn">Sign in</span>
+          <span class="live-dot warn"></span><span class="conv-txt"><span class="conv-name">${esc(lostSay(l))}</span><small class="conv-sub warn">Sign in again</small></span><span class="conv-hint warn">Sign in</span>
         </button>`).join("") : ""}
       ${list.map((t) => {
-        const eff = effectiveTaskState(t), hint = rowHint(t, eff), open = state.screen === "thread" && state.selectedTaskId === t.id;
+        const eff = effectiveTaskState(t), hint = rowHint(t, eff), says = rowSay(t, eff), open = state.screen === "thread" && state.selectedTaskId === t.id;
         const tone = eff.failed ? "bad" : eff.waiting ? "warn" : eff.running || eff.queued ? "run" : "";
         const who = !state.runsFilter.client && clientOf(t.identity);
         return `<button type="button" class="conv-row${open ? " active" : ""}" data-conv="${t.id}"${open ? ` aria-current="page"` : ""} title="${esc(`${String(t.goal || "").slice(0, 300)}${who ? ` (${who})` : ""}`)}">
           <span class="live-dot ${tone}"${tone ? "" : " hidden"}></span>
-          <span class="conv-name">${esc(titleOf(t))}</span>
+          <span class="conv-txt"><span class="conv-name">${esc(titleOf(t))}</span>${says ? `<small class="conv-sub ${tone}">${esc(says)}</small>` : ""}</span>
           ${hint ? `<span class="conv-hint ${tone}">${esc(hint)}</span>` : ""}
         </button>`;
       }).join("")}
@@ -2525,7 +2639,7 @@ function renderThreadReplyComposer(t) {
 
   return `
     <div class="composer-wrap thread-composer-wrap" data-composer-host>
-      <form class="composer composer-compact" id="thread-reply-form">
+      <form class="composer composer-compact${state.replyOpen || state.threadReplyText || state.replyFiles.length || autoOn(asked(t.autofinish)) ? "" : " calm"}" id="thread-reply-form">
         <textarea id="thread-reply-input" rows="1" placeholder="${esc(placeholder)}">${esc(state.threadReplyText)}</textarea>
         <div class="comp-bar">
           <div class="comp-opts">
@@ -2605,8 +2719,27 @@ function renderAskThread(a) {
   `;
 }
 
+// Phone: the texts of one browser that are ready to leave, one under the other, then one button for all
+function togetherTasks() {
+  const plain = needsTasks().filter((t) => t.launch_engine !== "sample" && t.human?.sign && signPlain(t.human.sign));
+  return plain.filter((t) => plain.some((x) => x !== t && x.identity === t.identity));
+}
+
+function renderReviewAll() {
+  const list = togetherTasks();
+  return `
+    <header class="view-head flat thread-head"><div class="vh-row"><div class="vh-left">
+      <button type="button" class="icon-btn thread-back" id="btn-thread-back" aria-label="Back">${icon("chevron-left")}</button>
+      <div class="thread-head-info"><h1 class="thread-title">Read, then approve</h1></div>
+    </div></div></header>
+    <div class="thread-scroll" id="thread-scroll"><div class="thread-inner new-needs">
+      ${list.length ? renderNeeds(list) : `<div class="calm-empty"><h3>Nothing left to approve together</h3><p>Your tasks say how it went.</p></div>`}
+    </div></div>`;
+}
+
 function renderNewThreadScreen() {
   if (state.activeAsk) return renderAskThread(state.activeAsk);
+  if (state.reviewAll) return renderReviewAll();
   const isEph = state.composer.target === "ephemere";
   const target = state.composer.target !== "auto" && !isEph ? state.profiles.find((p) => p.name === state.composer.target) : null;
   const orb = target ? getProfileOrb(target.name) : { color: isEph ? "cobalt" : "tangerine", mode: "none" };
@@ -2614,12 +2747,15 @@ function renderNewThreadScreen() {
   const examples = newHere() && !target && !isEph;
   const lost = lostSessions().filter((l) => !target || l.profile === target.name);
   const needs = needsTasks().filter((t) => t.launch_engine !== "sample" && (!target || t.identity === target.name));
+  // on a phone the list just below says what waits; approving several texts together is a screen of its own
+  const together = onPhone() ? togetherTasks() : [], cards = onPhone() ? [] : needs, out = onPhone() ? [] : lost;
   const sample = sampleTask(), going = sample && !effectiveTaskState(sample).ended && !effectiveTaskState(sample).failed;
 
   return `
     <div class="new-wrap">
-      <div class="new-hero">
-        ${renderOrb(orb, 64, mood, target ? `new-${target.name}` : isEph ? "new-eph" : "new-auto")}
+      <div class="new-hero${examples || target || isEph ? "" : " known"}">
+        <button type="button" class="icon-btn ph-find" data-ph-search aria-label="Search your tasks">${icon("search")}</button>
+        ${renderOrb(orb, onPhone() && !examples ? 44 : 64, mood, target ? `new-${target.name}` : isEph ? "new-eph" : "new-auto")}
         <h1>${target?.client ? `Ask ${esc(pname(target.name))}` : isEph ? "Use a throwaway browser" : "What should Browsie do?"}</h1>
         <p>${target && target.notes ? esc(target.notes) : isEph ? "It starts with no saved login and is deleted once the task is done." : `It uses websites for you, in its own browser. You can watch it, and ${autoOn(state.composer.autofinish) ? "it goes all the way by itself" : "you make the last click"}.`}</p>
         ${renderNewTaskComposer(null)}
@@ -2632,10 +2768,11 @@ function renderNewThreadScreen() {
             <button type="button" class="btn subtle sm" data-sample${state.sampleBusy ? " disabled" : ""}>${going ? "Continue the demo" : "Watch the demo"}</button>
           </div>
         ` : isEph ? "" : renderStarters()}
-        ${needs.length || lost.length ? `<section class="new-needs" aria-label="Waiting for you">
+        ${together.length ? `<button type="button" class="btn subtle sm" data-review-all>${icon("check", "sm")} Read and approve ${together.length} together</button>` : ""}
+        ${cards.length || out.length ? `<section class="new-needs" aria-label="Waiting for you">
           <h2 class="section-title">Waiting for you</h2>
-          ${lost.length ? `<div class="flat-list">${lost.map((l) => `<div class="flat-row"><span>${esc(lostSay(l))}</span><button type="button" class="btn subtle sm" data-sign-in="${esc(l.profile)}" data-site="${esc(l.site)}">Sign in</button></div>`).join("")}</div>` : ""}
-          ${renderNeeds(needs)}
+          ${out.length ? `<div class="flat-list">${out.map((l) => `<div class="flat-row"><span>${esc(lostSay(l))}</span><button type="button" class="btn subtle sm" data-sign-in="${esc(l.profile)}" data-site="${esc(l.site)}">Sign in</button></div>`).join("")}</div>` : ""}
+          ${renderNeeds(cards)}
         </section>` : ""}
       </div>
     </div>
@@ -2864,6 +3001,7 @@ function renderThreadScreen() {
   const spent = [t.duration_s ? dur(t.duration_s) : "", t.cost_usd > 0 ? usd(t.cost_usd) : ""].filter(Boolean);
   const inCard = waiting || eff.failed || eff.paused || eff.key === "paused_limit";   // the card below holds the buttons
   const hasPage = t.needs_human && !t.human?.nopage;   // a task set with --no-page has only a text to use
+  const phone = onPhone();
   const headMeta = [`#${t.id}`];
   if (!isEnded && t.cost_usd > 0) headMeta.push(usd(t.cost_usd));
 
@@ -2895,18 +3033,30 @@ function renderThreadScreen() {
             <h1 class="thread-title" title="${esc(String(t.goal || "").slice(0, 400))}">${esc(titleOf(t))}</h1>
             <div class="thread-head-who">
               ${receiptIdx < 0 ? `<span class="state-chip ${eff.tone}"><span class="live-dot ${eff.tone}"></span>${esc(eff.label)}</span>` : ""}
-              <button type="button" class="hc-who-btn" data-go-accounts title="Accounts">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>
+              ${phone ? `<span class="hc-who-btn">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</span>` : `<button type="button" class="hc-who-btn" data-go-accounts title="Accounts">${esc([taskAgent(t), taskAccount(t)].filter(Boolean).join(", "))}</button>`}
               <span class="thread-head-meta">${esc(headMeta.join(" · "))}</span>
             </div>
           </div>
         </div>
-        <div class="vh-right">
+        ${phone ? `<div class="vh-right">
+          ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm" ${liveLink}>${icon("monitor", "sm")} Watch</a>` : ""}
+          ${canLaunch && !inCard ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
+          <div class="picker" id="picker-task">
+            <button type="button" class="icon-btn" data-picker-toggle="picker-task" aria-haspopup="menu" aria-expanded="false" aria-label="More about this task">${icon("dots")}</button>
+            <div class="picker-menu down">
+              <p class="ph-menu-note">${[`Task ${headMeta.join(", ")}`, t.created_by && byLabel(t.created_by) !== "Back-office" ? t.connected?.name || byLabel(t.created_by) : "", ...initOpts].filter(Boolean).map(esc).join("<br>")}</p>
+              ${!isEnded && !t.wish ? `<button type="button" class="picker-opt plus-opt" data-task-stop="${t.id}">${icon("square", "sm")}<span class="picker-name">Stop this task</span></button>` : ""}
+              ${t.session ? `<button type="button" class="picker-opt plus-opt" data-copy-cli="${esc(t.session)}">${icon("copy", "sm")}<span class="picker-name">Copy the terminal command</span></button>` : ""}
+              ${isEnded && t.wish !== "delete" ? `<button type="button" class="picker-opt plus-opt bad" data-task-delete="${t.id}">${icon("trash", "sm")}<span class="picker-name">Delete this task</span></button>` : ""}
+            </div>
+          </div>
+        </div>` : `<div class="vh-right">
           ${eff.running || t.status === "a_verifier" ? `<a class="btn subtle sm watch-btn" ${liveLink} aria-label="Watch live">${icon("monitor", "sm")} <span class="btn-lbl">Watch live</span></a>` : ""}
           ${canLaunch && !inCard ? `<button type="button" class="btn pri sm" data-task-launch="${t.id}">${icon("play", "sm")} Run now</button>` : ""}
           ${!isEnded && !t.wish && (waiting || !inCard) ? `<button type="button" class="btn ghost sm" data-task-stop="${t.id}" aria-label="Stop">${icon("square", "sm")} <span class="btn-lbl">Stop</span></button>` : ""}
           ${t.session ? `<button type="button" class="icon-btn" data-copy-cli="${esc(t.session)}" title="Copy the command that reopens this session in a terminal" aria-label="Copy session command">${icon("copy", "sm")}</button>` : ""}
           ${isEnded && t.wish !== "delete" ? `<button type="button" class="icon-btn" data-task-delete="${t.id}" title="Delete task" aria-label="Delete task">${icon("trash", "sm")}</button>` : ""}
-        </div>
+        </div>`}
       </div>
     </header>
 
@@ -2923,7 +3073,7 @@ function renderThreadScreen() {
           const cleanDetail = isLast && !turn.results.length && t.detail && t.detail !== "resumed: new instruction" && !waiting && !eff.failed && !eff.running && !eff.queued && !isEnded ? t.detail : "";
           const showAgentBlock = turn.steps.length > 0 || turn.results.length > 0 || showShotHere || (isOutTurn && (state.threadOutput || extraFiles.length)) || Boolean(cleanDetail) || isReceipt;
           const last = turn.results[turn.results.length - 1], out = isOutTurn ? state.threadOutput : null;
-          const foot = [isReceipt ? `Done${spent.length ? ` in ${spent.join(" · ")}` : ""}` : "", stepRows.length ? `${stepRows.length} ${stepRows.length === 1 ? "step" : "steps"}${turn.results.length || isReceipt || !lastStepMsg ? "" : `, last: ${lastStepMsg}`}` : ""].filter(Boolean).join(" · ");
+          const foot = [isReceipt ? `Done${spent.length ? ` in ${spent.join(" · ")}` : ""}` : "", stepRows.length ? `${stepRows.length} ${stepRows.length === 1 ? "step" : "steps"}${turn.results.length || isReceipt || !lastStepMsg || (isLast && waiting) ? "" : `, last: ${lastStepMsg}`}` : ""].filter(Boolean).join(" · ");
           const sideLine = pagesLine && isLast ? `<div class="hc-detail">${esc(pagesLine)}</div>` : "";
           // how it went: above while it works, under the answer once there is one
           const steps = !foot ? sideLine : !stepRows.length ? `<div class="run-foot">${isReceipt ? icon("check", "sm") : ""}<span>${esc(foot)}</span></div>` : `
@@ -3015,11 +3165,11 @@ function renderThreadScreen() {
           <div class="takeover-card">
             <p class="takeover-say">${esc(t.human?.sign ? signAsk(t) : t.status === "a_verifier" ? "Read the result, then tap Done." : t.human?.todo || eff.label)}</p>
             ${t.human?.sign ? `${t.human.sign.shot ? `<div class="shot-frame"><img src="/api/shots/${t.id}/${encodeURIComponent(t.human.sign.shot)}" alt="The page that will be sent"></div>` : ""}${renderSignBox(t)}` : ownDetail(t, eff.label) && ownDetail(t, eff.label) !== t.human?.todo ? `<div class="hc-detail">${esc(ownDetail(t, eff.label))}</div>` : ""}
-            <div class="hc-acts">
+            ${phone ? "" : `<div class="hc-acts">
               ${t.human?.sign ? renderSignActs(t, liveLink, true) : `${hasPage ? `<a class="btn pri sm" ${liveLink}>${icon("panel", "sm")} ${t.status === "login" ? "Sign in" : "Take over"}</a>` : ""}
               <button type="button" class="btn ${hasPage ? "subtle" : "pri"} sm" data-task-act="${t.status === "a_verifier" || t.status === "a_valider" ? "finish" : "done"}" data-id="${t.id}">${esc(t.human?.done || "Done")}</button>
               ${t.needs_human ? `<button type="button" class="btn ghost sm" data-task-act="ignore" data-id="${t.id}">Skip</button>` : ""}`}
-            </div>
+            </div>`}
             ${t.status === "bloque" && state.health?.undercover?.proxy === false ? `<div class="takeover-note">Public pages can also open from another internet address, without your accounts. <button type="button" class="link-btn" data-settings-tab="undercover">Set it up</button></div>` : ""}
             ${t.launch_engine === "sample" ? "" : `<div class="takeover-note">${t.terminal && t.needs_human ? "No AI is started: go on from your terminal. What you write below is kept for it." : t.status === "login" ? t.connected?.drives && !t.connected.here ? `Then go back to ${esc(t.connected.name)} and tell it to continue.` : `${t.connected?.drives ? esc(t.connected.name) : "The AI"} is stopped while you type. After that it goes on with your request by itself.` : "Something to change? Write it below."}</div>`}
           </div>
@@ -3093,6 +3243,7 @@ function renderThreadScreen() {
       </div>
     </div>
 
+    ${phone && waiting && !eff.stopping ? renderDock(t, liveLink, hasPage) : ""}
     ${t.launch_engine === "sample" ? "" : renderThreadReplyComposer(t)}
     </div>
   `;
@@ -3125,7 +3276,7 @@ function renderRoomScreen() {
           <h1 class="vh-title">Accounts</h1>
           <div class="vh-sub">${n ? "Two accounts of one site never mix." : "Where Browsie can go signed in"}</div>
         </div></div>
-        <div class="vh-right"><button type="button" class="btn pri sm" id="btn-add-account">${icon("plus", "sm")} Add an account</button></div>
+        <div class="vh-right"><button type="button" class="btn pri sm" id="btn-add-account">${icon("plus", "sm")} ${onPhone() ? "Add" : "Add an account"}</button></div>
       </div>
     </header>
     <div class="feed-scroll"><div class="feed-inner">
@@ -3147,13 +3298,13 @@ function renderRoomScreen() {
               ${siteLogo(a.site || pname(a.identity))}
               <div class="flat-row-info">
                 <div class="set-row-lbl">${esc(a.handle || a.site || pname(a.identity))}</div>
-                <div class="hc-detail">${a.site ? (a.state === "leaving" ? "Done once its browser is up" : a.handle ? esc(a.site) : `<button type="button" class="link-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}">Say which account this is</button>`) : "No account yet"}</div>
+                <div class="hc-detail">${a.site ? (a.state === "leaving" ? "Done once its browser is up" : a.handle ? `${esc(a.site)}${label ? `<span class="ph acct-say ${tone}">${label}</span>` : ""}` : `<button type="button" class="link-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}">Say which account this is</button>${label ? `<span class="ph acct-say ${tone}">${label}</span>` : ""}`) : "No account yet"}</div>
               </div>
               <div class="acct-acts">
                 ${label ? `<span class="state-chip ${tone}">${label}</span>` : ""}
                 ${a.site && !["ok", "extra", "said", "leaving"].includes(a.state) ? `<button type="button" class="btn subtle sm" data-sign-in="${esc(a.identity)}" data-site="${esc(a.site)}">${a.state === "lost" ? "Log back in" : "Sign in"}</button>` : ""}
-                ${a.site ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="This account" aria-label="Open ${esc(a.handle || a.site)}">${icon("tune", "sm")}</button>`
-                  : `<button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its settings" aria-label="The settings of ${esc(pname(a.identity))}">${icon("tune", "sm")}</button>`}
+                ${a.site ? `<button type="button" class="icon-btn" data-name-account="${esc(`${a.identity} ${a.site}`)}" title="This account" aria-label="Open ${esc(a.handle || a.site)}">${icon(onPhone() ? "chevron-right" : "tune", "sm")}</button>`
+                  : `<button type="button" class="icon-btn" data-jump-agent="${esc(a.identity)}" title="Its settings" aria-label="The settings of ${esc(pname(a.identity))}">${icon(onPhone() ? "chevron-right" : "tune", "sm")}</button>`}
               </div>
             </div>`;
           }).join("")}</div>
@@ -3166,14 +3317,14 @@ const browserUrl = (p) => (!p ? "" : p.observed === "running" && p.desired !== "
 const drawWatch = (on) => { $("#ac-watch").classList.toggle("active", on); $("#ac-watch").setAttribute("aria-pressed", on); };
 function openAccount(a = null) {
   accountEdited = a;
-  $("#ac-title").textContent = a ? "This account" : "Add an account";
+  $("#ac-title").textContent = a ? a.handle || a.site : "Add an account";
   $("#ac-site").value = a?.site || "";
   $("#ac-site").disabled = Boolean(a);
   $("#ac-handle").value = a?.handle || "";
   $("#ac-client").value = a?.client || "";   // never guessed from the list being looked at: a wrong label puts two clients in one browser
   $("#ac-clients").innerHTML = clientNames().map((n) => `<option value="${esc(n)}"></option>`).join("");
   const others = a ? state.accounts.filter((x) => x.identity === a.identity && x.site !== a.site).map((x) => x.site) : [];
-  $("#ac-note").textContent = others.length ? `The client also applies to ${others.join(", ")}: they share a browser.` : "A label to find its tasks. Two clients never share a browser.";
+  $("#ac-note").textContent = others.length ? `The client also applies to ${others.length > 4 ? `${others.slice(0, 3).join(", ")} and ${others.length - 3} more` : others.join(", ")}: they share a browser.` : "A label to find its tasks. Two clients never share a browser.";
   $("#ac-remove").hidden = !a;
   $("#ac-more").hidden = !a;
   if (a) {
@@ -3185,7 +3336,7 @@ function openAccount(a = null) {
   }
   $("#ac-submit").textContent = a ? "Save" : "Add and sign in";
   showModalClean($("#modal-account"));
-  $(a ? "#ac-handle" : "#ac-site").focus();
+  if (!a || !onPhone()) $(a ? "#ac-handle" : "#ac-site").focus();   // an account is opened to look at it: no keyboard over half of it
 }
 
 function removeAccount() {
@@ -3333,6 +3484,7 @@ function renderMemoryScreen() {
   const m = state.memory, q = state.memoryDraft;
   const names = [...new Set([...m.clients, ...m.notes.map((n) => n.client), ...m.sent.map((s) => s.client)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const has = m.notes.length || m.sent.length;
+  const eraseAll = `<button type="button" class="btn ghost danger sm" id="btn-mem-all">Erase everything</button>`;   // on a phone it is at the end, far from the thumb
   const day = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const erase = (r) => `<button type="button" class="icon-btn" data-mem-erase="${r.id}" title="Erase" aria-label="Erase “${esc(r.text.slice(0, 60))}”">${icon("trash", "sm")}</button>`;
   const group = (name) => {
@@ -3351,10 +3503,11 @@ function renderMemoryScreen() {
       </section>`;
   };
   return `
-    <header class="view-head flat"><div class="vh-row"><div class="vh-left"><div>
+    <header class="view-head flat"><div class="vh-row"><div class="vh-left">
+      <button type="button" class="icon-btn vh-back" data-mem-back aria-label="Settings">${icon("chevron-left")}</button><div>
       <h1 class="vh-title">Memory</h1>
       <div class="vh-sub">What Browsie keeps in mind for every new task.</div>
-    </div></div>${has ? `<div class="vh-right"><button type="button" class="btn ghost danger sm" id="btn-mem-all">Erase everything</button></div>` : ""}</div></header>
+    </div></div>${has && !onPhone() ? `<div class="vh-right">${eraseAll}</div>` : ""}</div></header>
     <div class="feed-scroll"><div class="feed-inner">
       <form class="mem-add" id="form-memory">
         <input class="set-input" id="mem-text" maxlength="400" value="${esc(q.text)}" placeholder="Never use an emoji in a post" aria-label="Something to remember" autocomplete="off">
@@ -3367,6 +3520,7 @@ function renderMemoryScreen() {
       </form>
       ${has ? ["", ...names].map(group).join("")
         : `<div class="calm-empty"><h3>Nothing yet</h3><p>Write a habit above. What you approve and send is added here by itself, so that nothing goes out twice.</p></div>`}
+      ${has && onPhone() ? `<div class="hc-acts">${eraseAll}</div>` : ""}
     </div></div>`;
 }
 
@@ -4277,11 +4431,12 @@ const SET_PAGES = {
       <div class="flat-list">${state.profiles.filter((p) => p.desired !== "deleted").map((p) => {
         const by = new Map();   // the same name on three sites is said once: « @paul (instagram.com, x.com) »
         for (const a of state.accounts) if (a.identity === p.name) by.set(a.handle || a.site, [...(by.get(a.handle || a.site) || []), a.site]);
+        const few = (m) => { const n = [...m.keys()]; return n.length > 4 ? `${n.slice(0, 3).join(", ")} and ${n.length - 3} more` : n.join(", "); };   // twenty names are not a title
         const on = [...by].map(([who, sites]) => (sites.length > 1 ? `${who} (${sites.join(", ")})` : who));
         return `
         <div class="flat-row">
           <div class="flat-row-info">
-            <div class="set-row-lbl">${esc(on.join(", ") || pname(p.name))}</div>
+            <div class="set-row-lbl" title="${esc(on.join(", "))}">${esc(few(by) || pname(p.name))}</div>
             <div class="hc-detail">${esc([p.client, (PROF_LABELS[p.observed] || PROF_LABELS.stopped).label].filter(Boolean).join(", "))}</div>
           </div>
           <button type="button" class="btn subtle sm" data-browser-settings="${esc(p.name)}" aria-label="The settings of the browser of ${esc(on.join(", ") || pname(p.name))}">Settings</button>
@@ -4503,6 +4658,7 @@ function renderSettingsScreen() {
             const [says, look] = setTabSays(id), here = id === (SET_UNDER[tab] || tab) && !q;
             return `<button type="button" class="set-nav-row${here ? " active" : ""}" data-settings-tab="${id}"${here && !root ? ` aria-current="page"` : ""}>${icon(ic, "sm")}<span class="set-nav-txt"><span>${label}</span>${says ? `<small>${esc(says)}</small>` : ""}</span>${look ? `<i class="set-nav-dot" role="img" aria-label="Needs a look"></i>` : ""}${icon("chevron-right", "sm set-nav-go")}</button>`;
           }).join("")}
+          <button type="button" class="set-nav-row ph" data-go-memory>${icon("bookmark", "sm")}<span class="set-nav-txt"><span>Memory</span><small>Your habits, and what was already sent</small></span>${icon("chevron-right", "sm set-nav-go")}</button>
         </div>
       </nav>
       <div class="feed-scroll set-body">
@@ -4960,7 +5116,7 @@ function fitPicker(wrap) {
   if (!m) return;
   m.classList.remove("up");
   m.style.maxHeight = "";
-  const view = (wrap.closest(".new-wrap, .feed-scroll") || $("#stage")).getBoundingClientRect(), box = m.offsetParent.getBoundingClientRect();
+  const view = (onPhone() && wrap.closest(".new-wrap") ? $("#shell") : wrap.closest(".new-wrap, .feed-scroll") || $("#stage")).getBoundingClientRect(), box = m.offsetParent.getBoundingClientRect();
   const below = Math.min(view.bottom, innerHeight) - box.bottom - 18, above = box.top - Math.max(view.top, 0) - 18, tall = m.offsetHeight;
   const up = !m.classList.contains("down") || (tall > below && below < 170 && above > below);
   if (m.classList.contains("down")) m.classList.toggle("up", up);
@@ -5320,6 +5476,8 @@ function bindThreadReplyEvents(root, t) {
   });
   const form = $("#thread-reply-form", root);
   const ta = $("#thread-reply-input", root);
+  // phone: one line until it is used; the AI and the options come with the keyboard
+  form?.addEventListener("focusin", (e) => { if (e.target === ta) { state.replyOpen = true; form.classList.remove("calm"); } });
   ta?.addEventListener("input", () => {
     state.threadReplyText = ta.value;
     ta.style.height = "auto";
@@ -5375,13 +5533,26 @@ function bindStageEvents() {
 
   bindPickerToggles(stage);
 
-  $("#btn-mob-back", stage)?.addEventListener("click", () => { state.mobShowSidebar = true; updateSidebarChrome(); });
+  $("#btn-mob-back", stage)?.addEventListener("click", () => (depth() ? history.back() : navigateTo("room")));
+  $("[data-mem-back]", stage)?.addEventListener("click", () => (depth() ? history.back() : openSettings()));
+  $("[data-go-memory]", stage)?.addEventListener("click", () => navigateTo("memory"));
+  $("[data-ph-search]", stage)?.addEventListener("click", () => {
+    state.searching = true;
+    syncHash(true);
+    render();
+    $("#sb-search-input").focus();
+  });
+  $("[data-review-all]", stage)?.addEventListener("click", () => { state.reviewAll = true; syncHash(true); render(); });
   $("#btn-thread-back", stage)?.addEventListener("click", () => {
+    if (onPhone()) { goBack(); return; }
     const p = state.prevScreen || { screen: "new", agent: null };
     if (p.screen === "agent" && p.agent) openAgent(p.agent, "threads");
     else navigateTo(p.screen && p.screen !== "thread" ? p.screen : "new");
   });
   $("#btn-add-account", stage)?.addEventListener("click", () => openAccount());
+  if (onPhone()) stage.querySelectorAll(".acct-row").forEach((row) => row.addEventListener("click", (e) => {   // the whole line opens it, not one small button
+    if (!e.target.closest("button, a")) $(".icon-btn", row)?.click();
+  }));
   stage.querySelectorAll("[data-name-account]").forEach((b) => b.addEventListener("click", () => openAccount(state.accounts.find((a) => `${a.identity} ${a.site}` === b.dataset.nameAccount))));
   stage.querySelectorAll("[data-sort-accounts]").forEach((b) => b.addEventListener("click", () => {
     localStorage.setItem("accounts_sort", b.dataset.sortAccounts);
@@ -5521,7 +5692,8 @@ function bindStageEvents() {
             state.threadTask = null;
             const p = state.prevScreen || { screen: "new", agent: null };
             if (p.screen === "agent" && p.agent) await openAgent(p.agent, "threads");
-            else await navigateTo("new");
+            else if (onPhone() && depth()) history.back();   // the list it was opened from
+            else await navigateTo("new", !onPhone());   // « back » must not open what is gone
           } else {
             await reloadCurrentTasks();
           }
@@ -6097,7 +6269,7 @@ function bindStageEvents() {
 }
 
 function currentRenderKey() {
-  return `${state.screen}|${state.selectedAgent || ""}|${state.selectedTaskId || ""}|${state.agentTab}|${state.settingsTab}`;
+  return `${state.screen}|${state.selectedAgent || ""}|${state.selectedTaskId || ""}|${state.agentTab}|${state.settingsTab}|${state.reviewAll}`;
 }
 
 function render(force = true) {
@@ -6105,7 +6277,7 @@ function render(force = true) {
   const sameView = key === state.lastRenderKey;
   const stage = $("#stage");
   const scrollSnap = state.screen === "thread" ? captureThreadScroll() : null;
-  const scSel = ".feed-scroll, .new-wrap";
+  const scSel = state.screen === "new" && state.reviewAll ? "#thread-scroll" : ".feed-scroll, .new-wrap";
   const scEl = sameView ? $(scSel, stage) : null;
   const savedTop = scEl ? scEl.scrollTop : null;
   const navTop = state.screen === "settings" ? $(".set-nav", stage)?.scrollTop : 0;
@@ -6118,7 +6290,9 @@ function render(force = true) {
   }
   const openDetKeys = sameView ? new Set($$("details[open][data-det-key]", stage).map((d) => d.dataset.detKey)) : null;
 
+  const wasHome = $("#shell").classList.contains("ph-home");
   updateSidebarChrome();
+  const toHome = !wasHome && $("#shell").classList.contains("ph-home");
   syncLive();
   let nextHtml = "";
   if (state.screen === "new") nextHtml = renderNewThreadScreen();
@@ -6160,6 +6334,7 @@ function render(force = true) {
       }
     }
   }
+  if (toHome && onPhone()) $("#shell").scrollTop = state.homeTop;
   dockLive();
 }
 
@@ -6226,15 +6401,16 @@ function init() {
   $$("#mob-bar [data-mob]").forEach((b) => {
     b.addEventListener("click", () => {
       const m = b.dataset.mob;
-      if (m === "new") { openNewTask(state.screen === "agent" && !state.mobShowSidebar ? state.selectedAgent : null); return; }
-      if (m === "list") { state.mobShowSidebar = true; updateSidebarChrome(); return; }
+      if (m === "new") { openHome(); return; }
       if (m === "settings") openSettings(); else navigateTo(m);
     });
   });
 
+  $("#sb-search-close").addEventListener("click", goBack);
+  matchMedia("(max-width: 820px)").addEventListener("change", () => render());   // a tablet turned on its side
+
   const flipTheme = () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); };
   $("#btn-theme").addEventListener("click", flipTheme);
-  $("#btn-theme-mob").addEventListener("click", flipTheme);
 
   $$("[data-close-dialog]").forEach((b) => b.addEventListener("click", () => b.closest("dialog")?.close()));
   document.addEventListener("click", followLive);
@@ -6267,6 +6443,11 @@ function init() {
   });
 
   document.addEventListener("click", closeAllPickers);
+  document.addEventListener("click", (e) => {
+    if (!state.replyOpen || e.target.closest("#thread-reply-form, dialog")) return;
+    state.replyOpen = false;
+    if (!state.threadReplyText && !state.replyFiles.length && !$("#thread-reply-form .opt-chip.warn")) $("#thread-reply-form")?.classList.add("calm");
+  });
   document.addEventListener("pointerdown", () => { pointerDown = true; }, true);
   const endPointer = () => {
     if (!pointerDown) return;
@@ -6302,12 +6483,15 @@ function init() {
     if (location.hash === lastHistHash) return;
     lastHistHash = location.hash;
     closeLive();
+    $$("dialog[open]").forEach((d) => d.close());   // a question about the screen that was left
     await applyInitialHash(false);
     render();
   };
   window.addEventListener("popstate", syncFromHistory);
   window.addEventListener("hashchange", syncFromHistory);
 
+  const first = location.hash.match(/^#(?:tasks|taches)\/(\d+)/);   // opened from an alert: its task, never the home for a blink
+  if (first) { state.screen = "thread"; state.selectedTaskId = Number(first[1]); state.threadLoading = true; }
   render();
   loadLogos().catch(() => {});
   ready = loadInitial();

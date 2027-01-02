@@ -570,7 +570,7 @@ def test_the_app_says_task_and_done_and_keeps_every_setting():
     ui, page = (pkg / "static" / "ui.js").read_text(), (pkg / "page.html").read_text()
     for old in (">Inbox<", ">Runs<", ">Threads<", "Approve result", "I clicked", "Mark finished", "Mark done", "Run failed"):
         assert old not in ui and old not in page, old
-    for new in (">Tasks<", ">Accounts<", ">Scheduled<", ">New task<"):
+    for new in (">Home<", ">Accounts<", ">Scheduled<", ">New task<"):
         assert new in page, new
     for gone in (">To do<", ">History<", ">Agents<", "renderInboxScreen", "renderRunsScreen", "openNewCompModal"):   # the list on the left is both
         assert gone not in ui and gone not in page, gone
@@ -843,3 +843,15 @@ def test_live_panel_links_and_what_it_can_show():
     page = (pkg / "page.html").read_text()
     for ident in re.findall(r'\$\("#(live[a-z-]*)"\)', ui):   # every part the script drives is in the page
         assert f'id="{ident}"' in page, ident
+
+
+def test_a_folded_or_replaced_text_is_never_taken_as_read():
+    """The phone shows « Approve » once the end was on the screen: not the end of a folded text, nor of the text before."""
+    from pathlib import Path
+    ui = (Path(__file__).resolve().parents[1] / "browsie" / "static" / "ui.js").read_text()
+    eyes = ui.split("signEyes = new IntersectionObserver", 1)[1].split("signRead.add", 1)[0]
+    assert "details.sign-more:not([open])" in eyes
+    unfold = ui.split("function signTask", 1)[1].split("return;", 1)[0]
+    assert "signRead.delete" in unfold and "dockTurned = performance.now()" in unfold
+    other = ui.split("function restoreThreadScroll", 1)[1].split("\n}", 1)[0]
+    assert "shown !== signShown" in other and "dockTurned = performance.now()" in other
