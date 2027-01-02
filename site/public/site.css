@@ -375,7 +375,7 @@ main.use > section { min-height:0; margin-top:0; padding-block:clamp(72px,11svh,
 /* on a computer the whole film, its four moments and the buttons are on the first screen: two columns, the same for the title and for the film. --film: what the height leaves */
 @media (min-width:1001px) {
   .use .open { --side:288px; --film:max(300px,100svh - 302px); padding-block:28px 72px !important; } .use .open .say,.reel { display:grid; grid-template-columns:1fr var(--side); column-gap:40px; }
-  .use h1.flow { text-wrap:wrap; } .use .open h1 { font-size:clamp(33px,3.2vw,41px); line-height:1.1; letter-spacing:-.045em; } .use .open .lead { grid-area:1/2/3; align-self:end; margin:0 0 3px; font-size:18px; }
+  .use .open:has(h1.short) { --film:max(300px,100svh - 276px); } .use h1.flow { text-wrap:wrap; } .use .open h1 { font-size:clamp(33px,3.2vw,41px); line-height:1.1; letter-spacing:-.045em; } .use .open .lead { grid-area:1/2/3; align-self:end; margin:0 0 3px; font-size:18px; }
   .land { display:grid; place-items:center; padding:14px; } .land video { width:min(100%,var(--film) * 1.714); }
   .steer { display:flex; flex-direction:column; justify-content:space-between; gap:20px; } .use .open .go { flex-direction:column; margin:0; } .use .open .go .btn { width:100%; }
   .beats { grid-template-columns:1fr; gap:6px; margin:0; } .beats button { align-items:center; min-height:52px; padding:6px 0 6px 20px; font-size:var(--t3); } .beats button::before,.beats button::after { top:0; width:3px; height:100%; } .beats button::after { transform-origin:50% 0; transform:scaleY(var(--p)); }
