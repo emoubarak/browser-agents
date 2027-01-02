@@ -462,3 +462,11 @@ mark { padding:1px 5px; margin-inline:-2px; border-radius:6px; background:var(--
 }
 @media (min-width:761px) and (max-width:1100px) { .left .film video { width:calc(100% + 2px); -webkit-mask-image:none; mask-image:none; } .left .film::after { display:block; } .left .in { left:32px; width:320px; } }
 @media (max-width:760px) { .left .film video { width:calc(100% + 2px); -webkit-mask-image:none; mask-image:none; } .left .in { width:auto; padding:28px 18px 40px; } }
+/* the first screen leaves room below its land: the title of the demo and its examples show without scrolling */
+main > .hero { --peek:170px; min-height:min(100svh - var(--bar) - 24px - var(--peek),980px); }
+main > #how { align-content:start; min-height:0; margin-top:0; padding-block:28px 72px; }
+@media (min-width:1101px) and (max-height:800px) {
+  main > .hero { --peek:112px; padding-top:20px !important; } .hero .lead { margin-top:14px; } .hero .go { margin-top:20px; } .hero .facts { margin-top:8px; }
+  .world { --h:calc(var(--wide) * .16); flex-basis:120px; margin-top:-20px; } .mascot .orb { --sz:76px !important; } main > #how { padding-block:20px 44px; }
+}
+@media (max-width:760px) { main > .hero { --peek:84px; } .world { flex-basis:136px; } main > #how { padding-block:20px 60px; } }
