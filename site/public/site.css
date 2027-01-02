@@ -25,6 +25,7 @@
   --tangerine-hi:#ffb066; --tangerine-mid:#f47c24; --tangerine-lo:#bd4c0a;
   --t-bg:#1b1512; --t-bar:#2a221d; --t-ink:#f3ebe2; --t-soft:#b9aca0; --t-key:#40362f; --t-sign:#ff9a4d; --t-ok:#6fd48a; --t-red:#ff5f57; --t-amber:#febc2e; --t-green:#28c840;   /* a terminal, dark in both themes */
   --dusk:#140a05;   /* the dark wall of the evening film */
+  --note:#fffdf9; --note-1:#1d1611; --note-2:#43382f;   /* a label on a film, the same in both themes */
   /* the made-up sites of the demo: a website keeps its own colours in both themes */
   --m-bg:#fdfcfa; --m-ink:#1c2420; --m-soft:#5f6a64; --m-line:#dbe0dc; --m-field:#ffffff; --m-brand:#1f5c44; --m-ring:rgba(31,92,68,.16);
   --m-drop:#eff5f1; --m-drop-line:#bcd0c5; --m-ok:#e0f3e8; --m-ok-ink:#146c3b; --m-hit:#f47c24;
@@ -509,3 +510,11 @@ main:has(> .parts) > :is(.prices,.opens) { padding-block:clamp(48px,9svh,96px) c
 .chosen,.team { display:grid; align-content:center; gap:10px; padding:0 28px; } .parts .sight:is(.chosen,.team) p { display:flex; align-items:center; gap:14px; min-height:62px; padding:9px 16px; border-radius:var(--r2); background:var(--card); box-shadow:var(--lift); color:var(--ink-2); } .sight:is(.chosen,.team) b { display:block; font-weight:600; color:var(--ink); }
 .chosen p .i { margin-left:auto; color:var(--orange); } .chosen .on { outline:2px solid var(--orange); } .logos { display:flex; gap:8px; } .logos .logo { width:22px; height:22px; fill:var(--mark); } .team { gap:8px; }
 .fits .page { position:relative; } .fits em { grid-template-columns:54px 1fr auto; place-items:center start; padding:0 12px; border-radius:var(--r1); font-weight:400; color:var(--m-soft); } .fits em b { color:var(--m-ink); font-weight:500; } .fits em .i { width:16px; height:16px; color:var(--m-ok-ink); } .fits .page > .orb { position:absolute; right:-12px; bottom:-10px; }
+.team u { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--act); color:var(--on-act); font-weight:600; text-decoration:none; }
+/* organizations: the office before the team comes in. The film takes the whole width; on a low screen only the top of its wall is hidden, never a desk */
+.office header { display:grid; grid-template-columns:1fr auto; align-items:end; gap:32px; margin:0; text-align:left; } .office .film { width:100%; aspect-ratio:12/5; max-height:max(372px,100svh - 296px); margin-top:36px; background:var(--tint); }
+.floor { position:absolute; inset:auto 0 0; aspect-ratio:12/5; } .floor video { height:100%; object-fit:cover; }
+.desks li { position:absolute; bottom:50%; padding:9px 16px 10px; border-radius:var(--r2); background:var(--note); color:var(--note-2); font-size:var(--t2); line-height:1.35; white-space:nowrap; box-shadow:0 10px 28px -12px var(--orb-drop); } .desks b { display:block; font-weight:600; color:var(--note-1); }
+.desks li:nth-child(1) { left:9.5%; } .desks li:nth-child(2) { left:44.4%; } .desks li:nth-child(3) { left:68.5%; } .desks .asks-you { outline:2px solid var(--tangerine-mid); }
+@media (max-width:760px) { .office header { grid-template-columns:1fr; gap:24px; } .office .film { aspect-ratio:4/5; max-height:none; margin-top:32px; } .floor { position:relative; aspect-ratio:4/5; } .desks li { padding:6px 11px 7px; font-size:clamp(13px,3.6vw,14px); } .desks li:nth-child(1) { left:auto; right:4%; bottom:2.5%; } .desks li:nth-child(2) { left:auto; right:2.5%; bottom:26.5%; } .desks li:nth-child(3) { left:5%; bottom:49%; } }
+@media (min-width:761px) and (max-width:1000px) { .desks li { padding:7px 12px 8px; } .desks li:nth-child(1) { left:8%; } .desks li:nth-child(3) { left:70.5%; } }

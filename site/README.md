@@ -40,6 +40,9 @@ below. Read it at real size on 1274x727 before showing it.
 
 It opens pages, never a part of the first page: Use cases, Pricing, Organizations, Docs, GitHub, and the Download button. The ball leads to the first page.
 It is written once, `LINKS` in `site/pages.py`, for the menu and the foot. `download.html` and `organizations.html` use the scenes of `pricing.html` (`.sight`).
+`organizations.html` opens on its own film, `assets/office.*` (`office-tall.*` on a phone): the office before the team comes in, a ball at each desk, the
+last one waiting for a yes. The picture was made with GPT Image, the movement with a local model. The labels of the desks are HTML, placed in percent of
+the film: move them if it changes. Its share picture is `share-organizations.jpg`. `night.*` stays on the first page only.
 The first page keeps its own parts on both: a short way in, the page says the rest.
 
 ## The pages by job
