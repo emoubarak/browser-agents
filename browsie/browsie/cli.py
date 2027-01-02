@@ -558,7 +558,8 @@ def cmd_task(a) -> None:
             t["launch"] = "you are this run: go on"
         print(json.dumps(t, ensure_ascii=False, indent=2))
         for e in con.execute("select * from events where task_id=? order by id", (a.id,)):
-            print(time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["kind"], e["message"][:160])
+            print(time.strftime("%H:%M:%S", time.localtime(e["ts"])), e["kind"],
+                  e["message"] if e["kind"] == "consigne" else e["message"][:160])   # the person's words, whole
 
 
 def downloaded(con, tid: int, wait: float = 0, finish: float = 20) -> list[str]:

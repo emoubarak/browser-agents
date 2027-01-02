@@ -82,7 +82,7 @@ message for the same task goes once a minute, and the terminal's `claude --resum
 sites, models, deletions left it; `tests/test_parity.py` holds the reason of each). One living message: `/menu` says who needs you, who is at
 work and what got done today; a notification you tap becomes that message, in place; an answer comes at the bottom of the chat. It follows the
 DB by itself every 3 s, never a text to approve, a question or a confirmation. A task's card has « Read and approve », « Take over », « Done », « Skip »,
-« Looks good », « Watch », « Start », « Reply » (hands it back to the AI with your words), « Stop », « Full result », « Open app »: what stops,
+« Looks good », « Watch », « Start », « Reply » (hands it back to the AI with your words, or keeps them for the terminal that drives the task), « Stop », « Full result », « Open app »: what stops,
 skips or ends asks first. Any other text is a new task said in plain words, « Go » starts it (with no reader set up, the bot asks which account);
 a text sent as Telegram's reply to a task's message goes to that task. What you type is read, then deleted; `/task`, `/tasks`, and `/clear`
 (deletes every other message, Telegram allows it for 48 h). A task you signed comes back with confetti once the site took it. A silent PC says
@@ -100,10 +100,12 @@ never in a loop). **A task `en_cours` with nobody on it** (Claude died, the time
 without that site, blocked pages included; on a sign-in-only task it ends the task; on a task to validate, the click is not made, nothing is sent and the IA goes on with what is left or
 ends the task), the final click done by hand on a task to validate (« Done » too: the sentence above it and its question name the site's own button from `a_valider --click`, never « posted » on a form, a listing or a cart),
 « Done » again on a result to check, « Hand back to the AI » (« Can't do it » on the take-over page) with a text on any waiting task (`human.send_back`: an
-instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page), « Lift pause » on
-a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot always goes back on the task, whether it was launched from the back-office or driven from a terminal, except « Skip » on a
-sign-in-only task, which ends the task instead: Claude is asked again with the task's engine (else the instance's default), or, when a
-run is still finishing its turn, told to go on at its end (a follow-up).
+instruction, and the task is `en_cours` again so nothing offers to end it while the IA reworks the page; on a task a terminal drives the words are kept for it), « Lift pause » on
+a paused site (back-office). Every label and question comes from `human.actions`, the one source of the three places. After « Done » or « Skip » a pilot goes back on the task: Claude is asked again with the task's engine (else the instance's default), or, when a
+run is still finishing its turn, told to go on at its end (a follow-up). Two exceptions start none: « Skip » on a sign-in-only task ends the task, and
+a task a terminal drives (`human.terminal_drives`: read or driven by `admin read` / `admin jev` since its last run, or with no run at all) stays with that
+terminal, with a note in the timeline. A reply to a waiting step there is a `consigne` event that `admin task show N` prints whole. « Run with »
+still starts an AI, and so does a later message once the task no longer waits.
 **Approve** (`browsie/signing.py`; the button reads « Approve and post », after the site's own word): when `a_valider --click` names the button, `cli.set_status` reads the kept page and stores the preview
 and its fingerprint (`tasks.seal`): button, address, every field, list and box, attached pictures, the words around the button without
 relative times, and the account the site is logged in as when the page says it itself (X's account switcher, GitHub's tag, a button whose

@@ -479,8 +479,9 @@ def task_stop_confirm(con, tid: int) -> tuple[str, list]:
 def task_ignore_confirm(con, tid: int) -> tuple[str, list]:
     t = _task_row(con, tid)
     if t["status"] == "a_valider":   # the final click will not be made (human.ignore)
-        from .human import actions
-        return confirm(f"Skip this one?\n{_esc(actions(t)['skip_confirm'])}", ("tix", tid), ("t", tid), "Yes, skip")
+        from .human import actions, terminal_drives
+        row = {**dict(t), "terminal": terminal_drives(con, t)}
+        return confirm(f"Skip this one?\n{_esc(actions(row)['skip_confirm'])}", ("tix", tid), ("t", tid), "Yes, skip")
     if t["status"] not in HUMAN_STEPS:
         raise Refused(f"Task #{tid}: nothing to skip ({TASK_FR.get(t['status'], t['status'])})")
     return confirm(f"Go on without {_esc(_site(t) or 'this site')}?\n{_goal(t)}", ("tix", tid), ("t", tid), "Yes, skip")

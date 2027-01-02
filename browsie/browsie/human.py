@@ -61,12 +61,27 @@ def _give_back(tid: int) -> None:
         pass
 
 
+def terminal_drives(con, t) -> bool:
+    """Its pages were read or driven from a terminal since the last AI of ours on it, if any (#49): one started on it would
+    take the page the terminal is about to read. Every run leaves a `launch` event when it ends, after its own steps: a
+    step later than that one came from a terminal. A connected app's task is connected.drives."""
+    from . import connected
+    if t["launch"] in ("demandee", "en_cours") or connected.name_of(t["created_by"]):
+        return False
+    last = con.execute("select kind from events where task_id=? and kind in ('read','jev','launch') order by id desc limit 1",
+                       (t["id"],)).fetchone()
+    return bool(last) and last[0] != "launch"
+
+
 def resume_pilot(con, t, why: str, source: str, note: str = "") -> str:
-    """The task's harness takes it up again (its engine, else the instance's default). Returns the line said back
-    to the human (no commit)."""
+    """The task's harness takes it up again (its engine, else the instance's default), unless a connected app or a
+    terminal drives the task. Returns the line said back to the human (no commit)."""
     from . import connected
     if connected.drives(t):   # its pilot is the person's own AI: a second one would take its page
         return connected.leave_note(con, t, note or f"{why}. {GO_ON}")
+    if terminal_drives(con, t):
+        db.add_event(con, t["id"], "note", f"No AI started: this task is driven from a terminal ({source_label(source)})")
+        return "No AI was started: go on from your terminal."
     from .launcher import engine_entry, resume_engine, local_key
     engine = local_key(t["launch_engine"]) if engine_entry(t["launch_engine"]) else resume_engine()
     entry = engine_entry(engine)
@@ -285,8 +300,12 @@ def actions(t, site: str = "") -> dict:
     applies (on a_valider too: the click is not made), skip_confirm: its question; back: « Renvoyer à l'IA » applies (any human step: the IA takes the page back with what the human says);
     back_hint: the placeholder of that text; reasons: the usual ones, one tap each (« Can't do it »); click: the site's own
     label of the final click; nopage: an a_valider with nothing in the browser (--no-page): the page
-    shows the result to copy instead of the tab."""
+    shows the result to copy instead of the tab. A row with `terminal` set (terminal_drives) promises no AI."""
     status, on = t["status"], f"on {site}" if site else "on the site"
+    try:
+        terminal = t["terminal"]
+    except (IndexError, KeyError):
+        terminal = False
     out = {"todo": "", "done": "", "confirm": "", "skip": status in db.NEEDS_HUMAN, "back": status in db.NEEDS_HUMAN,
            "skip_confirm": ("This task only asks for this sign-in: skipping it ends the task."
                             if _sign_in_only_goal(t) else
@@ -300,7 +319,8 @@ def actions(t, site: str = "") -> dict:
                        "2fa": f"Enter the code you received (SMS or app) {on}, then tap “Done”.",
                        "bloque": f"{(site or 'The site')[0].upper() + (site or 'The site')[1:]} has blocked the task's browser: "
                                  "pass the check yourself, then tap “Done”; or “Skip” to continue without this site."}[status]
-        out.update(done=SIGNED_IN if status == "login" else "Done", confirm=f"Step “{STEP_FR[status]}” done by hand? The AI resumes the task.")
+        after = "No AI is started: go on from your terminal." if terminal else "The AI resumes the task."
+        out.update(done=SIGNED_IN if status == "login" else "Done", confirm=f"Step “{STEP_FR[status]}” done by hand? {after}")
     elif status == "a_valider":
         click = final_click(t)
         if (t["detail"] or "").startswith((NO_PAGE, NO_PAGE_FR)):
@@ -329,6 +349,8 @@ def actions(t, site: str = "") -> dict:
             out["todo"] = t["detail"]   # why the signature did not end it: on the card, not only in the timeline
         out["skip_confirm"] = ("You will not make this click: nothing is sent. The AI carries on with the task if anything "
                                "else is left, otherwise it closes it saying what was not done.")
+        if terminal:
+            out["skip_confirm"] = "You will not make this click: nothing is sent. No AI is started: go on from your terminal."
         if _is_sample(t):
             out["skip_confirm"] = "You will not make this click: no order is placed, and the sample ends."
             out["back"] = False   # no AI behind it to hand the page back to: « Skip » ends it
@@ -360,7 +382,8 @@ def _cannot(t, text: str) -> str:
 def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: bool = False, files: list | None = None) -> str:
     """« Renvoyer à l'IA » on a waiting task: what the human says goes to the IA (a consigne) and the task is
     « en cours » again, so the page stops offering « C'est fait » while the IA works on it (task 114 was sent back
-    four times while still « à valider »). `cant`: the human answers « Can't do it », `text` is why. Returns the line said back."""
+    four times while still « à valider »). `cant`: the human answers « Can't do it », `text` is why. On a task a terminal
+    drives, the words are kept for it and no AI is started. Returns the line said back."""
     t = _task(con, tid)
     if t["status"] not in db.NEEDS_HUMAN:
         raise Refused(f"task #{tid}: nothing to send back ({_fr(t['status'])}); an instruction is enough")
@@ -369,19 +392,24 @@ def send_back(con, tid: int, text: str, source: str, engine: str = "", cant: boo
     _not_signing(t)
     if _is_sample(t):
         return _end_sample(con, tid, source)
-    from .service import request_followup
+    from .service import keep_for_terminal, request_followup
     if cant and not text.strip():
         raise Refused("say why first")
-    why = f"not done by you ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}" if cant else \
-        f"handed back to the AI ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}"
+    terminal = terminal_drives(con, t)
+    said = "not done by you" if cant else "kept for your terminal" if terminal else "handed back to the AI"
+    why = f"{said} ({STEP_FR.get(t['status'], 'to review')}): {' '.join(text.split())[:160]}"
     _give_back(tid)
     # one transaction: the status first, then the consigne (request_followup commits both), so a run the launcher
     # starts on it never sees « a_valider » with its consigne; the click label goes (the next a_valider names its own)
     con.execute("update tasks set status='en_cours', detail=?, final_click='', updated_at=? where id=?",
                 (why, time.time(), tid))
     db.add_event(con, tid, "status", f"en_cours {why} (from {source_label(source)})")
+    words = _cannot(t, text) if cant else text
     try:
-        given_to = request_followup(con, tid, _cannot(t, text) if cant else text, engine, source, files)   # checks the text and the engine
+        if terminal:
+            keep_for_terminal(con, t, words, source, files)
+            return "Kept for the terminal that drives this task: no AI was started."
+        given_to = request_followup(con, tid, words, engine, source, files)   # checks the text and the engine
     except Exception:
         con.rollback()
         raise

@@ -198,6 +198,7 @@ def _enrich_tasks(c, rows) -> list[dict]:
         live = bool(i) and t["status"] in service.ACTIVE and i["observed"] == "running"
         t["vnc_url"] = service.novnc_url(i["novnc_port"]) if live else None
         t["needs_human"] = t["status"] in db.NEEDS_HUMAN
+        t["terminal"] = t["status"] not in db.DONE and human.terminal_drives(c, t)   # no AI is promised on it: the page's words say so
         t["human"] = remote.actions(t) if t["status"] in db.NEEDS_HUMAN or t["status"] == "a_verifier" else None
         t["result"] = passwords.hide(t["result"], t["goal"])
         t["goal"], t["followup"] = passwords.hide(t["goal"]), passwords.hide(t["followup"])
