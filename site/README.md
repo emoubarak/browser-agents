@@ -13,7 +13,7 @@
 - The demo has three scenes, written in HTML so that they stay readable: selling a desk and finding a deal replay two filmed runs on Loopmarket,
   a made-up shop; the two accounts are an illustration. Each scene opens as the app does: the box alone, the request is written
   (`composer` in `site.js`), then the screen comes in and the answer arrives part by part. Labels of the cards are those of the app: change one with the other.
-- The first screen leaves room below its land (`--peek`): « See it at work » and its three examples show without scrolling, as on openclaw.ai. One plain
+- The first screen leaves room below its land (`--peek`): the three examples of the demo show without scrolling, with no title, as on openclaw.ai. One plain
   sentence says what Browsie does; what it is made of (AI, own browser) comes further down.
 - « You left » tells one real run as one conversation, top to bottom, in a single column (`.left`): the request, the pages that add up, the answer. Never spread
   over the picture: nobody knows where to look. The wall goes on to the left of the film to make room, so the empty chair, the one who left, stays in sight.
