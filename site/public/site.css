@@ -35,6 +35,7 @@
   /* six sizes of text, three corners */
   --t1:13px; --t2:15px; --t3:17px; --t4:20px; --t5:clamp(29px,2.9vw,40px); --t6:clamp(42px,5.3vw,72px);
   --r1:10px; --r2:14px; --r3:24px;
+  --on-land:#fff8ee;   /* words on the land, by day and by night */
   --bar:64px; --wide:1120px; --room:calc(100svh - var(--bar));
 }
 
@@ -118,7 +119,7 @@ section header .lead { margin-top:10px; }
 .sheet { padding:24px; border-radius:var(--r3); background:var(--card); box-shadow:var(--lift); min-width:0; }
 
 /* first screen: a sentence, two buttons, and the land it lives in */
-.hero { position:relative; align-content:start !important; min-height:max(560px,min(var(--room),980px)); padding-block:clamp(36px,9svh,104px) 0 !important; text-align:center; overflow:hidden; }
+.hero { position:relative; align-content:start !important; padding-block:20px 0 !important; text-align:center; overflow:hidden; }
 .hero > .wrap { position:relative; z-index:2; }
 .hero .lead { margin:20px auto 0; font-size:var(--t4); line-height:1.45; max-width:40em; }
 .hero .go { justify-content:center; margin-top:28px; }
@@ -312,7 +313,7 @@ html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.j
 @media (max-width:1100px) {
   .term .in { font-size:12.5px; } .term pre::after { display:none; }
   .wrap { width:calc(100% - 48px); }
-  main > section { padding-block:76px; } .hero { min-height:max(560px,min(var(--room),760px)); }
+  main > section { padding-block:76px; }
   .stage { grid-template-columns:320px minmax(0,1fr); height:auto; min-height:456px; } .stage .win { max-width:none; } .shop { font-size:clamp(12px,100cqw / 36,15px); padding:1.1em; } .shop .pics img:not(:first-of-type) { display:none; } .grid { gap:1.1em .8em; } .grid .it img { aspect-ratio:1; object-fit:cover; } .it p { white-space:normal; min-height:2.9em; line-height:1.3; }
   .tiles { grid-template-columns:1fr; grid-template-rows:none; } .tiles .big { grid-row:auto; }
   .halves,.offer { grid-template-columns:1fr; gap:36px; } .scene .in { width:50%; } .scene .small { display:none; }
@@ -321,7 +322,7 @@ html:not(.js) .pills,html:not(.js) .mover,html:not(.js) .acts button,html:not(.j
 @media (max-width:760px) {
   :root { --t3:16.5px; --bar:60px; --t5:30px; } .wrap { width:calc(100% - 36px); }
   main > section { padding-block:60px; } header + *,.scroll { margin-top:28px; }
-  .hero { min-height:min(var(--room),760px); padding-top:clamp(20px,4.5svh,44px) !important; } .hero .go { margin-top:22px; } .facts { margin-top:10px; } .hero .lead { font-size:18px; } .hero .go .btn { flex:1 1 100%; } .facts { gap:2px 18px; } .mascot .orb { --sz:80px !important; }
+  .hero .go { margin-top:22px; } .facts { margin-top:10px; } .hero .lead { font-size:18px; } .hero .go .btn { flex:1 1 100%; } .facts { gap:2px 18px; } .mascot .orb { --sz:80px !important; }
   .world { translate:3.8% 0; margin-top:8px; flex-basis:164px; }
   .duohead { align-items:start; flex-direction:column; } .duohead .pills { display:grid; grid-auto-flow:column; width:100%; } .pills button { padding:6px 8px; line-height:1.2; white-space:normal; } .more { margin-top:-10px; }
   /* as in the app on a phone: the sentence, the page, then the card to approve */
@@ -477,15 +478,22 @@ mark { padding:1px 5px; margin-inline:-2px; border-radius:6px; background:var(--
 }
 @media (min-width:761px) and (max-width:1100px) { .left .film video { width:calc(100% + 2px); -webkit-mask-image:none; mask-image:none; } .left .film::after { display:block; } .left .in { left:32px; width:320px; } }
 @media (max-width:760px) { .left .film video { width:calc(100% + 2px); -webkit-mask-image:none; mask-image:none; } .left .in { width:auto; padding:28px 18px 40px; } }
-/* the first screen leaves room below its land: the examples of the demo show without scrolling */
-main > .hero { --peek:170px; min-height:min(100svh - var(--bar) - 24px - var(--peek),980px); }
-main > #how { align-content:start; min-height:0; margin-top:0; padding-block:28px 72px; }
+/* the first screen is the whole screen: the words in the middle of the sky, the land at the bottom, and on it the way to the examples */
+main > .hero { min-height:calc(100svh - var(--bar) - 24px); }
+.hero > .wrap { margin-block:auto; } .hero .world { flex:1 0 176px; max-height:var(--h); }
+.hero .hills::after { content:""; position:absolute; inset:44% 0 0; background:linear-gradient(transparent,rgb(74 24 0/.5) 48%,rgb(74 24 0/.6)); /* slop-ok: the land darkens under the words */ }
+.cue { position:absolute; z-index:2; left:50%; bottom:12px; translate:-50% 0; display:grid; justify-items:center; gap:2px; padding:8px 20px; border-radius:var(--r2); color:var(--on-land); font-size:var(--t3); font-weight:600; text-decoration:none; white-space:nowrap; }
+.cue .i { width:22px; height:22px; } .cue:hover { text-decoration:underline; text-underline-offset:5px; } .cue:focus-visible { outline-color:var(--on-land); }
+@media (prefers-reduced-motion:no-preference) { .cue .i { animation:cue 2.4s var(--ease) infinite; } @keyframes cue { 50% { transform:translateY(5px); } } }
+main > #how { margin-top:0; }
 #how .duohead { justify-content:center; }   /* no title to see: the examples say it. It stays for those who listen to the page */
-@media (min-width:1101px) and (max-height:800px) {
-  main > .hero { --peek:112px; padding-top:20px !important; } .hero .lead { margin-top:14px; } .hero .go { margin-top:20px; } .hero .facts { margin-top:8px; }
-  .world { --h:calc(var(--wide) * .16); flex-basis:120px; margin-top:-20px; } .mascot .orb { --sz:76px !important; } main > #how { padding-block:14px 22px; }
+@media (min-width:1101px) and (max-height:800px) { .hero .lead { margin-top:14px; } .hero .go { margin-top:20px; } .hero .facts { margin-top:8px; } .mascot .orb { --sz:76px !important; } }
+@media (min-width:761px) and (max-height:700px) { .hero .world { --h:calc(var(--wide) * .165); margin-top:0; } .mascot .orb { --sz:68px !important; } .cue { bottom:6px; padding-block:4px; } }
+@media (max-width:760px) { main > .hero { min-height:calc(100svh - var(--bar) - 28px); } }
+@media (max-width:760px) and (max-height:760px) {   /* a small phone: the line of facts holds on one row, for the way down to stay in sight */
+  .hero .facts span + span { display:none; } .hero .facts { margin-top:0; } .hero .lead { margin-top:14px; } .hero .go { margin-top:18px; }
+  .hero .world { --h:calc(var(--wide) * .16); flex-basis:140px; margin-top:-14px; } .mascot .orb { --sz:60px !important; } .cue { grid-auto-flow:column; align-items:center; gap:6px; bottom:4px; padding-block:10px; }
 }
-@media (max-width:760px) { main > .hero { --peek:84px; } .world { flex-basis:136px; } main > #how { padding-block:20px 60px; } }
 /* a note behind an « i », at the end of a title */
 header:has(> .about) { position:relative; z-index:2; width:fit-content; } header:has(> .about) h2 { display:inline; }
 .about { display:inline-block; vertical-align:middle; margin:-14px 0 -4px 4px; border:0; } .about summary { width:44px; min-height:44px; justify-content:center; border-radius:50%; } .about summary:hover,.about[open] summary { background:var(--hover); } .about[open] summary .i { transform:none; color:var(--ink); }
