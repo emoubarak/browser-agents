@@ -121,10 +121,10 @@ Several tools give an AI a browser. They differ on whose computer it runs, on ho
 | **Made for** | Jobs you repeat on your own accounts | An assistant that is always on | One-off web tasks inside ChatGPT | A team of AI coworkers | A personal assistant in your messaging apps |
 | **Browser and sign-ins live** | On your computer | In their cloud | In their cloud | On your computer or your servers | On your computer |
 | **Two accounts of one site** | Side by side, in one list; each in its own browser | One browser shared by all your Bots | Not documented | One Bot per account | One browser profile per account, set up by you |
-| **The AI** | Yours: Claude, OpenRouter, a local model... | Chosen for you | OpenAI | Yours | Yours |
+| **The AI** | Yours: Claude, OpenRouter, a local model...; or the one included | Chosen for you | OpenAI | Yours | Yours |
 | **Before a post or a purchase** | Shows the exact text and the account; you approve (twice when money is involved) and it presses the button once | Asks when its review or your rules say so | Asks in the chat | Asks | Not described in its browser docs |
 | **Phone** | Web app, on your private network | iPhone and Android app | ChatGPT app | iPhone and Android app | iPhone and Android app, or your messaging app |
-| **Price** | Free, MIT; you pay for the AI | Included in X Premium, Super and Ultra | Paid ChatGPT plans | MIT app; production needs a CopilotKit license | Free, MIT; you pay for the AI |
+| **Price** | Free, MIT, with your own AI; or €12 a month with the AI included | Included in X Premium, Super and Ultra | Paid ChatGPT plans | MIT app; production needs a CopilotKit license | Free, MIT; you pay for the AI |
 
 All five hand you the browser for a step only you can do, such as a login, then carry on.
 
